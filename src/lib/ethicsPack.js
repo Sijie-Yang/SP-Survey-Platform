@@ -551,7 +551,7 @@ export function buildEthicsPack({ project = {}, config = {}, lang = 'en', invest
           ? L('Answers are written from the participant\'s browser directly into the researcher\'s own database; they are not stored on the SP-Survey platform. All traffic is encrypted (HTTPS).', '答卷由参与者浏览器直接写入研究者自己的数据库，不保存在 SP-Survey 平台上。所有传输均加密（HTTPS）。')
           : L('Answers are recorded under the researcher\'s account on the platform. All traffic is encrypted (HTTPS).', '答卷记录在研究者的平台账号下。所有传输均加密（HTTPS）。'),
         L('The data belong to the researcher, who is responsible for exporting, keeping and deleting them. The platform is a collection tool, not a data archive.', '数据归研究者所有，由研究者负责导出、保管和删除。平台只是收集工具，不是数据存档库。'),
-        L(`The platform does not analyse, share or sell the answers, show advertising or use them to train AI models (privacy policy: ${PRIVACY_URL}).`, `平台不分析、不共享、不出售答卷，不投放广告，也不用答卷训练 AI 模型（隐私政策：${PRIVACY_URL}）。`),
+        L(`The platform uses the answers only to give the researcher their results: it does not share or sell them, show advertising or use them to train AI models (privacy policy: ${PRIVACY_URL}).`, `平台只用答卷给研究者出结果：不共享、不出售，不投放广告，也不用来训练 AI 模型（隐私政策：${PRIVACY_URL}）。`),
       ] },
       { t: 'h3', text: L('Access, retention and sharing', '访问、保存期限与共享') },
       { t: 'list', items: [
