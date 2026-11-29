@@ -51,6 +51,7 @@ import {
   rehydrateTrialsAnswerStoreFromSurvey,
 } from './lib/trialNavigation';
 import { SurveyTrialNavProvider } from './contexts/SurveyTrialNavContext';
+import EthicsApprovalNote from './components/EthicsApprovalNote';
 import SpSiteSurvey, { SP_SITE_REQUESTS_KEY } from './components/SpSiteSurvey';
 import { siteMatchLevel } from './lib/spSite';
 import { applySurveyLocale, surveyUiStrings, resolveSurveyJsLocale, resolveSurveyUiLanguage } from './lib/surveyLocale';
@@ -1658,6 +1659,7 @@ export default function SurveyApp() {
             <ViewportLayoutFrame config={publishedSurveyJson} surveyModel={surveyModel}>
               <Survey model={surveyModel} />
             </ViewportLayoutFrame>
+            <EthicsApprovalNote surveyJson={publishedSurveyJson} language={resolveSurveyJsLocale(participantLocale)} style={{ paddingTop: 16 }} />
             <PlatformBadge surveyJson={publishedSurveyJson} locale={participantLocale} />
           </ParticipantSurveySurface>
         </SurveyTrialNavProvider>

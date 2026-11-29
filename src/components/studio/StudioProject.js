@@ -47,6 +47,7 @@ import StudioImageUseCard from './StudioImageUseCard';
 import StudioAssistant from './StudioAssistant';
 import StudioLinkCard from './StudioLinkCard';
 import StudioResultsCard from './StudioResultsCard';
+import StudioEthicsCard from './StudioEthicsCard';
 import StudioSettingsDialog from './StudioSettingsDialog';
 import { StatusChip, StudioCard, useL, useWriteQueue } from './studioUi';
 
@@ -503,6 +504,8 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
             onSaveConfig={saveConfigPatch}
             onDraftAi={aiChat ? (text) => setAssistantDraft({ id: Date.now(), text }) : null}
           />
+          {/* Before the link: approval comes before the survey is sent out. */}
+          {kind !== 'empty' && <StudioEthicsCard project={project} config={config} onSaveConfig={saveConfigPatch} />}
           <StudioLinkCard
             project={project}
             config={config}

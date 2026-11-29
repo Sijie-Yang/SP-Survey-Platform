@@ -1,4 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
+import EthicsApprovalNote from './EthicsApprovalNote';
 import SpSiteFrame from './SpSiteFrame';
 import { buildSiteQuestions, siteMatchLevel, siteMediaFolders, sitePreviewMediaFolders } from '../lib/spSite';
 import { collectSurveyDataWithTrials, isTrialsAnswer, persistTrialsAnswer } from '../lib/trialNavigation';
@@ -156,6 +157,7 @@ export default function SpSiteSurvey({ model, surveyJson, language, mediaPool = 
           title={model.title || 'Survey'}
         />
       </div>
+      <EthicsApprovalNote surveyJson={surveyJson} language={language} style={{ borderTop: '1px solid #e0e0e0', background: '#fafafa' }} />
       {showBar && (
         <div
           data-testid="sp-site-raw-bar"

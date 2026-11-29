@@ -19,6 +19,7 @@
 import { PLATFORM_PAPER, PLATFORM_SOFTWARE_AUTHORS, PLATFORM_URL, PLATFORM_VERSION, platformDois, platformInText } from './platformCitation.js';
 import { ANALYSIS_ALGORITHM_VERSION } from './analysisVersion.js';
 import { flattenQuestions, getAttentionCheckQuestions } from './quality.js';
+import { readEthicsApproval } from './ethicsPack.js';
 
 // Sampling mode as the platform runs it: anything other than 'random' is balanced.
 const samplingModeOf = (q) => (q?.pairingMode && q.pairingMode !== 'random' ? 'balanced' : 'random');
@@ -147,8 +148,15 @@ export function methodsFacts({ surveyConfig, responses = [], allResponses = null
     dates: dateRange(all),
     medianMinutes: completionMinutes(responses),
     silicon: responses.filter((r) => r.source === 'silicon' || r.survey_metadata?.silicon_run_id).length,
+    ethics: readEthicsApproval(surveyConfig),
     template: templateMeta?.name ? { name: templateMeta.name, author: templateMeta.author || '', year: templateMeta.year || '' } : null,
   };
+}
+
+/** "The study was approved by X (reference Y)." from what the researcher recorded. */
+function ethicsApprovalText(e) {
+  const who = e.committee || '[ethics committee]';
+  return `The study was approved by ${who}${e.reference ? ` (reference ${e.reference})` : ''}.`;
 }
 
 function platformCite(style) {
@@ -219,6 +227,7 @@ export function renderJournalMethods(facts, styleId = 'generic', { doi = '' } = 
   parts.push(heading(style, s(2), 'Participants and data collection'));
   const sample = [];
   sample.push(`Data were collected online${f.dates ? ` ${f.dates}` : ''}. [Describe recruitment, inclusion criteria and any compensation.]`);
+  if (f.ethics && !style.statements.includes('ethics')) sample.push(`${ethicsApprovalText(f.ethics)}${f.consent ? ' All participants gave informed consent before taking part.' : ''}`);
   sample.push(`In total, ${f.nRecorded} ${f.nRecorded === 1 ? 'submission was' : 'submissions were'} recorded${f.medianMinutes ? `; the median completion time was ${f.medianMinutes < 10 ? f.medianMinutes.toFixed(1) : Math.round(f.medianMinutes)} minutes` : ''}.`);
   const quality = [];
   if (f.attentionChecks) quality.push(`${plural(f.attentionChecks, 'attention-check question')}`);
@@ -246,7 +255,7 @@ export function renderJournalMethods(facts, styleId = 'generic', { doi = '' } = 
   let n = 4;
   if (style.statements.includes('ethics')) {
     parts.push(heading(style, s(n), 'Ethics'));
-    parts.push(`The study was approved by [ethics committee, approval number].${f.consent ? ' All participants gave informed consent in the survey before taking part.' : ' [State how informed consent was obtained.]'}`);
+    parts.push(`${f.ethics ? ethicsApprovalText(f.ethics) : 'The study was approved by [ethics committee, approval number].'}${f.consent ? ' All participants gave informed consent in the survey before taking part.' : ' [State how informed consent was obtained.]'}`);
     n += 1;
   }
   const statements = [];
