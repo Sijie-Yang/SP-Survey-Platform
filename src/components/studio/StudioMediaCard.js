@@ -221,6 +221,27 @@ export function fitLibraryRequest(L) {
   );
 }
 
+export function checkLibraryRequest(L) {
+  return L(
+    'I changed the images in the image library. Check the page against the library as it is now: tell me which files the page will show and which it cannot use, and fit the page to the library where needed. Keep everything else as it is.',
+    '我更新了图片库里的图片。请按图片库现在的内容核对页面：告诉我哪些文件页面用得上、哪些用不上；需要的话按图片库调整页面。其他内容保持不变。',
+  );
+}
+
+/**
+ * A page that finds its files by name (it declares `exampleFiles`) and a
+ * library that changed after the page was written: nobody has checked the
+ * new files against the page's rule yet.
+ */
+export function libraryChangedAfterPage(project, config) {
+  const site = config?.spSite;
+  if (!site?.html || !Array.isArray(site.exampleFiles) || !site.exampleFiles.length) return false;
+  if (!(project?.preloadedImages || []).length) return false;
+  const written = Date.parse(site.importedAt || '');
+  const changed = Date.parse(project?.preloadedAt || '');
+  return Number.isFinite(written) && Number.isFinite(changed) && changed > written;
+}
+
 function gapText(gap, L) {
   const first = gap.items[0];
   if (gap.kind === 'folders') {
@@ -263,6 +284,12 @@ export default function StudioMediaCard({ project, config, busy = false, queue, 
   );
   const canAskAi = Boolean(onAskAi && pageHtml && total > 0);
   const askAi = () => onAskAi(fitLibraryRequest(L));
+  // Names the page's rule accepts, declared by its author: the pattern to follow when uploading.
+  const examples = useMemo(
+    () => (Array.isArray(config?.spSite?.exampleFiles) ? config.spSite.exampleFiles.filter((name) => typeof name === 'string' && name) : []),
+    [config],
+  );
+  const uncheckedLibrary = useMemo(() => libraryChangedAfterPage(project, config), [project, config]);
   // A study made from a template, with nothing in its library yet: take the template's images in one click.
   const canUseTemplateImages = Boolean(project?.templateId && total === 0 && onReload && auth?.user?.id && !isStudioLocalMode());
   const useTemplateImages = async () => {
@@ -305,6 +332,23 @@ export default function StudioMediaCard({ project, config, busy = false, queue, 
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
           {L('No images yet.', '还没有图片。')}
         </Typography>
+      )}
+
+      {total === 0 && plan.usesImages && pageHtml && (
+        <Alert severity="info" sx={{ mb: 1 }} data-testid="studio-media-samples">
+          {L(
+            'Upload your own images before you publish (the preview uses sample pictures until then). What to upload is in the "How images are drawn" box below.',
+            '发布前请上传你自己的图片（在这之前预览用的是示例图）。要上传什么见下面的“抽图说明”。',
+          )}
+          {examples.length > 0 && (
+            <Box component="span" sx={{ display: 'block', mt: 0.5 }} data-testid="studio-media-examples">
+              {L(
+                `Name your files like this: ${examples.slice(0, 4).join(', ')}${examples.length > 4 ? ', …' : ''}`,
+                `文件名照这样写：${examples.slice(0, 4).join('、')}${examples.length > 4 ? ' 等' : ''}`,
+              )}
+            </Box>
+          )}
+        </Alert>
       )}
 
       {(canUseTemplateImages || copying) && (
@@ -401,7 +445,20 @@ export default function StudioMediaCard({ project, config, busy = false, queue, 
           )}
         </Alert>
       )}
-      {canAskAi && gaps.length === 0 && unused.length === 0 && (
+      {canAskAi && uncheckedLibrary && gaps.length === 0 && (
+        <Alert
+          severity="info"
+          sx={{ mt: 1, alignItems: 'center' }}
+          data-testid="studio-media-unchecked"
+          action={<Button color="inherit" size="small" startIcon={<AutoAwesome />} onClick={() => onAskAi(checkLibraryRequest(L))} disabled={busy}>{L('Let AI check', '让 AI 核对')}</Button>}
+        >
+          {L(
+            'The page finds its images by file name, and the image library changed after the page was written. Let the AI check them once: it tells you which files the page cannot use.',
+            '页面是按文件名找图的，图片库在页面写好之后有变化。让 AI 核对一遍，它会告诉你哪些图片页面用不上。',
+          )}
+        </Alert>
+      )}
+      {canAskAi && !uncheckedLibrary && gaps.length === 0 && unused.length === 0 && (
         <Box sx={{ mt: 1 }}>
           <Button size="small" startIcon={<AutoAwesome />} onClick={askAi} disabled={busy} data-testid="studio-media-fit">
             {L('Let AI fit the page to these images', '让 AI 按这些图片调整页面')}

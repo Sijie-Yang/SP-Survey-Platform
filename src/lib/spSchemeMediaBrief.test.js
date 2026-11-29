@@ -33,7 +33,7 @@ test('a long folder lists its first names only and says how many more there are'
 });
 
 test('an empty library says so', () => {
-  expect(mediaLibraryText(mediaLibraryBrief([]))).toMatch(/media library is empty/);
+  expect(mediaLibraryText(mediaLibraryBrief([]))).toMatch(/own media library is EMPTY/);
 });
 
 test('a page that reads the library folders and names no other file has no gaps', () => {
@@ -68,5 +68,11 @@ test('files the page will not show are reported only while the library holds the
 test('a file listed as unused in the page is not a file the page asks for', () => {
   const html = buildExampleSite().replace('"title"', '"unusedMedia": ["renamed_later.jpg", "IMG_0001.jpg"], "title"');
   expect(html).toContain('renamed_later.jpg');
+  expect(pageMediaGaps(html, LIBRARY, 'u1/p1/').filter((gap) => gap.kind === 'files')).toEqual([]);
+});
+
+test('example names in the page are not files the page asks the library for', () => {
+  const html = buildExampleSite().replace('"title"', '"exampleFiles": ["street01_before.jpg", "street01_after.jpg"], "title"');
+  expect(html).toContain('street01_before.jpg');
   expect(pageMediaGaps(html, LIBRARY, 'u1/p1/').filter((gap) => gap.kind === 'files')).toEqual([]);
 });

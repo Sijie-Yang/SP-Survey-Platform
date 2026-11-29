@@ -25,6 +25,20 @@ describe('sitePreviewMediaFolders', () => {
     expect(media[''].length).toBe(2);
   });
 
+  it('hands the samples to the page under the names its rule accepts', () => {
+    const config = { spSite: { html: page("SPSite.getMedia('streets')"), exampleFiles: ['s1_before.jpg', 's1_after.jpg', 's2_before.jpg'] } };
+    const media = sitePreviewMediaFolders(pool, config);
+    expect(media.streets.map((m) => m.name)).toEqual(['s1_before.jpg', 's1_after.jpg', 's2_before.jpg']);
+    // Two sample pictures, used in turn.
+    expect(media.streets.map((m) => m.url)).toEqual([
+      'https://media.example/preview/a.jpg',
+      'https://media.example/preview/b.jpg',
+      'https://media.example/preview/a.jpg',
+    ]);
+    // A page with its own empty image list keeps the samples as they are.
+    expect(sitePreviewMediaFolders(pool, { spSite: { html: page('const PHOTO_URLS = [];'), exampleFiles: ['x.jpg'] } })[''].map((m) => m.name)).toEqual(['a.jpg', 'b.jpg']);
+  });
+
   it('gives nothing when the preview library is empty', () => {
     expect(sitePreviewMediaFolders([], { spSite: { html: page("SPSite.getMedia('streets')") } })).toEqual({});
   });

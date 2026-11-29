@@ -15,10 +15,12 @@ import {
   mediaLibraryBrief,
   mediaLibraryLines,
   pageMediaGaps,
+  sampleLibraryLine,
   unusedLibraryFiles,
 } from '../../../src/lib/spSchemeMediaBrief.js';
 import { imageDrawPlan, imageDrawPlanLines, imageUseSignature } from '../../../src/lib/imageDrawPlan.js';
 import { loadOwned } from '../projectLifecycle.mjs';
+import { loadSampleLibrary } from '../sampleLibrary.mjs';
 
 const MAX_QUESTIONS = 60;
 const DISPLAY_ONLY = new Set(['html', 'expression', 'image']);
@@ -37,9 +39,10 @@ function titleOf(element) {
 
 /**
  * @param {object} row the project row (name, survey_config_draft, survey_config, preloaded_images, published_version, …)
+ * @param {{ samples?: object[] }} [extra] samples = the platform's sample pictures (told while the study's library is empty)
  * @returns {string} '' when there is no project
  */
-export function studyStateText(row) {
+export function studyStateText(row, { samples = null } = {}) {
   if (!row || typeof row !== 'object') return '';
   const config = row.survey_config_draft ?? row.survey_config ?? {};
   const pool = Array.isArray(row.preloaded_images) ? row.preloaded_images : [];
@@ -84,8 +87,11 @@ export function studyStateText(row) {
     lines.push(`Media library: ${brief.total} file(s).`);
     lines.push(...mediaLibraryLines(brief));
   } else {
-    lines.push('Media library: empty, the researcher has uploaded no files yet.');
+    lines.push('Media library: EMPTY. This study has no files of its own; the researcher has uploaded nothing yet.');
+    const sample = sampleLibraryLine(samples);
+    if (sample) lines.push(`- ${sample}`);
   }
+  const emptyLibrary = !brief.total;
 
   const plan = imageDrawPlan(config, pool, prefix);
   if (plan.usesImages) {
@@ -99,6 +105,12 @@ export function studyStateText(row) {
       : '- The researcher has not confirmed this yet (the "How images are drawn" box on the study page).');
   } else if (questions.length || html) {
     lines.push('How images are drawn: the survey uses no images from the media library.');
+  }
+  if (plan.usesImages && emptyLibrary) {
+    const into = [...new Set([...plan.page.folders.map((f) => f.folder), ...plan.questions.flatMap((q) => q.folders)])];
+    lines.push(`Before the survey can be published the researcher has to upload images${into.length ? ` into ${into.map((f) => `folder "${f}"`).join(', ')}` : ''}${plan.need > 0 ? ` (one participant needs ${plan.need} different images in one question)` : ''}. When they ask what to do next, or what to upload, say this, with the naming rule from the note above when there is one.`);
+    const examples = Array.isArray(config?.spSite?.exampleFiles) ? config.spSite.exampleFiles.slice(0, 12) : [];
+    if (examples.length) lines.push(`File names that fit the page (the preview shows sample pictures under these names): ${examples.join(', ')}.`);
   }
 
   if (html && brief.total) {
@@ -117,13 +129,14 @@ export function studyStateText(row) {
 }
 
 /** The study state of a project, '' when there is none or it cannot be read (the run goes on without it). */
-export async function loadStudyState(env, { accessToken = null, userId = null, projectId = null, load = loadOwned } = {}) {
+export async function loadStudyState(env, { accessToken = null, userId = null, projectId = null, load = loadOwned, loadSamples = loadSampleLibrary } = {}) {
   if (!projectId) return '';
   try {
     const row = await load(env, accessToken
       ? { accessToken, userId, projectId }
       : { serviceRole: true, userId, projectId });
-    return studyStateText(row);
+    const empty = !(Array.isArray(row?.preloaded_images) && row.preloaded_images.length);
+    return studyStateText(row, { samples: empty ? await loadSamples(env) : null });
   } catch {
     return '';
   }

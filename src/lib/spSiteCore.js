@@ -156,6 +156,18 @@ export function pageReadsAnswers(html) {
 }
 
 /**
+ * Whether the page picks or pairs media by file name: it reads folders itself
+ * and looks into the files' names (match, endsWith, replace, split, a regular
+ * expression on .name). Such a page shows nothing for files named otherwise.
+ */
+export function pagePicksFilesByName(html) {
+  const text = stripSitePreviewShim(html).replace(/<script\b[^>]*id=["']sp-scheme["'][^>]*>[\s\S]*?<\/script>/i, '');
+  if (!/getMedia\s*\(/.test(text)) return false;
+  return /\.name\s*(?:\|\|\s*['"]{2}\s*\))?\s*\.\s*(?:match|matchAll|replace|endsWith|startsWith|split|indexOf|lastIndexOf|includes|search|slice|substring|toLowerCase|toUpperCase)\s*\(/.test(text)
+    || /\.(?:test|exec)\s*\(\s*[\w$.]*\.name\b/.test(text);
+}
+
+/**
  * Static checks on an uploaded site.
  * @returns {{ errors: string[], warnings: string[] }}
  */
@@ -243,8 +255,9 @@ const PAGE_FILE_RE = /["'(=]\s*((?:\.\/)?[^"'()<>\s:?#]*?([^"'()<>\s:?#/]+\.(?:j
  */
 export function pageReferencedFiles(html) {
   const refs = new Map();
-  // "unusedMedia" lists files the page does NOT show: naming them there asks for nothing.
-  const text = String(html || '').replace(/"unusedMedia"\s*:\s*\[[^\]]*\]/g, (list) => ' '.repeat(list.length));
+  // "unusedMedia" lists files the page does NOT show and "exampleFiles" names that
+  // would fit its rule: naming a file there asks the library for nothing.
+  const text = String(html || '').replace(/"(?:unusedMedia|exampleFiles)"\s*:\s*\[[^\]]*\]/g, (list) => ' '.repeat(list.length));
   let m;
   PAGE_FILE_RE.lastIndex = 0;
   while ((m = PAGE_FILE_RE.exec(text))) {

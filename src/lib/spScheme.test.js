@@ -10,6 +10,7 @@ import {
   readSpSchemeUpload,
   validateSpSchemePackage,
 } from './spScheme';
+import { pagePicksFilesByName } from './spSiteCore';
 
 const messages = (list) => list.map((item) => item.message).join('\n');
 const check = (read) => validateSpSchemePackage(read.pkg, { siteHtml: read.siteHtml });
@@ -251,4 +252,23 @@ test('files the page author lists as never shown are kept on the page settings, 
   const config = applySpSchemePackage(report, {});
   expect(config.spSite.unusedMedia).toEqual(['street05-before.jpg']);
   expect(config.unusedMedia).toBeUndefined();
+});
+
+test('example file names of a page are kept on the page settings: plain media names only', () => {
+  const pkg = { format: 'sp-scheme', spScheme: '2.0', survey: { exampleFiles: ['images/street01_before.jpg', 'street01_after.jpg', 'street01_after.jpg', 'notes.txt', 5], pages: [{ name: 'p', elements: [{ type: 'custom', name: 'a' }] }] } };
+  const html = '<html><body><script>SPSite.onReady(function (ctx) { ctx.answers; }); SPSite.getMedia("images"); SPSite.answer("a", 1); SPSite.complete();</script></body></html>';
+  const report = validateSpSchemePackage(pkg, { siteHtml: html });
+  expect(report.ok).toBe(true);
+  const config = applySpSchemePackage(report, {});
+  expect(config.spSite.exampleFiles).toEqual(['street01_before.jpg', 'street01_after.jpg']);
+  expect(config.exampleFiles).toBeUndefined();
+  expect(buildSpSchemeText()).toMatch(/"exampleFiles"/);
+});
+
+test('a page that pairs files by name is told apart from one that takes any file', () => {
+  const page = (body) => `<html><body><script>${body}</script></body></html>`;
+  expect(pagePicksFilesByName(page("SPSite.getMedia('s').filter(function (f) { return f.name.endsWith('_before.jpg'); })"))).toBe(true);
+  expect(pagePicksFilesByName(page("var m = /^(.*)_(before|after)\\./.exec(file.name); SPSite.getMedia('s');"))).toBe(true);
+  expect(pagePicksFilesByName(page("SPSite.getMedia('s').forEach(function (f) { show(f.url, f.name); })"))).toBe(false);
+  expect(pagePicksFilesByName(page("var n = item.name.split('_');"))).toBe(false);
 });

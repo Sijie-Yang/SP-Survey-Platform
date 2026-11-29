@@ -776,3 +776,37 @@ test('on a phone the list of studies opens from a button', async () => {
   const list = await screen.findByTestId('studio-project-list');
   expect(within(list).getByText('Classic one')).toBeInTheDocument();
 });
+
+test('an empty image library says the preview shows sample pictures and how to name the files', async () => {
+  const prepared = prepareSpSchemeUpload(readSpSchemeUpload(buildExampleZip()), { name: 'example.zip' });
+  const config = finalizeSpSchemeImport(prepared.report, prepared.upload, {});
+  config.spSite.exampleFiles = ['street01_before.jpg', 'street01_after.jpg'];
+  loadStudioProject.mockImplementation(async () => project({ preloadedImages: [], _surveyConfig: config }));
+  openAt('/studio/p1');
+  const note = await screen.findByTestId('studio-media-samples');
+  expect(note).toHaveTextContent('Upload your own images before you publish (the preview uses sample pictures until then).');
+  expect(within(note).getByTestId('studio-media-examples')).toHaveTextContent('Name your files like this: street01_before.jpg, street01_after.jpg');
+  expect(screen.queryByTestId('studio-media-unchecked')).not.toBeInTheDocument();
+});
+
+test('a library that changed after a page that finds files by name was written asks for one AI check', async () => {
+  assistantMock.send.mockReset();
+  const site = (importedAt) => ({ pages: [], spSite: { html: buildExampleSite(), id: 'site-1', mediaFolders: ['images'], exampleFiles: ['street01_before.jpg'], importedAt } });
+  loadStudioProject.mockImplementation(async () => project({ preloadedImages: twelveImages, preloadedAt: '2026-11-29T10:00:00Z', _surveyConfig: site('2026-11-29T09:00:00Z') }));
+  const first = openAt('/studio/p1');
+  const alert = await screen.findByTestId('studio-media-unchecked');
+  expect(alert).toHaveTextContent('the image library changed after the page was written');
+  expect(screen.queryByTestId('studio-media-fit')).not.toBeInTheDocument();
+  fireEvent.click(within(alert).getByRole('button', { name: 'Let AI check' }));
+  await waitFor(() => expect(assistantMock.send).toHaveBeenCalledTimes(1));
+  expect(assistantMock.send.mock.calls[0][0]).toEqual({ message: expect.stringMatching(/^I changed the images in the image library\. Check the page against the library/), assistantMode: 'spscheme' });
+  assistantMock.send.mockReset();
+  expect(first).toBeTruthy();
+});
+
+test('a page written after the last change of the library asks for no check', async () => {
+  loadStudioProject.mockImplementation(async () => project({ preloadedImages: twelveImages, preloadedAt: '2026-11-29T10:00:00Z', _surveyConfig: { pages: [], spSite: { html: buildExampleSite(), id: 'site-1', mediaFolders: ['images'], exampleFiles: ['street01_before.jpg'], importedAt: '2026-11-29T11:00:00Z' } } }));
+  openAt('/studio/p1');
+  expect(await screen.findByTestId('studio-media-fit')).toBeInTheDocument();
+  expect(screen.queryByTestId('studio-media-unchecked')).not.toBeInTheDocument();
+});

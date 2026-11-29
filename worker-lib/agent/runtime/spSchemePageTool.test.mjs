@@ -9,7 +9,7 @@ const GOOD = buildExampleSite().trim();
 const PLAIN = '<!doctype html><html><body><p>Hello</p></body></html>';
 const ROUTE = { apiKey: 'sk', provider: 'deepseek', baseUrl: 'https://x', model: 'deepseek-flash', modelRecord: {} };
 
-function setup({ answers, html = '', media = [] }) {
+function setup({ answers, html = '', media = [], samples = [] }) {
   const saved = [];
   const asked = [];
   const tool = createSpSchemePageTool({
@@ -30,6 +30,7 @@ function setup({ answers, html = '', media = [] }) {
         return { imported: true, draftUpdatedAt: '2026-11-25T00:01:00Z', summary: {} };
       },
       getDraft: async () => ({ draftUpdatedAt: '2026-11-25T00:01:00Z', surveyConfig: { title: 'x', spSite: { note: 'page' } } }),
+      loadSampleLibrary: async () => samples,
     },
   });
   return { tool, saved, asked };
@@ -64,6 +65,26 @@ describe('SP-Scheme assistant mode', () => {
     // How the saved page gets its images, read from the page, and the page's own note on it.
     assert.match(out.imagePlan[0], /"safety_duel".*draws 2 images at random/);
     assert.match(out.imageNote, /not a fixed pair/);
+  });
+
+  it('with an empty library tells the writer what the preview shows and says the researcher has to upload', async () => {
+    const samples = [{ url: 'https://media.sp-survey.org/skill-preview/demo_a.jpg', name: 'demo_a.jpg', type: 'image/jpeg' }];
+    const { tool, asked } = setup({ answers: [`Made it.\n\`\`\`html\n${GOOD}\n\`\`\``, 'OK'], samples });
+    const out = await tool.execute({ request: 'Rate streets' });
+    assert.match(asked[0].messages[1].content, /own media library is EMPTY/);
+    assert.match(asked[0].messages[1].content, /1 sample picture of the platform[^\n]*demo_a\.jpg/);
+    assert.equal(out.saved, true);
+    assert.equal(out.awaitsUpload, true);
+    assert.ok(Array.isArray(out.uploadInto));
+    // A study with files is told nothing about samples.
+    const stocked = setup({
+      answers: [`Made it.\n\`\`\`html\n${GOOD}\n\`\`\``, 'OK'],
+      media: [{ url: 'https://media.sp-survey.org/u1/proj_1/a.jpg', name: 'a.jpg', type: 'image/jpeg' }],
+      samples,
+    });
+    const filled = await stocked.tool.execute({ request: 'Rate streets' });
+    assert.doesNotMatch(stocked.asked[0].messages[1].content, /sample picture/);
+    assert.equal(filled.awaitsUpload, undefined);
   });
 
   it('saves nothing when the page still fails after the repair rounds', async () => {
