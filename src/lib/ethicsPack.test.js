@@ -66,9 +66,13 @@ describe('ethics pack', () => {
     // Researcher's own database.
     const own = { ...project, ownResponseSupabase: { enabled: true, url: 'https://abc.supabase.co' } };
     const ownText = text(buildEthicsPack({ project: own, config, now }));
-    expect(ownText).toContain("researcher's own Supabase database (abc.supabase.co)");
-    expect(ownText).not.toContain("the platform's database, hosted by Supabase");
-    expect(text(buildEthicsPack({ project, config, now }))).toContain("the platform's database, hosted by Supabase");
+    expect(ownText).toContain("directly into the researcher's own database");
+    expect(ownText).not.toContain("recorded under the researcher's account on the platform");
+    const platformText = text(buildEthicsPack({ project, config, now }));
+    expect(platformText).toContain("recorded under the researcher's account on the platform");
+    expect(platformText).toContain('The data belong to the researcher');
+    // No hosting provider is named.
+    expect(`${ownText}${platformText}`).not.toMatch(/supabase|cloudflare/i);
     // The pack does not state a database region or country.
     expect(ownText).not.toMatch(/region/i);
     expect(text(buildEthicsPack({ project, config, now }))).not.toMatch(/region/i);

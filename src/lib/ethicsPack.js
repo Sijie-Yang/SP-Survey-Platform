@@ -333,10 +333,6 @@ function packId(project, config) {
 /** "item 8" or "items 2, 3". */
 const itemsEn = (list) => `item${list.length === 1 ? '' : 's'} ${list.map((q) => q.no).join(', ')}`;
 
-function hostOf(url) {
-  try { return new URL(String(url || '')).host; } catch { return ''; }
-}
-
 function fmtDate(date, lang) {
   const d = date instanceof Date ? date : new Date(date || Date.now());
   if (Number.isNaN(d.getTime())) return '';
@@ -388,7 +384,7 @@ export function buildEthicsPack({ project = {}, config = {}, lang = 'en', invest
   const identifying = answered.filter((q) => q.identifying);
   const sensitive = answered.filter((q) => q.sensitive);
   // Responses may go to the researcher's own database instead of the platform's.
-  const ownDb = project.ownResponseSupabase?.enabled ? hostOf(project.ownResponseSupabase.url) || L('the researcher\'s own Supabase project', '研究者自己的 Supabase 项目') : '';
+  const ownDb = Boolean(project.ownResponseSupabase?.enabled);
   const approval = readEthicsApproval(config);
   const id = packId(project, config);
   const dateText = fmtDate(now, lang);
@@ -514,7 +510,7 @@ export function buildEthicsPack({ project = {}, config = {}, lang = 'en', invest
         ? L(`Some questions ask for information that could identify you (${itemsEn(identifying)}). ${ph('Explain why it is needed and how it is kept separate', '说明为什么需要、如何与答案分开保存')}`, `部分题目会询问可能识别你身份的信息（第 ${identifying.map((q) => q.no).join('、')} 项）。${ph('说明为什么需要、如何与答案分开保存', '说明为什么需要、如何与答案分开保存')}`)
         : L('We do not ask for your name or contact details.', '我们不会询问你的姓名或联系方式。') },
       { t: 'h3', text: L('How is my information stored?', '信息如何保存') },
-      { t: 'p', text: L(`Answers are sent over an encrypted connection and stored ${ownDb ? `in the research team's own database (${ownDb})` : `on the SP-Survey platform (${PLATFORM_URL})`}, where only the research team can access them. They are kept for ${ph('retention period, e.g. 5 years after publication', '保存期限，例如论文发表后 5 年')} and then deleted. Results are reported only in summary form${'; anonymised data may be shared in a research data repository'} ${ph('delete if not', '如不共享请删去')}.`, `答案通过加密连接发送，保存在${ownDb ? `研究团队自己的数据库（${ownDb}）` : ` SP-Survey 平台（${PLATFORM_URL}）`}，只有研究团队可以查看。保存${ph('保存期限，例如论文发表后 5 年', '保存期限，例如论文发表后 5 年')}后删除。研究结果只以汇总形式报告；匿名化数据可能会公开到科研数据仓储${ph('如不共享请删去', '如不共享请删去')}。`) },
+      { t: 'p', text: L(`Answers are sent over an encrypted connection and stored ${ownDb ? 'in the research team\'s own database' : `on the SP-Survey platform (${PLATFORM_URL})`}, where only the research team can access them. They are kept for ${ph('retention period, e.g. 5 years after publication', '保存期限，例如论文发表后 5 年')} and then deleted. Results are reported only in summary form${'; anonymised data may be shared in a research data repository'} ${ph('delete if not', '如不共享请删去')}.`, `答案通过加密连接发送，保存在${ownDb ? '研究团队自己的数据库' : ` SP-Survey 平台（${PLATFORM_URL}）`}，只有研究团队可以查看。保存${ph('保存期限，例如论文发表后 5 年', '保存期限，例如论文发表后 5 年')}后删除。研究结果只以汇总形式报告；匿名化数据可能会公开到科研数据仓储${ph('如不共享请删去', '如不共享请删去')}。`) },
       { t: 'h3', text: L('Who can I contact?', '联系方式') },
       { t: 'p', text: L(`Questions about the study: ${inv.name}, ${inv.email}. Questions about your rights as a participant: ${approval?.committee || ph('name and contact of the ethics committee', '伦理委员会名称和联系方式')}${approval?.reference ? `, reference ${approval.reference}` : `, ${ph('approval reference', '批准号')}`}.`, `关于研究本身：${inv.name}，${inv.email}。关于参与者权益：${approval?.committee || ph('伦理委员会名称和联系方式', '伦理委员会名称和联系方式')}${approval?.reference ? `，批准号 ${approval.reference}` : `，${ph('批准号', '批准号')}`}。`) },
       { t: 'h3', text: L('Consent', '同意声明') },
@@ -552,9 +548,10 @@ export function buildEthicsPack({ project = {}, config = {}, lang = 'en', invest
       { t: 'list', items: [
         L(`Platform: SP-Survey (${PLATFORM_URL}), version ${PLATFORM_VERSION}, developed by the Urban Analytics Lab, National University of Singapore.`, `平台：SP-Survey（${PLATFORM_URL}），版本 ${PLATFORM_VERSION}，由新加坡国立大学城市分析实验室开发。`),
         ownDb
-          ? L(`Answers: written from the participant's browser directly into the researcher's own Supabase database (${ownDb}); they are not copied to the SP-Survey database. Images: Cloudflare R2 storage of the platform. All traffic is encrypted (HTTPS).`, `答卷：由参与者浏览器直接写入研究者自己的 Supabase 数据库（${ownDb}），不会复制到 SP-Survey 的数据库。图片：平台的 Cloudflare R2 存储。所有传输均加密（HTTPS）。`)
-          : L('Answers: the platform\'s database, hosted by Supabase; images: Cloudflare R2 storage. All traffic is encrypted (HTTPS).', '答卷：平台的数据库，由 Supabase 托管；图片：Cloudflare R2 存储。所有传输均加密（HTTPS）。'),
-        L(`Platform privacy policy: ${PRIVACY_URL}. The platform does not sell data, show advertising or use answers to train AI models.`, `平台隐私政策：${PRIVACY_URL}。平台不出售数据、不投放广告，也不用答卷训练 AI 模型。`),
+          ? L('Answers are written from the participant\'s browser directly into the researcher\'s own database; they are not stored on the SP-Survey platform. All traffic is encrypted (HTTPS).', '答卷由参与者浏览器直接写入研究者自己的数据库，不保存在 SP-Survey 平台上。所有传输均加密（HTTPS）。')
+          : L('Answers are recorded under the researcher\'s account on the platform. All traffic is encrypted (HTTPS).', '答卷记录在研究者的平台账号下。所有传输均加密（HTTPS）。'),
+        L('The data belong to the researcher, who is responsible for exporting, keeping and deleting them. The platform is a collection tool, not a data archive.', '数据归研究者所有，由研究者负责导出、保管和删除。平台只是收集工具，不是数据存档库。'),
+        L(`The platform does not analyse, share or sell the answers, show advertising or use them to train AI models (privacy policy: ${PRIVACY_URL}).`, `平台不分析、不共享、不出售答卷，不投放广告，也不用答卷训练 AI 模型（隐私政策：${PRIVACY_URL}）。`),
       ] },
       { t: 'h3', text: L('Access, retention and sharing', '访问、保存期限与共享') },
       { t: 'list', items: [
@@ -562,7 +559,7 @@ export function buildEthicsPack({ project = {}, config = {}, lang = 'en', invest
           `${L('Access to the researcher\'s own database: ', '研究者自有数据库的访问权限：')}${ph('who has access', '谁有访问权限')}`,
           L('Responses stay in that database until the researcher deletes them; single responses can be deleted on request.', '答卷保存在该数据库中，直到研究者删除；可应要求删除单份答卷。'),
         ] : [
-          L('Only the researcher\'s account and collaborators they invite can see responses.', '只有研究者账号及其邀请的合作者能查看答卷。'),
+          L('Responses are visible only to the researcher\'s account and the collaborators they invite. The platform team does not look at them, except to fix a technical problem.', '答卷只有研究者账号及其邀请的合作者可见。平台团队不会查看，排查技术问题时除外。'),
           L('Responses stay on the platform until the researcher deletes them; single responses can be deleted on request.', '答卷会一直保存在平台上，直到研究者删除；可应要求删除单份答卷。'),
         ]),
         `${L('Retention: ', '保存期限：')}${ph('e.g. deleted from the platform after the study ends; anonymised data kept for 5 years after publication', '例如研究结束后从平台删除；匿名化数据在论文发表后保存 5 年')}`,
