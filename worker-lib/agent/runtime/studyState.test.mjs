@@ -86,7 +86,8 @@ test('with an empty library the assistant knows it is empty, what the preview sh
   assert.match(text, /the preview \(and only the preview\) shows 1 sample picture of the platform[^\n]*demo_a\.jpg/);
   assert.match(text, /participants of a published survey never see them/);
   assert.match(text, /has to upload images into folder "streets"/);
-  assert.match(text, /File names that fit the page[^\n]*street01_before\.jpg, street01_after\.jpg/);
+  assert.match(text, /File names the page looks for now[^\n]*street01_before\.jpg, street01_after\.jpg/);
+  assert.match(text, /their own file names are fine too/);
   // A study with files is told nothing about samples.
   assert.doesNotMatch(studyStateText(row(), { samples }), /sample picture/);
 });

@@ -48,7 +48,7 @@ You write the study page for SP-Survey's built-in Assistant. The request below c
 - A participant may refresh the page: read ctx.answers in SPSite.onReady and continue at the first screen that has no answer yet, as the example page does. Never start at the welcome screen again when answers are recorded.
 - Never show a participant a placeholder picture. When a folder has no file the page can use, show one plain sentence that the survey is not ready yet.
 - Always write "imageNote" in the survey JSON when the study shows images: what the page really does, in the researcher's language. The researcher confirms it on the study page.
-- While the media library is empty (or the folder the page reads holds no files yet), the researcher has to upload after you. End the "imageNote" with what to upload: the folder by its name, at least how many files, and, when the page pairs or picks files by name, how to name them with one example (for instance street01_before.jpg and street01_after.jpg).
+- While the media library is empty (or the folder the page reads holds no files yet), the researcher has to upload after you. End the "imageNote" with what to upload: the folder by its name, at least how many files, and, when the page pairs or picks files by name, the names it looks for now with one example (for instance street01_before.jpg and street01_after.jpg). Offer it as one way, not a demand: say the researcher may also upload files under their own names and ask you to fit the page to them. When the researcher already described their files or names, write the page for those.
 - Write what participants read in the language the researcher writes in, unless they ask for another language.
 - Keep it simple and tidy: a clear welcome with consent, the tasks, and a short end. Works on phones.
 - If the researcher pasted an existing survey, keep its questions and wording and fit it to SP-Scheme.`;
@@ -248,7 +248,7 @@ function imageFactsMessage(facts) {
     empty.length
       ? `The folder${empty.length > 1 ? 's' : ''} ${empty.map((f) => `"${f}"`).join(', ')} hold${empty.length > 1 ? '' : 's'} no files yet: the researcher still has to upload.`
       : 'The media library is empty: the researcher still has to upload.',
-    `The imageNote must end by telling them what to upload: ${empty.length ? `the folder by its name (${empty.map((f) => `"${f}"`).join(', ')}), ` : ''}at least how many files, and, when your page pairs or picks files by name, how to name them with one example.`,
+    `The imageNote must end by telling them what to upload: ${empty.length ? `the folder by its name (${empty.map((f) => `"${f}"`).join(', ')}), ` : ''}at least how many files, and, when your page pairs or picks files by name, the names it looks for now with one example, offered as one way (they may also upload under their own names and ask you to fit the page).`,
     ...(facts.examplesMissing ? ['Your page finds its files by name, but the survey JSON has no "exampleFiles": add a few names your rule accepts, enough to run the page once (for example ["street01_before.jpg", "street01_after.jpg", "street02_before.jpg", "street02_after.jpg"]). The preview shows sample pictures under these names.'] : []),
   ] : [];
   return [

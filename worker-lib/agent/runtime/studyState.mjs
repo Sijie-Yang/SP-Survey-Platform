@@ -108,9 +108,9 @@ export function studyStateText(row, { samples = null } = {}) {
   }
   if (plan.usesImages && emptyLibrary) {
     const into = [...new Set([...plan.page.folders.map((f) => f.folder), ...plan.questions.flatMap((q) => q.folders)])];
-    lines.push(`Before the survey can be published the researcher has to upload images${into.length ? ` into ${into.map((f) => `folder "${f}"`).join(', ')}` : ''}${plan.need > 0 ? ` (one participant needs ${plan.need} different images in one question)` : ''}. When they ask what to do next, or what to upload, say this, with the naming rule from the note above when there is one.`);
+    lines.push(`Before the survey can be published the researcher has to upload images${into.length ? ` into ${into.map((f) => `folder "${f}"`).join(', ')}` : ''}${plan.need > 0 ? ` (one participant needs ${plan.need} different images in one question)` : ''}. When they ask what to do next, or what to upload, say this, with the names the page looks for from the note above when there are any; their own file names are fine too (after uploading, the page is fitted to them).`);
     const examples = Array.isArray(config?.spSite?.exampleFiles) ? config.spSite.exampleFiles.slice(0, 12) : [];
-    if (examples.length) lines.push(`File names that fit the page (the preview shows sample pictures under these names): ${examples.join(', ')}.`);
+    if (examples.length) lines.push(`File names the page looks for now (the preview shows sample pictures under these names; the researcher may use other names and have the page fitted): ${examples.join(', ')}.`);
   }
 
   if (html && brief.total) {

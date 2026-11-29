@@ -16,17 +16,16 @@ import {
 import { AutoAwesome, CloudUploadOutlined, FolderOutlined } from '@mui/icons-material';
 import { Link as RouterLink } from 'react-router-dom';
 import { useOptionalAuth } from '../../contexts/AuthContext';
-import { IMAGE_COMPRESS_TARGET_BYTES, MEDIA_ACCEPT } from '../../lib/mediaUtils';
+import { MEDIA_ACCEPT } from '../../lib/mediaUtils';
 import { pickUploadMedia, uploadMediaBatch } from '../../lib/mediaUploadBatch';
 import { setActiveProject } from '../../lib/projectManager';
 import { uploadImageToR2 } from '../../lib/r2';
-import { compressImage } from '../../lib/templateRequest';
+import { newUploadId, prepareUpload, uploadedMediaChange } from '../../lib/studioUpload';
 import { adminProjectPath } from '../../lib/adminDeepLink';
 import { importStudioTemplateMedia, isStudioLocalMode } from '../../lib/studioData';
 import { pageMediaGaps, unusedLibraryFiles } from '../../lib/spSchemeMediaBrief';
 import { imageDrawPlan } from '../../lib/imageDrawPlan';
 import {
-  appendUploadedMedia,
   cleanFolderName,
   defaultUploadFolder,
   libraryFolders,
@@ -41,16 +40,6 @@ import { StudioCard, useL } from './studioUi';
 
 const MAX_FOLDERS_SHOWN = 6;
 
-function newId() {
-  return typeof window.crypto?.randomUUID === 'function'
-    ? window.crypto.randomUUID()
-    : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-}
-
-// Photos are made smaller before upload, like the classic media library does by default.
-function prepareUpload(raw, type) {
-  return type === 'image' && !/\.(gif|svg)$/i.test(raw.name) ? compressImage(raw, IMAGE_COMPRESS_TARGET_BYTES) : raw;
-}
 
 /**
  * Pick a folder (or type a new one), choose files, upload. The media list is
@@ -104,17 +93,10 @@ export function StudioUploadDialog({ open, project, config, initialFolder = '', 
         folder: target,
         prepare: prepareUpload,
         upload: uploadImageToR2,
-        makeId: newId,
+        makeId: newUploadId,
         onProgress: ({ processed }) => setProgress(processed),
         persist: async (uploaded) => {
-          const saved = await applyWrite((fresh, current) => ({
-            fields: {
-              preloadedImages: appendUploadedMedia(fresh.preloadedImages, uploaded),
-              preloadedAt: new Date().toISOString(),
-              preloadedSource: 'r2',
-            },
-            config: linkUploadFolder(current, target),
-          }));
+          const saved = await applyWrite(uploadedMediaChange(uploaded, target));
           if (!saved.success) throw new Error(saved.error || 'Save failed');
         },
       }));
@@ -223,8 +205,8 @@ export function fitLibraryRequest(L) {
 
 export function checkLibraryRequest(L) {
   return L(
-    'I changed the images in the image library. Check the page against the library as it is now: tell me which files the page will show and which it cannot use, and fit the page to the library where needed. Keep everything else as it is.',
-    '我更新了图片库里的图片。请按图片库现在的内容核对页面：告诉我哪些文件页面用得上、哪些用不上；需要的话按图片库调整页面。其他内容保持不变。',
+    'I changed the images in the image library. Check the page against the library as it is now and fit the page to my files and their names (do not ask me to rename them unless there is no other way). Tell me which files the page will show and which it cannot use. Keep everything else as it is.',
+    '我更新了图片库里的图片。请按图片库现在的内容核对页面，并按我的图片和文件名调整页面（除非没有别的办法，不要让我改文件名）。告诉我哪些文件页面用得上、哪些用不上。其他内容保持不变。',
   );
 }
 
@@ -343,8 +325,8 @@ export default function StudioMediaCard({ project, config, busy = false, queue, 
           {examples.length > 0 && (
             <Box component="span" sx={{ display: 'block', mt: 0.5 }} data-testid="studio-media-examples">
               {L(
-                `Name your files like this: ${examples.slice(0, 4).join(', ')}${examples.length > 4 ? ', …' : ''}`,
-                `文件名照这样写：${examples.slice(0, 4).join('、')}${examples.length > 4 ? ' 等' : ''}`,
+                `The page now looks for names like ${examples.slice(0, 4).join(', ')}${examples.length > 4 ? ', …' : ''}. Your own file names are fine too: upload them, then let the AI fit the page to them.`,
+                `页面现在按这样的文件名找图：${examples.slice(0, 4).join('、')}${examples.length > 4 ? ' 等' : ''}。用你自己的文件名也可以：上传后让 AI 按你的文件名调整页面。`,
               )}
             </Box>
           )}
@@ -453,8 +435,8 @@ export default function StudioMediaCard({ project, config, busy = false, queue, 
           action={<Button color="inherit" size="small" startIcon={<AutoAwesome />} onClick={() => onAskAi(checkLibraryRequest(L))} disabled={busy}>{L('Let AI check', '让 AI 核对')}</Button>}
         >
           {L(
-            'The page finds its images by file name, and the image library changed after the page was written. Let the AI check them once: it tells you which files the page cannot use.',
-            '页面是按文件名找图的，图片库在页面写好之后有变化。让 AI 核对一遍，它会告诉你哪些图片页面用不上。',
+            'The image library changed after the page was written. Let the AI check once: it fits the page to your files and their names, and tells you which ones it cannot use.',
+            '图片库在页面写好之后有变化。让 AI 核对一遍：它会按你的图片和文件名调整页面，并告诉你哪些图片用不上。',
           )}
         </Alert>
       )}

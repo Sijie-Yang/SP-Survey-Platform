@@ -98,7 +98,7 @@ export function emptyLibraryText(samples = null) {
   return [
     'The study\'s own media library is EMPTY: the researcher has uploaded nothing yet.',
     '- Write the page for the files the researcher will upload, and declare the media folders it needs.',
-    '- End the survey\'s "imageNote" with what to upload: the folder by its name, at least how many files, and how to name them (with one example) when the page pairs or picks files by name.',
+    '- End the survey\'s "imageNote" with what to upload: the folder by its name, at least how many files, and, when the page pairs or picks files by name, the names it looks for now (with one example). Offer the names as one way, not a demand: the researcher may also upload files under their own names and ask you to fit the page to them. When the researcher already described their files or names, write the page for those.',
     '- When the page finds its files by name, list a few names its rule accepts in "exampleFiles" (enough to run the page once): the preview shows sample pictures under these names, and the researcher sees them as the pattern to follow.',
     ...(sample ? [`- ${sample} Never fit the page to their names or their number.`] : []),
   ].join('\n');

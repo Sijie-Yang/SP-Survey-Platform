@@ -9,11 +9,14 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { AutoAwesome, ContentCopy, FileUploadOutlined, PlayCircleOutline } from '@mui/icons-material';
+import { AddPhotoAlternateOutlined, AutoAwesome, ContentCopy, FileUploadOutlined, PlayCircleOutline } from '@mui/icons-material';
 import { useOptionalAuth } from '../../contexts/AuthContext';
 import { SP_SCHEME_VERSION, buildSpSchemeText } from '../../lib/spScheme';
 import { spSchemeProblems, spSchemeProblemsText, summarizeSpSchemeImport } from '../../lib/spSchemeImport';
 import { createStudioProject, isStudioLocalMode } from '../../lib/studioData';
+import { MEDIA_ACCEPT } from '../../lib/mediaUtils';
+import { pickUploadMedia } from '../../lib/mediaUploadBatch';
+import { uploadIntoNewStudy } from '../../lib/studioUpload';
 import { copyOrDownload, useL } from './studioUi';
 import useStudioImport from './useStudioImport';
 import { StudioFirstRun } from './StudioAssistant';
@@ -98,37 +101,95 @@ export function studyNameFromPrompt(text, fallback) {
   return first.length > 40 ? `${first.slice(0, 40)}…` : first;
 }
 
+/** What the AI is told when the researcher chose their images before the first version. */
+export function uploadedFirstNote(count, L) {
+  return L(
+    `I have uploaded ${count} file(s) to the image library. Design the page for these files and their names as they are.`,
+    `我已经把 ${count} 个文件上传到图片库。请按这些图片和它们现有的文件名来设计页面。`,
+  );
+}
+
 /**
- * The new-study box: describe the study (or paste an existing survey); the
- * built-in Assistant (SP-Scheme mode) writes the first version here, then the
- * study opens with the same conversation.
+ * The new-study box: describe the study (or paste an existing survey) and,
+ * when you have them, choose your images; the built-in Assistant (SP-Scheme
+ * mode) writes the first version here for the images it finds in the library,
+ * then the study opens with the same conversation. Without images the AI
+ * writes the page first and says what to upload.
  */
 export function StudioAiWriter({ dense = false, onStarted = () => {} }) {
   const L = useL();
+  const auth = useOptionalAuth();
+  const inputRef = useRef(null);
   const [text, setText] = useState('');
+  const [files, setFiles] = useState([]);
+  const [skipped, setSkipped] = useState(0);
   const [starting, setStarting] = useState(false);
+  const [progress, setProgress] = useState(null);
   const [error, setError] = useState('');
   const [created, setCreated] = useState(null);
+  const userId = auth?.user?.id || null;
+  const canUpload = Boolean(userId) && !isStudioLocalMode();
+  const choose = (list) => {
+    const picked = pickUploadMedia(list);
+    setFiles(picked.files);
+    setSkipped(picked.skipped);
+  };
   const start = async () => {
     const request = text.trim();
     if (!request || starting) return;
     setStarting(true);
     setError('');
     const result = await createStudioProject(studyNameFromPrompt(request, L('New study', '新研究')));
-    setStarting(false);
     if (!result?.success) {
+      setStarting(false);
       setError(L(`The study could not be created: ${result?.error}`, `没能新建研究：${result?.error}`));
       return;
     }
-    setCreated({ project: result.project, request });
+    let project = result.project;
+    let uploadedCount = 0;
+    let failed = 0;
+    if (canUpload && files.length) {
+      setProgress(0);
+      try {
+        const done = await uploadIntoNewStudy({
+          projectId: project.id,
+          userId,
+          files,
+          onProgress: ({ processed }) => setProgress(processed),
+        });
+        uploadedCount = done.saveError ? 0 : done.uploaded.length;
+        failed = files.length - uploadedCount;
+        if (done.project) project = done.project;
+      } catch {
+        failed = files.length;
+      }
+      setProgress(null);
+    }
+    setStarting(false);
+    // The study exists either way: the AI writes for what reached the library, the rest can be uploaded again there.
+    setCreated({
+      project,
+      request: uploadedCount ? `${request}\n\n${uploadedFirstNote(uploadedCount, L)}` : request,
+      failed,
+    });
   };
   if (created) {
     return (
-      <StudioFirstRun
-        project={created.project}
-        request={created.request}
-        onDone={() => onStarted({ projectId: created.project.id, created: true })}
-      />
+      <>
+        {created.failed > 0 && (
+          <Alert severity="warning" sx={{ mb: 1 }} data-testid="studio-ai-writer-upload-failed">
+            {L(
+              `${created.failed} file(s) could not be uploaded. When the study opens, upload them again in the image library.`,
+              `有 ${created.failed} 个文件没有传上去。研究打开后可以在图片库里重新上传。`,
+            )}
+          </Alert>
+        )}
+        <StudioFirstRun
+          project={created.project}
+          request={created.request}
+          onDone={() => onStarted({ projectId: created.project.id, created: true })}
+        />
+      </>
     );
   }
   return (
@@ -148,9 +209,41 @@ export function StudioAiWriter({ dense = false, onStarted = () => {} }) {
           '描述你的研究，例如：参与者两两比较街景照片，选出哪条看起来骑车更安全，做 20 组，最后问几道个人信息。也可以直接贴上已有问卷的题目。',
         )}
       />
+      {canUpload && (
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }} data-testid="studio-ai-writer-images">
+          <input
+            ref={inputRef}
+            type="file"
+            multiple
+            hidden
+            accept={MEDIA_ACCEPT}
+            data-testid="studio-ai-writer-files"
+            onChange={(e) => {
+              choose(e.target.files);
+              e.target.value = '';
+            }}
+          />
+          <Button size="small" variant="outlined" startIcon={<AddPhotoAlternateOutlined />} onClick={() => inputRef.current?.click()} disabled={starting}>
+            {files.length ? L('Choose other images', '重新选择图片') : L('Add my images (optional)', '添加我的图片（可选）')}
+          </Button>
+          <Typography variant="caption" color="text.secondary" sx={{ flex: 1, minWidth: 200 }}>
+            {files.length
+              ? L(
+                `${files.length} file(s) chosen: the AI designs the page for these images and their file names.${skipped ? ` ${skipped} file(s) are not images, video or audio and were left out.` : ''}`,
+                `已选 ${files.length} 个文件：AI 会按这些图片和它们的文件名来设计页面。${skipped ? `有 ${skipped} 个文件不是图片、视频或音频，已跳过。` : ''}`,
+              )
+              : L(
+                'Have your images ready? Add them now and the AI designs for them. No images yet is fine too: the AI makes the page first and tells you what to upload.',
+                '图片已经准备好了？现在加进来，AI 会按你的图片来设计。还没有图片也可以：AI 先把页面做出来，再告诉你要上传什么。',
+              )}
+          </Typography>
+        </Box>
+      )}
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
         <Button variant="contained" startIcon={<AutoAwesome />} onClick={start} disabled={starting || !text.trim()}>
-          {starting ? L('Creating…', '正在新建…') : L('Make it with AI', '让 AI 生成')}
+          {progress !== null
+            ? L(`Uploading ${progress}/${files.length}…`, `正在上传 ${progress}/${files.length}…`)
+            : starting ? L('Creating…', '正在新建…') : L('Make it with AI', '让 AI 生成')}
         </Button>
         <Typography variant="caption" color="text.secondary">
           {L('The AI writes a first version here; then the study opens and you can keep chatting to change it.', 'AI 先在这里写出第一版，然后打开研究，可以继续对话修改。')}
