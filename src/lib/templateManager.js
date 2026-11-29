@@ -522,8 +522,85 @@ function rowToAdminProject(row) {
   };
 }
 
+// 平台管理 → 项目概览 lists every user's project. Reading every column of
+// every project (both configs, the SP-Scheme page HTML, media lists, metadata
+// with backups and saved analyses) in ONE request was tens of MB; it often ran
+// past the database time limit, and the error showed as "0 projects".
+// The list now reads light columns first; details come in small batches.
+const ADMIN_PROJECT_LIST_COLUMNS = [
+  'id', 'user_id', 'name', 'description', 'template_id', 'created_at', 'updated_at',
+  'draft_updated_at', 'release_managed', 'published_version', 'published_at',
+  'preloaded_at', 'preloaded_source', 'meta_copied_from:metadata->copiedFrom',
+  // Question pages only (no page HTML): enough for the duplicate-ID check.
+  'draft_pages:survey_config_draft->pages', 'live_pages:survey_config->pages',
+].join(',');
+
+// Rows whose draft or published config holds an uploaded page.
+const ADMIN_HAS_PAGE_FILTER = 'survey_config_draft->spSite->>html.not.is.null,'
+  + 'survey_config->spSite->>html.not.is.null,'
+  + 'survey_config_published->spSite->>html.not.is.null,'
+  + 'survey_config_draft->spScheme.not.is.null,'
+  + 'survey_config->spScheme.not.is.null,'
+  + 'survey_config_published->spScheme.not.is.null';
+
+export const ADMIN_PROJECT_DETAIL_BATCH = 8;
+const ADMIN_IMAGE_COUNT_BATCH = 40;
+
+function adminSummaryRow(row, hasPage) {
+  const pages = Array.isArray(row.draft_pages) ? row.draft_pages
+    : (Array.isArray(row.live_pages) ? row.live_pages : []);
+  const project = rowToAdminProject({
+    ...row,
+    survey_config_draft: { pages },
+    survey_config: null,
+    metadata: row.meta_copied_from ? { copiedFrom: row.meta_copied_from } : {},
+  });
+  return { ...project, preloadedImages: null, _summary: true, _hasPage: !!hasPage };
+}
+
 /**
- * Admin: list all projects across all users.
+ * Admin: light list of every project (no configs, page HTML or media lists).
+ * Rows carry `_summary: true`; `_hasPage` marks projects with an uploaded
+ * page or SP-Scheme package, whose full rows are needed for the diagnosis.
+ * Throws on failure so the overview can show the error instead of "0".
+ */
+export async function listAllProjectSummaries() {
+  if (!supabase) throw new Error('Supabase not configured');
+  const [rows, pages] = await Promise.all([
+    supabase.from('projects').select(ADMIN_PROJECT_LIST_COLUMNS).order('updated_at', { ascending: false }),
+    supabase.from('projects').select('id').or(ADMIN_HAS_PAGE_FILTER),
+  ]);
+  if (rows.error) throw rows.error;
+  if (pages.error) throw pages.error;
+  const withPage = new Set((pages.data || []).map((r) => r.id));
+  return (rows.data || []).map((row) => adminSummaryRow(row, withPage.has(row.id)));
+}
+
+/** Admin: full rows for these project ids (one small request). */
+export async function getAdminProjects(ids) {
+  if (!supabase) throw new Error('Supabase not configured');
+  if (!ids?.length) return [];
+  const { data, error } = await supabase.from('projects').select('*').in('id', ids);
+  if (error) throw error;
+  return (data || []).map(rowToAdminProject);
+}
+
+/** Admin: { id: number of library images } for these ids. */
+export async function getAdminProjectImageCounts(ids) {
+  if (!supabase) throw new Error('Supabase not configured');
+  const out = {};
+  for (let i = 0; i < ids.length; i += ADMIN_IMAGE_COUNT_BATCH) {
+    const chunk = ids.slice(i, i + ADMIN_IMAGE_COUNT_BATCH);
+    // eslint-disable-next-line no-await-in-loop
+    const { data, error } = await supabase.from('projects').select('id,preloaded_images').in('id', chunk);
+    if (error) throw error;
+    (data || []).forEach((r) => { out[r.id] = Array.isArray(r.preloaded_images) ? r.preloaded_images.length : 0; });
+  }
+  return out;
+}
+
+/**
+ * Admin: list all projects across all users (full rows, one request).
  * Requires the caller to be in the `admins` table (RLS).
  */
 export async function listAllProjects() {

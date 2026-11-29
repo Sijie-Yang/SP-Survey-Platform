@@ -22,7 +22,8 @@ import { useNavigate } from 'react-router-dom';
 import {
   listAllTemplates, updateTemplate, deleteTemplate, renameTemplateId,
   normalizeTemplateId, templateImagePrefix,
-  listAllProjects, updateProjectAdmin, deleteProjectAdmin, copyProjectToAdmin, projectCopyName,
+  listAllProjectSummaries, getAdminProjects, getAdminProjectImageCounts, ADMIN_PROJECT_DETAIL_BATCH,
+  updateProjectAdmin, deleteProjectAdmin, copyProjectToAdmin, projectCopyName,
   checkIsAdmin,
 } from '../lib/templateManager';
 import { findDuplicateQuestionNames, repairDuplicateQuestionNames } from '../lib/questionNames';
@@ -84,6 +85,10 @@ import {
 } from '../lib/templateCover';
 
 const projectImagePrefix = (project) => `${project.user_id}/${project.id}/`;
+// Light list rows carry a count; full rows carry the media list.
+const projectImageCount = (project) => (
+  Array.isArray(project.preloadedImages) ? project.preloadedImages.length : (project.imageCount ?? null)
+);
 const projectSurveyPath = (projectId) => `/survey?project=${encodeURIComponent(projectId)}`;
 const projectSurveyUrl = (projectId) => `${window.location.origin}${projectSurveyPath(projectId)}`;
 
@@ -1543,6 +1548,11 @@ function ProjectOverview() {
   const [repairingId, setRepairingId]     = useState(null);
   // { project, status: 'confirm' | 'copying' | 'done' | 'error', progress, result, error }
   const [copyState, setCopyState]         = useState(null);
+  const [loadError, setLoadError]         = useState('');
+  // Background detail loading: full rows of uploaded-page projects.
+  const [detail, setDetail]               = useState({ done: 0, total: 0, error: '' });
+  const [openingId, setOpeningId]         = useState(null);
+  const loadSeqRef = useRef(0);
   const navigate = useNavigate();
 
   const showSnack = (msg, sev = 'success') => setSnack({ open: true, msg, sev });
@@ -1556,19 +1566,80 @@ function ProjectOverview() {
     }
   };
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    const data = await listAllProjects();
-    setProjects(data);
-    setLoading(false);
+  // Full rows replace light list rows as they arrive.
+  const mergeFull = useCallback((fullRows) => {
+    const byId = new Map(fullRows.map((r) => [r.id, r]));
+    setProjects((prev) => prev.map((p) => (byId.has(p.id) ? byId.get(p.id) : p)));
   }, []);
 
+  // 1) light list of every project (fast) → table shows at once;
+  // 2) image counts, then full rows of uploaded-page projects in small batches
+  //    (for the SP-Scheme column). A failure shows an error, never "0 projects".
+  const load = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
+    const current = () => seq === loadSeqRef.current;
+    setLoading(true);
+    setLoadError('');
+    setDetail({ done: 0, total: 0, error: '' });
+    let rows;
+    try {
+      rows = await listAllProjectSummaries();
+    } catch (err) {
+      if (current()) {
+        setLoadError(err?.message || String(err));
+        setLoading(false);
+      }
+      return;
+    }
+    if (!current()) return;
+    setProjects(rows);
+    setLoading(false);
+
+    const pageIds = rows.filter((r) => r._hasPage).map((r) => r.id);
+    const otherIds = rows.filter((r) => !r._hasPage).map((r) => r.id);
+    setDetail({ done: 0, total: pageIds.length, error: '' });
+    try {
+      const counts = await getAdminProjectImageCounts(otherIds);
+      if (!current()) return;
+      setProjects((prev) => prev.map((p) => (
+        p._summary && counts[p.id] != null ? { ...p, imageCount: counts[p.id] } : p
+      )));
+      for (let i = 0; i < pageIds.length; i += ADMIN_PROJECT_DETAIL_BATCH) {
+        // eslint-disable-next-line no-await-in-loop
+        const full = await getAdminProjects(pageIds.slice(i, i + ADMIN_PROJECT_DETAIL_BATCH));
+        if (!current()) return;
+        mergeFull(full);
+        setDetail({ done: Math.min(i + ADMIN_PROJECT_DETAIL_BATCH, pageIds.length), total: pageIds.length, error: '' });
+      }
+    } catch (err) {
+      if (current()) setDetail((d) => ({ ...d, error: err?.message || String(err) }));
+    }
+  }, [mergeFull]);
+
   useEffect(() => { load(); }, [load]);
+  useEffect(() => () => { loadSeqRef.current += 1; }, []);
+
+  // Dialogs that read configs or media get the full row first.
+  const withFullProject = async (project, open) => {
+    if (!project?._summary) { open(project); return; }
+    setOpeningId(project.id);
+    try {
+      const [full] = await getAdminProjects([project.id]);
+      if (!full) throw new Error('项目不存在或已被删除');
+      mergeFull([full]);
+      open(full);
+    } catch (err) {
+      showSnack(`读取项目失败：${err?.message || err}`, 'error');
+    } finally {
+      setOpeningId(null);
+    }
+  };
 
   // Uploaded-page (SP-Scheme) projects: kind + whether anything looks wrong.
   const schemeInfo = useMemo(() => {
     const out = {};
     projects.forEach((p) => {
+      if (p._summary) return; // light rows hold no page; page projects load in full
       try {
         const d = diagnoseSpSchemeProject(p);
         if (d.kind || d.checks.some((c) => c.level === 'error')) {
@@ -1727,10 +1798,30 @@ function ProjectOverview() {
         </Alert>
       )}
 
+      {detail.total > 0 && detail.done < detail.total && !detail.error && (
+        <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1 }}>
+          正在读取上传页面项目的详情（{detail.done}/{detail.total}），表格可以先用。
+        </Typography>
+      )}
+      {detail.error && (
+        <Alert severity="warning" sx={{ mb: 2 }} action={<Button color="inherit" size="small" onClick={load}>重试</Button>}>
+          部分项目详情没读到（{detail.error}）。SP-Scheme 和图片列可能不完整。
+        </Alert>
+      )}
+      {openingId && (
+        <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1 }}>
+          正在读取项目 {openingId}…
+        </Typography>
+      )}
+
       {loading ? (
         <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}>
           <CircularProgress />
         </Box>
+      ) : loadError ? (
+        <Alert severity="error" action={<Button color="inherit" size="small" onClick={load}>重试</Button>}>
+          项目列表没加载出来：{loadError}
+        </Alert>
       ) : (
         <TableContainer component={Paper} variant="outlined">
           <Table size="small">
@@ -1807,7 +1898,7 @@ function ProjectOverview() {
                         </Stack>
                       </Tooltip>
                     ) : (
-                      <Typography variant="caption" color="text.secondary">—</Typography>
+                      <Typography variant="caption" color="text.secondary">{p._summary && p._hasPage ? '读取中…' : '—'}</Typography>
                     )}
                   </TableCell>
                   <TableCell>
@@ -1825,8 +1916,8 @@ function ProjectOverview() {
                     <Chip
                       size="small"
                       variant="outlined"
-                      color={(p.preloadedImages?.length || 0) > 0 ? 'success' : 'default'}
-                      label={`${p.preloadedImages?.length || 0} 张`}
+                      color={(projectImageCount(p) || 0) > 0 ? 'success' : 'default'}
+                      label={projectImageCount(p) == null ? '…' : `${projectImageCount(p)} 张`}
                     />
                   </TableCell>
                   <TableCell>
@@ -1843,7 +1934,7 @@ function ProjectOverview() {
                             color="warning"
                             variant="outlined"
                             disabled={repairingId === p.id}
-                            onClick={() => handleRepairDuplicates(p)}
+                            onClick={() => withFullProject(p, handleRepairDuplicates)}
                           >
                             {repairingId === p.id ? '修复中…' : '修复重复ID'}
                           </Button>
@@ -1861,7 +1952,7 @@ function ProjectOverview() {
                       </Tooltip>
                       <Tooltip title="预览调查">
                         <IconButton size="small" color="primary"
-                          onClick={() => { setPreviewTarget(p); setPreviewOpen(true); }}>
+                          onClick={() => withFullProject(p, (full) => { setPreviewTarget(full); setPreviewOpen(true); })}>
                           <Preview fontSize="small" />
                         </IconButton>
                       </Tooltip>
@@ -1887,18 +1978,18 @@ function ProjectOverview() {
                           size="small"
                           color="primary"
                           aria-label={`查看结果分析：${p.name || p.id}`}
-                          onClick={() => setResultsTarget(p)}
+                          onClick={() => withFullProject(p, setResultsTarget)}
                         >
                           <Assessment fontSize="small" />
                         </IconButton>
                       </Tooltip>
-                      {(p.config?.spSite?.html || p.publishedConfig?.spSite?.html) && (
+                      {(p._hasPage || p.config?.spSite?.html || p.publishedConfig?.spSite?.html) && (
                         <Tooltip title="下载用户上传的页面、图片和诊断（ZIP）">
                           <IconButton
                             size="small"
                             color="primary"
                             aria-label={`下载上传文件：${p.name || p.id}`}
-                            onClick={() => setDiagnosisTarget({ project: p, autoDownload: true })}
+                            onClick={() => withFullProject(p, (full) => setDiagnosisTarget({ project: full, autoDownload: true }))}
                           >
                             <CloudDownload fontSize="small" />
                           </IconButton>
@@ -1906,18 +1997,18 @@ function ProjectOverview() {
                       )}
                       <Tooltip title="管理图片">
                         <IconButton size="small" color="info"
-                          onClick={() => { setImagesTarget(p); setImagesOpen(true); }}>
+                          onClick={() => withFullProject(p, (full) => { setImagesTarget(full); setImagesOpen(true); })}>
                           <PhotoLibrary fontSize="small" />
                         </IconButton>
                       </Tooltip>
                       <Tooltip title="编辑调查内容">
                         <IconButton size="small" color="secondary"
-                          onClick={() => { setConfigTarget(p); setConfigOpen(true); }}>
+                          onClick={() => withFullProject(p, (full) => { setConfigTarget(full); setConfigOpen(true); })}>
                           <EditNote fontSize="small" />
                         </IconButton>
                       </Tooltip>
                       <Tooltip title="编辑元数据">
-                        <IconButton size="small" onClick={() => { setEditTarget(p); setEditOpen(true); }}>
+                        <IconButton size="small" onClick={() => withFullProject(p, (full) => { setEditTarget(full); setEditOpen(true); })}>
                           <Edit fontSize="small" />
                         </IconButton>
                       </Tooltip>

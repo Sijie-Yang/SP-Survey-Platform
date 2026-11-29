@@ -67,3 +67,37 @@ test('a stale or unauthorized save fails instead of reporting success', async ()
   })).rejects.toThrow('保存失败');
   expect(query.is).toHaveBeenCalledWith('draft_updated_at', null);
 });
+
+describe('admin overview light list', () => {
+  const { listAllProjectSummaries } = jest.requireActual('./templateManager');
+
+  function mockList(rowsResult, pagesResult) {
+    const listQuery = { select: jest.fn(() => listQuery), order: jest.fn().mockResolvedValue(rowsResult) };
+    const pageQuery = { select: jest.fn(() => pageQuery), or: jest.fn().mockResolvedValue(pagesResult) };
+    supabase.from.mockReturnValueOnce(listQuery).mockReturnValueOnce(pageQuery);
+    return { listQuery, pageQuery };
+  }
+
+  test('reads no page HTML, configs or media lists, and marks uploaded-page rows', async () => {
+    const { listQuery } = mockList(
+      { data: [
+        { id: 'a', name: 'A', draft_pages: [{ name: 'p1', elements: [] }], live_pages: null },
+        { id: 'b', name: 'B', draft_pages: null, live_pages: [{ name: 'p2', elements: [] }] },
+      ], error: null },
+      { data: [{ id: 'b' }], error: null },
+    );
+    const rows = await listAllProjectSummaries();
+    const columns = listQuery.select.mock.calls[0][0];
+    expect(columns).not.toMatch(/(^|,)\*($|,)/);
+    expect(columns).not.toMatch(/(^|,)(survey_config|survey_config_draft|survey_config_published|preloaded_images|metadata)(,|$)/);
+    expect(rows.map((r) => [r.id, r._summary, r._hasPage])).toEqual([['a', true, false], ['b', true, true]]);
+    expect(rows[0].config.pages[0].name).toBe('p1');
+    expect(rows[1].config.pages[0].name).toBe('p2');
+    expect(rows[0].preloadedImages).toBeNull();
+  });
+
+  test('throws instead of returning an empty list when the database fails', async () => {
+    mockList({ data: null, error: { message: 'statement timeout' } }, { data: [], error: null });
+    await expect(listAllProjectSummaries()).rejects.toEqual({ message: 'statement timeout' });
+  });
+});
