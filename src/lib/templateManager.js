@@ -28,6 +28,7 @@ import {
 import { normalizeMediaEntry, sanitizeMediaFolderConfig } from './mediaUtils';
 import { stripOwnResponseSupabase } from './ownResponseSupabase';
 import { downloadZip } from './zipDownload';
+import { collectImageUrls, COVER_PROBE_COLUMNS, coverProbeEntries } from './templateCover';
 import {
   buildBuiltinImportSnapshot,
   buildOnlineImportSnapshot,
@@ -253,6 +254,65 @@ export async function listAllTemplates() {
     console.error('listAllTemplates exception:', err);
     return [];
   }
+}
+
+// PostgREST / Postgres "function does not exist": the SQL file has not been run.
+const MISSING_FUNCTION_CODES = new Set(['PGRST202', '42883']);
+
+// 平台管理 → 模板管理: every column except survey_config and preloaded_images
+// (together ~20 MB for ~400 templates). The first few library entries come
+// along for the cover; the image count comes from admin_template_image_counts().
+const ADMIN_TEMPLATE_LIST_COLUMNS = [
+  'id', 'name', 'description', 'author', 'year', 'category', 'tags', 'paper_url',
+  'huggingface_dataset', 'dataset', 'preloaded_at', 'preloaded_source', 'image_dataset_config',
+  'thumbnail_url', 'user_id', 'submitter_email', 'is_approved', 'show_on_landing', 'is_pinned',
+  'created_at', 'updated_at', COVER_PROBE_COLUMNS,
+].join(',');
+
+/**
+ * Admin: list rows for every template (no survey config, no full media list).
+ * Rows carry `_summary: true`, `imageCount` (null until
+ * supabase/admin_project_overview.sql is run) and, in preloadedImages, only
+ * the entries the cover needs. Throws instead of returning [] on failure.
+ */
+export async function listAllTemplateSummaries() {
+  if (!supabase) throw new Error('Supabase not configured');
+  const [rows, counts] = await Promise.all([
+    supabase.from('templates').select(ADMIN_TEMPLATE_LIST_COLUMNS)
+      .order('is_pinned', { ascending: false })
+      .order('created_at', { ascending: false }),
+    supabase.rpc('admin_template_image_counts'),
+  ]);
+  if (rows.error) throw rows.error;
+  if (counts.error && !MISSING_FUNCTION_CODES.has(counts.error.code)) throw counts.error;
+  const countById = new Map((counts.data || []).map((r) => [r.id, r.image_count]));
+  const libraryById = {};
+  const unresolved = [];
+  for (const row of rows.data || []) {
+    const entries = coverProbeEntries(row);
+    libraryById[row.id] = entries;
+    // A library whose first entries hold no image: read it whole so the cover is still its first image.
+    if (entries.length && !collectImageUrls(entries).length) unresolved.push(row.id);
+  }
+  if (unresolved.length) {
+    const full = await supabase.from('templates').select('id, preloaded_images').in('id', unresolved);
+    if (!full.error) for (const row of full.data || []) libraryById[row.id] = row.preloaded_images || [];
+  }
+  const templates = (rows.data || []).map((row) => ({
+    ...rowToTemplate({ ...row, survey_config: {}, preloaded_images: libraryById[row.id] || [] }),
+    imageCount: countById.has(row.id) ? countById.get(row.id) : null,
+    _summary: true,
+  }));
+  return { templates, complete: !counts.error };
+}
+
+/** Admin: full template rows for these ids. */
+export async function getAdminTemplates(ids) {
+  if (!supabase) throw new Error('Supabase not configured');
+  if (!ids?.length) return [];
+  const { data, error } = await supabase.from('templates').select('*').in('id', ids);
+  if (error) throw error;
+  return (data || []).map(rowToTemplate);
 }
 
 /**
@@ -536,8 +596,6 @@ const ADMIN_PROJECT_LIST_COLUMNS = [
   'draft_pages:survey_config_draft->pages', 'live_pages:survey_config->pages',
 ].join(',');
 
-// PostgREST / Postgres "function does not exist": the SQL file has not been run.
-const MISSING_FUNCTION_CODES = new Set(['PGRST202', '42883']);
 
 function questionsPages(questions) {
   return [{ name: 'page_1', elements: Array.isArray(questions) ? questions : [] }];

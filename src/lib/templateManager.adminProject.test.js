@@ -111,3 +111,44 @@ describe('admin overview list', () => {
     await expect(listAllProjectSummaries()).rejects.toEqual({ code: '57014', message: 'statement timeout' });
   });
 });
+
+describe('admin template list', () => {
+  const { listAllTemplateSummaries } = jest.requireActual('./templateManager');
+
+  function mockTemplates(rows, extraFull = null) {
+    const listQuery = { select: jest.fn(() => listQuery), order: jest.fn() };
+    listQuery.order.mockReturnValueOnce(listQuery).mockResolvedValueOnce({ data: rows, error: null });
+    supabase.from.mockReturnValueOnce(listQuery);
+    if (extraFull) {
+      const fullQuery = { select: jest.fn(() => fullQuery), in: jest.fn().mockResolvedValue({ data: extraFull, error: null }) };
+      supabase.from.mockReturnValueOnce(fullQuery);
+    }
+    return listQuery;
+  }
+
+  test('reads neither survey_config nor whole media lists, and takes counts from the database', async () => {
+    const listQuery = mockTemplates([
+      { id: 't1', name: 'One', cover_0: { url: 'https://m/a.jpg', name: 'a.jpg' } },
+      { id: 't2', name: 'Two', cover_0: { url: 'https://m/a.mp3', name: 'a.mp3' } },
+    ], [{ id: 't2', preloaded_images: [{ url: 'https://m/a.mp3', name: 'a.mp3' }, { url: 'https://m/b.jpg', name: 'b.jpg' }] }]);
+    supabase.rpc = jest.fn().mockResolvedValue({ data: [{ id: 't1', image_count: 12 }, { id: 't2', image_count: 9 }], error: null });
+    const { templates, complete } = await listAllTemplateSummaries();
+    const columns = listQuery.select.mock.calls[0][0];
+    expect(columns).not.toMatch(/(^|,)\s*(\*|survey_config|preloaded_images)\s*(,|$)/);
+    expect(columns).toContain('cover_0:preloaded_images->0');
+    expect(supabase.rpc).toHaveBeenCalledWith('admin_template_image_counts');
+    expect(complete).toBe(true);
+    expect(templates.map((t) => [t.id, t.imageCount, t._summary])).toEqual([['t1', 12, true], ['t2', 9, true]]);
+    // A library starting with audio is read whole so its cover is still its first image.
+    expect(templates[1].preloadedImages.map((e) => e.name)).toEqual(['a.mp3', 'b.jpg']);
+    expect(templates[0].config).toEqual({});
+  });
+
+  test('without the SQL the list still loads, with unknown counts', async () => {
+    mockTemplates([{ id: 't1', name: 'One' }]);
+    supabase.rpc = jest.fn().mockResolvedValue({ data: null, error: { code: 'PGRST202', message: 'missing' } });
+    const { templates, complete } = await listAllTemplateSummaries();
+    expect(complete).toBe(false);
+    expect(templates[0].imageCount).toBeNull();
+  });
+});

@@ -1,4 +1,4 @@
--- 平台管理 → 项目概览: one small row per project.
+-- 平台管理 → 项目概览 and 模板管理: small list rows instead of whole rows.
 -- Run once in the Supabase SQL editor; safe to run again.
 --
 -- The overview used to read every column of every project in one request
@@ -123,3 +123,29 @@ $$;
 
 REVOKE ALL ON FUNCTION public.admin_project_overview() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.admin_project_overview() TO authenticated;
+
+-- 平台管理 → 模板管理: the number of library images of every template.
+-- The template list reads its other columns directly (without survey_config
+-- and preloaded_images, which were ~20 MB for ~400 templates); only this
+-- count needs the database.
+CREATE OR REPLACE FUNCTION public.admin_template_image_counts()
+RETURNS TABLE (id TEXT, image_count INTEGER)
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF NOT COALESCE(public.is_platform_admin(), FALSE) THEN
+    RAISE EXCEPTION 'platform admins only' USING ERRCODE = '42501';
+  END IF;
+  RETURN QUERY
+  SELECT t.id::TEXT,
+         CASE WHEN jsonb_typeof(t.preloaded_images) = 'array'
+              THEN jsonb_array_length(t.preloaded_images) ELSE 0 END
+  FROM public.templates t;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.admin_template_image_counts() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.admin_template_image_counts() TO authenticated;
