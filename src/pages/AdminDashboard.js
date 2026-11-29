@@ -6,7 +6,7 @@ import { checkAnswerAgainstResultSchema } from '../lib/skillResultTypes';
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import {
   Box, Container, Typography, AppBar, Toolbar, Tabs, Tab, Paper,
-  Table, TableBody, TableCell, TableContainer, TableHead, TableRow,
+  Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TablePagination,
   TableSortLabel,
   Button, IconButton, Chip, Dialog, DialogTitle, DialogContent,
   DialogActions, TextField, Switch, Alert, Snackbar,
@@ -20,9 +20,10 @@ import {
 } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
 import {
-  listAllTemplates, updateTemplate, deleteTemplate, renameTemplateId,
+  listAllTemplateSummaries, getAdminTemplates, updateTemplate, deleteTemplate, renameTemplateId,
   normalizeTemplateId, templateImagePrefix,
-  listAllProjects, updateProjectAdmin, deleteProjectAdmin, copyProjectToAdmin, projectCopyName,
+  listAllProjectSummaries, getAdminProjects,
+  updateProjectAdmin, deleteProjectAdmin, copyProjectToAdmin, projectCopyName,
   checkIsAdmin,
 } from '../lib/templateManager';
 import { findDuplicateQuestionNames, repairDuplicateQuestionNames } from '../lib/questionNames';
@@ -71,7 +72,7 @@ import NewsManagement from '../components/admin/NewsManagement';
 import SharedAssistantSubsidy from '../components/admin/SharedAssistantSubsidy';
 import AdminProjectResultsDialog from '../components/admin/AdminProjectResultsDialog';
 import AdminSpSchemeDiagnosisDialog from '../components/admin/AdminSpSchemeDiagnosisDialog';
-import { SP_SCHEME_KIND_LABELS, diagnoseSpSchemeProject } from '../lib/spSchemeDiagnosis';
+import { SP_SCHEME_KIND_LABELS, diagnoseSpSchemeProject, spSchemeOverviewSummary } from '../lib/spSchemeDiagnosis';
 import { toAdminPreviewProject } from '../lib/adminPreviewProject';
 import { setActiveProject } from '../lib/projectManager';
 import SiteGrowthSection from '../components/SiteGrowthSection';
@@ -84,6 +85,10 @@ import {
 } from '../lib/templateCover';
 
 const projectImagePrefix = (project) => `${project.user_id}/${project.id}/`;
+// Light list rows carry a count; full rows carry the media list.
+const projectImageCount = (project) => (
+  Array.isArray(project.preloadedImages) ? project.preloadedImages.length : (project.imageCount ?? null)
+);
 const projectSurveyPath = (projectId) => `/survey?project=${encodeURIComponent(projectId)}`;
 const projectSurveyUrl = (projectId) => `${window.location.origin}${projectSurveyPath(projectId)}`;
 
@@ -606,6 +611,11 @@ function TemplateImagesDialog({ template, open, onClose, onSaved, coverStatus })
 
 // ─── Template Management Tab ─────────────────────────────────────────────────
 
+// List rows carry a count (and only the cover entries); full rows the whole library.
+function templateImageCount(template) {
+  return template._summary ? (template.imageCount ?? null) : (template.preloadedImages?.length || 0);
+}
+
 function compareTemplateSort(a, b, sortBy) {
   switch (sortBy) {
     case 'name':
@@ -626,7 +636,7 @@ function compareTemplateSort(a, b, sortBy) {
     case 'landing':
       return Number(!!a.show_on_landing) - Number(!!b.show_on_landing);
     case 'images':
-      return (a.preloadedImages?.length || 0) - (b.preloadedImages?.length || 0);
+      return (templateImageCount(a) || 0) - (templateImageCount(b) || 0);
     case 'createdAt': {
       const av = a.createdAt ? new Date(a.createdAt).getTime() : 0;
       const bv = b.createdAt ? new Date(b.createdAt).getTime() : 0;
@@ -680,10 +690,18 @@ function TemplateManagement() {
     log: '',
   });
   const bulkAbortRef = useRef(false);
+  const [loadError, setLoadError]         = useState('');
+  // false until supabase/admin_project_overview.sql (template counts) has been run.
+  const [listComplete, setListComplete]   = useState(true);
+  const [openingId, setOpeningId]         = useState(null);
+  const [page, setPage]                   = useState(0);
+  const [rowsPerPage, setRowsPerPage]     = useState(50);
+  const loadSeqRef = useRef(0);
 
   const showSnack = (msg, sev = 'success') => setSnack({ open: true, msg, sev });
 
   const handleSort = (column) => {
+    setPage(0);
     if (sortBy === column) {
       setSortOrder((o) => (o === 'asc' ? 'desc' : 'asc'));
     } else {
@@ -697,26 +715,61 @@ function TemplateManagement() {
     return [...templates].sort((a, b) => compareTemplateSort(a, b, sortBy) * dir);
   }, [templates, sortBy, sortOrder]);
 
+  // The table draws one page at a time (sorting still covers every template).
+  const pageCount = Math.max(1, Math.ceil(sortedTemplates.length / rowsPerPage));
+  const safePage = Math.min(page, pageCount - 1);
+  const pageTemplates = useMemo(
+    () => sortedTemplates.slice(safePage * rowsPerPage, (safePage + 1) * rowsPerPage),
+    [sortedTemplates, safePage, rowsPerPage],
+  );
+
+  // Light rows (no survey config, no full media list); a failure shows the error, not "0".
   const load = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
     setLoading(true);
-    const data = await listAllTemplates();
-    setTemplates(data);
-    setLoading(false);
+    setLoadError('');
+    try {
+      const { templates: rows, complete } = await listAllTemplateSummaries();
+      if (seq !== loadSeqRef.current) return;
+      setCoverById({});
+      setTemplates(rows);
+      setListComplete(complete);
+    } catch (err) {
+      if (seq === loadSeqRef.current) setLoadError(err?.message || String(err));
+    } finally {
+      if (seq === loadSeqRef.current) setLoading(false);
+    }
   }, []);
 
   useEffect(() => { load(); }, [load]);
+  useEffect(() => () => { loadSeqRef.current += 1; }, []);
 
+  // Covers for the templates on screen only (one bundled-files lookup each).
   useEffect(() => {
     let cancelled = false;
-    if (!templates.length) {
-      setCoverById({});
-      return undefined;
-    }
-    resolveCoverStatuses(templates)
-      .then((next) => { if (!cancelled) setCoverById(next); })
+    const missing = pageTemplates.filter((t) => !coverById[t.id]);
+    if (!missing.length) return undefined;
+    resolveCoverStatuses(missing)
+      .then((next) => { if (!cancelled) setCoverById((prev) => ({ ...prev, ...next })); })
       .catch(() => {});
     return () => { cancelled = true; };
-  }, [templates]);
+  }, [pageTemplates, coverById]);
+
+  // Dialogs that read the survey config or the media list get the full row first.
+  const withFullTemplate = async (template, open) => {
+    if (!template?._summary) { open(template); return; }
+    setOpeningId(template.id);
+    try {
+      const [full] = await getAdminTemplates([template.id]);
+      if (!full) throw new Error('模板不存在或已被删除');
+      setTemplates((prev) => prev.map((t) => (t.id === full.id ? full : t)));
+      open(full);
+    } catch (err) {
+      showSnack(`读取模板失败：${err?.message || err}`, 'error');
+    } finally {
+      setOpeningId(null);
+    }
+  };
 
   const handleBulkFeatures = async ({ runL0 = true, runSeg = true } = {}) => {
     if (!isR2Configured()) {
@@ -738,7 +791,7 @@ function TemplateManagement() {
     }
 
     const label = runL0 && runSeg ? 'L0 + Seg' : runL0 ? 'L0' : 'Seg';
-    const estimatedWithImages = candidates.filter((t) => (t.preloadedImages?.length || 0) > 0).length;
+    const estimatedWithImages = candidates.filter((t) => (templateImageCount(t) || 0) > 0).length;
     setConfirmDialog({
       title: `一键提取全部模板 ${label}`,
       message:
@@ -804,8 +857,18 @@ function TemplateManagement() {
           } catch (err) {
             console.warn(err);
           }
-          if (!images.length && t.preloadedImages?.length) {
-            images = t.preloadedImages
+          let library = t.preloadedImages || [];
+          if (!images.length && t._summary && templateImageCount(t) !== 0) {
+            try {
+              // eslint-disable-next-line no-await-in-loop
+              const [full] = await getAdminTemplates([t.id]);
+              library = full?.preloadedImages || [];
+            } catch (err) {
+              console.warn(err);
+            }
+          }
+          if (!images.length && library.length) {
+            images = library
               .map((img) => normalizeMediaEntry(img))
               .filter((m) => m && m.type === 'image' && m.url);
           }
@@ -1011,10 +1074,25 @@ function TemplateManagement() {
         </Alert>
       )}
 
+      {!listComplete && !loading && !loadError && (
+        <Alert severity="info" sx={{ mb: 2 }}>
+          图片数需要先在 Supabase 重新运行 supabase/admin_project_overview.sql。模板列表本身可以正常用。
+        </Alert>
+      )}
+      {openingId && (
+        <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1 }}>
+          正在读取模板 {openingId}…
+        </Typography>
+      )}
+
       {loading ? (
         <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}>
           <CircularProgress />
         </Box>
+      ) : loadError ? (
+        <Alert severity="error" action={<Button color="inherit" size="small" onClick={load}>重试</Button>}>
+          模板列表没加载出来：{loadError}
+        </Alert>
       ) : (
         <TableContainer component={Paper} variant="outlined">
           <Table size="small">
@@ -1041,7 +1119,7 @@ function TemplateManagement() {
                   </TableCell>
                 </TableRow>
               )}
-              {sortedTemplates.map(t => (
+              {pageTemplates.map(t => (
                 <TableRow key={t.id} hover sx={t.is_pinned ? { bgcolor: 'warning.50' } : undefined}>
                   <TableCell>
                     <Stack direction="row" spacing={0.75} alignItems="center">
@@ -1107,8 +1185,8 @@ function TemplateManagement() {
                     <Chip
                       size="small"
                       variant="outlined"
-                      color={(t.preloadedImages?.length || 0) > 0 ? 'success' : 'default'}
-                      label={`${t.preloadedImages?.length || 0} 张`}
+                      color={(templateImageCount(t) || 0) > 0 ? 'success' : 'default'}
+                      label={templateImageCount(t) == null ? '…' : `${templateImageCount(t)} 张`}
                     />
                   </TableCell>
                   <TableCell>
@@ -1120,24 +1198,24 @@ function TemplateManagement() {
                     <Stack direction="row" spacing={0.5} justifyContent="center">
                       <Tooltip title="预览调查">
                         <IconButton size="small" color="primary"
-                          onClick={() => { setPreviewTarget(t); setPreviewOpen(true); }}>
+                          onClick={() => withFullTemplate(t, (full) => { setPreviewTarget(full); setPreviewOpen(true); })}>
                           <Preview fontSize="small" />
                         </IconButton>
                       </Tooltip>
                       <Tooltip title="管理图片">
                         <IconButton size="small" color="info"
-                          onClick={() => { setImagesTarget(t); setImagesOpen(true); }}>
+                          onClick={() => withFullTemplate(t, (full) => { setImagesTarget(full); setImagesOpen(true); })}>
                           <PhotoLibrary fontSize="small" />
                         </IconButton>
                       </Tooltip>
                       <Tooltip title="编辑调查内容">
                         <IconButton size="small" color="secondary"
-                          onClick={() => { setConfigTarget(t); setConfigOpen(true); }}>
+                          onClick={() => withFullTemplate(t, (full) => { setConfigTarget(full); setConfigOpen(true); })}>
                           <EditNote fontSize="small" />
                         </IconButton>
                       </Tooltip>
                       <Tooltip title="编辑元数据">
-                        <IconButton size="small" onClick={() => { setEditTarget(t); setEditOpen(true); }}>
+                        <IconButton size="small" onClick={() => withFullTemplate(t, (full) => { setEditTarget(full); setEditOpen(true); })}>
                           <Edit fontSize="small" />
                         </IconButton>
                       </Tooltip>
@@ -1152,6 +1230,19 @@ function TemplateManagement() {
               ))}
             </TableBody>
           </Table>
+          {sortedTemplates.length > 0 && (
+            <TablePagination
+              component="div"
+              count={sortedTemplates.length}
+              page={safePage}
+              onPageChange={(_, next) => setPage(next)}
+              rowsPerPage={rowsPerPage}
+              rowsPerPageOptions={[50, 100, 200]}
+              onRowsPerPageChange={(e) => { setRowsPerPage(Number(e.target.value)); setPage(0); }}
+              labelRowsPerPage="每页"
+              labelDisplayedRows={({ from, to, count }) => `${from}–${to}，共 ${count} 个模板`}
+            />
+          )}
         </TableContainer>
       )}
 
@@ -1543,6 +1634,13 @@ function ProjectOverview() {
   const [repairingId, setRepairingId]     = useState(null);
   // { project, status: 'confirm' | 'copying' | 'done' | 'error', progress, result, error }
   const [copyState, setCopyState]         = useState(null);
+  const [loadError, setLoadError]         = useState('');
+  // false until supabase/admin_project_overview.sql has been run.
+  const [listComplete, setListComplete]   = useState(true);
+  const [page, setPage]                   = useState(0);
+  const [rowsPerPage, setRowsPerPage]     = useState(50);
+  const [openingId, setOpeningId]         = useState(null);
+  const loadSeqRef = useRef(0);
   const navigate = useNavigate();
 
   const showSnack = (msg, sev = 'success') => setSnack({ open: true, msg, sev });
@@ -1556,19 +1654,57 @@ function ProjectOverview() {
     }
   };
 
+  // Full rows replace list rows once a project has been opened.
+  const mergeFull = useCallback((fullRows) => {
+    const byId = new Map(fullRows.map((r) => [r.id, r]));
+    setProjects((prev) => prev.map((p) => (byId.has(p.id) ? byId.get(p.id) : p)));
+  }, []);
+
+  // One small row per project; a failure shows the error, never "0 projects".
   const load = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
     setLoading(true);
-    const data = await listAllProjects();
-    setProjects(data);
-    setLoading(false);
+    setLoadError('');
+    try {
+      const { projects: rows, complete } = await listAllProjectSummaries();
+      if (seq !== loadSeqRef.current) return;
+      setProjects(rows);
+      setListComplete(complete);
+    } catch (err) {
+      if (seq === loadSeqRef.current) setLoadError(err?.message || String(err));
+    } finally {
+      if (seq === loadSeqRef.current) setLoading(false);
+    }
   }, []);
 
   useEffect(() => { load(); }, [load]);
+  useEffect(() => () => { loadSeqRef.current += 1; }, []);
+
+  // Dialogs that read configs or media get the full row first.
+  const withFullProject = async (project, open) => {
+    if (!project?._summary) { open(project); return; }
+    setOpeningId(project.id);
+    try {
+      const [full] = await getAdminProjects([project.id]);
+      if (!full) throw new Error('项目不存在或已被删除');
+      mergeFull([full]);
+      open(full);
+    } catch (err) {
+      showSnack(`读取项目失败：${err?.message || err}`, 'error');
+    } finally {
+      setOpeningId(null);
+    }
+  };
 
   // Uploaded-page (SP-Scheme) projects: kind + whether anything looks wrong.
   const schemeInfo = useMemo(() => {
     const out = {};
     projects.forEach((p) => {
+      if (p._summary) {
+        const summary = spSchemeOverviewSummary(p.overview);
+        if (summary) out[p.id] = summary;
+        return;
+      }
       try {
         const d = diagnoseSpSchemeProject(p);
         if (d.kind || d.checks.some((c) => c.level === 'error')) {
@@ -1582,6 +1718,10 @@ function ProjectOverview() {
   }, [projects]);
   const schemeCount = Object.values(schemeInfo).filter((i) => i.kind).length;
   const visibleProjects = schemeOnly ? projects.filter((p) => schemeInfo[p.id]) : projects;
+  // The table draws one page at a time; filters and alerts still see every project.
+  const pageCount = Math.max(1, Math.ceil(visibleProjects.length / rowsPerPage));
+  const safePage = Math.min(page, pageCount - 1);
+  const pageProjects = visibleProjects.slice(safePage * rowsPerPage, (safePage + 1) * rowsPerPage);
 
   const projectsWithDupIds = useMemo(
     () => projects
@@ -1701,7 +1841,7 @@ function ProjectOverview() {
           color={schemeOnly ? 'primary' : 'default'}
           variant={schemeOnly ? 'filled' : 'outlined'}
           label={`只看上传页面（SP-Scheme）项目 ${schemeCount}`}
-          onClick={() => setSchemeOnly((v) => !v)}
+          onClick={() => { setSchemeOnly((v) => !v); setPage(0); }}
         />
         <Button startIcon={<Refresh />} onClick={load} disabled={loading}>
           刷新
@@ -1727,10 +1867,25 @@ function ProjectOverview() {
         </Alert>
       )}
 
+      {!listComplete && !loading && !loadError && (
+        <Alert severity="info" sx={{ mb: 2 }}>
+          图片数和 SP-Scheme 列需要先在 Supabase 运行 supabase/admin_project_overview.sql。项目列表本身可以正常用。
+        </Alert>
+      )}
+      {openingId && (
+        <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1 }}>
+          正在读取项目 {openingId}…
+        </Typography>
+      )}
+
       {loading ? (
         <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}>
           <CircularProgress />
         </Box>
+      ) : loadError ? (
+        <Alert severity="error" action={<Button color="inherit" size="small" onClick={load}>重试</Button>}>
+          项目列表没加载出来：{loadError}
+        </Alert>
       ) : (
         <TableContainer component={Paper} variant="outlined">
           <Table size="small">
@@ -1754,7 +1909,7 @@ function ProjectOverview() {
                   </TableCell>
                 </TableRow>
               )}
-              {visibleProjects.map(p => {
+              {pageProjects.map(p => {
                 const dups = findDuplicateQuestionNames(p.config);
                 const scheme = schemeInfo[p.id];
                 return (
@@ -1798,7 +1953,7 @@ function ProjectOverview() {
                             clickable
                             color={scheme.kind ? SP_SCHEME_KIND_LABELS[scheme.kind].color : 'error'}
                             label={scheme.kind ? SP_SCHEME_KIND_LABELS[scheme.kind].label : '页面未发布'}
-                            onClick={() => setDiagnosisTarget({ project: p, autoDownload: false })}
+                            onClick={() => withFullProject(p, (full) => setDiagnosisTarget({ project: full, autoDownload: false }))}
                           />
                           {scheme.draftDiffers && <Chip size="small" variant="outlined" color="warning" label="草稿未发布" />}
                           {scheme.problems > 0 && (
@@ -1825,8 +1980,8 @@ function ProjectOverview() {
                     <Chip
                       size="small"
                       variant="outlined"
-                      color={(p.preloadedImages?.length || 0) > 0 ? 'success' : 'default'}
-                      label={`${p.preloadedImages?.length || 0} 张`}
+                      color={(projectImageCount(p) || 0) > 0 ? 'success' : 'default'}
+                      label={projectImageCount(p) == null ? '…' : `${projectImageCount(p)} 张`}
                     />
                   </TableCell>
                   <TableCell>
@@ -1843,7 +1998,7 @@ function ProjectOverview() {
                             color="warning"
                             variant="outlined"
                             disabled={repairingId === p.id}
-                            onClick={() => handleRepairDuplicates(p)}
+                            onClick={() => withFullProject(p, handleRepairDuplicates)}
                           >
                             {repairingId === p.id ? '修复中…' : '修复重复ID'}
                           </Button>
@@ -1861,7 +2016,7 @@ function ProjectOverview() {
                       </Tooltip>
                       <Tooltip title="预览调查">
                         <IconButton size="small" color="primary"
-                          onClick={() => { setPreviewTarget(p); setPreviewOpen(true); }}>
+                          onClick={() => withFullProject(p, (full) => { setPreviewTarget(full); setPreviewOpen(true); })}>
                           <Preview fontSize="small" />
                         </IconButton>
                       </Tooltip>
@@ -1887,18 +2042,18 @@ function ProjectOverview() {
                           size="small"
                           color="primary"
                           aria-label={`查看结果分析：${p.name || p.id}`}
-                          onClick={() => setResultsTarget(p)}
+                          onClick={() => withFullProject(p, setResultsTarget)}
                         >
                           <Assessment fontSize="small" />
                         </IconButton>
                       </Tooltip>
-                      {(p.config?.spSite?.html || p.publishedConfig?.spSite?.html) && (
+                      {(p.overview?.site?.hasHtml || p.overview?.publishedSite?.hasHtml || p.config?.spSite?.html || p.publishedConfig?.spSite?.html) && (
                         <Tooltip title="下载用户上传的页面、图片和诊断（ZIP）">
                           <IconButton
                             size="small"
                             color="primary"
                             aria-label={`下载上传文件：${p.name || p.id}`}
-                            onClick={() => setDiagnosisTarget({ project: p, autoDownload: true })}
+                            onClick={() => withFullProject(p, (full) => setDiagnosisTarget({ project: full, autoDownload: true }))}
                           >
                             <CloudDownload fontSize="small" />
                           </IconButton>
@@ -1906,18 +2061,18 @@ function ProjectOverview() {
                       )}
                       <Tooltip title="管理图片">
                         <IconButton size="small" color="info"
-                          onClick={() => { setImagesTarget(p); setImagesOpen(true); }}>
+                          onClick={() => withFullProject(p, (full) => { setImagesTarget(full); setImagesOpen(true); })}>
                           <PhotoLibrary fontSize="small" />
                         </IconButton>
                       </Tooltip>
                       <Tooltip title="编辑调查内容">
                         <IconButton size="small" color="secondary"
-                          onClick={() => { setConfigTarget(p); setConfigOpen(true); }}>
+                          onClick={() => withFullProject(p, (full) => { setConfigTarget(full); setConfigOpen(true); })}>
                           <EditNote fontSize="small" />
                         </IconButton>
                       </Tooltip>
                       <Tooltip title="编辑元数据">
-                        <IconButton size="small" onClick={() => { setEditTarget(p); setEditOpen(true); }}>
+                        <IconButton size="small" onClick={() => withFullProject(p, (full) => { setEditTarget(full); setEditOpen(true); })}>
                           <Edit fontSize="small" />
                         </IconButton>
                       </Tooltip>
@@ -1933,6 +2088,19 @@ function ProjectOverview() {
               })}
             </TableBody>
           </Table>
+          {visibleProjects.length > 0 && (
+            <TablePagination
+              component="div"
+              count={visibleProjects.length}
+              page={safePage}
+              onPageChange={(_, next) => setPage(next)}
+              rowsPerPage={rowsPerPage}
+              rowsPerPageOptions={[50, 100, 200]}
+              onRowsPerPageChange={(e) => { setRowsPerPage(Number(e.target.value)); setPage(0); }}
+              labelRowsPerPage="每页"
+              labelDisplayedRows={({ from, to, count }) => `${from}–${to}，共 ${count} 个项目`}
+            />
+          )}
         </TableContainer>
       )}
 

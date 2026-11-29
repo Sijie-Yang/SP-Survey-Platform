@@ -28,6 +28,7 @@ import {
 import { normalizeMediaEntry, sanitizeMediaFolderConfig } from './mediaUtils';
 import { stripOwnResponseSupabase } from './ownResponseSupabase';
 import { downloadZip } from './zipDownload';
+import { collectImageUrls, COVER_PROBE_COLUMNS, coverProbeEntries } from './templateCover';
 import {
   buildBuiltinImportSnapshot,
   buildOnlineImportSnapshot,
@@ -253,6 +254,65 @@ export async function listAllTemplates() {
     console.error('listAllTemplates exception:', err);
     return [];
   }
+}
+
+// PostgREST / Postgres "function does not exist": the SQL file has not been run.
+const MISSING_FUNCTION_CODES = new Set(['PGRST202', '42883']);
+
+// 平台管理 → 模板管理: every column except survey_config and preloaded_images
+// (together ~20 MB for ~400 templates). The first few library entries come
+// along for the cover; the image count comes from admin_template_image_counts().
+const ADMIN_TEMPLATE_LIST_COLUMNS = [
+  'id', 'name', 'description', 'author', 'year', 'category', 'tags', 'paper_url',
+  'huggingface_dataset', 'dataset', 'preloaded_at', 'preloaded_source', 'image_dataset_config',
+  'thumbnail_url', 'user_id', 'submitter_email', 'is_approved', 'show_on_landing', 'is_pinned',
+  'created_at', 'updated_at', COVER_PROBE_COLUMNS,
+].join(',');
+
+/**
+ * Admin: list rows for every template (no survey config, no full media list).
+ * Rows carry `_summary: true`, `imageCount` (null until
+ * supabase/admin_project_overview.sql is run) and, in preloadedImages, only
+ * the entries the cover needs. Throws instead of returning [] on failure.
+ */
+export async function listAllTemplateSummaries() {
+  if (!supabase) throw new Error('Supabase not configured');
+  const [rows, counts] = await Promise.all([
+    supabase.from('templates').select(ADMIN_TEMPLATE_LIST_COLUMNS)
+      .order('is_pinned', { ascending: false })
+      .order('created_at', { ascending: false }),
+    supabase.rpc('admin_template_image_counts'),
+  ]);
+  if (rows.error) throw rows.error;
+  if (counts.error && !MISSING_FUNCTION_CODES.has(counts.error.code)) throw counts.error;
+  const countById = new Map((counts.data || []).map((r) => [r.id, r.image_count]));
+  const libraryById = {};
+  const unresolved = [];
+  for (const row of rows.data || []) {
+    const entries = coverProbeEntries(row);
+    libraryById[row.id] = entries;
+    // A library whose first entries hold no image: read it whole so the cover is still its first image.
+    if (entries.length && !collectImageUrls(entries).length) unresolved.push(row.id);
+  }
+  if (unresolved.length) {
+    const full = await supabase.from('templates').select('id, preloaded_images').in('id', unresolved);
+    if (!full.error) for (const row of full.data || []) libraryById[row.id] = row.preloaded_images || [];
+  }
+  const templates = (rows.data || []).map((row) => ({
+    ...rowToTemplate({ ...row, survey_config: {}, preloaded_images: libraryById[row.id] || [] }),
+    imageCount: countById.has(row.id) ? countById.get(row.id) : null,
+    _summary: true,
+  }));
+  return { templates, complete: !counts.error };
+}
+
+/** Admin: full template rows for these ids. */
+export async function getAdminTemplates(ids) {
+  if (!supabase) throw new Error('Supabase not configured');
+  if (!ids?.length) return [];
+  const { data, error } = await supabase.from('templates').select('*').in('id', ids);
+  if (error) throw error;
+  return (data || []).map(rowToTemplate);
 }
 
 /**
@@ -522,8 +582,93 @@ function rowToAdminProject(row) {
   };
 }
 
+// 平台管理 → 项目概览 lists every user's project. Reading every column of
+// every project (both configs, the SP-Scheme page HTML, media lists, metadata
+// with backups and saved analyses) in ONE request is far too much: with ~500
+// projects it ran past the database time limit (57014 statement timeout) and
+// the page showed "0 projects". The list now reads one small row per project
+// from admin_project_overview() (supabase/admin_project_overview.sql);
+// opening a project reads its full row with getAdminProjects().
+const ADMIN_PROJECT_LIST_COLUMNS = [
+  'id', 'user_id', 'name', 'description', 'template_id', 'created_at', 'updated_at',
+  'draft_updated_at', 'release_managed', 'published_version', 'published_at',
+  'copied_from:metadata->copiedFrom',
+  'draft_pages:survey_config_draft->pages', 'live_pages:survey_config->pages',
+].join(',');
+
+
+function questionsPages(questions) {
+  return [{ name: 'page_1', elements: Array.isArray(questions) ? questions : [] }];
+}
+
+/** A small overview row → a project list row (`_summary: true`, no configs or media). */
+export function overviewRowToProject(row) {
+  const project = rowToAdminProject({
+    ...row,
+    survey_config_draft: { pages: questionsPages(row.questions) },
+    survey_config: null,
+    survey_config_published: null,
+    metadata: row.copied_from ? { copiedFrom: row.copied_from } : {},
+  });
+  return {
+    ...project,
+    preloadedImages: null,
+    imageCount: Number.isFinite(row.image_count) ? row.image_count : null,
+    _summary: true,
+    overview: row.site ? {
+      site: row.site,
+      questions: row.questions || [],
+      publishedSite: row.published_site || null,
+      publishedQuestions: row.published_questions || null,
+    } : null,
+  };
+}
+
 /**
- * Admin: list all projects across all users.
+ * Admin: small rows for every project, newest first.
+ * Returns { projects, complete }; `complete` is false when the overview SQL
+ * has not been run yet (rows then lack image counts and SP-Scheme facts).
+ * Throws on failure so the page shows the error instead of "0 projects".
+ */
+export async function listAllProjectSummaries() {
+  if (!supabase) throw new Error('Supabase not configured');
+  const { data, error } = await supabase.rpc('admin_project_overview');
+  if (!error) {
+    return { projects: (data || []).map(overviewRowToProject), complete: true };
+  }
+  if (!MISSING_FUNCTION_CODES.has(error.code)) throw error;
+  const light = await supabase.from('projects').select(ADMIN_PROJECT_LIST_COLUMNS).order('updated_at', { ascending: false });
+  if (light.error) throw light.error;
+  const projects = (light.data || []).map((row) => {
+    const pages = Array.isArray(row.draft_pages) ? row.draft_pages
+      : (Array.isArray(row.live_pages) ? row.live_pages : []);
+    return {
+      ...rowToAdminProject({
+        ...row,
+        survey_config_draft: { pages },
+        survey_config: null,
+        metadata: row.copied_from ? { copiedFrom: row.copied_from } : {},
+      }),
+      preloadedImages: null,
+      imageCount: null,
+      _summary: true,
+      overview: null,
+    };
+  });
+  return { projects, complete: false };
+}
+
+/** Admin: full rows for these project ids. */
+export async function getAdminProjects(ids) {
+  if (!supabase) throw new Error('Supabase not configured');
+  if (!ids?.length) return [];
+  const { data, error } = await supabase.from('projects').select('*').in('id', ids);
+  if (error) throw error;
+  return (data || []).map(rowToAdminProject);
+}
+
+/**
+ * Admin: list all projects across all users (full rows, one request).
  * Requires the caller to be in the `admins` table (RLS).
  */
 export async function listAllProjects() {
