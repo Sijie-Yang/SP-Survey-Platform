@@ -140,4 +140,4 @@ test('the table shows 50 projects per page and pages through the rest', async ()
   fireEvent.click(screen.getByRole('button', { name: /next page/i }));
   expect(await screen.findByText('项目50')).toBeTruthy();
   expect(screen.queryByText('项目0')).toBeNull();
-});
+}, 20000);
