@@ -128,3 +128,16 @@ test('before the overview SQL is run the list still works and says what is missi
   expect(screen.getByText(/admin_project_overview\.sql/)).toBeTruthy();
   expect(screen.getByText('…')).toBeTruthy();
 });
+
+test('the table shows 50 projects per page and pages through the rest', async () => {
+  const many = Array.from({ length: 60 }, (_, i) => summary({ ...project, id: `proj_${i}`, name: `项目${i}` }));
+  listAllProjectSummaries.mockResolvedValue(list(...many));
+  render(<AdminDashboard />);
+  fireEvent.click(await screen.findByRole('tab', { name: '项目概览' }));
+  expect(await screen.findByText('项目0')).toBeTruthy();
+  expect(screen.queryByText('项目50')).toBeNull();
+  expect(screen.getByText('1–50，共 60 个项目')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: /next page/i }));
+  expect(await screen.findByText('项目50')).toBeTruthy();
+  expect(screen.queryByText('项目0')).toBeNull();
+});

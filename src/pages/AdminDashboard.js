@@ -6,7 +6,7 @@ import { checkAnswerAgainstResultSchema } from '../lib/skillResultTypes';
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import {
   Box, Container, Typography, AppBar, Toolbar, Tabs, Tab, Paper,
-  Table, TableBody, TableCell, TableContainer, TableHead, TableRow,
+  Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TablePagination,
   TableSortLabel,
   Button, IconButton, Chip, Dialog, DialogTitle, DialogContent,
   DialogActions, TextField, Switch, Alert, Snackbar,
@@ -1551,6 +1551,8 @@ function ProjectOverview() {
   const [loadError, setLoadError]         = useState('');
   // false until supabase/admin_project_overview.sql has been run.
   const [listComplete, setListComplete]   = useState(true);
+  const [page, setPage]                   = useState(0);
+  const [rowsPerPage, setRowsPerPage]     = useState(50);
   const [openingId, setOpeningId]         = useState(null);
   const loadSeqRef = useRef(0);
   const navigate = useNavigate();
@@ -1630,6 +1632,10 @@ function ProjectOverview() {
   }, [projects]);
   const schemeCount = Object.values(schemeInfo).filter((i) => i.kind).length;
   const visibleProjects = schemeOnly ? projects.filter((p) => schemeInfo[p.id]) : projects;
+  // The table draws one page at a time; filters and alerts still see every project.
+  const pageCount = Math.max(1, Math.ceil(visibleProjects.length / rowsPerPage));
+  const safePage = Math.min(page, pageCount - 1);
+  const pageProjects = visibleProjects.slice(safePage * rowsPerPage, (safePage + 1) * rowsPerPage);
 
   const projectsWithDupIds = useMemo(
     () => projects
@@ -1749,7 +1755,7 @@ function ProjectOverview() {
           color={schemeOnly ? 'primary' : 'default'}
           variant={schemeOnly ? 'filled' : 'outlined'}
           label={`只看上传页面（SP-Scheme）项目 ${schemeCount}`}
-          onClick={() => setSchemeOnly((v) => !v)}
+          onClick={() => { setSchemeOnly((v) => !v); setPage(0); }}
         />
         <Button startIcon={<Refresh />} onClick={load} disabled={loading}>
           刷新
@@ -1817,7 +1823,7 @@ function ProjectOverview() {
                   </TableCell>
                 </TableRow>
               )}
-              {visibleProjects.map(p => {
+              {pageProjects.map(p => {
                 const dups = findDuplicateQuestionNames(p.config);
                 const scheme = schemeInfo[p.id];
                 return (
@@ -1996,6 +2002,19 @@ function ProjectOverview() {
               })}
             </TableBody>
           </Table>
+          {visibleProjects.length > 0 && (
+            <TablePagination
+              component="div"
+              count={visibleProjects.length}
+              page={safePage}
+              onPageChange={(_, next) => setPage(next)}
+              rowsPerPage={rowsPerPage}
+              rowsPerPageOptions={[50, 100, 200]}
+              onRowsPerPageChange={(e) => { setRowsPerPage(Number(e.target.value)); setPage(0); }}
+              labelRowsPerPage="每页"
+              labelDisplayedRows={({ from, to, count }) => `${from}–${to}，共 ${count} 个项目`}
+            />
+          )}
         </TableContainer>
       )}
 
