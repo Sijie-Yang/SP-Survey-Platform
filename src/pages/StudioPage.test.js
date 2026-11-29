@@ -281,6 +281,59 @@ test('the image library asks the AI to fit the page when the page names files th
   assistantMock.send.mockReset();
 });
 
+test('how images are drawn: the page author\'s note, confirmed once and asked again when the page changes', async () => {
+  const read = readSpSchemeUpload(buildExampleZip());
+  const prepared = prepareSpSchemeUpload(read, { name: 'example.zip' });
+  const config = finalizeSpSchemeImport(prepared.report, prepared.upload, {});
+  let stored = project({ preloadedImages: twelveImages, _surveyConfig: config });
+  loadStudioProject.mockImplementation(async () => stored);
+  writeStudioProject.mockImplementation(async (id, change) => {
+    const result = await applyChange(id, change);
+    if (result?.project) stored = result.project;
+    return result;
+  });
+  openAt('/studio/p1');
+  const box = await screen.findByTestId('studio-image-use');
+  expect(within(box).getByTestId('studio-image-note')).toHaveTextContent('the two images of a round are not a fixed pair');
+  expect(within(box).getByText('Written by the AI that made the page.')).toBeInTheDocument();
+  // Twelve images for seven draws: nothing is short.
+  expect(screen.queryByTestId('studio-image-need')).toBeNull();
+  expect(screen.queryByTestId('studio-link-no-images')).toBeNull();
+
+  fireEvent.click(within(box).getByRole('button', { name: 'Confirm' }));
+  expect(await within(box).findByTestId('studio-image-use-confirmed')).toHaveTextContent('Confirmed');
+  expect(stored._surveyConfig.imageUseConfirmed.signature).toMatch(/^u[0-9a-z]+$/);
+  expect(stored._surveyConfig.spSite.imageNote).toMatch(/Upload at least 7 images/);
+
+  // "Change it" only fills the assistant's box with what stands now.
+  assistantMock.setUserMessage.mockClear();
+  assistantMock.send.mockClear();
+  fireEvent.click(within(box).getByRole('button', { name: 'Change it' }));
+  await waitFor(() => expect(assistantMock.setUserMessage).toHaveBeenCalledWith(expect.stringMatching(/^How images are drawn now: Each participant compares two street images[\s\S]*\nPlease change it to: $/)));
+  expect(assistantMock.send).not.toHaveBeenCalled();
+});
+
+test('a survey without a note shows what the platform reads from it, and a changed draw is not confirmed any more', async () => {
+  const pairwise = (rounds) => ({ pages: [{ name: 'p', elements: [
+    { type: 'imagepicker', name: 'safer', title: 'Which street is safer?', imageCount: 2, trialCount: rounds, randomImageSelection: true, imageSelectionMode: 'huggingface_random' },
+  ] }] });
+  const { imageDrawPlan, imageUseSignature } = require('../lib/imageDrawPlan');
+  const signature = imageUseSignature(imageDrawPlan(pairwise(4), []), {});
+  loadStudioProject.mockImplementation(async () => project({ preloadedImages: twelveImages, _surveyConfig: { ...pairwise(4), imageUseConfirmed: { signature } } }));
+  openAt('/studio/p1');
+  const box = await screen.findByTestId('studio-image-use');
+  expect(within(box).getByTestId('studio-image-plan')).toHaveTextContent('"Which street is safer?": each round draws 2 at random from the image library, 4 rounds. The 2 images of a round are put together at random, not a fixed pair or set.');
+  expect(within(box).getByText('Read from the survey by the platform.')).toBeInTheDocument();
+  expect(within(box).getByTestId('studio-image-use-confirmed')).toBeInTheDocument();
+});
+
+test('a survey without images has no box about drawing them', async () => {
+  loadStudioProject.mockImplementation(async () => project({ _surveyConfig: classicConfig }));
+  openAt('/studio/p1');
+  await screen.findByTestId('studio-media');
+  expect(screen.queryByTestId('studio-image-use')).toBeNull();
+});
+
 test('a study from a template with an empty library can take the template images in one click', async () => {
   importStudioTemplateMedia.mockReset();
   importStudioTemplateMedia.mockResolvedValue({ success: true, copied: 24 });
@@ -434,7 +487,8 @@ test('the example page cannot be published while the image library is empty', as
   const config = finalizeSpSchemeImport(prepared.report, prepared.upload, {});
   loadStudioProject.mockResolvedValue(project({ _surveyConfig: config }));
   openAt('/studio/p1');
-  expect(await screen.findByTestId('studio-image-need')).toHaveTextContent(/This survey needs at least \d+ images\./);
+  expect(await screen.findByTestId('studio-image-need')).toHaveTextContent('One participant needs 7 different images for this survey. The image library is still empty.');
+  expect(screen.getByTestId('studio-link-no-images')).toHaveTextContent("participants who open the link now see the platform's sample images, not yours");
   fireEvent.click(screen.getByRole('button', { name: 'Publish a fixed version' }));
   expect(await screen.findByTestId('studio-publish-problems')).toHaveTextContent(/does not have enough images/);
   expect(publishStudioProject).not.toHaveBeenCalled();

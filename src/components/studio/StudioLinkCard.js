@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Alert,
   Box,
   Button,
   Dialog,
@@ -17,6 +18,7 @@ import RecruitmentSettings from '../admin/RecruitmentSettings';
 import RecruitmentLinks from '../admin/RecruitmentLinks';
 import CustomSurveyLink from '../admin/CustomSurveyLink';
 import { legacySurveyShareUrl, surveyShareUrl } from '../../lib/publicSlug';
+import { imageDrawPlan } from '../../lib/imageDrawPlan';
 import { StudioCard, useL } from './studioUi';
 
 /**
@@ -24,6 +26,8 @@ import { StudioCard, useL } from './studioUi';
  * `status` is projectStatus(): there is a link as soon as participants can open
  * the survey (live, published or with changes waiting).
  * `onSaveConfig(patch)` saves fields of the survey config (queued by the project screen).
+ * A live survey that shows images while the image library is empty says so
+ * beside the link (participants then get the platform's sample images).
  */
 export default function StudioLinkCard({ project, config, status, localMode = false, onSaveConfig, onProjectPatched = () => {} }) {
   const L = useL();
@@ -34,6 +38,10 @@ export default function StudioLinkCard({ project, config, status, localMode = fa
   const [recruitment, setRecruitment] = useState(config?.recruitment);
   const recruitmentConfig = useMemo(() => ({ ...config, recruitment }), [config, recruitment]);
   const state = status?.state || 'draft';
+  const noImages = useMemo(
+    () => !(project?.preloadedImages || []).length && imageDrawPlan(config, []).usesImages,
+    [project, config],
+  );
   const hasLink = localMode || state !== 'draft';
   const origin = window.location.origin;
   const url = localMode ? legacySurveyShareUrl(origin, project.id) : surveyShareUrl(origin, { id: project.id, publicSlug: project.publicSlug });
@@ -95,6 +103,14 @@ export default function StudioLinkCard({ project, config, status, localMode = fa
             <Typography variant="body2" color="warning.dark" sx={{ mt: 1 }} data-testid="studio-link-pending">
               {L(`Participants now see v${status.version}. Your changes take effect after you publish.`, `参与者现在看到的是 v${status.version}；你的修改发布后才生效。`)}
             </Typography>
+          )}
+          {!localMode && state === 'live' && noImages && (
+            <Alert severity="warning" sx={{ mt: 1 }} data-testid="studio-link-no-images">
+              {L(
+                'The image library is empty: participants who open the link now see the platform\'s sample images, not yours. Upload your images before you share the link.',
+                '图片库还是空的：参与者现在打开链接，看到的是平台的示例图片，不是你的图片。先上传图片，再把链接发出去。',
+              )}
+            </Alert>
           )}
           <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mt: 1.5 }}>
             <Button size="small" variant="outlined" startIcon={<QrCode2 />} onClick={() => setDialog('qr')}>

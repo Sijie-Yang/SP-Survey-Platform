@@ -28,15 +28,21 @@ describe('model bench', () => {
 
   it('runs the production page writer and records pass, rounds and timing', async () => {
     let saved;
-    const chat = async () => ({ content: `Done.\n\`\`\`html\n${GOOD}\n\`\`\``, usage: { prompt_tokens: 10, completion_tokens: 20 } });
+    // The page, then "OK" to the platform's image facts.
+    let n = 0;
+    const chat = async () => ({ content: (n += 1) === 1 ? `Done.\n\`\`\`html\n${GOOD}\n\`\`\`` : 'OK', usage: { prompt_tokens: 10, completion_tokens: 20 } });
     await runModelBenchJob({}, { userId: 'u1', benchId: 'b', provider: 'x', model: 'm', promptId: 'pairwise-zh' }, {
       chat, resolveRoute: route, write: async (body) => { saved = body; },
     });
     assert.equal(saved.status, 'done');
     assert.equal(saved.passed, true);
     assert.equal(saved.firstTry, true);
-    assert.equal(saved.rounds, 1);
-    assert.equal(saved.calls.length, 1);
+    assert.equal(saved.rounds, 2);
+    assert.equal(saved.repairs, 0);
+    assert.equal(saved.imageCheck, 'ok');
+    assert.match(saved.imagePlan[0], /draws 2 images at random/);
+    assert.match(saved.imageNote, /not a fixed pair/);
+    assert.equal(saved.calls.length, 2);
     assert.deepEqual(saved.calls[0].usage, { prompt_tokens: 10, completion_tokens: 20 });
     assert.equal(saved.html, GOOD);
   });

@@ -4,7 +4,14 @@ Notable changes for researchers using SP-Survey. Versions follow [docs/RELEASING
 
 ## Unreleased
 
+### Added
+- Studio shows a box "How images are drawn" for every study with images: the plain-words note of the AI that wrote the page (SP-Scheme pages now carry it as `"imageNote"`), or, without one, what the platform reads from the survey. The researcher confirms it or clicks "Change it", which puts the request in the AI assistant's box. A later change of the page asks for confirmation again.
+- The built-in AI checks its page once against how the platform will really draw the images (read from the page, not from the model's words), so a study of fixed pairs is no longer written as an independent random draw without anyone noticing.
+- The classic editor's page cards have an "Add Question" button.
+
 ### Changed
+- Studio says how many different images one participant needs and how many can be drawn, instead of "needs at least N images", and warns beside the link while the image library of a live study is empty (participants then see the platform's sample images).
+- In the classic editor the SP-Scheme panel starts as one line in a survey built question by question.
 - SP-Scheme pages get every library file under the name it was uploaded with (`BL2.jpg`), not the stored name (`BL2__<id>.jpg`). Pages that find their pictures by file name showed "Pictures missing" in every study made from a template; they work again, also in studies made earlier.
 - MCP replies are kept small enough for a model to read: `survey_list_templates` and `survey_list_projects` return short rows, searchable (`query`) and paged (`limit`, `offset`); `survey_results_summary` names media by file name, rounds numbers to 4 significant digits, gives at most 200 metric rows and leaves out the method catalogue; `credentials_status` leaves out the model catalogue. `verbose: true` gives the full replies. When `survey_export_responses` files are over about 60 KB, the reply lists them and gives a 15-minute download link for the same export (`inline: true` returns them anyway); `survey_download_url` takes the same `format`.
 - An SP-Scheme page whose `sp-scheme` block fails the check (including JSON that does not parse) is no longer imported as it is: the check lists the problems, with the line where the JSON breaks, and nothing is imported until they are fixed. Before, such a page was imported as it is and every answer the page sent was dropped. Pages without an SP-Scheme block are still imported as they are.

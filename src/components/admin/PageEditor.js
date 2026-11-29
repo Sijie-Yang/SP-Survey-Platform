@@ -289,7 +289,11 @@ function PageVisibilityField({ page, surveyConfig, onChange }) {
   );
 }
 
-export default function PageEditor({ page, pageIndex, onSave, onCancel, images, currentProject, surveyConfig, onSelectionChange, onWorkspaceChange }) {
+/**
+ * `startWithNewQuestion`: opened from the page card's "Add Question" button,
+ * so a new question is added and its editor opens at once.
+ */
+export default function PageEditor({ page, pageIndex, onSave, onCancel, images, currentProject, surveyConfig, onSelectionChange, onWorkspaceChange, startWithNewQuestion = false }) {
   const { tr } = useQuestionEditorText();
   const [editedPage, setEditedPage] = useState({ ...page });
   const [selectedQuestion, setSelectedQuestion] = useState(null);
@@ -332,19 +336,29 @@ export default function PageEditor({ page, pageIndex, onSave, onCancel, images, 
     });
   };
 
-  const addNewQuestion = () => {
+  const addNewQuestion = ({ openEditor = false } = {}) => {
     const newQuestion = {
       type: "text",
       name: `question_${Date.now()}`,
       title: "New Question",
       isRequired: false
     };
-    
+    const elements = [...(editedPage.elements || []), newQuestion];
     setEditedPage({
       ...editedPage,
-      elements: [...(editedPage.elements || []), newQuestion]
+      elements
     });
+    if (openEditor) setSelectedQuestion({ question: newQuestion, index: elements.length - 1 });
   };
+
+  const startedWithNewQuestion = useRef(false);
+  useEffect(() => {
+    if (!startWithNewQuestion || startedWithNewQuestion.current) return;
+    startedWithNewQuestion.current = true;
+    addNewQuestion({ openEditor: true });
+    // Runs once when the editor opens from "Add Question".
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [startWithNewQuestion]);
 
   const deleteQuestion = (questionIndex) => {
     const question = editedPage.elements[questionIndex];
@@ -465,7 +479,7 @@ export default function PageEditor({ page, pageIndex, onSave, onCancel, images, 
             <Button
               variant="contained"
               startIcon={<Add />}
-              onClick={addNewQuestion}
+              onClick={() => addNewQuestion()}
               size="large"
             >
               {tr("Add Question")}

@@ -199,6 +199,7 @@ const EXAMPLE_SURVEY = {
   title: 'Street perception study',
   description: 'You will compare street images and rate one scene. About 3 minutes.',
   locale: 'en',
+  imageNote: 'Each participant compares two street images in each of 3 rounds, then rates one more image. All 7 images are drawn at random from the image library and none is shown twice, so the two images of a round are not a fixed pair. Upload at least 7 images.',
   pages: [
     {
       name: 'welcome',
@@ -445,6 +446,10 @@ Settings for A:
 - If the researcher must curate specific files, use \`"imageSelectionMode": "huggingface_manual"\` and tell them to pick the files in the Builder after import.
 - Remind the researcher to upload their images to the project's Media Dataset before publishing.
 
+**Images that belong together** (before/after, the same place in two conditions, any fixed pair or set): draw A (default mode) picks every image on its own, so the images of one round are unrelated. Use B: read the folder, pair the files by name in your page (for example \`street01_before.jpg\` / \`street01_after.jpg\`), and pick and order the pairs as the researcher asks (all of them, or a random few). Tell the researcher how to name the files.
+
+**Say how images are used.** Add \`"imageNote"\` at the survey level: two to four plain sentences in the researcher's language on how a participant gets their images (which folder, how many per round and how many rounds, drawn at random or fixed pairs and how files are paired, whether an image can repeat, how many images to upload). The researcher reads it on the study page and confirms it, so it must say what the page really does. No code words.
+
 Platform rules:
 
 ${rules.map((rule) => `- ${rule}`).join('\n')}
@@ -520,6 +525,7 @@ ${EXAMPLE_SITE_HTML.trim()}
 
 // Project zips may carry their stimulus images (uploaded to the media library on import).
 const MAX_ZIP_BYTES = 200 * 1024 * 1024;
+const MAX_IMAGE_NOTE_CHARS = 1200;
 const MAX_UNZIPPED_BYTES = 300 * 1024 * 1024;
 
 function sizeLimitText(bytes) {
@@ -864,7 +870,7 @@ export function validateSpSchemePackage(pkg, { siteHtml = null, allowedHosts = [
       issue(warnings, 'index.html', 'The questions embedded in index.html differ from sp-scheme.json; sp-scheme.json is used.');
     }
     const mediaFolders = normalizeMediaFolders(survey.mediaFolders);
-    site = { html, bytes: utf8Bytes(html), id: siteId(html), allowedHosts: hosts, externalHosts: externalHostsIn(html), mediaFolders, completeOn: typeof survey.completeOn === 'string' ? survey.completeOn.slice(0, 200) : null };
+    site = { html, bytes: utf8Bytes(html), id: siteId(html), allowedHosts: hosts, externalHosts: externalHostsIn(html), mediaFolders, completeOn: typeof survey.completeOn === 'string' ? survey.completeOn.slice(0, 200) : null, imageNote: typeof survey.imageNote === 'string' ? survey.imageNote.trim().slice(0, MAX_IMAGE_NOTE_CHARS) : '' };
   } else {
     issue(warnings, 'index.html', 'No index.html in the upload, so participants will see the platform\'s standard question style. Upload the page the model built to use its interface.');
   }
@@ -914,6 +920,7 @@ export function applySpSchemePackage(report, { baseConfig = {} } = {}) {
   // Site-level settings live on spSite, not on the survey.
   delete next.mediaFolders;
   delete next.completeOn;
+  delete next.imageNote;
   if (report.site) {
     next.spSite = { html: report.site.html, id: report.site.id, version: SP_SITE_VERSION, importedAt };
     // Domains the researcher allowed this page to reach; recorded with the survey.
@@ -922,6 +929,8 @@ export function applySpSchemePackage(report, { baseConfig = {} } = {}) {
     // declared, which of its requests means it is finished.
     if (report.site.mediaFolders?.length) next.spSite.mediaFolders = [...report.site.mediaFolders];
     if (report.site.completeOn) next.spSite.completeOn = report.site.completeOn;
+    // The page author's plain words on how participants get their images (shown to the researcher to confirm).
+    if (report.site.imageNote) next.spSite.imageNote = report.site.imageNote;
   } else {
     delete next.spSite;
   }

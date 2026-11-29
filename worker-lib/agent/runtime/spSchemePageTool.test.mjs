@@ -61,6 +61,9 @@ describe('SP-Scheme assistant mode', () => {
     assert.equal(saved[0].args.html, GOOD);
     assert.equal(saved[0].args.expectedDraftUpdatedAt, '2026-11-25T00:00:00Z');
     assert.equal(saved[0].ctx.accessToken, 'token');
+    // How the saved page gets its images, read from the page, and the page's own note on it.
+    assert.match(out.imagePlan[0], /"safety_duel".*draws 2 images at random/);
+    assert.match(out.imageNote, /not a fixed pair/);
   });
 
   it('saves nothing when the page still fails after the repair rounds', async () => {

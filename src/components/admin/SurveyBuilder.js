@@ -158,6 +158,13 @@ function ThemeColorPart({ step, title, description, children }) {
 }
 
 // Sortable Page Item Component
+// The checks' most common messages, for the Chinese interface (the checks themselves are shared with the API and stay in English).
+const COMMON_WARNINGS_ZH = {
+  'Page has no questions.': '有一页还没有题目。',
+  'The survey has no pages.': '问卷还没有页面。',
+  'Page name is recommended.': '建议给页面起一个名字。',
+};
+
 function SortablePageItem({ page, pageIndex, onEdit, onDelete, onDuplicate }) {
   const { tr } = useQuestionEditorText();
   const {
@@ -241,7 +248,17 @@ function SortablePageItem({ page, pageIndex, onEdit, onDelete, onDuplicate }) {
       />
       
       <Box sx={{ ml: 'auto' }}>
-        <Box sx={{ display: 'flex', gap: 0.5 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+          <Button
+            size="small"
+            variant="outlined"
+            startIcon={<Add />}
+            onClick={() => onEdit({ page, index: pageIndex, addQuestion: true })}
+            data-testid={`page-add-question-${pageIndex}`}
+            sx={{ mr: 0.5, whiteSpace: 'nowrap' }}
+          >
+            {tr('Add Question')}
+          </Button>
           <IconButton
             size="small"
             color="primary"
@@ -560,7 +577,14 @@ export default function SurveyBuilder({ config, onChange, currentProject, onProj
         description={t.builderDescription}
       />
 
-      <SpSchemePanel config={config} onChange={onChange} currentProject={currentProject} onProjectUpdate={onProjectUpdate} />
+      <SpSchemePanel
+        key={currentProject?.id || 'no-project'}
+        config={config}
+        onChange={onChange}
+        currentProject={currentProject}
+        onProjectUpdate={onProjectUpdate}
+        startCollapsed={!config?.spSite?.html}
+      />
 
       <AdminActionBar
         label={t.builderSurveySettings}
@@ -604,11 +628,11 @@ export default function SurveyBuilder({ config, onChange, currentProject, onProj
         >
           <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
             {duplicateQuestionIssues.length
-              ? 'Duplicate question ids detected (data risk)'
-              : 'Survey checks (non-blocking)'}
+              ? uiPair(language, 'Duplicate question ids detected (data risk)', '发现重复的题目 id（会影响数据）')
+              : uiPair(language, 'Things to check (you can keep working)', '可以检查的地方（不影响继续编辑）')}
           </Typography>
           {validationWarnings.slice(0, 5).map((w, i) => (
-            <Typography key={i} variant="body2">• {w}</Typography>
+            <Typography key={i} variant="body2">• {uiPair(language, w, COMMON_WARNINGS_ZH[w] || w)}</Typography>
           ))}
           {validationWarnings.length > 5 && (
             <Typography variant="caption">+ {validationWarnings.length - 5} more</Typography>
@@ -1152,6 +1176,7 @@ export default function SurveyBuilder({ config, onChange, currentProject, onProj
           key={`${selectedPage.index}-${editorCommitKey}`}
           page={selectedPage.page}
           pageIndex={selectedPage.index}
+          startWithNewQuestion={Boolean(selectedPage.addQuestion)}
           onSave={(updatedPage) => {
             updatePage(selectedPage.index, updatedPage);
             setSelectedPage(null);

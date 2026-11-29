@@ -193,3 +193,18 @@ test('a survey link is fetched and imported as it is, with its own site allowed'
   expect(next.spSite.allowedHosts).toContain('lab.github.io');
   expect(next.spSite.convertedFrom).toBe('https://lab.github.io/rating/');
 });
+
+test('starts as one line in a question-by-question survey and opens on request', async () => {
+  renderPanel({ startCollapsed: true });
+  expect(screen.getByTestId('sp-scheme-panel')).toHaveTextContent('SP-Scheme');
+  expect(screen.queryByRole('button', { name: /Copy SP-Scheme|复制 SP-Scheme/ })).toBeNull();
+  fireEvent.click(screen.getByTestId('sp-scheme-expand'));
+  expect(await screen.findByRole('button', { name: /Copy SP-Scheme|复制 SP-Scheme/ })).toBeInTheDocument();
+  expect(screen.queryByTestId('sp-scheme-expand')).toBeNull();
+});
+
+test('a survey that runs on an uploaded page always shows the panel in full', () => {
+  renderPanel({ startCollapsed: true, config: { pages: [], spSite: { html: buildExampleSite(), id: 's1' } } });
+  expect(screen.getByRole('button', { name: /Copy SP-Scheme|复制 SP-Scheme/ })).toBeInTheDocument();
+  expect(screen.getByTestId('sp-site-active')).toBeInTheDocument();
+});

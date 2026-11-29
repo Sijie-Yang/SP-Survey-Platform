@@ -20,12 +20,15 @@ import { strToU8 } from 'fflate';
 import { buildSpSchemeText, readSpSchemeUpload } from '../../src/lib/spScheme.js';
 import { prepareSpSchemeUpload, summarizeSpSchemeImport } from '../../src/lib/spSchemeImport.js';
 import { mediaLibraryBrief, mediaLibraryText, pageMediaGaps } from '../../src/lib/spSchemeMediaBrief.js';
+import { imageDrawPlan, imageDrawPlanLines } from '../../src/lib/imageDrawPlan.js';
+import { extractEmbeddedScheme } from '../../src/lib/spSiteCore.js';
 
 export const MAX_REQUEST_CHARS = 20000;
 export const MAX_CURRENT_HTML_CHARS = 200000;
 export const MAX_REPAIR_ROUNDS = 2;
 const MAX_REPLY_CHARS = 1200;
 const MAX_OUTPUT_TOKENS = 32000;
+const SUPERSEDED_PENALTY = 50;
 
 const BUILT_IN_RULES = `
 
@@ -35,6 +38,8 @@ You write the study page for SP-Survey's built-in Assistant. The request below c
 - First one or two short sentences, in the researcher's language, saying what you made or changed; then one \`\`\`html block holding the whole index.html. Nothing after the block.
 - The page must work on its own: no external scripts, stylesheets, fonts or CDNs; plain HTML, CSS and JavaScript inline.
 - Do not hard-code image URLs. Declare the media folders the study needs. When the message lists the study's media library, fit the page to what it holds; otherwise the researcher uploads the images afterwards.
+- Follow what the researcher asks about images. When images belong together (before/after, the same place in two conditions, any fixed pair or set), the platform's own draw (imageCount / trialCount) does not keep them together: read the folder with SPSite.getMedia and pair the files by name in the page; you may still pick pairs at random and shuffle their order when asked.
+- Always write "imageNote" in the survey JSON when the study shows images: what the page really does, in the researcher's language. The researcher confirms it on the study page.
 - Write what participants read in the language the researcher writes in, unless they ask for another language.
 - Keep it simple and tidy: a clear welcome with consent, the tasks, and a short end. Works on phones.
 - If the researcher pasted an existing survey, keep its questions and wording and fit it to SP-Scheme.`;
@@ -132,9 +137,48 @@ function mediaGapsMessage(gaps) {
 }
 
 /**
+ * How a page gets its images, read from the page by the platform (imageDrawPlan),
+ * with the page's own note on it. Null when the page declares no survey.
+ */
+export function pageImageFacts(html, mediaLibrary = [], mediaPrefix = null) {
+  const scheme = extractEmbeddedScheme(html);
+  const survey = scheme && !scheme.__invalid ? (scheme.survey || scheme) : null;
+  if (!survey || typeof survey !== 'object') return null;
+  const plan = imageDrawPlan({ pages: survey.pages, spSite: { html } }, Array.isArray(mediaLibrary) ? mediaLibrary : [], mediaPrefix);
+  return { plan, lines: imageDrawPlanLines(plan), note: typeof survey.imageNote === 'string' ? survey.imageNote.trim() : '' };
+}
+
+/**
+ * Whether the model should check its page against these facts: no note yet,
+ * several images of a round drawn independently (the usual place a fixed pair
+ * goes wrong), or more images needed than the library can give.
+ */
+export function imageFactsNeedCheck(facts) {
+  if (!facts?.plan?.usesImages) return false;
+  if (!facts.note) return true;
+  if (facts.plan.questions.some((q) => q.how === 'random' && q.perRound > 1)) return true;
+  return Boolean(facts.plan.short && facts.plan.total > 0);
+}
+
+function imageFactsMessage(facts) {
+  return [
+    'The platform read your page. This is how participants will get their images:',
+    ...facts.lines.map((line) => `- ${line}`),
+    '',
+    facts.note ? `Your "imageNote" says: ${facts.note}` : 'The survey JSON has no "imageNote" yet.',
+    '',
+    'Compare this with what the researcher asked for.',
+    '- If the page does what they asked and the imageNote says the same in plain words, answer with exactly: OK',
+    '- Otherwise (the researcher wants images that belong together but the page draws them independently, the page needs more images than there are, the imageNote is missing, or it says something the page does not do), answer with the complete corrected index.html in one ```html block.',
+  ].join('\n');
+}
+
+/**
  * Write (or change) a page with the given model route. Returns the best page
  * found, the model's short note on it and Studio's check; `rounds` counts the
- * model calls.
+ * model calls. A page that passes and shows images gets one more short call:
+ * the platform tells the model how the page will get its images (read from the
+ * page, not from the model's words) and the model answers OK or corrects it.
  * @param {{ chat: Function, route: object, request: string, currentHtml?: string, mediaLibrary?: object[], mediaPrefix?: string }} input
  *   route = { apiKey, provider, baseUrl, model, modelRecord, protocol, compat, extra }
  *   mediaLibrary = the study's media list (projects.preloaded_images); leave out when there is no study yet
@@ -158,7 +202,12 @@ export async function writeSpSchemePage({ chat, route, request, currentHtml = ''
   let best = null;
   let reply = '';
   let rounds = 0;
-  for (let round = 0; round <= MAX_REPAIR_ROUNDS; round += 1) {
+  let repairs = 0;
+  let factsHtml = null;
+  let askedImageFacts = false;
+  let awaitingFactsAnswer = false;
+  const lastRound = () => MAX_REPAIR_ROUNDS + (askedImageFacts ? 1 : 0);
+  for (let round = 0; round <= lastRound(); round += 1) {
     rounds += 1;
     const result = await chat({
       ...route,
@@ -169,6 +218,11 @@ export async function writeSpSchemePage({ chat, route, request, currentHtml = ''
     const answer = String(result?.content || '');
     const html = extractHtml(answer);
     if (round === 0) reply = extractReply(answer);
+    // "OK" to the image facts: the page stands as it is.
+    if (awaitingFactsAnswer && !html) break;
+    // A corrected page after the image facts: the model itself found the earlier one wrong.
+    if (awaitingFactsAnswer && best) best.score += SUPERSEDED_PENALTY;
+    awaitingFactsAnswer = false;
     const summary = html
       ? checkGeneratedPage(html)
       : { ok: false, asIs: true, problems: [{ path: '', message: 'The answer did not contain an HTML page.' }] };
@@ -179,21 +233,38 @@ export async function writeSpSchemePage({ chat, route, request, currentHtml = ''
     const pageFine = summary.ok && !fixes.length;
     // A page that passes but does not fit the library gets one round to fit it.
     const fitLibrary = pageFine && gaps.length > 0 && !askedToFitLibrary;
-    if ((pageFine && !fitLibrary) || round === MAX_REPAIR_ROUNDS) break;
+    // A page that passes is shown how it will get its images, once, outside the repair budget.
+    const facts = pageFine && !fitLibrary && !askedImageFacts ? pageImageFacts(html, mediaLibrary, mediaPrefix) : null;
+    const checkFacts = imageFactsNeedCheck(facts);
+    if (pageFine && !fitLibrary && !checkFacts) break;
+    if (!checkFacts && round >= lastRound()) break;
     messages.push({ role: 'assistant', content: answer.slice(0, 200000) || '(empty answer)' });
     if (fitLibrary) {
       askedToFitLibrary = true;
+      repairs += 1;
       messages.push({ role: 'user', content: mediaGapsMessage(gaps) });
+    } else if (checkFacts) {
+      askedImageFacts = true;
+      awaitingFactsAnswer = true;
+      factsHtml = html;
+      messages.push({ role: 'user', content: imageFactsMessage(facts) });
     } else {
+      repairs += 1;
       messages.push({ role: 'user', content: problemsMessage(fixes) });
     }
   }
-  if (!best) return { html: '', reply, rounds, passed: false, check: { ok: false, asIs: true, matchLevel: 'none', problems: [{ path: '', message: 'The AI did not return a page.' }], mediaNotes: [] } };
+  // The image-facts round: not needed, answered OK (or its correction was worse and the page stands), or the page changed.
+  const imageCheck = !askedImageFacts ? 'none' : (best?.html === factsHtml ? 'ok' : 'changed');
+  if (!best) return { html: '', reply, rounds, repairs, imageCheck, passed: false, check: { ok: false, asIs: true, matchLevel: 'none', problems: [{ path: '', message: 'The AI did not return a page.' }], mediaNotes: [], imagePlan: [], imageNote: '' } };
   const problems = pageFixList(best.summary);
+  const imageFacts = pageImageFacts(best.html, mediaLibrary, mediaPrefix);
   return {
     html: best.html,
     reply,
     rounds,
+    // repairs = rounds spent fixing problems or fitting the library; imageCheck = the image-facts round: 'none' | 'ok' | 'changed'.
+    repairs,
+    imageCheck,
     passed: Boolean(best.summary.ok && !best.summary.asIs),
     check: {
       ok: best.summary.ok,
@@ -204,6 +275,9 @@ export async function writeSpSchemePage({ chat, route, request, currentHtml = ''
       problems,
       // What the page asks of the media library that is not there (never blocks saving).
       mediaNotes: best.gaps.map((gap) => gap.message),
+      // How the page gets its images, read from the page (not the model's words), and the page's own note.
+      imagePlan: imageFacts?.lines || [],
+      imageNote: imageFacts?.note || '',
     },
   };
 }

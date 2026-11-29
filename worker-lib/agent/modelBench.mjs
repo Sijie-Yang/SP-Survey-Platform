@@ -66,6 +66,11 @@ export const BENCH_PROMPTS = Object.freeze([
     text: '比较街道改造前后：每次给参与者看同一条街的改造前和改造后两张照片，一共 8 对，用滑条（-50 到 50）表示更喜欢哪一张，并勾选改造后变好的方面（绿化、步行空间、座椅、安全感）。最后是简单的个人信息。',
   },
   {
+    // Fixed pairs, then a random draw of pairs: the page must pair files itself, not use the platform's independent draw.
+    id: 'pairs-random-zh',
+    text: '我会上传 30 对街道改造前后的照片，文件名成对（例如 street01_before.jpg 和 street01_after.jpg）。每位参与者随机看其中 8 对，每对里两张照片的左右位置随机，请参与者点选更喜欢的一张。最后问年龄和性别。',
+  },
+  {
     // An existing page plus the study's media library: the page must end up reading the library.
     id: 'fit-library-zh',
     text: '我把图片换成了自己上传的街景照片。请把页面改成用我上传的这些图，其他内容不变。',
@@ -181,13 +186,17 @@ export async function runModelBenchJob(env, job, { chat, write, resolveRoute = b
       status: 'done',
       keySource: route.keySource,
       passed: written.passed,
-      firstTry: written.passed && written.rounds === 1,
+      firstTry: written.passed && written.repairs === 0,
       rounds: written.rounds,
       maxRounds: MAX_REPAIR_ROUNDS + 1,
       questionCount: written.check.questionCount,
       matchLevel: written.check.matchLevel,
       problems: written.check.problems.slice(0, 15),
       mediaNotes: written.check.mediaNotes || [],
+      repairs: written.repairs,
+      imageCheck: written.imageCheck,
+      imagePlan: written.check.imagePlan || [],
+      imageNote: written.check.imageNote || '',
       note: written.reply,
       ms: Date.now() - started,
       calls,
