@@ -22,12 +22,6 @@ import { PLATFORM_URL, PLATFORM_VERSION, platformCitations } from './platformCit
 
 export const ETHICS_PACK_VERSION = '1';
 export const PRIVACY_URL = `${PLATFORM_URL}/privacy`;
-/**
- * Where sp-survey.org keeps responses (the Supabase project's region), in
- * both languages, e.g. { en: 'Singapore', zh: '新加坡' }. Empty: the pack
- * leaves a placeholder. Self-hosted installs set their own.
- */
-export const PLATFORM_DATA_REGION = Object.freeze({ en: '', zh: '' });
 
 const CONSENT_PATTERN = /consent|agree|同意|知情/i;
 const DISPLAY_TYPES = new Set(['html', 'expression', 'image', 'mediadisplay']);
@@ -395,7 +389,6 @@ export function buildEthicsPack({ project = {}, config = {}, lang = 'en', invest
   const sensitive = answered.filter((q) => q.sensitive);
   // Responses may go to the researcher's own database instead of the platform's.
   const ownDb = project.ownResponseSupabase?.enabled ? hostOf(project.ownResponseSupabase.url) || L('the researcher\'s own Supabase project', '研究者自己的 Supabase 项目') : '';
-  const region = PLATFORM_DATA_REGION[zh ? 'zh' : 'en'];
   const approval = readEthicsApproval(config);
   const id = packId(project, config);
   const dateText = fmtDate(now, lang);
@@ -561,9 +554,6 @@ export function buildEthicsPack({ project = {}, config = {}, lang = 'en', invest
         ownDb
           ? L(`Answers: written from the participant's browser directly into the researcher's own Supabase database (${ownDb}); they are not copied to the SP-Survey database. Images: Cloudflare R2 storage of the platform. All traffic is encrypted (HTTPS).`, `答卷：由参与者浏览器直接写入研究者自己的 Supabase 数据库（${ownDb}），不会复制到 SP-Survey 的数据库。图片：平台的 Cloudflare R2 存储。所有传输均加密（HTTPS）。`)
           : L('Answers: the platform\'s database, hosted by Supabase; images: Cloudflare R2 storage. All traffic is encrypted (HTTPS).', '答卷：平台的数据库，由 Supabase 托管；图片：Cloudflare R2 存储。所有传输均加密（HTTPS）。'),
-        `${L('Database region: ', '数据库所在地区：')}${ownDb
-          ? ph('region of your Supabase project', '你的 Supabase 项目所在地区')
-          : region || ph('ask the platform team', '请向平台团队确认')}`,
         L(`Platform privacy policy: ${PRIVACY_URL}. The platform does not sell data, show advertising or use answers to train AI models.`, `平台隐私政策：${PRIVACY_URL}。平台不出售数据、不投放广告，也不用答卷训练 AI 模型。`),
       ] },
       { t: 'h3', text: L('Access, retention and sharing', '访问、保存期限与共享') },

@@ -69,6 +69,9 @@ describe('ethics pack', () => {
     expect(ownText).toContain("researcher's own Supabase database (abc.supabase.co)");
     expect(ownText).not.toContain("the platform's database, hosted by Supabase");
     expect(text(buildEthicsPack({ project, config, now }))).toContain("the platform's database, hosted by Supabase");
+    // The pack does not state a database region or country.
+    expect(ownText).not.toMatch(/region/i);
+    expect(text(buildEthicsPack({ project, config, now }))).not.toMatch(/region/i);
   });
 
   test('the survey link is given for reviewers when known', () => {
