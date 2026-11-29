@@ -146,13 +146,18 @@ export default function StudioAssistant({ project, config, defaultMode = 'spsche
   const draftText = draft?.text || '';
   useEffect(() => {
     if (!draftId || !draftText) return;
-    setUserMessage?.(draftText);
+    // Words the researcher already typed stay; the prepared text goes after them.
+    setUserMessage?.((typed) => {
+      const before = String(typed || '');
+      if (!before.trim()) return draftText;
+      return before.includes(draftText) ? before : `${before.trimEnd()}\n\n${draftText}`;
+    });
     cardRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
-    // Typing continues at the end of the prepared text.
+    // Typing continues at the end of the text.
     const box = cardRef.current?.querySelector?.('textarea');
     if (box) {
       box.focus();
-      window.requestAnimationFrame?.(() => { try { box.setSelectionRange(draftText.length, draftText.length); } catch { /* not a text box */ } });
+      window.requestAnimationFrame?.(() => { try { box.setSelectionRange(box.value.length, box.value.length); } catch { /* not a text box */ } });
     }
   }, [draftId, draftText, setUserMessage]);
 

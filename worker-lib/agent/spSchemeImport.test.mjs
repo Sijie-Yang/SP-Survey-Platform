@@ -105,3 +105,42 @@ describe('SP-Scheme import library under Node', () => {
     assert.equal(next.spSite.convertedFrom, 'study.zip');
   });
 });
+
+describe('Chinese file names in a zip', () => {
+  const page = '<!doctype html><html><body><script>const PHOTO_URLS = []; localStorage.setItem("answers", "{}");</script></body></html>';
+  // Swap bytes of the same length in a finished zip (names are not part of any checksum).
+  const swap = (zip, from, to) => {
+    const out = Uint8Array.from(zip);
+    for (let i = 0; i + from.length <= out.length; i += 1) {
+      if (from.every((b, k) => out[i + k] === b)) out.set(to, i);
+    }
+    return out;
+  };
+  const withoutUtf8Flag = (zip) => {
+    const out = Uint8Array.from(zip);
+    const view = new DataView(out.buffer);
+    for (let i = 0; i + 10 < out.length; i += 1) {
+      const sig = view.getUint32(i, true);
+      if (sig === 0x04034b50) view.setUint16(i + 6, view.getUint16(i + 6, true) & ~0x800, true);
+      if (sig === 0x02014b50) view.setUint16(i + 8, view.getUint16(i + 8, true) & ~0x800, true);
+    }
+    return out;
+  };
+  const mediaNames = (zip) => readSpSchemeUpload(zip).mediaFiles.map((f) => f.path);
+
+  it('reads UTF-8 names written without the UTF-8 flag (macOS, Linux)', () => {
+    const zip = withoutUtf8Flag(zipSync({ 'study/index.html': strToU8(page), 'study/images/街道08_before.jpg': new Uint8Array([1]) }));
+    assert.deepEqual(mediaNames(zip), ['images/街道08_before.jpg']);
+  });
+
+  it('reads GBK names (Chinese Windows)', () => {
+    const plain = zipSync({ 'study/index.html': strToU8(page), 'study/images/XXXX08_before.jpg': new Uint8Array([1]) });
+    const zip = swap(plain, [...strToU8('XXXX')], [0xbd, 0xd6, 0xb5, 0xc0]); // 街道 in GBK
+    assert.deepEqual(mediaNames(zip), ['images/街道08_before.jpg']);
+  });
+
+  it('leaves flagged and plain names alone', () => {
+    const zip = zipSync({ 'study/index.html': strToU8(page), 'study/images/街道.jpg': new Uint8Array([1]), 'study/images/a.jpg': new Uint8Array([2]) });
+    assert.deepEqual(mediaNames(zip).sort(), ['images/a.jpg', 'images/街道.jpg']);
+  });
+});

@@ -44,6 +44,14 @@ test('questions that may reuse images need only one full round', () => {
   expect(imageDrawPlan(config, library('', 5))).toMatchObject({ need: 2, short: false });
 });
 
+test('the same image under two different questions is not a shortage; only one question running out is', () => {
+  const question = (name) => ({ type: 'imagepicker', name, imageCount: 2, trialCount: 18, ...random });
+  const config = { pages: [{ name: 'p', elements: [question('thermal'), question('overall'), question('humidity')] }] };
+  // 3 questions x 36 draws = 108 draws from 50 images: each question still finds 36 different ones.
+  expect(imageDrawPlan(config, library('', 50))).toMatchObject({ need: 36, available: 50, short: false });
+  expect(imageDrawPlan(config, library('', 30))).toMatchObject({ need: 36, available: 30, short: true });
+});
+
 test('hand-picked images and plain questions ask nothing of the library', () => {
   const config = { pages: [{ name: 'p', elements: [
     { type: 'imagepicker', name: 'fixed', imageCount: 2, imageSelectionMode: 'huggingface_manual' },

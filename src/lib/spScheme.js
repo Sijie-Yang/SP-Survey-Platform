@@ -28,6 +28,7 @@ import {
   externalHostsIn,
   extractEmbeddedScheme,
   normalizeAllowedHosts,
+  pageDrawnAnswerNames,
   siteMatchLevel,
   stripSitePreviewShim,
   utf8Bytes,
@@ -286,6 +287,17 @@ SPSite.onReady(function (ctx) {
   var trial = 0;
   function next() { screen += 1; trial = 0; if (screen < screens.length) screens[screen](); }
 
+  // A participant who refreshes or comes back continues where they stopped:
+  // ctx.answers holds what is already recorded.
+  function start() {
+    var done = ctx.answers || {};
+    var rounds = done.safety_duel && done.safety_duel.trials ? done.safety_duel.trials : [];
+    var answered = rounds.filter(function (t) { return t && t.value != null; }).length;
+    if (done.consent !== true) { screen = 0; welcome(); return; }
+    if (answered < SPSite.getQuestion('safety_duel').trialCount) { screen = 1; trial = answered; duel(); return; }
+    screen = 2; scales();
+  }
+
   function welcome() {
     var q = SPSite.getQuestion('consent');
     app.innerHTML = '<h1>' + esc(ctx.survey.title) + '</h1><p>' + esc(ctx.survey.description) + '</p>'
@@ -342,7 +354,7 @@ SPSite.onReady(function (ctx) {
     };
   }
 
-  welcome();
+  start();
 });
 </script>
 </body>
@@ -437,7 +449,7 @@ Images, videos and audio come from the researcher's project media pool; you neve
 
 **Paths.** The media library is the page's own folder: \`<img src="images/a.jpg">\` (or a CSS \`url(images/a.jpg)\`) shows the library file \`a.jpg\` in folder \`images\`. An empty image list in your code (for example \`const PHOTO_URLS = []\`) is filled with the images of the folders the researcher links in the Builder (the library root when none), in a random order for each participant; record the file names you show, not your own ids.
 
-**B. Your page draws (default when a page already has its own randomisation).** Declare the folders at the survey level by their names in the media library (the same as the folders of the researcher's zip, for example \`"mediaFolders": ["images"]\`), and read them with \`SPSite.getMedia('task_a')\` → \`[{ url, name, type }]\` (the whole folder). Keep the page's own logic for sampling, grouping, pairing and ordering, and record each answer with \`SPSite.answer(name, value, { key, shown })\`: \`shown\` lists the file names shown for that answer and \`key\` (for example the image id) makes a later answer replace an earlier one for the same item. The platform then records what was shown exactly like in A.
+**B. Your page draws (default when a page already has its own randomisation).** Declare the folders at the survey level by their names in the media library (the same as the folders of the researcher's zip, for example \`"mediaFolders": ["images"]\`), and read them with \`SPSite.getMedia('task_a')\` → \`[{ url, name, type }]\` (the whole folder). Keep the page's own logic for sampling, grouping, pairing and ordering, and record each answer with \`SPSite.answer(name, value, { key, shown })\`: \`shown\` lists the file names shown for that answer and \`key\` (for example the image id) makes a later answer replace an earlier one for the same item. The platform then records what was shown exactly like in A. A choice between images your page picked or paired itself (for example a before/after pair) is declared with \`"type": "custom"\`: \`imagepicker\` and the other image-choice types make the platform draw its own images and accept only \`image_0\`, \`image_1\` … as the answer.
 
 Settings for A:
 - Default for every media question: \`"imageSelectionMode": "huggingface_random", "randomImageSelection": true, "excludePreviouslyUsedImages": true\` and \`"choices": []\`.
@@ -448,7 +460,7 @@ Settings for A:
 
 **Images that belong together** (before/after, the same place in two conditions, any fixed pair or set): draw A (default mode) picks every image on its own, so the images of one round are unrelated. Use B: read the folder, pair the files by name in your page (for example \`street01_before.jpg\` / \`street01_after.jpg\`), and pick and order the pairs as the researcher asks (all of them, or a random few). Tell the researcher how to name the files.
 
-**Say how images are used.** Add \`"imageNote"\` at the survey level: two to four plain sentences in the researcher's language on how a participant gets their images (which folder, how many per round and how many rounds, drawn at random or fixed pairs and how files are paired, whether an image can repeat, how many images to upload). The researcher reads it on the study page and confirms it, so it must say what the page really does. No code words.
+**Say how images are used.** Add \`"imageNote"\` at the survey level: two to four plain sentences in the researcher's language on how a participant gets their images (which folder, how many per round and how many rounds, drawn at random or fixed pairs and how files are paired, whether an image can repeat, how many images to upload). The researcher reads it on the study page and confirms it, so it must say what the page really does. No code words. When you know the files of the media library and some of them can never be shown by your page (a file whose name does not fit your pairing rule, a file without its partner), list their names in \`"unusedMedia"\` at the survey level, so the researcher is told. Never show a participant a placeholder picture: when a folder has no file your page can use, show one plain sentence that the survey is not ready yet.
 
 Platform rules:
 
@@ -473,7 +485,7 @@ On the platform \`window.SPSite\` exists before your scripts run. Use it like th
 \`\`\`js
 SPSite.onReady(function (ctx) {
   // ctx.questions: array of question objects (below); ctx.survey: { title, description, language }
-  // ctx.answers: answers already recorded (after a participant resumes); start your UI here
+  // ctx.answers: answers already recorded (a participant who refreshed or came back); start at the first screen without an answer
 });
 SPSite.getQuestion('safety_duel');            // one question object
 SPSite.answer('rate_scene', 5);                // returns a Promise of { ok, error }
@@ -488,6 +500,7 @@ A question object: \`{ name, type, kind, answerShape, title, description, requir
 
 - Call \`SPSite.answer\` whenever an answer is made or changed. Check \`ok\`; on \`ok: false\` show \`error\` and let the participant fix it (it means the value did not fit the question).
 - Call \`SPSite.complete()\` once at the end, when the participant reaches the last screen or presses its finish button; without it the platform never knows the survey is over. A page that keeps its answers in localStorage instead must save a top-level \`"done": true\` in that saved object at the end (the platform then submits). Never tell participants their data stays only in their browser: it is sent to the researcher's project. On \`ok: true\` the platform submits and shows its thank-you screen, so show only a short "Submitting…" state. On \`ok: false\`, \`missing\` lists required questions still unanswered; take the participant back to them.
+- **Refresh and return.** A participant may refresh the page or come back later. The platform then starts your page again and hands it the answers already recorded: \`ctx.answers[name]\` (the same as \`SPSite.getAnswers()[name]\`) is the stored value; for a question answered in rounds it is \`{ trials: [...] }\`, with one entry per round and \`value: null\` until answered (platform-drawn rounds, same images as before), or one entry per recorded item with its \`key\` (page-drawn media). Do not start at the first screen again: skip what is recorded (consent, finished rounds, items whose \`key\` is there) and show the first screen that has no answer yet. \`Math.random()\` gives the same participant the same numbers after a refresh, so a draw you make once at start comes out the same.
 - Record timing or extra behaviour only through declared questions (for example a \`number\` question for a reaction time in milliseconds).
 
 Runtime limits on the platform (the page runs full-screen in a sandboxed frame):
@@ -520,6 +533,7 @@ ${EXAMPLE_SITE_HTML.trim()}
 5. Every answer goes through \`SPSite.answer(name, value)\` (with \`{ trial }\` for platform-drawn rounds, or \`{ key, shown }\` when the page draws media itself) in the shape of its kind, and the end calls \`SPSite.complete()\`.
 6. Questions the platform cannot analyse are declared as \`custom\`, not squeezed into a native type.
 7. No network calls, external scripts outside the allowed hosts, or credentials.
+8. After a refresh the page continues at the first screen without an answer (it reads \`ctx.answers\`), not at the welcome screen.
 `;
 }
 
@@ -628,6 +642,55 @@ function readMediaFiles(entries, inlined = []) {
     .map((name) => ({ path: name.slice(top.length), bytes: entries[name], size: entries[name].length }));
 }
 
+function decodeBytes(raw, encoding) {
+  try {
+    return new TextDecoder(encoding, { fatal: true }).decode(raw);
+  } catch {
+    return null; // not that encoding, or this runtime does not know it
+  }
+}
+
+/**
+ * File names of a zip that does not say its names are UTF-8. Most tools write
+ * UTF-8 anyway (macOS, Linux) and Chinese Windows writes GBK, while the unzip
+ * library reads such names byte by byte, which turns "街道.jpg" into "è¡é.jpg".
+ * @returns {Map<string, string>} name as the unzip library read it → real name
+ */
+function zipNameFixes(bytes) {
+  const fixes = new Map();
+  try {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    let end = bytes.length - 22;
+    while (end >= 0 && view.getUint32(end, true) !== 0x06054b50) end -= 1;
+    if (end < 0) return fixes;
+    const count = view.getUint16(end + 10, true);
+    let at = view.getUint32(end + 16, true);
+    for (let i = 0; i < count && at + 46 <= bytes.length && view.getUint32(at, true) === 0x02014b50; i += 1) {
+      const flags = view.getUint16(at + 8, true);
+      const nameLength = view.getUint16(at + 28, true);
+      const raw = bytes.subarray(at + 46, at + 46 + nameLength);
+      at += 46 + nameLength + view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
+      if ((flags & 0x800) || !raw.some((b) => b > 127)) continue;
+      const real = decodeBytes(raw, 'utf-8') || decodeBytes(raw, 'gbk');
+      if (real) fixes.set(Array.from(raw, (b) => String.fromCharCode(b)).join(''), real);
+    }
+  } catch {
+    /* an unusual zip: keep the names as read */
+  }
+  return fixes;
+}
+
+function withReadableNames(entries, bytes) {
+  const fixes = zipNameFixes(bytes);
+  if (!fixes.size) return entries;
+  const out = {};
+  Object.keys(entries).forEach((name) => {
+    const real = fixes.get(name);
+    out[real && !(real in entries) && !(real in out) ? real : name] = entries[name];
+  });
+  return out;
+}
+
 /**
  * Read an uploaded package: index.html on its own, a .zip holding it (plus
  * optional sp-scheme.json and local assets), or a bare sp-scheme.json.
@@ -664,6 +727,7 @@ export function readSpSchemeUpload(bytes, { maxZipBytes = MAX_ZIP_BYTES, maxUnzi
   } catch (err) {
     throw err === tooLarge ? err : new Error('The zip could not be opened.');
   }
+  entries = withReadableNames(entries, bytes);
   const names = Object.keys(entries);
   const shallowest = (list) => list.sort((a, b) => a.split('/').length - b.split('/').length)[0];
   const sitePath = shallowest(names.filter((name) => /^index\.html?$/i.test(name.split('/').pop())))
@@ -742,6 +806,9 @@ function schemeQuestionNames(pkg) {
   return allQuestions(pkg?.survey || pkg).map(({ element }) => element.name).filter(Boolean).sort();
 }
 
+// Image questions whose answer names one of the platform's own image slots.
+const PLATFORM_IMAGE_CHOICE_TYPES = new Set(['imagepicker', 'mediapicker', 'imageranking', 'mediaranking']);
+
 const URL_RE = /^(https?:|data:|blob:)/i;
 function mentionsUrl(value) {
   if (typeof value === 'string') return URL_RE.test(value.trim());
@@ -760,6 +827,15 @@ function issue(list, path, message) {
 export /** Short relative folder names of letters, digits, _ - and /. */
 function normalizeMediaFolders(list) {
   return [...new Set((Array.isArray(list) ? list : []).map((f) => String(f || '').trim().replace(/^\/+|\/+$/g, '')).filter((f) => /^[\w-]+(\/[\w-]+)*$/.test(f)))].slice(0, 50);
+}
+
+/** File names the page author says the page never shows: plain names, no paths, at most 200. */
+export function normalizeUnusedMedia(list) {
+  if (!Array.isArray(list)) return null;
+  const names = list
+    .map((item) => String(typeof item === 'string' ? item : '').trim().split(/[\\/]/).pop())
+    .filter((name) => name && name.length <= 200);
+  return [...new Set(names)].slice(0, 200);
 }
 
 function siteId(html) {
@@ -866,11 +942,22 @@ export function validateSpSchemePackage(pkg, { siteHtml = null, allowedHosts = [
     const checked = checkSiteHtml(html, answerable, { allowedHosts: hosts, raw: answerable.length === 0 });
     checked.errors.forEach((message) => issue(errors, 'index.html', message));
     checked.warnings.forEach((message) => issue(warnings, 'index.html', message));
+    // A page that pairs or picks the images itself but declares the question as
+    // a platform image choice: the platform would accept only image_0, image_1 …
+    // and the participant's click is refused. Seen from AI-written pages. A page
+    // that writes those values itself ('image_' + i, "image_0") is left alone.
+    const pageDrawn = new Set(pageDrawnAnswerNames(html));
+    if (pageDrawn.size && !/\b(?:image|media)_(?:\d|['"`$])/.test(html.replace(/<script\b[^>]*id=["']sp-scheme["'][^>]*>[\s\S]*?<\/script>/i, ''))) {
+      questions.forEach(({ element, path }) => {
+        if (!pageDrawn.has(element.name) || !PLATFORM_IMAGE_CHOICE_TYPES.has(element.type)) return;
+        issue(errors, `${path}.type`, `${element.name}: the page picks the images for this question itself (it records with { key, shown }), but the question is declared as ${element.type}. For that type the platform draws its own images and accepts only the answers image_0, image_1 …, so the participant's answer would be refused. Declare it with "type": "custom" (the value is stored as the page records it), or show the platform's images from SPSite.getQuestion('${element.name}') and record with { trial }.`);
+      });
+    }
     if (pkg.__embeddedNames && pkg.__embeddedNames.join(',') !== [...names].sort().join(',')) {
       issue(warnings, 'index.html', 'The questions embedded in index.html differ from sp-scheme.json; sp-scheme.json is used.');
     }
     const mediaFolders = normalizeMediaFolders(survey.mediaFolders);
-    site = { html, bytes: utf8Bytes(html), id: siteId(html), allowedHosts: hosts, externalHosts: externalHostsIn(html), mediaFolders, completeOn: typeof survey.completeOn === 'string' ? survey.completeOn.slice(0, 200) : null, imageNote: typeof survey.imageNote === 'string' ? survey.imageNote.trim().slice(0, MAX_IMAGE_NOTE_CHARS) : '' };
+    site = { html, bytes: utf8Bytes(html), id: siteId(html), allowedHosts: hosts, externalHosts: externalHostsIn(html), mediaFolders, completeOn: typeof survey.completeOn === 'string' ? survey.completeOn.slice(0, 200) : null, imageNote: typeof survey.imageNote === 'string' ? survey.imageNote.trim().slice(0, MAX_IMAGE_NOTE_CHARS) : '', unusedMedia: normalizeUnusedMedia(survey.unusedMedia) };
   } else {
     issue(warnings, 'index.html', 'No index.html in the upload, so participants will see the platform\'s standard question style. Upload the page the model built to use its interface.');
   }
@@ -921,6 +1008,7 @@ export function applySpSchemePackage(report, { baseConfig = {} } = {}) {
   delete next.mediaFolders;
   delete next.completeOn;
   delete next.imageNote;
+  delete next.unusedMedia;
   if (report.site) {
     next.spSite = { html: report.site.html, id: report.site.id, version: SP_SITE_VERSION, importedAt };
     // Domains the researcher allowed this page to reach; recorded with the survey.
@@ -931,6 +1019,8 @@ export function applySpSchemePackage(report, { baseConfig = {} } = {}) {
     if (report.site.completeOn) next.spSite.completeOn = report.site.completeOn;
     // The page author's plain words on how participants get their images (shown to the researcher to confirm).
     if (report.site.imageNote) next.spSite.imageNote = report.site.imageNote;
+    // Library files the page author says the page never shows (shown as a warning while they are in the library).
+    if (report.site.unusedMedia?.length) next.spSite.unusedMedia = [...report.site.unusedMedia];
   } else {
     delete next.spSite;
   }

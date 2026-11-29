@@ -143,6 +143,18 @@ export function extractEmbeddedScheme(html) {
   }
 }
 
+export const SITE_RESUME_WARNING = 'index.html never reads the answers already recorded (ctx.answers in SPSite.onReady, or SPSite.getAnswers()), so a participant who refreshes the page or comes back later starts again from the first screen. Continue at the first screen that has no answer yet.';
+
+/**
+ * Whether the page looks at the answers recorded so far, which it needs to
+ * continue after a refresh. The embedded survey JSON and the preview shim
+ * (which defines getAnswers itself) do not count.
+ */
+export function pageReadsAnswers(html) {
+  const text = stripSitePreviewShim(html).replace(/<script\b[^>]*id=["']sp-scheme["'][^>]*>[\s\S]*?<\/script>/i, '');
+  return /\.answers\b|getAnswers\s*\(/.test(text);
+}
+
 /**
  * Static checks on an uploaded site.
  * @returns {{ errors: string[], warnings: string[] }}
@@ -183,6 +195,7 @@ export function checkSiteHtml(html, questionNames = [], { allowedHosts = [], raw
   if (!/getQuestions\s*\(|getQuestion\s*\(|getMedia\s*\(|getData\s*\(|spsite-ready|onReady\s*\(/.test(text)) {
     errors.push('index.html never reads the questions or media from SPSite (SPSite.onReady / getQuestions / getMedia / getData), so it cannot show the media the platform holds.');
   }
+  if (!pageReadsAnswers(text)) warnings.push(SITE_RESUME_WARNING);
   const unseen = questionNames.filter((name) => !text.includes(name));
   if (unseen.length && !/getQuestions\s*\(/.test(text)) {
     warnings.push(`index.html never mentions ${unseen.slice(0, 5).join(', ')}; check that these questions are shown.`);
@@ -230,13 +243,42 @@ const PAGE_FILE_RE = /["'(=]\s*((?:\.\/)?[^"'()<>\s:?#]*?([^"'()<>\s:?#/]+\.(?:j
  */
 export function pageReferencedFiles(html) {
   const refs = new Map();
-  const text = String(html || '');
+  // "unusedMedia" lists files the page does NOT show: naming them there asks for nothing.
+  const text = String(html || '').replace(/"unusedMedia"\s*:\s*\[[^\]]*\]/g, (list) => ' '.repeat(list.length));
   let m;
   PAGE_FILE_RE.lastIndex = 0;
   while ((m = PAGE_FILE_RE.exec(text))) {
     const path = m[1].replace(/^\.\//, '').replace(/^\/+/, '');
     if (/^(data|blob|https?):/i.test(path) || path.startsWith('//')) continue;
+    // A piece of a name the page puts together in code (id + '_before.jpg',
+    // name.endsWith('-after.png')) is not a file.
+    if (/\+\s*$/.test(text.slice(Math.max(0, m.index - 12), m.index)) || /^[_-]|^\.(?!\.\/)/.test(path)) continue;
     refs.set(path.toLowerCase(), m[2].toLowerCase());
   }
   return refs;
+}
+
+/**
+ * Questions the page records with its own media draw: SPSite.answer('name',
+ * value, { key, shown }) with the name written out. Calls that pass the name
+ * in a variable cannot be read here and are left out.
+ * @returns {string[]}
+ */
+export function pageDrawnAnswerNames(html) {
+  const text = stripSitePreviewShim(html);
+  const names = new Set();
+  const re = /SPSite\s*\.\s*answer\s*\(\s*(['"`])([\w.-]+)\1/g;
+  let m;
+  while ((m = re.exec(text))) {
+    // The rest of the call, up to its closing bracket.
+    let depth = 1;
+    let end = re.lastIndex;
+    for (; end < text.length && end < re.lastIndex + 600 && depth > 0; end += 1) {
+      const c = text[end];
+      if (c === '(') depth += 1;
+      else if (c === ')') depth -= 1;
+    }
+    if (/\{[^{}]*\b(?:key|shown)\b\s*[:,}]/.test(text.slice(re.lastIndex, end))) names.add(m[2]);
+  }
+  return [...names];
 }

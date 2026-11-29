@@ -14,14 +14,20 @@
  * still asks for a folder or a file the library lacks gets one more round to
  * fit; what remains comes back as mediaNotes and does not block saving (the
  * researcher may upload those files later).
+ *
+ * Two more things are asked of a page that passes, once each: to continue
+ * after a refresh (a page that never reads the recorded answers), and, when
+ * the page finds its images itself, which library files it will never show
+ * (returned as unusedMedia and written into the page's survey JSON, so the
+ * researcher is told).
  */
 
 import { strToU8 } from 'fflate';
-import { buildSpSchemeText, readSpSchemeUpload } from '../../src/lib/spScheme.js';
+import { buildSpSchemeText, normalizeUnusedMedia, readSpSchemeUpload } from '../../src/lib/spScheme.js';
 import { prepareSpSchemeUpload, summarizeSpSchemeImport } from '../../src/lib/spSchemeImport.js';
-import { mediaLibraryBrief, mediaLibraryText, pageMediaGaps } from '../../src/lib/spSchemeMediaBrief.js';
+import { mediaLibraryBrief, mediaLibraryFiles, mediaLibraryText, pageMediaGaps } from '../../src/lib/spSchemeMediaBrief.js';
 import { imageDrawPlan, imageDrawPlanLines } from '../../src/lib/imageDrawPlan.js';
-import { extractEmbeddedScheme } from '../../src/lib/spSiteCore.js';
+import { extractEmbeddedScheme, pageReadsAnswers, SITE_RESUME_WARNING } from '../../src/lib/spSiteCore.js';
 
 export const MAX_REQUEST_CHARS = 20000;
 export const MAX_CURRENT_HTML_CHARS = 200000;
@@ -39,6 +45,8 @@ You write the study page for SP-Survey's built-in Assistant. The request below c
 - The page must work on its own: no external scripts, stylesheets, fonts or CDNs; plain HTML, CSS and JavaScript inline.
 - Do not hard-code image URLs. Declare the media folders the study needs. When the message lists the study's media library, fit the page to what it holds; otherwise the researcher uploads the images afterwards.
 - Follow what the researcher asks about images. When images belong together (before/after, the same place in two conditions, any fixed pair or set), the platform's own draw (imageCount / trialCount) does not keep them together: read the folder with SPSite.getMedia and pair the files by name in the page; you may still pick pairs at random and shuffle their order when asked.
+- A participant may refresh the page: read ctx.answers in SPSite.onReady and continue at the first screen that has no answer yet, as the example page does. Never start at the welcome screen again when answers are recorded.
+- Never show a participant a placeholder picture. When a folder has no file the page can use, show one plain sentence that the survey is not ready yet.
 - Always write "imageNote" in the survey JSON when the study shows images: what the page really does, in the researcher's language. The researcher confirms it on the study page.
 - Write what participants read in the language the researcher writes in, unless they ask for another language.
 - Keep it simple and tidy: a clear welcome with consent, the tasks, and a short end. Works on phones.
@@ -144,8 +152,48 @@ export function pageImageFacts(html, mediaLibrary = [], mediaPrefix = null) {
   const scheme = extractEmbeddedScheme(html);
   const survey = scheme && !scheme.__invalid ? (scheme.survey || scheme) : null;
   if (!survey || typeof survey !== 'object') return null;
-  const plan = imageDrawPlan({ pages: survey.pages, spSite: { html } }, Array.isArray(mediaLibrary) ? mediaLibrary : [], mediaPrefix);
-  return { plan, lines: imageDrawPlanLines(plan), note: typeof survey.imageNote === 'string' ? survey.imageNote.trim() : '' };
+  const pool = Array.isArray(mediaLibrary) ? mediaLibrary : [];
+  const plan = imageDrawPlan({ pages: survey.pages, spSite: { html } }, pool, mediaPrefix);
+  // The files of the folders the page reads itself: only the page's own rule decides which of them it shows.
+  const own = new Set(plan.page.folders.filter((f) => f.count > 0).map((f) => f.folder));
+  const ownFiles = own.size
+    ? mediaLibraryFiles(pool, mediaPrefix).filter((file) => [...own].some((f) => file.folder === f || file.folder.startsWith(`${f}/`))).map((file) => file.name)
+    : [];
+  return {
+    plan,
+    lines: imageDrawPlanLines(plan),
+    note: typeof survey.imageNote === 'string' ? survey.imageNote.trim() : '',
+    ownFiles,
+    unusedMedia: normalizeUnusedMedia(survey.unusedMedia),
+  };
+}
+
+/** The model's "UNUSED: ..." line: a list of file names, [] for none, null when it gave no such line. */
+export function extractUnusedMedia(text) {
+  const line = String(text || '').match(/^\s*UNUSED\s*:\s*(.*)$/mi);
+  if (!line) return null;
+  const value = line[1].trim();
+  if (/^(none|\[\s*\])\.?$/i.test(value)) return [];
+  const list = value.match(/\[[\s\S]*?\]/);
+  if (!list) return null;
+  try {
+    return normalizeUnusedMedia(JSON.parse(list[0]));
+  } catch {
+    return null;
+  }
+}
+
+/** The page with `unusedMedia` written into its embedded survey JSON (unchanged when it cannot be read). */
+export function withUnusedMedia(html, names) {
+  const block = String(html || '').match(/(<script\b[^>]*id=["']sp-scheme["'][^>]*>)([\s\S]*?)(<\/script>)/i);
+  if (!block) return html;
+  let pkg;
+  try { pkg = JSON.parse(block[2]); } catch { return html; }
+  const survey = pkg && typeof pkg.survey === 'object' && pkg.survey ? pkg.survey : null;
+  if (!survey) return html;
+  survey.unusedMedia = names;
+  const json = JSON.stringify(pkg, null, 2).replace(/<\//g, '<\\/');
+  return html.slice(0, block.index) + block[1] + `\n${json}\n` + block[3] + html.slice(block.index + block[0].length);
 }
 
 /**
@@ -156,20 +204,42 @@ export function pageImageFacts(html, mediaLibrary = [], mediaPrefix = null) {
 export function imageFactsNeedCheck(facts) {
   if (!facts?.plan?.usesImages) return false;
   if (!facts.note) return true;
+  // The page finds its images itself and the library has files: ask which of them it never shows.
+  if (facts.ownFiles?.length) return true;
   if (facts.plan.questions.some((q) => q.how === 'random' && q.perRound > 1)) return true;
   return Boolean(facts.plan.short && facts.plan.total > 0);
 }
 
+const MAX_FACT_FILE_NAMES = 400;
+
 function imageFactsMessage(facts) {
+  const files = facts.ownFiles || [];
+  const askUnused = files.length > 0;
+  const unusedPart = askUnused ? [
+    '',
+    `Your page finds its images itself. The folder(s) it reads hold ${files.length} file(s) right now:`,
+    files.slice(0, MAX_FACT_FILE_NAMES).join(', ') + (files.length > MAX_FACT_FILE_NAMES ? `, … and ${files.length - MAX_FACT_FILE_NAMES} more` : ''),
+    'Go through these names with the rule your page uses (how it pairs or picks files by name). Which of them will your page NEVER show to any participant: a name that does not fit the rule, a file whose partner is missing? The researcher must be told about them.',
+  ] : [];
   return [
     'The platform read your page. This is how participants will get their images:',
     ...facts.lines.map((line) => `- ${line}`),
     '',
     facts.note ? `Your "imageNote" says: ${facts.note}` : 'The survey JSON has no "imageNote" yet.',
+    ...unusedPart,
     '',
     'Compare this with what the researcher asked for.',
-    '- If the page does what they asked and the imageNote says the same in plain words, answer with exactly: OK',
+    ...(askUnused ? ['- First line of your answer: UNUSED: none   or   UNUSED: ["file1.jpg", "file2.jpg"]   (exact file names from the list above).'] : []),
+    `- ${askUnused ? 'Then, if' : 'If'} the page does what they asked and the imageNote says the same in plain words, answer ${askUnused ? 'on the next line with' : 'with exactly'}: OK`,
     '- Otherwise (the researcher wants images that belong together but the page draws them independently, the page needs more images than there are, the imageNote is missing, or it says something the page does not do), answer with the complete corrected index.html in one ```html block.',
+  ].join('\n');
+}
+
+function resumeMessage() {
+  return [
+    `The platform read your page: ${SITE_RESUME_WARNING}`,
+    '',
+    'In SPSite.onReady, look at ctx.answers before showing anything: skip consent and every question that is recorded, continue a loop at the first round without a value (ctx.answers[name].trials), and for media your page draws itself skip the items whose key is recorded. Math.random() gives the same participant the same numbers after a refresh, so a draw made once at start comes out the same. Change nothing else and answer with the complete corrected index.html in one ```html block.',
   ].join('\n');
 }
 
@@ -206,7 +276,10 @@ export async function writeSpSchemePage({ chat, route, request, currentHtml = ''
   let factsHtml = null;
   let askedImageFacts = false;
   let awaitingFactsAnswer = false;
-  const lastRound = () => MAX_REPAIR_ROUNDS + (askedImageFacts ? 1 : 0);
+  let askedToResume = false;
+  let unusedAnswer = null;
+  // The refresh round and the image-facts round are outside the repair budget.
+  const lastRound = () => MAX_REPAIR_ROUNDS + (askedImageFacts ? 1 : 0) + (askedToResume ? 1 : 0);
   for (let round = 0; round <= lastRound(); round += 1) {
     rounds += 1;
     const result = await chat({
@@ -218,6 +291,7 @@ export async function writeSpSchemePage({ chat, route, request, currentHtml = ''
     const answer = String(result?.content || '');
     const html = extractHtml(answer);
     if (round === 0) reply = extractReply(answer);
+    if (awaitingFactsAnswer) unusedAnswer = extractUnusedMedia(answer);
     // "OK" to the image facts: the page stands as it is.
     if (awaitingFactsAnswer && !html) break;
     // A corrected page after the image facts: the model itself found the earlier one wrong.
@@ -227,22 +301,29 @@ export async function writeSpSchemePage({ chat, route, request, currentHtml = ''
       ? checkGeneratedPage(html)
       : { ok: false, asIs: true, problems: [{ path: '', message: 'The answer did not contain an HTML page.' }] };
     const gaps = gapsOf(html);
-    const score = pageScore(summary) + gaps.length;
-    if (html && (!best || score < best.score)) best = { html, summary, gaps, score };
+    const resumes = Boolean(html) && pageReadsAnswers(html);
+    const score = pageScore(summary) + gaps.length + (resumes ? 0 : 0.5);
+    if (html && (!best || score < best.score)) best = { html, summary, gaps, score, resumes };
     const fixes = pageFixList(summary);
     const pageFine = summary.ok && !fixes.length;
     // A page that passes but does not fit the library gets one round to fit it.
     const fitLibrary = pageFine && gaps.length > 0 && !askedToFitLibrary;
+    // A page that passes but would start over after a refresh gets one round to continue instead.
+    const fixResume = pageFine && !fitLibrary && !resumes && !askedToResume && !askedImageFacts;
     // A page that passes is shown how it will get its images, once, outside the repair budget.
-    const facts = pageFine && !fitLibrary && !askedImageFacts ? pageImageFacts(html, mediaLibrary, mediaPrefix) : null;
+    const facts = pageFine && !fitLibrary && !fixResume && !askedImageFacts ? pageImageFacts(html, mediaLibrary, mediaPrefix) : null;
     const checkFacts = imageFactsNeedCheck(facts);
-    if (pageFine && !fitLibrary && !checkFacts) break;
-    if (!checkFacts && round >= lastRound()) break;
+    if (pageFine && !fitLibrary && !fixResume && !checkFacts) break;
+    if (!checkFacts && !fixResume && round >= lastRound()) break;
     messages.push({ role: 'assistant', content: answer.slice(0, 200000) || '(empty answer)' });
     if (fitLibrary) {
       askedToFitLibrary = true;
       repairs += 1;
       messages.push({ role: 'user', content: mediaGapsMessage(gaps) });
+    } else if (fixResume) {
+      askedToResume = true;
+      repairs += 1;
+      messages.push({ role: 'user', content: resumeMessage() });
     } else if (checkFacts) {
       askedImageFacts = true;
       awaitingFactsAnswer = true;
@@ -255,9 +336,22 @@ export async function writeSpSchemePage({ chat, route, request, currentHtml = ''
   }
   // The image-facts round: not needed, answered OK (or its correction was worse and the page stands), or the page changed.
   const imageCheck = !askedImageFacts ? 'none' : (best?.html === factsHtml ? 'ok' : 'changed');
-  if (!best) return { html: '', reply, rounds, repairs, imageCheck, passed: false, check: { ok: false, asIs: true, matchLevel: 'none', problems: [{ path: '', message: 'The AI did not return a page.' }], mediaNotes: [], imagePlan: [], imageNote: '' } };
+  if (!best) return { html: '', reply, rounds, repairs, imageCheck, passed: false, check: { ok: false, asIs: true, matchLevel: 'none', problems: [{ path: '', message: 'The AI did not return a page.' }], mediaNotes: [], imagePlan: [], imageNote: '', unusedMedia: [], resumes: false } };
   const problems = pageFixList(best.summary);
-  const imageFacts = pageImageFacts(best.html, mediaLibrary, mediaPrefix);
+  let imageFacts = pageImageFacts(best.html, mediaLibrary, mediaPrefix);
+  // Files the page will never show: the model's answer to the image facts (else what the page's
+  // own JSON says), kept to names the folders the page reads really hold, and written into the page.
+  const held = new Map((imageFacts?.ownFiles || []).map((name) => [name.toLowerCase(), name]));
+  const claimed = unusedAnswer || imageFacts?.unusedMedia || [];
+  const unusedMedia = [...new Set(claimed.map((name) => held.get(String(name).toLowerCase())).filter(Boolean))];
+  const pageSays = (imageFacts?.unusedMedia || []).join('\n');
+  if (best.summary.ok && !best.summary.asIs && unusedMedia.join('\n') !== pageSays) {
+    const patched = withUnusedMedia(best.html, unusedMedia);
+    if (patched !== best.html && checkGeneratedPage(patched).ok) {
+      best.html = patched;
+      imageFacts = pageImageFacts(best.html, mediaLibrary, mediaPrefix);
+    }
+  }
   return {
     html: best.html,
     reply,
@@ -278,6 +372,10 @@ export async function writeSpSchemePage({ chat, route, request, currentHtml = ''
       // How the page gets its images, read from the page (not the model's words), and the page's own note.
       imagePlan: imageFacts?.lines || [],
       imageNote: imageFacts?.note || '',
+      // Library files the page will never show (their names do not fit the page's own rule).
+      unusedMedia,
+      // Whether the page continues after a refresh (it reads the recorded answers).
+      resumes: Boolean(best.resumes),
     },
   };
 }

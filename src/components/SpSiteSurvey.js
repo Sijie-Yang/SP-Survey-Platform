@@ -67,8 +67,11 @@ export function completesOn(url, pattern) {
  * answers from the site land on it, and SPSite.complete() completes it, so the
  * normal submission path (drafts, enrichment, response contract) is unchanged.
  * Requests the page sends that no adapter maps are kept raw on the response.
+ * `randomSeed` (from the participant's id) makes the page's own Math.random
+ * repeat for the same participant, so a page that draws its own images draws
+ * the same ones after a refresh and can continue where the answers stop.
  */
-export default function SpSiteSurvey({ model, surveyJson, language, mediaPool = [], previewLibrary = false, status = 'active', completionCode = '' }) {
+export default function SpSiteSurvey({ model, surveyJson, language, mediaPool = [], previewLibrary = false, status = 'active', completionCode = '', randomSeed = null }) {
   const questions = useMemo(() => buildSiteQuestions(surveyJson, { language }), [surveyJson, language]);
   const media = useMemo(() => (previewLibrary ? sitePreviewMediaFolders(mediaPool, surveyJson) : siteMediaFolders(mediaPool, surveyJson)), [mediaPool, previewLibrary, surveyJson]);
   const match = useMemo(() => siteMatchLevel(surveyJson), [surveyJson]);
@@ -77,6 +80,8 @@ export default function SpSiteSurvey({ model, surveyJson, language, mediaPool = 
     return Object.fromEntries(Object.entries(collectSurveyDataWithTrials(model) || {}).filter(([name]) => names.has(name)));
     // Read once per model; later answers flow from the site.
   }, [model]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Fixed for the life of the page: a changed seed would reload the frame.
+  const seed = useMemo(() => randomSeed, [model]); // eslint-disable-line react-hooks/exhaustive-deps
   const [captured, setCaptured] = useState(() => (Array.isArray(model.getValue(SP_SITE_REQUESTS_KEY)) ? model.getValue(SP_SITE_REQUESTS_KEY).length : 0));
   const done = useRef(false);
 
@@ -155,6 +160,7 @@ export default function SpSiteSurvey({ model, surveyJson, language, mediaPool = 
           onState={onState}
           onComplete={complete}
           title={model.title || 'Survey'}
+          randomSeed={seed}
         />
       </div>
       <EthicsApprovalNote surveyJson={surveyJson} language={language} style={{ borderTop: '1px solid #e0e0e0', background: '#fafafa' }} />

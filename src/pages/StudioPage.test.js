@@ -281,6 +281,15 @@ test('the image library asks the AI to fit the page when the page names files th
   assistantMock.send.mockReset();
 });
 
+test('the image library names the files the page will not show, while they are in the library', async () => {
+  const page = (unusedMedia) => ({ pages: [], spSite: { html: buildExampleSite(), id: 'site-1', mediaFolders: ['images'], unusedMedia } });
+  loadStudioProject.mockImplementation(async () => project({ preloadedImages: twelveImages, _surveyConfig: page(['3.jpg', '7.jpg', 'deleted-since.jpg']) }));
+  openAt('/studio/p1');
+  const unused = await screen.findByTestId('studio-media-unused');
+  expect(unused).toHaveTextContent('The page will not show 2 of your files (3.jpg, 7.jpg): their names do not fit the way the page finds its images.');
+  expect(within(unused).getByRole('button', { name: 'Let AI fit the page' })).toBeInTheDocument();
+});
+
 test('how images are drawn: the page author\'s note, confirmed once and asked again when the page changes', async () => {
   const read = readSpSchemeUpload(buildExampleZip());
   const prepared = prepareSpSchemeUpload(read, { name: 'example.zip' });
@@ -309,7 +318,13 @@ test('how images are drawn: the page author\'s note, confirmed once and asked ag
   assistantMock.setUserMessage.mockClear();
   assistantMock.send.mockClear();
   fireEvent.click(within(box).getByRole('button', { name: 'Change it' }));
-  await waitFor(() => expect(assistantMock.setUserMessage).toHaveBeenCalledWith(expect.stringMatching(/^How images are drawn now: Each participant compares two street images[\s\S]*\nPlease change it to: $/)));
+  await waitFor(() => expect(assistantMock.setUserMessage).toHaveBeenCalledTimes(1));
+  const fill = assistantMock.setUserMessage.mock.calls[0][0];
+  const draftText = fill('');
+  expect(draftText).toMatch(/^How images are drawn now: Each participant compares two street images[\s\S]*\nPlease change it to: $/);
+  // Words already typed in the box stay in front; a second click does not repeat the text.
+  expect(fill('Use 10 pairs. ')).toBe(`Use 10 pairs.\n\n${draftText}`);
+  expect(fill(`${draftText}fixed pairs`)).toBe(`${draftText}fixed pairs`);
   expect(assistantMock.send).not.toHaveBeenCalled();
 });
 
@@ -487,7 +502,7 @@ test('the example page cannot be published while the image library is empty', as
   const config = finalizeSpSchemeImport(prepared.report, prepared.upload, {});
   loadStudioProject.mockResolvedValue(project({ _surveyConfig: config }));
   openAt('/studio/p1');
-  expect(await screen.findByTestId('studio-image-need')).toHaveTextContent('One participant needs 7 different images for this survey. The image library is still empty.');
+  expect(await screen.findByTestId('studio-image-need')).toHaveTextContent('One question of this survey shows one participant 6 different images. The image library is still empty.');
   expect(screen.getByTestId('studio-link-no-images')).toHaveTextContent("participants who open the link now see the platform's sample images, not yours");
   fireEvent.click(screen.getByRole('button', { name: 'Publish a fixed version' }));
   expect(await screen.findByTestId('studio-publish-problems')).toHaveTextContent(/does not have enough images/);

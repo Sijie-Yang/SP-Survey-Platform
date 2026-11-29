@@ -1,5 +1,5 @@
 import { buildExampleSite } from './spScheme';
-import { mediaLibraryBrief, mediaLibraryText, pageMediaGaps, pageWantedFolders } from './spSchemeMediaBrief';
+import { mediaLibraryBrief, mediaLibraryText, pageMediaGaps, pageWantedFolders, unusedLibraryFiles } from './spSchemeMediaBrief';
 
 const stored = (folder, name) => {
   const file = name.replace(/(\.[a-z0-9]+)$/i, '__236a3465-ef58-4c35-9ee7-7e1a3a4fc833$1');
@@ -48,4 +48,25 @@ test('folders and named files the library lacks are listed; an empty library has
   expect(gaps.map((g) => [g.kind, g.items])).toEqual([['folders', ['photos']], ['files', ['photos/lawnA_1slight.jpg']]]);
   expect(gaps[0].message).toContain('Its folders are: "sounds", "streets".');
   expect(pageMediaGaps(html, [])).toEqual([]);
+});
+
+test('pieces of a file name the page puts together in code are not missing files', () => {
+  const html = buildExampleSite().replace('</body>', "<script>SPSite.getMedia('streets').forEach(function (f) { var id = f.name.replace('_before.jpg', ''); var pair = { before: id + '_before.jpg', after: id + '_after.jpg', ok: f.name.endsWith('-after.png') }; });</script></body>");
+  expect(pageMediaGaps(html, LIBRARY, 'u1/p1/')).toEqual([]);
+});
+
+test('files the page will not show are reported only while the library holds them', () => {
+  const names = LIBRARY.map((item) => item.name);
+  const first = unusedLibraryFiles(['img_1.JPG', 'gone.jpg'], LIBRARY, 'u1/p1/');
+  expect(first).toHaveLength(1);
+  expect(first[0].toLowerCase()).toBe('img_1.jpg');
+  expect(unusedLibraryFiles(null, LIBRARY, 'u1/p1/')).toEqual([]);
+  expect(unusedLibraryFiles(['gone.jpg'], LIBRARY, 'u1/p1/')).toEqual([]);
+  expect(names.length).toBeGreaterThan(0);
+});
+
+test('a file listed as unused in the page is not a file the page asks for', () => {
+  const html = buildExampleSite().replace('"title"', '"unusedMedia": ["renamed_later.jpg", "IMG_0001.jpg"], "title"');
+  expect(html).toContain('renamed_later.jpg');
+  expect(pageMediaGaps(html, LIBRARY, 'u1/p1/').filter((gap) => gap.kind === 'files')).toEqual([]);
 });
