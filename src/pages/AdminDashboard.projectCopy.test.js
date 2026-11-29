@@ -2,7 +2,7 @@ import React from 'react';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import AdminDashboard from './AdminDashboard';
 import {
-  checkIsAdmin, copyProjectToAdmin, listAllProjectSummaries, getAdminProjects, getAdminProjectImageCounts,
+  checkIsAdmin, copyProjectToAdmin, listAllProjectSummaries, getAdminProjects,
 } from '../lib/templateManager';
 import { setActiveProject } from '../lib/projectManager';
 
@@ -14,7 +14,6 @@ jest.mock('../lib/templateManager', () => ({
   checkIsAdmin: jest.fn(),
   listAllProjectSummaries: jest.fn(),
   getAdminProjects: jest.fn(),
-  getAdminProjectImageCounts: jest.fn(),
   copyProjectToAdmin: jest.fn(),
 }));
 jest.mock('../lib/projectManager', () => ({ setActiveProject: jest.fn() }));
@@ -35,7 +34,10 @@ const copy = {
 };
 
 // What the light list returns: no configs or media lists.
-const summary = (p) => ({ ...p, config: { pages: p.config?.pages || [] }, preloadedImages: null, _summary: true, _hasPage: false });
+const summary = (p, extra = {}) => ({
+  ...p, config: { pages: p.config?.pages || [] }, preloadedImages: null, imageCount: 3, _summary: true, overview: null, ...extra,
+});
+const list = (...projects) => ({ projects, complete: true });
 
 async function openProjects() {
   render(<AdminDashboard />);
@@ -45,8 +47,7 @@ async function openProjects() {
 
 beforeEach(() => {
   checkIsAdmin.mockResolvedValue(true);
-  listAllProjectSummaries.mockResolvedValue([summary(project)]);
-  getAdminProjectImageCounts.mockResolvedValue({ proj_src: 3 });
+  listAllProjectSummaries.mockResolvedValue(list(summary(project)));
   getAdminProjects.mockImplementation(async (ids) => [project, copy].filter((p) => ids.includes(p.id)));
 });
 
@@ -68,7 +69,7 @@ test('复制项目 explains, copies into the admin account and opens the copy', 
   expect((dialog).textContent).toContain('参与者的回答');
   expect(copyProjectToAdmin).not.toHaveBeenCalled();
 
-  listAllProjectSummaries.mockResolvedValue([summary(copy), summary(project)]);
+  listAllProjectSummaries.mockResolvedValue(list(summary(copy), summary(project)));
   fireEvent.click(within(dialog).getByRole('button', { name: '复制' }));
   expect(await within(dialog).findByText(/已创建「儿童环境公平（副本）」/)).toBeTruthy();
   expect(copyProjectToAdmin).toHaveBeenCalledWith('proj_src', expect.any(Object));
@@ -106,16 +107,24 @@ test('light rows show image counts, and dialogs open with the full project', asy
   expect(getAdminProjects).toHaveBeenCalledWith(['proj_src']);
 });
 
-test('uploaded-page projects load in full in the background for the SP-Scheme column', async () => {
+test('the SP-Scheme column comes from the overview row; the diagnosis opens the full project', async () => {
   const site = {
     ...project, id: 'proj_site', name: '上传页面项目',
     config: { pages: [], spSite: { html: '<html><body>hi</body></html>', convertedFrom: 'html' } },
   };
-  listAllProjectSummaries.mockResolvedValue([{ ...summary(site), _hasPage: true }]);
+  listAllProjectSummaries.mockResolvedValue(list(summary(site, {
+    overview: { site: { hasHtml: true, convertedFrom: 'html', fingerprint: 'f1', hasPackage: false }, questions: [] },
+  })));
   getAdminProjects.mockImplementation(async (ids) => [site].filter((p) => ids.includes(p.id)));
   render(<AdminDashboard />);
   fireEvent.click(await screen.findByRole('tab', { name: '项目概览' }));
-  expect(await screen.findByText('原样导入')).toBeTruthy();
+  fireEvent.click(await screen.findByText('原样导入'));
   expect(getAdminProjects).toHaveBeenCalledWith(['proj_site']);
-  expect(getAdminProjectImageCounts).toHaveBeenCalledWith([]);
+});
+
+test('before the overview SQL is run the list still works and says what is missing', async () => {
+  listAllProjectSummaries.mockResolvedValue({ projects: [summary(project, { imageCount: null })], complete: false });
+  await openProjects();
+  expect(screen.getByText(/admin_project_overview\.sql/)).toBeTruthy();
+  expect(screen.getByText('…')).toBeTruthy();
 });

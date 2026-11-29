@@ -22,7 +22,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   listAllTemplates, updateTemplate, deleteTemplate, renameTemplateId,
   normalizeTemplateId, templateImagePrefix,
-  listAllProjectSummaries, getAdminProjects, getAdminProjectImageCounts, ADMIN_PROJECT_DETAIL_BATCH,
+  listAllProjectSummaries, getAdminProjects,
   updateProjectAdmin, deleteProjectAdmin, copyProjectToAdmin, projectCopyName,
   checkIsAdmin,
 } from '../lib/templateManager';
@@ -72,7 +72,7 @@ import NewsManagement from '../components/admin/NewsManagement';
 import SharedAssistantSubsidy from '../components/admin/SharedAssistantSubsidy';
 import AdminProjectResultsDialog from '../components/admin/AdminProjectResultsDialog';
 import AdminSpSchemeDiagnosisDialog from '../components/admin/AdminSpSchemeDiagnosisDialog';
-import { SP_SCHEME_KIND_LABELS, diagnoseSpSchemeProject } from '../lib/spSchemeDiagnosis';
+import { SP_SCHEME_KIND_LABELS, diagnoseSpSchemeProject, spSchemeOverviewSummary } from '../lib/spSchemeDiagnosis';
 import { toAdminPreviewProject } from '../lib/adminPreviewProject';
 import { setActiveProject } from '../lib/projectManager';
 import SiteGrowthSection from '../components/SiteGrowthSection';
@@ -1549,8 +1549,8 @@ function ProjectOverview() {
   // { project, status: 'confirm' | 'copying' | 'done' | 'error', progress, result, error }
   const [copyState, setCopyState]         = useState(null);
   const [loadError, setLoadError]         = useState('');
-  // Background detail loading: full rows of uploaded-page projects.
-  const [detail, setDetail]               = useState({ done: 0, total: 0, error: '' });
+  // false until supabase/admin_project_overview.sql has been run.
+  const [listComplete, setListComplete]   = useState(true);
   const [openingId, setOpeningId]         = useState(null);
   const loadSeqRef = useRef(0);
   const navigate = useNavigate();
@@ -1566,55 +1566,28 @@ function ProjectOverview() {
     }
   };
 
-  // Full rows replace light list rows as they arrive.
+  // Full rows replace list rows once a project has been opened.
   const mergeFull = useCallback((fullRows) => {
     const byId = new Map(fullRows.map((r) => [r.id, r]));
     setProjects((prev) => prev.map((p) => (byId.has(p.id) ? byId.get(p.id) : p)));
   }, []);
 
-  // 1) light list of every project (fast) → table shows at once;
-  // 2) image counts, then full rows of uploaded-page projects in small batches
-  //    (for the SP-Scheme column). A failure shows an error, never "0 projects".
+  // One small row per project; a failure shows the error, never "0 projects".
   const load = useCallback(async () => {
     const seq = ++loadSeqRef.current;
-    const current = () => seq === loadSeqRef.current;
     setLoading(true);
     setLoadError('');
-    setDetail({ done: 0, total: 0, error: '' });
-    let rows;
     try {
-      rows = await listAllProjectSummaries();
+      const { projects: rows, complete } = await listAllProjectSummaries();
+      if (seq !== loadSeqRef.current) return;
+      setProjects(rows);
+      setListComplete(complete);
     } catch (err) {
-      if (current()) {
-        setLoadError(err?.message || String(err));
-        setLoading(false);
-      }
-      return;
+      if (seq === loadSeqRef.current) setLoadError(err?.message || String(err));
+    } finally {
+      if (seq === loadSeqRef.current) setLoading(false);
     }
-    if (!current()) return;
-    setProjects(rows);
-    setLoading(false);
-
-    const pageIds = rows.filter((r) => r._hasPage).map((r) => r.id);
-    const otherIds = rows.filter((r) => !r._hasPage).map((r) => r.id);
-    setDetail({ done: 0, total: pageIds.length, error: '' });
-    try {
-      const counts = await getAdminProjectImageCounts(otherIds);
-      if (!current()) return;
-      setProjects((prev) => prev.map((p) => (
-        p._summary && counts[p.id] != null ? { ...p, imageCount: counts[p.id] } : p
-      )));
-      for (let i = 0; i < pageIds.length; i += ADMIN_PROJECT_DETAIL_BATCH) {
-        // eslint-disable-next-line no-await-in-loop
-        const full = await getAdminProjects(pageIds.slice(i, i + ADMIN_PROJECT_DETAIL_BATCH));
-        if (!current()) return;
-        mergeFull(full);
-        setDetail({ done: Math.min(i + ADMIN_PROJECT_DETAIL_BATCH, pageIds.length), total: pageIds.length, error: '' });
-      }
-    } catch (err) {
-      if (current()) setDetail((d) => ({ ...d, error: err?.message || String(err) }));
-    }
-  }, [mergeFull]);
+  }, []);
 
   useEffect(() => { load(); }, [load]);
   useEffect(() => () => { loadSeqRef.current += 1; }, []);
@@ -1639,7 +1612,11 @@ function ProjectOverview() {
   const schemeInfo = useMemo(() => {
     const out = {};
     projects.forEach((p) => {
-      if (p._summary) return; // light rows hold no page; page projects load in full
+      if (p._summary) {
+        const summary = spSchemeOverviewSummary(p.overview);
+        if (summary) out[p.id] = summary;
+        return;
+      }
       try {
         const d = diagnoseSpSchemeProject(p);
         if (d.kind || d.checks.some((c) => c.level === 'error')) {
@@ -1798,14 +1775,9 @@ function ProjectOverview() {
         </Alert>
       )}
 
-      {detail.total > 0 && detail.done < detail.total && !detail.error && (
-        <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1 }}>
-          正在读取上传页面项目的详情（{detail.done}/{detail.total}），表格可以先用。
-        </Typography>
-      )}
-      {detail.error && (
-        <Alert severity="warning" sx={{ mb: 2 }} action={<Button color="inherit" size="small" onClick={load}>重试</Button>}>
-          部分项目详情没读到（{detail.error}）。SP-Scheme 和图片列可能不完整。
+      {!listComplete && !loading && !loadError && (
+        <Alert severity="info" sx={{ mb: 2 }}>
+          图片数和 SP-Scheme 列需要先在 Supabase 运行 supabase/admin_project_overview.sql。项目列表本身可以正常用。
         </Alert>
       )}
       {openingId && (
@@ -1889,7 +1861,7 @@ function ProjectOverview() {
                             clickable
                             color={scheme.kind ? SP_SCHEME_KIND_LABELS[scheme.kind].color : 'error'}
                             label={scheme.kind ? SP_SCHEME_KIND_LABELS[scheme.kind].label : '页面未发布'}
-                            onClick={() => setDiagnosisTarget({ project: p, autoDownload: false })}
+                            onClick={() => withFullProject(p, (full) => setDiagnosisTarget({ project: full, autoDownload: false }))}
                           />
                           {scheme.draftDiffers && <Chip size="small" variant="outlined" color="warning" label="草稿未发布" />}
                           {scheme.problems > 0 && (
@@ -1898,7 +1870,7 @@ function ProjectOverview() {
                         </Stack>
                       </Tooltip>
                     ) : (
-                      <Typography variant="caption" color="text.secondary">{p._summary && p._hasPage ? '读取中…' : '—'}</Typography>
+                      <Typography variant="caption" color="text.secondary">—</Typography>
                     )}
                   </TableCell>
                   <TableCell>
@@ -1983,7 +1955,7 @@ function ProjectOverview() {
                           <Assessment fontSize="small" />
                         </IconButton>
                       </Tooltip>
-                      {(p._hasPage || p.config?.spSite?.html || p.publishedConfig?.spSite?.html) && (
+                      {(p.overview?.site?.hasHtml || p.overview?.publishedSite?.hasHtml || p.config?.spSite?.html || p.publishedConfig?.spSite?.html) && (
                         <Tooltip title="下载用户上传的页面、图片和诊断（ZIP）">
                           <IconButton
                             size="small"

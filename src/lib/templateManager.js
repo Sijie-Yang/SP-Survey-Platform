@@ -524,79 +524,89 @@ function rowToAdminProject(row) {
 
 // 平台管理 → 项目概览 lists every user's project. Reading every column of
 // every project (both configs, the SP-Scheme page HTML, media lists, metadata
-// with backups and saved analyses) in ONE request was tens of MB; it often ran
-// past the database time limit, and the error showed as "0 projects".
-// The list now reads light columns first; details come in small batches.
+// with backups and saved analyses) in ONE request is far too much: with ~500
+// projects it ran past the database time limit (57014 statement timeout) and
+// the page showed "0 projects". The list now reads one small row per project
+// from admin_project_overview() (supabase/admin_project_overview.sql);
+// opening a project reads its full row with getAdminProjects().
 const ADMIN_PROJECT_LIST_COLUMNS = [
   'id', 'user_id', 'name', 'description', 'template_id', 'created_at', 'updated_at',
   'draft_updated_at', 'release_managed', 'published_version', 'published_at',
-  'preloaded_at', 'preloaded_source', 'meta_copied_from:metadata->copiedFrom',
-  // Question pages only (no page HTML): enough for the duplicate-ID check.
+  'copied_from:metadata->copiedFrom',
   'draft_pages:survey_config_draft->pages', 'live_pages:survey_config->pages',
 ].join(',');
 
-// Rows whose draft or published config holds an uploaded page.
-const ADMIN_HAS_PAGE_FILTER = 'survey_config_draft->spSite->>html.not.is.null,'
-  + 'survey_config->spSite->>html.not.is.null,'
-  + 'survey_config_published->spSite->>html.not.is.null,'
-  + 'survey_config_draft->spScheme.not.is.null,'
-  + 'survey_config->spScheme.not.is.null,'
-  + 'survey_config_published->spScheme.not.is.null';
+// PostgREST / Postgres "function does not exist": the SQL file has not been run.
+const MISSING_FUNCTION_CODES = new Set(['PGRST202', '42883']);
 
-export const ADMIN_PROJECT_DETAIL_BATCH = 8;
-const ADMIN_IMAGE_COUNT_BATCH = 40;
+function questionsPages(questions) {
+  return [{ name: 'page_1', elements: Array.isArray(questions) ? questions : [] }];
+}
 
-function adminSummaryRow(row, hasPage) {
-  const pages = Array.isArray(row.draft_pages) ? row.draft_pages
-    : (Array.isArray(row.live_pages) ? row.live_pages : []);
+/** A small overview row → a project list row (`_summary: true`, no configs or media). */
+export function overviewRowToProject(row) {
   const project = rowToAdminProject({
     ...row,
-    survey_config_draft: { pages },
+    survey_config_draft: { pages: questionsPages(row.questions) },
     survey_config: null,
-    metadata: row.meta_copied_from ? { copiedFrom: row.meta_copied_from } : {},
+    survey_config_published: null,
+    metadata: row.copied_from ? { copiedFrom: row.copied_from } : {},
   });
-  return { ...project, preloadedImages: null, _summary: true, _hasPage: !!hasPage };
+  return {
+    ...project,
+    preloadedImages: null,
+    imageCount: Number.isFinite(row.image_count) ? row.image_count : null,
+    _summary: true,
+    overview: row.site ? {
+      site: row.site,
+      questions: row.questions || [],
+      publishedSite: row.published_site || null,
+      publishedQuestions: row.published_questions || null,
+    } : null,
+  };
 }
 
 /**
- * Admin: light list of every project (no configs, page HTML or media lists).
- * Rows carry `_summary: true`; `_hasPage` marks projects with an uploaded
- * page or SP-Scheme package, whose full rows are needed for the diagnosis.
- * Throws on failure so the overview can show the error instead of "0".
+ * Admin: small rows for every project, newest first.
+ * Returns { projects, complete }; `complete` is false when the overview SQL
+ * has not been run yet (rows then lack image counts and SP-Scheme facts).
+ * Throws on failure so the page shows the error instead of "0 projects".
  */
 export async function listAllProjectSummaries() {
   if (!supabase) throw new Error('Supabase not configured');
-  const [rows, pages] = await Promise.all([
-    supabase.from('projects').select(ADMIN_PROJECT_LIST_COLUMNS).order('updated_at', { ascending: false }),
-    supabase.from('projects').select('id').or(ADMIN_HAS_PAGE_FILTER),
-  ]);
-  if (rows.error) throw rows.error;
-  if (pages.error) throw pages.error;
-  const withPage = new Set((pages.data || []).map((r) => r.id));
-  return (rows.data || []).map((row) => adminSummaryRow(row, withPage.has(row.id)));
+  const { data, error } = await supabase.rpc('admin_project_overview');
+  if (!error) {
+    return { projects: (data || []).map(overviewRowToProject), complete: true };
+  }
+  if (!MISSING_FUNCTION_CODES.has(error.code)) throw error;
+  const light = await supabase.from('projects').select(ADMIN_PROJECT_LIST_COLUMNS).order('updated_at', { ascending: false });
+  if (light.error) throw light.error;
+  const projects = (light.data || []).map((row) => {
+    const pages = Array.isArray(row.draft_pages) ? row.draft_pages
+      : (Array.isArray(row.live_pages) ? row.live_pages : []);
+    return {
+      ...rowToAdminProject({
+        ...row,
+        survey_config_draft: { pages },
+        survey_config: null,
+        metadata: row.copied_from ? { copiedFrom: row.copied_from } : {},
+      }),
+      preloadedImages: null,
+      imageCount: null,
+      _summary: true,
+      overview: null,
+    };
+  });
+  return { projects, complete: false };
 }
 
-/** Admin: full rows for these project ids (one small request). */
+/** Admin: full rows for these project ids. */
 export async function getAdminProjects(ids) {
   if (!supabase) throw new Error('Supabase not configured');
   if (!ids?.length) return [];
   const { data, error } = await supabase.from('projects').select('*').in('id', ids);
   if (error) throw error;
   return (data || []).map(rowToAdminProject);
-}
-
-/** Admin: { id: number of library images } for these ids. */
-export async function getAdminProjectImageCounts(ids) {
-  if (!supabase) throw new Error('Supabase not configured');
-  const out = {};
-  for (let i = 0; i < ids.length; i += ADMIN_IMAGE_COUNT_BATCH) {
-    const chunk = ids.slice(i, i + ADMIN_IMAGE_COUNT_BATCH);
-    // eslint-disable-next-line no-await-in-loop
-    const { data, error } = await supabase.from('projects').select('id,preloaded_images').in('id', chunk);
-    if (error) throw error;
-    (data || []).forEach((r) => { out[r.id] = Array.isArray(r.preloaded_images) ? r.preloaded_images.length : 0; });
-  }
-  return out;
 }
 
 /**

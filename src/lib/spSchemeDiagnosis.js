@@ -31,6 +31,33 @@ export function spSchemeKind(config = {}) {
   return null;
 }
 
+/**
+ * SP-Scheme column of the admin project list, from an overview row
+ * (admin_project_overview(): question names/types + page facts, no HTML).
+ * Returns null for ordinary projects; `problems` is unknown (null) until the
+ * full diagnosis runs in the dialog.
+ */
+export function spSchemeOverviewSummary(overview) {
+  if (!overview?.site) return null;
+  const pseudo = (questions, site) => {
+    const config = { pages: [{ name: 'page_1', elements: Array.isArray(questions) ? questions : [] }] };
+    if (site?.hasHtml) config.spSite = { html: '(not loaded)', convertedFrom: site.convertedFrom || undefined };
+    if (site?.hasPackage) config.spScheme = {};
+    return config;
+  };
+  const draft = pseudo(overview.questions, overview.site);
+  const published = Boolean(overview.publishedSite);
+  const served = published ? pseudo(overview.publishedQuestions, overview.publishedSite) : draft;
+  const kind = spSchemeKind(served);
+  const draftKind = spSchemeKind(draft);
+  if (!kind && !draftKind) return null;
+  return {
+    kind,
+    draftDiffers: published && overview.site.fingerprint !== overview.publishedSite.fingerprint,
+    problems: null,
+  };
+}
+
 /** The config and media library participants get (published when the project is release-managed). */
 export function servedProject(project = {}) {
   const published = Boolean(project.releaseManaged && project.publishedConfig);

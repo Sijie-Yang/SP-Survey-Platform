@@ -140,3 +140,45 @@ describe('buildDiagnosisFiles', () => {
     expect(files.find((f) => f.path === 'media.csv').content).toMatch(/unused,img0\.jpg,.*,no/);
   });
 });
+
+describe('spSchemeOverviewSummary (admin list, no page HTML)', () => {
+  const { spSchemeOverviewSummary: summarize, diagnoseSpSchemeProject: diagnose } = jest.requireActual('./spSchemeDiagnosis');
+  const site = (config) => ({
+    hasHtml: Boolean(config?.spSite?.html),
+    convertedFrom: config?.spSite?.convertedFrom ?? null,
+    fingerprint: JSON.stringify([config?.spSite?.html || '', config?.spSite?.mediaFolders || [], config?.spSite?.allowedHosts || []]),
+    hasPackage: Boolean(config?.spScheme),
+  });
+  const flat = (config) => (config?.pages || []).flatMap((p) => p.elements || []).map((e) => ({ name: e.name, type: e.type }));
+  const overviewOf = (project) => ({
+    site: site(project.config),
+    questions: flat(project.config),
+    publishedSite: project.releaseManaged && project.publishedConfig ? site(project.publishedConfig) : null,
+    publishedQuestions: project.releaseManaged && project.publishedConfig ? flat(project.publishedConfig) : null,
+  });
+  const page = { html: '<html><body><script>SPSite.complete()</script></body></html>' };
+  const cases = {
+    classic: { config: { pages: [{ elements: [{ name: 'q', type: 'rating' }] }] } },
+    site: { config: { pages: [{ elements: [{ name: 'q', type: 'rating' }] }], spSite: page } },
+    asIsConverted: { config: { pages: [{ elements: [{ name: 'q', type: 'rating' }] }], spSite: { ...page, convertedFrom: 'html' } } },
+    asIsNoQuestions: { config: { pages: [], spSite: page } },
+    package: { config: { pages: [], spScheme: { version: 1 } } },
+    unpublishedPage: { config: { pages: [], spSite: page }, releaseManaged: true, publishedConfig: { pages: [] } },
+    draftDiffers: {
+      config: { pages: [{ elements: [{ name: 'q', type: 'rating' }] }], spSite: { ...page, mediaFolders: ['a'] } },
+      releaseManaged: true,
+      publishedConfig: { pages: [{ elements: [{ name: 'q', type: 'rating' }] }], spSite: page },
+    },
+  };
+  test.each(Object.keys(cases))('%s: same kind and draft status as the full diagnosis', (name) => {
+    const project = cases[name];
+    const full = diagnose(project);
+    const listed = summarize(overviewOf(project));
+    const fullShown = full.kind || full.checks.some((c) => c.level === 'error');
+    expect(Boolean(listed)).toBe(Boolean(fullShown));
+    if (listed) {
+      expect(listed.kind).toBe(full.kind);
+      expect(listed.draftDiffers).toBe(full.draftDiffers);
+    }
+  });
+});
