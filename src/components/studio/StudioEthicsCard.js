@@ -24,7 +24,7 @@ export default function StudioEthicsCard({ project, config, onSaveConfig }) {
         </Box>
       ) : (
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-          {L('Export the documents for your ethics committee (Word or PDF), written from this survey.', '一键导出交给伦理委员会的申请材料（Word 或 PDF），内容按这份问卷自动生成。')}
+          {L('Need ethics approval before you send the link? Export the application documents, written from this survey.', '发链接前需要过伦理审批？一键导出申请材料，内容按这份问卷自动生成。')}
         </Typography>
       )}
       <Button size="small" variant="outlined" startIcon={<GavelOutlined />} onClick={() => setOpen(true)}>

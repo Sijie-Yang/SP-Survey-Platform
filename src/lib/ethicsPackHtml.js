@@ -43,8 +43,10 @@ function block(b) {
  * @param {object} [opts]
  * @param {string} [opts.logoSrc]  URL or data: URL of the SP-Survey logo
  * @param {(url:string)=>string} [opts.imageSrc]  maps a stimulus URL to what the page loads
+ * @param {boolean} [opts.toolbar]  a bar on screen (not printed) with a "Save as PDF" button
+ * @param {string} [opts.title]  page title; browsers suggest it as the PDF file name
  */
-export function ethicsPackHtml(pack, { logoSrc = '/logo-web-header.png', imageSrc = (u) => u } = {}) {
+export function ethicsPackHtml(pack, { logoSrc = '/logo-web-header.png', imageSrc = (u) => u, toolbar = false, title = '' } = {}) {
   const zh = pack.lang === 'zh';
   const sections = pack.sections.map((s) => `<section id="${esc(s.id)}"><h2>${esc(s.heading)}</h2>${s.blocks.map((b) => block(b.t === 'images'
     ? { ...b, items: b.items.map((im) => ({ ...im, src: imageSrc(im.url) })) }
@@ -53,7 +55,7 @@ export function ethicsPackHtml(pack, { logoSrc = '/logo-web-header.png', imageSr
 <html lang="${zh ? 'zh-CN' : 'en'}">
 <head>
 <meta charset="utf-8">
-<title>${esc(`${pack.title} – ${pack.studyTitle}`)}</title>
+<title>${esc(title || `${pack.title} – ${pack.studyTitle}`)}</title>
 <style>
 @page { size: A4; margin: 22mm 20mm 20mm 20mm;
   @bottom-left { content: "${esc(pack.footer).replace(/"/g, '\\"')}"; font: 7.5pt Helvetica, Arial, sans-serif; color: #6b7280; }
@@ -101,10 +103,14 @@ figure img { width: 100%; height: 34mm; object-fit: cover; display: block; borde
 figcaption { font-size: 7.5pt; color: var(--muted); margin-top: 1mm; overflow-wrap: anywhere; }
 .sign { border: .75pt solid var(--rule); padding: 3mm 4mm; margin-top: 3mm; }
 .sign .box { font-family: Helvetica, Arial, sans-serif; font-weight: 600; }
-.meta { font-size: 8pt; color: var(--muted); text-align: right; }
+.toolbar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 16px; background: #0b3b60; color: #fff; font: 14px/1.4 Helvetica, Arial, "PingFang SC", "Microsoft YaHei", sans-serif; }
+.toolbar span { flex: 1; min-width: 200px; }
+.toolbar button { font: inherit; font-weight: 600; padding: 7px 16px; border: 0; border-radius: 6px; background: #fff; color: #0b3b60; cursor: pointer; }
+@media print { .toolbar { display: none; } }
 </style>
 </head>
 <body>
+${toolbar ? `<div class="toolbar"><span>${zh ? '预览。黄色[方括号]要在 Word 里填好再提交；这里可以直接存成 PDF 留档或给同事看。' : 'Preview. Fill in the yellow [brackets] in the Word file before you submit; save this as a PDF to keep or to show colleagues.'}</span><button type="button" onclick="window.print()">${zh ? '存为 PDF' : 'Save as PDF'}</button></div>` : ''}
 <div class="sheet">
   <div class="cover">
     <img class="logo" src="${esc(logoSrc)}" alt="SP-Survey">

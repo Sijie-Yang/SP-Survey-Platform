@@ -504,6 +504,8 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
             onSaveConfig={saveConfigPatch}
             onDraftAi={aiChat ? (text) => setAssistantDraft({ id: Date.now(), text }) : null}
           />
+          {/* Before the link: approval comes before the survey is sent out. */}
+          {kind !== 'empty' && <StudioEthicsCard project={project} config={config} onSaveConfig={saveConfigPatch} />}
           <StudioLinkCard
             project={project}
             config={config}
@@ -519,7 +521,6 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
             localMode={localMode}
             onProjectUpdated={(patch) => setProject((prev) => (prev ? { ...prev, ...patch } : prev))}
           />
-          {kind !== 'empty' && <StudioEthicsCard project={project} config={config} onSaveConfig={saveConfigPatch} />}
         </Box>
       </Box>
 

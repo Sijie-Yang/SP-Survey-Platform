@@ -1,6 +1,6 @@
 /**
  * Browser side of the ethics application pack: fetch the logo and the sample
- * images, then save the Word file, or open the print dialog for a PDF.
+ * images, then save the Word file, or open the preview that prints to PDF.
  */
 import { ethicsPackFileName } from './ethicsPack.js';
 import { ethicsPackDocx } from './ethicsPackDocx.js';
@@ -64,35 +64,18 @@ export async function downloadEthicsPackDocx(pack) {
 }
 
 /**
- * Open the print dialog for the pack (the researcher picks "Save as PDF").
- * Prints from a hidden frame once its images have loaded; the frame's title
- * becomes the suggested file name.
+ * Open the pack in a new tab as a preview, with a "Save as PDF" button that
+ * prints it (the tab's title is the suggested file name). Call it straight
+ * from a click, or the browser blocks the new tab. Returns false when blocked.
  */
-export function printEthicsPackPdf(pack) {
-  return new Promise((resolve) => {
-    const html = ethicsPackHtml(pack, { logoSrc: `${window.location.origin}${LOGO_PATH}` })
-      .replace(/<title>[\s\S]*?<\/title>/, `<title>${ethicsPackFileName(pack)}</title>`);
-    const frame = document.createElement('iframe');
-    frame.setAttribute('aria-hidden', 'true');
-    frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
-    document.body.appendChild(frame);
-    const doc = frame.contentDocument;
-    doc.open();
-    doc.write(html);
-    doc.close();
-    const images = [...doc.images];
-    const ready = Promise.all(images.map((img) => (img.complete ? null : new Promise((r) => { img.onload = r; img.onerror = r; }))));
-    const timeout = new Promise((r) => setTimeout(r, 8000));
-    Promise.race([ready, timeout]).then(() => {
-      const win = frame.contentWindow;
-      const parentTitle = document.title;
-      // Chrome names the PDF after the top page's title when printing a frame.
-      document.title = ethicsPackFileName(pack);
-      win.focus();
-      win.print();
-      document.title = parentTitle;
-      setTimeout(() => frame.remove(), 60000);
-      resolve();
-    });
+export function openEthicsPackPreview(pack) {
+  const html = ethicsPackHtml(pack, {
+    logoSrc: `${window.location.origin}${LOGO_PATH}`,
+    toolbar: true,
+    title: ethicsPackFileName(pack),
   });
+  const url = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
+  const tab = window.open(url, '_blank');
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  return Boolean(tab);
 }

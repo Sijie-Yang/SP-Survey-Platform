@@ -1,7 +1,7 @@
 import { unzipSync, strFromU8 } from 'fflate';
 import {
-  buildEthicsPack, consentQuestions, estimateDuration, ethicsApprovalSentence, ethicsApprovalSetting,
-  ethicsPackFileName, placeholderRuns, questionInventory, readEthicsApproval, sampleStimuli, withEthicsApprovalNotice,
+  buildEthicsPack, estimateDuration, ethicsApprovalSentence, ethicsApprovalSetting,
+  ethicsPackFileName, placeholderRuns, questionInventory, readEthicsApproval, sampleStimuli,
 } from './ethicsPack';
 import { ethicsPackHtml } from './ethicsPackHtml';
 import { ethicsPackDocx } from './ethicsPackDocx';
@@ -45,7 +45,7 @@ describe('ethics pack', () => {
 
   test('builds all sections, never claims approval, keeps unknowns as placeholders', () => {
     const pack = buildEthicsPack({ project, config, now });
-    expect(pack.sections.map((s) => s.id)).toEqual(['summary', 'procedure', 'instrument', 'stimuli', 'consent', 'data', 'duration', 'checklist', 'platform']);
+    expect(pack.sections.map((s) => s.id)).toEqual(['summary', 'procedure', 'instrument', 'stimuli', 'consent', 'data', 'checklist', 'platform']);
     expect(pack.notice).toMatch(/not an ethics approval/);
     expect(pack.footer).toMatch(/not an approval/);
     expect(allText(pack)).not.toMatch(/has been approved/);
@@ -55,6 +55,26 @@ describe('ethics pack', () => {
     expect(instrument.rows).toHaveLength(6);
     const images = pack.sections.find((s) => s.id === 'stimuli').blocks.find((b) => b.t === 'images');
     expect(images.items.map((i) => i.caption)).toEqual(['a/1.jpg', 'b/3.jpg', 'a/2.jpg']);
+  });
+
+  test('says the truth about deletion requests and where answers are stored', () => {
+    const text = (pack) => allText(pack);
+    // Prolific participants are redirected at once: they quote their Prolific ID, not a completion code.
+    expect(text(buildEthicsPack({ project, config, now }))).toContain('by sending your Prolific ID');
+    const plain = { ...config, recruitment: undefined };
+    expect(text(buildEthicsPack({ project, config: plain, now }))).toContain('by sending the completion code shown at the end');
+    // Researcher's own database.
+    const own = { ...project, ownResponseSupabase: { enabled: true, url: 'https://abc.supabase.co' } };
+    const ownText = text(buildEthicsPack({ project: own, config, now }));
+    expect(ownText).toContain("researcher's own Supabase database (abc.supabase.co)");
+    expect(ownText).not.toContain("the platform's database, hosted by Supabase");
+    expect(text(buildEthicsPack({ project, config, now }))).toContain("the platform's database, hosted by Supabase");
+  });
+
+  test('the survey link is given for reviewers when known', () => {
+    const pack = buildEthicsPack({ project, config, now, surveyUrl: 'https://sp-survey.org/s/comfort' });
+    expect(pack.sections[0].blocks[0].rows.find(([k]) => k === 'Survey link')[1]).toContain('https://sp-survey.org/s/comfort');
+    expect(buildEthicsPack({ project, config, now }).sections[0].blocks[0].rows.some(([k]) => k === 'Survey link')).toBe(false);
   });
 
   test('same survey gives the same document id; Chinese works', () => {
@@ -89,6 +109,8 @@ describe('ethics pack', () => {
     expect(html).toContain('<mark>[');
     expect(html).toContain('not an ethics approval');
     expect(html).toContain('logo-web-header.png');
+    expect(html).not.toContain('class="toolbar"');
+    expect(ethicsPackHtml(buildEthicsPack({ project, config, now }), { toolbar: true, title: 'file-name' })).toMatch(/<title>file-name<\/title>[\s\S]*class="toolbar"[\s\S]*window\.print\(\)/);
   });
 
   test('Word file is a valid package with the content, footer and images', () => {
@@ -117,16 +139,6 @@ describe('recorded approval', () => {
     expect(ethics).toEqual({ committee: 'NUS IRB', reference: 'NUS-IRB-1' });
     expect(ethicsApprovalSentence(ethics)).toBe('This study has been approved by NUS IRB (reference NUS-IRB-1).');
     expect(ethicsApprovalSentence(ethics, 'zh-cn')).toBe('本研究已获NUS IRB批准（批准号：NUS-IRB-1）。');
-  });
-
-  test('participants see it under the consent question, once', () => {
-    const withEthics = { ...config, ethics: { committee: 'NUS IRB', reference: 'X1' } };
-    const once = withEthicsApprovalNotice(withEthics);
-    const twice = withEthicsApprovalNotice(once);
-    const consent = consentQuestions(twice)[0];
-    expect(consent.description).toBe('This study has been approved by NUS IRB (reference X1).');
-    expect(withEthicsApprovalNotice(config)).toBe(config);
-    expect(config.pages[0].elements[0].description).toBeUndefined();
   });
 
   test('the cover and Methods use it', () => {

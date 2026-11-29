@@ -22,6 +22,12 @@ import { PLATFORM_URL, PLATFORM_VERSION, platformCitations } from './platformCit
 
 export const ETHICS_PACK_VERSION = '1';
 export const PRIVACY_URL = `${PLATFORM_URL}/privacy`;
+/**
+ * Where sp-survey.org keeps responses (the Supabase project's region), in
+ * both languages, e.g. { en: 'Singapore', zh: '新加坡' }. Empty: the pack
+ * leaves a placeholder. Self-hosted installs set their own.
+ */
+export const PLATFORM_DATA_REGION = Object.freeze({ en: '', zh: '' });
 
 const CONSENT_PATTERN = /consent|agree|同意|知情/i;
 const DISPLAY_TYPES = new Set(['html', 'expression', 'image', 'mediadisplay']);
@@ -93,30 +99,6 @@ export function ethicsApprovalSentence(approval, lang = 'en') {
 export function consentQuestions(config) {
   return flatElements(config?.pages).map(({ element }) => element)
     .filter((q) => q?.name && (q.type === 'consent' || (q.type === 'boolean' && CONSENT_PATTERN.test(`${q.name} ${textOf(q.title)}`))));
-}
-
-/**
- * A copy of the survey whose consent question also states the recorded
- * approval (in its description). Surveys without a consent question, or
- * without a recorded approval, come back unchanged. Used on participant pages.
- */
-export function withEthicsApprovalNotice(surveyJson, lang = '') {
-  const approval = readEthicsApproval(surveyJson);
-  if (!approval || !Array.isArray(surveyJson?.pages)) return surveyJson;
-  const sentence = ethicsApprovalSentence(approval, lang || surveyJson.locale || 'en');
-  let done = false;
-  const visit = (elements) => (elements || []).map((el) => {
-    if (done || !el || typeof el !== 'object') return el;
-    if (Array.isArray(el.elements)) return { ...el, elements: visit(el.elements) };
-    const isConsent = el.type === 'consent' || (el.type === 'boolean' && CONSENT_PATTERN.test(`${el.name} ${textOf(el.title)}`));
-    if (!isConsent) return el;
-    done = true;
-    const before = textOf(el.description);
-    if (before.includes(sentence)) return el;
-    return { ...el, description: before ? `${before}\n\n${sentence}` : sentence };
-  });
-  const pages = surveyJson.pages.map((page) => (done ? page : { ...page, elements: visit(page?.elements) }));
-  return done ? { ...surveyJson, pages } : surveyJson;
 }
 
 // ── Reading the survey ───────────────────────────────────────────────────────
@@ -354,6 +336,13 @@ function packId(project, config) {
   return `EP-${hash.toString(36).toUpperCase().padStart(7, '0')}`;
 }
 
+/** "item 8" or "items 2, 3". */
+const itemsEn = (list) => `item${list.length === 1 ? '' : 's'} ${list.map((q) => q.no).join(', ')}`;
+
+function hostOf(url) {
+  try { return new URL(String(url || '')).host; } catch { return ''; }
+}
+
 function fmtDate(date, lang) {
   const d = date instanceof Date ? date : new Date(date || Date.now());
   if (Number.isNaN(d.getTime())) return '';
@@ -369,15 +358,16 @@ const RECRUITMENT_NAMES = { prolific: 'Prolific', connect: 'CloudResearch Connec
  * Build the document model.
  *
  * @param {object} p
- * @param {object} p.project          { id, name, publishedVersion, preloadedImages }
+ * @param {object} p.project          { id, name, publishedVersion, preloadedImages, ownResponseSupabase }
  * @param {object} p.config           the survey (draft as the researcher sees it)
  * @param {'en'|'zh'} [p.lang]
  * @param {object} [p.investigator]   { name, institution, email } typed by the researcher
+ * @param {string} [p.surveyUrl]      participant link, for reviewers to try the survey
  * @param {Date|string} [p.now]
  * @returns {{ id, lang, title, studyTitle, cover, notice, footer, sections: { id, heading, blocks }[] }}
  *   blocks: { t: 'p'|'list'|'olist'|'table'|'kv'|'images'|'note'|'h3'|'sign', ... }
  */
-export function buildEthicsPack({ project = {}, config = {}, lang = 'en', investigator = {}, now = new Date() } = {}) {
+export function buildEthicsPack({ project = {}, config = {}, lang = 'en', investigator = {}, surveyUrl = '', now = new Date() } = {}) {
   const zh = lang === 'zh';
   const L = (en, zhText) => (zh ? zhText : en);
   const ph = (en, zhText) => placeholder(L(en, zhText));
@@ -403,7 +393,9 @@ export function buildEthicsPack({ project = {}, config = {}, lang = 'en', invest
   const freeText = answered.filter((q) => q.freeText);
   const identifying = answered.filter((q) => q.identifying);
   const sensitive = answered.filter((q) => q.sensitive);
-  const isPage = Boolean(config.spSite?.html || config.spSite?.id);
+  // Responses may go to the researcher's own database instead of the platform's.
+  const ownDb = project.ownResponseSupabase?.enabled ? hostOf(project.ownResponseSupabase.url) || L('the researcher\'s own Supabase project', '研究者自己的 Supabase 项目') : '';
+  const region = PLATFORM_DATA_REGION[zh ? 'zh' : 'en'];
   const approval = readEthicsApproval(config);
   const id = packId(project, config);
   const dateText = fmtDate(now, lang);
@@ -433,7 +425,8 @@ export function buildEthicsPack({ project = {}, config = {}, lang = 'en', invest
           `Anonymous online survey${imagesShown ? ' in which participants view images and give their judgements' : ''}, built and run on SP-Survey (${PLATFORM_URL}).`,
           `匿名在线问卷${imagesShown ? '，参与者观看图片并给出判断' : ''}，在 SP-Survey（${PLATFORM_URL}）上制作和发放。`)],
         [L('Questions', '题目数量'), L(`${answered.length} questions to answer${items.length > answered.length ? `, plus ${items.length - answered.length} information screens` : ''} (full list in Section 3)`, `${answered.length} 道作答题${items.length > answered.length ? `，另有 ${items.length - answered.length} 段说明文字` : ''}（完整清单见第 3 节）`)],
-        [L('Estimated duration', '预计用时'), L(`${minutes} (see Section 7)`, `${minutes}（见第 7 节）`)],
+        [L('Estimated duration', '预计用时'), L(`${minutes.charAt(0).toUpperCase()}${minutes.slice(1)}. Estimated by fixed rules from the reading length of each question, its answer format and its number of rounds; try the survey to confirm.`, `${minutes}。按固定规则估计：每道题的阅读长度、作答方式和轮数；建议实际试填一遍确认。`)],
+        ...(surveyUrl ? [[L('Survey link', '问卷链接'), L(`${surveyUrl}\nReviewers can open it to see the survey as participants do${project.publishedVersion || !project.releaseManaged ? '' : ' (once it is published)'}.`, `${surveyUrl}\n评审可以打开，看到与参与者相同的问卷${project.publishedVersion || !project.releaseManaged ? '' : '（发布后可用）'}。`)]] : []),
         [L('Participants', '参与者'), `${ph('Target number', '计划样本量')}; ${ph('Inclusion criteria, e.g. adults aged 18 or over', '纳入标准，例如年满 18 周岁的成年人')}`],
         [L('Recruitment', '招募方式'), recruitment
           ? L(`Through ${recruitment}; participants follow a link to the survey and are returned to ${recruitment} when they finish. ${ph('Describe the panel, screening and payment', '说明样本库、筛选条件和报酬')}`,
@@ -450,22 +443,22 @@ export function buildEthicsPack({ project = {}, config = {}, lang = 'en', invest
   const steps = [];
   if (consent.length) steps.push(L(`Participants open the link and read the information and consent screen ("${textOf(consent[0].title).slice(0, 160)}"). They continue only if they agree.`, `参与者打开链接，先阅读说明与知情同意页（“${textOf(consent[0].title).slice(0, 160)}”），同意后才能继续。`));
   else steps.push(L(`Participants open the link and read the participant information and consent form (Section 5). ${ph('Add this consent text to the first screen of the survey before data collection', '数据收集前，请把第 5 节的同意书放到问卷第一屏')}`, `参与者打开链接，阅读参与者须知与知情同意书（第 5 节）。${ph('数据收集前，请把第 5 节的同意书放到问卷第一屏', '数据收集前，请把第 5 节的同意书放到问卷第一屏')}`));
-  if (isPage) {
-    steps.push(L('The survey runs as one web page, checked by the platform against the questions it declares; every answer the page records is listed in Section 3.', '问卷是一个网页（SP-Scheme），平台按页面声明的题目检查并记录答案；页面记录的每一道题都列在第 3 节。'));
-  } else {
-    listOf(config.pages).forEach((page, i) => {
-      const own = items.filter((q) => q.page === i + 1);
-      if (!own.length) return;
-      const answers = own.filter((q) => q.answered).length;
-      steps.push(L(`Screen ${i + 1}${textOf(page.title) ? ` ("${textOf(page.title)}")` : ''}: ${answers ? `${answers} question${answers === 1 ? '' : 's'}` : 'information only'} (items ${own[0].no}–${own[own.length - 1].no} in Section 3).`, `第 ${i + 1} 屏${textOf(page.title) ? `（“${textOf(page.title)}”）` : ''}：${answers ? `${answers} 道题` : '仅说明文字'}（第 3 节第 ${own[0].no}–${own[own.length - 1].no} 项）。`));
-    });
-  }
+  let part = 0;
+  listOf(config.pages).forEach((page, i) => {
+    const own = items.filter((q) => q.page === i + 1 && !consent.some((c) => c.name === q.name));
+    if (!own.length) return;
+    part += 1;
+    const answers = own.filter((q) => q.answered).length;
+    steps.push(L(`Part ${part}${textOf(page.title) ? ` ("${textOf(page.title)}")` : ''}: ${answers ? `${answers} question${answers === 1 ? '' : 's'}` : 'information only'} (${own.length === 1 ? `item ${own[0].no}` : `items ${own[0].no}–${own[own.length - 1].no}`} in Section 3).`, `第 ${part} 部分${textOf(page.title) ? `（“${textOf(page.title)}”）` : ''}：${answers ? `${answers} 道题` : '仅说明文字'}（第 3 节第 ${own.length === 1 ? own[0].no : `${own[0].no}–${own[own.length - 1].no}`} 项）。`));
+  });
   plan.questions.forEach((q) => {
     if (q.how === 'manual') steps.push(L(`"${q.title}": shows the images the researcher chose.`, `“${q.title}”：显示研究者选定的图片。`));
     else steps.push(L(`"${q.title}": the platform shows ${q.perRound} image${q.perRound === 1 ? '' : 's'} at a time${q.rounds > 1 ? ` over ${q.rounds} rounds` : ''}, drawn ${q.how === 'set' ? 'as a whole set' : q.how === 'category' ? 'by category' : 'at random'} for each participant.`, `“${q.title}”：平台每次显示 ${q.perRound} 张图${q.rounds > 1 ? `，共 ${q.rounds} 轮` : ''}，每位参与者${q.how === 'set' ? '按整组' : q.how === 'category' ? '按类别' : '随机'}抽取。`));
   });
-  plan.page.folders.forEach(({ folder }) => steps.push(L(`The page shows images from the folder "${folder}" and chooses them itself.`, `页面自己从“${folder}”文件夹选择要显示的图片。`)));
-  steps.push(L('When they finish, the answers are submitted and a thank-you screen with a completion code is shown. Nothing is submitted if a participant closes the page before the end.', '完成后提交答案，并显示感谢页和完成码。中途关闭页面不会提交任何内容。'));
+  plan.page.folders.forEach(({ folder }) => steps.push(L(`Images come from the study's folder "${folder}"; which ones a participant sees, and in what order, is decided by the survey page for each participant.`, `图片来自本研究的“${folder}”文件夹；每位参与者看到哪些、按什么顺序，由问卷页面为每个人决定。`)));
+  steps.push(recruitment
+    ? L(`When they finish, the answers are submitted and participants are returned to ${recruitment}. Nothing is submitted if a participant closes the page before the end.`, `完成后提交答案，参与者自动返回 ${recruitment}。中途关闭页面不会提交任何内容。`)
+    : L('When they finish, the answers are submitted and a thank-you screen with a completion code is shown. Nothing is submitted if a participant closes the page before the end.', '完成后提交答案，并显示感谢页和完成码。中途关闭页面不会提交任何内容。'));
   sections.push({ id: 'procedure', heading: L('2. Procedure', '2. 研究流程'), blocks: [{ t: 'olist', items: steps }] });
 
   // 3. Instrument
@@ -519,16 +512,16 @@ export function buildEthicsPack({ project = {}, config = {}, lang = 'en', invest
       { t: 'h3', text: L('What will I do?', '我需要做什么') },
       { t: 'p', text: L(`You will answer ${answered.length} questions online${imagesShown ? ', several of them about images of environments' : ''}. It takes ${minutes}. You can use a computer or a phone.`, `你将在线回答 ${answered.length} 道题${imagesShown ? '，其中一些是关于环境图片的判断' : ''}，用时${minutes}，电脑或手机均可。`) },
       { t: 'h3', text: L('Do I have to take part?', '必须参加吗') },
-      { t: 'p', text: L('No. Taking part is voluntary. You can stop at any time by closing the page; nothing is submitted until you reach the end. After you submit, you can ask for your answers to be deleted by sending the completion code shown at the end to the contact below.', '不必须。参加完全自愿。你可以随时关闭页面退出，在完成之前不会提交任何内容。提交之后，如需删除你的答卷，可把结束页显示的完成码发给下面的联系人。') },
+      { t: 'p', text: L(`No. Taking part is voluntary. You can stop at any time by closing the page; nothing is submitted until you reach the end. After you submit, you can ask for your answers to be deleted by sending ${recruitment ? `your ${recruitment} ID` : 'the completion code shown at the end'} to the contact below.`, `不必须。参加完全自愿。你可以随时关闭页面退出，在完成之前不会提交任何内容。提交之后，如需删除你的答卷，可把${recruitment ? `你的 ${recruitment} 编号` : '结束页显示的完成码'}发给下面的联系人。`) },
       { t: 'h3', text: L('Are there any risks or benefits?', '有什么风险和好处') },
       { t: 'p', text: `${L('We do not expect any risks beyond those of everyday life. There is no direct benefit to you', '预计不会带来超出日常生活的风险。参加本研究对你没有直接好处')}${L('; ', '；')}${ph('state any payment', '如有报酬请注明')}${L('.', '。')}` },
       { t: 'h3', text: L('What information is collected?', '收集哪些信息') },
       { t: 'list', items: collected },
       { t: 'p', text: identifying.length
-        ? L(`Some questions ask for information that could identify you (items ${identifying.map((q) => q.no).join(', ')}). ${ph('Explain why it is needed and how it is kept separate', '说明为什么需要、如何与答案分开保存')}`, `部分题目会询问可能识别你身份的信息（第 ${identifying.map((q) => q.no).join('、')} 项）。${ph('说明为什么需要、如何与答案分开保存', '说明为什么需要、如何与答案分开保存')}`)
+        ? L(`Some questions ask for information that could identify you (${itemsEn(identifying)}). ${ph('Explain why it is needed and how it is kept separate', '说明为什么需要、如何与答案分开保存')}`, `部分题目会询问可能识别你身份的信息（第 ${identifying.map((q) => q.no).join('、')} 项）。${ph('说明为什么需要、如何与答案分开保存', '说明为什么需要、如何与答案分开保存')}`)
         : L('We do not ask for your name or contact details.', '我们不会询问你的姓名或联系方式。') },
       { t: 'h3', text: L('How is my information stored?', '信息如何保存') },
-      { t: 'p', text: L(`Answers are sent over an encrypted connection and stored on the SP-Survey platform (${PLATFORM_URL}), where only the research team can access them. They are kept for ${ph('retention period, e.g. 5 years after publication', '保存期限，例如论文发表后 5 年')} and then deleted. Results are reported only in summary form${'; anonymised data may be shared in a research data repository'} ${ph('delete if not', '如不共享请删去')}.`, `答案通过加密连接发送，保存在 SP-Survey 平台（${PLATFORM_URL}），只有研究团队可以查看。保存${ph('保存期限，例如论文发表后 5 年', '保存期限，例如论文发表后 5 年')}后删除。研究结果只以汇总形式报告；匿名化数据可能会公开到科研数据仓储${ph('如不共享请删去', '如不共享请删去')}。`) },
+      { t: 'p', text: L(`Answers are sent over an encrypted connection and stored ${ownDb ? `in the research team's own database (${ownDb})` : `on the SP-Survey platform (${PLATFORM_URL})`}, where only the research team can access them. They are kept for ${ph('retention period, e.g. 5 years after publication', '保存期限，例如论文发表后 5 年')} and then deleted. Results are reported only in summary form${'; anonymised data may be shared in a research data repository'} ${ph('delete if not', '如不共享请删去')}.`, `答案通过加密连接发送，保存在${ownDb ? `研究团队自己的数据库（${ownDb}）` : ` SP-Survey 平台（${PLATFORM_URL}）`}，只有研究团队可以查看。保存${ph('保存期限，例如论文发表后 5 年', '保存期限，例如论文发表后 5 年')}后删除。研究结果只以汇总形式报告；匿名化数据可能会公开到科研数据仓储${ph('如不共享请删去', '如不共享请删去')}。`) },
       { t: 'h3', text: L('Who can I contact?', '联系方式') },
       { t: 'p', text: L(`Questions about the study: ${inv.name}, ${inv.email}. Questions about your rights as a participant: ${approval?.committee || ph('name and contact of the ethics committee', '伦理委员会名称和联系方式')}${approval?.reference ? `, reference ${approval.reference}` : `, ${ph('approval reference', '批准号')}`}.`, `关于研究本身：${inv.name}，${inv.email}。关于参与者权益：${approval?.committee || ph('伦理委员会名称和联系方式', '伦理委员会名称和联系方式')}${approval?.reference ? `，批准号 ${approval.reference}` : `，${ph('批准号', '批准号')}`}。`) },
       { t: 'h3', text: L('Consent', '同意声明') },
@@ -548,11 +541,11 @@ export function buildEthicsPack({ project = {}, config = {}, lang = 'en', invest
     [L('Time spent on each screen; start and finish time', '每屏用时；开始和完成时间'), L('Always', '始终'), L('Quality checks (too-fast answers)', '质量检查（作答过快）')],
     [L('Browser type and screen size', '浏览器类型和屏幕尺寸'), L('Always', '始终'), L('Quality checks; how images were displayed', '质量检查；图片显示条件')],
     [L('Random browser code', '浏览器随机编号'), L('Always', '始终'), L('Detect repeated participation; not linked to identity', '发现重复作答；与身份无关')],
-    [L('Completion code', '完成码'), L('Always', '始终'), L('Lets a participant ask for their answers to be deleted', '便于参与者申请删除自己的答卷')],
+    [L('Completion code', '完成码'), L('Always', '始终'), L('Identifies one response, e.g. for a deletion request', '用于定位某一份答卷，例如申请删除时')],
     ...(recruitment ? [[L(`${recruitment} participant ID`, `${recruitment} 参与者编号`), L('When arriving from the platform', '从该平台进入时'), L('Confirm participation and pay; one submission per ID', '确认参与与发放报酬；每个编号只能提交一次')]] : []),
     ...(urlParams.length ? [[L(`Link parameters: ${urlParams.join(', ')}`, `链接参数：${urlParams.join('、')}`), L('When present in the link', '链接里带有时'), ph('Purpose', '用途')]] : []),
     ...(conditions.length > 1 ? [[L('Assigned group', '所分组别'), L('Always', '始终'), L('Compare the versions', '比较不同版本')]] : []),
-    [L('Name, email or IP address', '姓名、邮箱或 IP 地址'), L('Not stored with the answers', '不随答卷保存'), identifying.length ? L(`Except where items ${identifying.map((q) => q.no).join(', ')} ask for it`, `第 ${identifying.map((q) => q.no).join('、')} 项询问的除外`) : '—'],
+    [L('Name, email or IP address', '姓名、邮箱或 IP 地址'), L('Not stored with the answers', '不随答卷保存'), identifying.length ? L(`Except where ${itemsEn(identifying)} ask${identifying.length === 1 ? 's' : ''} for it`, `第 ${identifying.map((q) => q.no).join('、')} 项询问的除外`) : '—'],
   ];
   sections.push({
     id: 'data',
@@ -560,19 +553,28 @@ export function buildEthicsPack({ project = {}, config = {}, lang = 'en', invest
     blocks: [
       { t: 'h3', text: L('What is recorded', '记录哪些数据') },
       { t: 'table', widths: [40, 22, 38], head: [L('Item', '项目'), L('Recorded', '何时记录'), L('Why', '用途')], rows: dataRows },
-      ...(sensitive.length ? [{ t: 'p', text: L(`Personal characteristics asked: items ${sensitive.map((q) => q.no).join(', ')} (${qList(sensitive)}). ${ph('Justify each one, and offer "prefer not to say" where suitable', '逐项说明必要性，并在合适时提供“不愿回答”选项')}`, `涉及个人特征的题目：第 ${sensitive.map((q) => q.no).join('、')} 项（${qList(sensitive)}）。${ph('逐项说明必要性，并在合适时提供“不愿回答”选项', '逐项说明必要性，并在合适时提供“不愿回答”选项')}`) }] : []),
-      ...(freeText.length ? [{ t: 'p', text: L(`Free-text answers (items ${freeText.map((q) => q.no).join(', ')}) may contain information that identifies someone; they are checked before any data are shared, and the platform's dataset export can leave them out.`, `开放文本题（第 ${freeText.map((q) => q.no).join('、')} 项）的回答可能包含可识别身份的信息；共享数据前会检查，平台的数据集导出可以去掉这些题。`) }] : []),
+      ...(sensitive.length ? [{ t: 'p', text: L(`Personal characteristics asked: ${itemsEn(sensitive)} (${qList(sensitive)}). ${ph('Justify each one, and offer "prefer not to say" where suitable', '逐项说明必要性，并在合适时提供“不愿回答”选项')}`, `涉及个人特征的题目：第 ${sensitive.map((q) => q.no).join('、')} 项（${qList(sensitive)}）。${ph('逐项说明必要性，并在合适时提供“不愿回答”选项', '逐项说明必要性，并在合适时提供“不愿回答”选项')}`) }] : []),
+      ...(freeText.length ? [{ t: 'p', text: L(`Free-text answers (${itemsEn(freeText)}) may contain information that identifies someone; they are checked before any data are shared, and the platform's dataset export can leave them out.`, `开放文本题（第 ${freeText.map((q) => q.no).join('、')} 项）的回答可能包含可识别身份的信息；共享数据前会检查，平台的数据集导出可以去掉这些题。`) }] : []),
       { t: 'h3', text: L('Where it is stored', '存放在哪里') },
       { t: 'list', items: [
         L(`Platform: SP-Survey (${PLATFORM_URL}), version ${PLATFORM_VERSION}, developed by the Urban Analytics Lab, National University of Singapore.`, `平台：SP-Survey（${PLATFORM_URL}），版本 ${PLATFORM_VERSION}，由新加坡国立大学城市分析实验室开发。`),
-        L('Answers: database hosted by Supabase; images: Cloudflare R2 storage. All traffic is encrypted (HTTPS).', '答卷：Supabase 托管的数据库；图片：Cloudflare R2 存储。所有传输均加密（HTTPS）。'),
-        `${L('Data-centre region: ', '数据中心所在地区：')}${ph('confirm with the platform if your committee requires it', '如伦理委员会要求，请向平台确认')}`,
+        ownDb
+          ? L(`Answers: written from the participant's browser directly into the researcher's own Supabase database (${ownDb}); they are not copied to the SP-Survey database. Images: Cloudflare R2 storage of the platform. All traffic is encrypted (HTTPS).`, `答卷：由参与者浏览器直接写入研究者自己的 Supabase 数据库（${ownDb}），不会复制到 SP-Survey 的数据库。图片：平台的 Cloudflare R2 存储。所有传输均加密（HTTPS）。`)
+          : L('Answers: the platform\'s database, hosted by Supabase; images: Cloudflare R2 storage. All traffic is encrypted (HTTPS).', '答卷：平台的数据库，由 Supabase 托管；图片：Cloudflare R2 存储。所有传输均加密（HTTPS）。'),
+        `${L('Database region: ', '数据库所在地区：')}${ownDb
+          ? ph('region of your Supabase project', '你的 Supabase 项目所在地区')
+          : region || ph('ask the platform team', '请向平台团队确认')}`,
         L(`Platform privacy policy: ${PRIVACY_URL}. The platform does not sell data, show advertising or use answers to train AI models.`, `平台隐私政策：${PRIVACY_URL}。平台不出售数据、不投放广告，也不用答卷训练 AI 模型。`),
       ] },
       { t: 'h3', text: L('Access, retention and sharing', '访问、保存期限与共享') },
       { t: 'list', items: [
-        L('Only the researcher\'s account and collaborators they invite can see responses.', '只有研究者账号及其邀请的合作者能查看答卷。'),
-        L('Responses stay on the platform until the researcher deletes them; single responses can be deleted on request.', '答卷会一直保存在平台上，直到研究者删除；可应要求删除单份答卷。'),
+        ...(ownDb ? [
+          `${L('Access to the researcher\'s own database: ', '研究者自有数据库的访问权限：')}${ph('who has access', '谁有访问权限')}`,
+          L('Responses stay in that database until the researcher deletes them; single responses can be deleted on request.', '答卷保存在该数据库中，直到研究者删除；可应要求删除单份答卷。'),
+        ] : [
+          L('Only the researcher\'s account and collaborators they invite can see responses.', '只有研究者账号及其邀请的合作者能查看答卷。'),
+          L('Responses stay on the platform until the researcher deletes them; single responses can be deleted on request.', '答卷会一直保存在平台上，直到研究者删除；可应要求删除单份答卷。'),
+        ]),
         `${L('Retention: ', '保存期限：')}${ph('e.g. deleted from the platform after the study ends; anonymised data kept for 5 years after publication', '例如研究结束后从平台删除；匿名化数据在论文发表后保存 5 年')}`,
         L('For sharing, the platform\'s dataset export replaces participant IDs with codes, removes device details and can drop free-text answers and exact times.', '共享时，平台的数据集导出会把参与者编号换成代码、去掉设备信息，并可去掉开放文本和精确时间。'),
         ph('Who else will see the data, and where shared data will be deposited', '还有谁会看到数据；共享数据存放在哪里'),
@@ -580,29 +582,16 @@ export function buildEthicsPack({ project = {}, config = {}, lang = 'en', invest
     ],
   });
 
-  // 7. Duration
-  const timed = items.filter((q) => q.seconds > 0);
-  sections.push({
-    id: 'duration',
-    heading: L('7. Estimated duration', '7. 用时估计'),
-    blocks: [
-      { t: 'p', text: L(`Estimated time for one participant: ${minutes}.`, `每位参与者预计用时：${minutes}。`) },
-      { t: 'table', widths: [10, 62, 28], head: [L('No.', '序号'), L('Item', '题目'), L('Seconds', '秒')],
-        rows: [...timed.map((q) => [String(q.no), q.wording.split('\n')[0].slice(0, 120), String(q.seconds)]), ['', L('Opening and submitting', '打开与提交'), '30'], ['', L('Total', '合计'), String(duration.seconds)]] },
-      { t: 'p', text: L('Estimated by fixed rules: reading time for each wording (240 words a minute) plus a time per answer that depends on the format and the number of rounds. The range is 80% to 130% of the total. Try the survey yourself, or with a few pilot participants, to confirm.', '按固定规则估计：每道题的阅读时间（每分钟 240 个英文词，汉字按两字一词计）加上作答时间（按作答方式和轮数）。区间为合计的 80% 到 130%。建议自己或请几位试答者实际做一遍确认。') },
-    ],
-  });
-
-  // 8. Checklist
+  // 7. Checklist
   sections.push({
     id: 'checklist',
-    heading: L('8. Before you submit', '8. 提交前检查'),
+    heading: L('7. Before you submit', '7. 提交前检查'),
     blocks: [{ t: 'list', items: [
       L(`Fill in every highlighted ${placeholder('placeholder')}, or delete it.`, `把所有高亮的${placeholder('待填内容')}填好或删去。`),
       L('Copy the sections into the form your committee requires; this pack does not replace that form.', '把各节内容填入伦理委员会要求的申请表；本材料不能代替申请表。'),
       L('Attach the consent text and the question list to your application.', '把同意书和题目清单作为附件提交。'),
       L('Do not start data collection before the committee has approved the study.', '伦理委员会批准前，不要开始收集数据。'),
-      L('After approval: put the approved consent wording on the first screen, then record the committee and reference number in SP-Survey (Ethics). The consent screen and the Methods text then show them.', '获批后：把批准的同意书文字放到问卷第一屏，再在 SP-Survey 的“伦理审批”里登记委员会名称和批准号。同意页和 Methods 文字就会带上。'),
+      L('After approval: put the approved consent wording on the first screen, then record the committee and reference number in SP-Survey (Ethics). Every participant page then shows it at the bottom, and the Methods text uses it.', '获批后：把批准的同意书文字放到问卷第一屏，再在 SP-Survey 的“伦理审批”里登记委员会名称和批准号。之后参与者页面底部会显示，Methods 文字也会带上。'),
       L('If you change the survey after approval, check whether the committee needs to approve the change.', '获批后如修改问卷，请确认是否需要报伦理委员会批准。'),
     ] }],
   });

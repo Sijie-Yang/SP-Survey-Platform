@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { ethicsApprovalSentence, readEthicsApproval } from '../lib/ethicsPack';
+import EthicsApprovalNote from './EthicsApprovalNote';
 import SpSiteFrame from './SpSiteFrame';
 import { buildSiteQuestions, siteMatchLevel, siteMediaFolders, sitePreviewMediaFolders } from '../lib/spSite';
 import { collectSurveyDataWithTrials, isTrialsAnswer, persistTrialsAnswer } from '../lib/trialNavigation';
@@ -128,7 +128,6 @@ export default function SpSiteSurvey({ model, surveyJson, language, mediaPool = 
   };
 
   const zh = /^zh/i.test(language || surveyJson.locale || '');
-  const approval = readEthicsApproval(surveyJson);
   const barText = status === 'completed'
     ? (zh ? `✓ 已提交，谢谢参与！${completionCode ? `完成码：${completionCode}` : ''}` : `✓ Submitted, thank you!${completionCode ? ` Completion code: ${completionCode}` : ''}`)
     : status === 'submitting'
@@ -149,7 +148,6 @@ export default function SpSiteSurvey({ model, surveyJson, language, mediaPool = 
             title: model.title || surveyJson.title || '',
             description: model.description || '',
             language: language || surveyJson.locale || 'en',
-            ...(approval ? { ethics: { ...approval, text: ethicsApprovalSentence(approval, language || surveyJson.locale || 'en') } } : {}),
           }}
           initialAnswers={initialAnswers}
           onAnswer={onAnswer}
@@ -159,6 +157,7 @@ export default function SpSiteSurvey({ model, surveyJson, language, mediaPool = 
           title={model.title || 'Survey'}
         />
       </div>
+      <EthicsApprovalNote surveyJson={surveyJson} language={language} style={{ borderTop: '1px solid #e0e0e0', background: '#fafafa' }} />
       {showBar && (
         <div
           data-testid="sp-site-raw-bar"
