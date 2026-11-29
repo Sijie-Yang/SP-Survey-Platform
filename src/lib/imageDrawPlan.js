@@ -101,8 +101,9 @@ function pageReads(html) {
  *   page: { folders: { folder, count }[], dynamic: boolean },
  *   need: number, available: number, total: number, short: boolean, usesImages: boolean,
  * }}
- *   need = different images one participant needs across the questions the platform draws;
- *   available = library files those questions may draw from; short = need > available.
+ *   need = different images one participant needs within one question the platform draws (the
+ *   question that is shortest of images, else the one that needs most); available = library files
+ *   that question may draw from; short = need > available.
  */
 export function imageDrawPlan(config, pool = [], projectPrefix = null) {
   const files = mediaLibraryFiles(pool, projectPrefix);
@@ -130,14 +131,15 @@ export function imageDrawPlan(config, pool = [], projectPrefix = null) {
     });
 
   const drawn = questions.filter((q) => q.how !== 'manual');
-  // Different images one participant needs: every draw of a no-repeat question, and at least one full round of any other.
-  const need = Math.max(
-    drawn.filter((q) => q.noRepeat).reduce((sum, q) => sum + q.need, 0),
-    ...drawn.map((q) => q.perRound),
-    0,
-  );
-  const wholeLibrary = drawn.some((q) => !q.folders.length);
-  const available = wholeLibrary ? files.length : inFolders([...new Set(drawn.flatMap((q) => q.folders))]).length;
+  // Different images one participant needs within ONE question: every draw of a
+  // question that does not repeat images, one full round of any other. The same
+  // image under two different questions is an ordinary random draw, not a shortage.
+  const within = drawn.map((q) => ({ need: q.noRepeat ? q.need : q.perRound, available: q.available }));
+  const tight = within.filter((q) => q.need > q.available).sort((a, b) => (b.need - b.available) - (a.need - a.available))[0]
+    || within.sort((a, b) => b.need - a.need)[0]
+    || { need: 0, available: 0 };
+  const need = tight.need;
+  const available = tight.available;
 
   const reads = pageReads(config?.spSite?.html);
   const page = {
@@ -182,7 +184,7 @@ export function imageDrawPlanLines(plan) {
   });
   if (plan?.page?.dynamic) lines.push('The page itself reads media folders with SPSite.getMedia and decides how to pick, pair and order the files.');
   if (plan?.short && plan.total > 0) {
-    lines.push(`One participant needs ${plural(plan.need, 'different image')} for the questions the platform draws, but only ${plan.available} can be drawn: images will repeat.`);
+    lines.push(`One question needs ${plural(plan.need, 'different image')} for one participant, but only ${plan.available} can be drawn for it: images will repeat within that question.`);
   }
   return lines;
 }

@@ -143,6 +143,18 @@ export function extractEmbeddedScheme(html) {
   }
 }
 
+export const SITE_RESUME_WARNING = 'index.html never reads the answers already recorded (ctx.answers in SPSite.onReady, or SPSite.getAnswers()), so a participant who refreshes the page or comes back later starts again from the first screen. Continue at the first screen that has no answer yet.';
+
+/**
+ * Whether the page looks at the answers recorded so far, which it needs to
+ * continue after a refresh. The embedded survey JSON and the preview shim
+ * (which defines getAnswers itself) do not count.
+ */
+export function pageReadsAnswers(html) {
+  const text = stripSitePreviewShim(html).replace(/<script\b[^>]*id=["']sp-scheme["'][^>]*>[\s\S]*?<\/script>/i, '');
+  return /\.answers\b|getAnswers\s*\(/.test(text);
+}
+
 /**
  * Static checks on an uploaded site.
  * @returns {{ errors: string[], warnings: string[] }}
@@ -183,6 +195,7 @@ export function checkSiteHtml(html, questionNames = [], { allowedHosts = [], raw
   if (!/getQuestions\s*\(|getQuestion\s*\(|getMedia\s*\(|getData\s*\(|spsite-ready|onReady\s*\(/.test(text)) {
     errors.push('index.html never reads the questions or media from SPSite (SPSite.onReady / getQuestions / getMedia / getData), so it cannot show the media the platform holds.');
   }
+  if (!pageReadsAnswers(text)) warnings.push(SITE_RESUME_WARNING);
   const unseen = questionNames.filter((name) => !text.includes(name));
   if (unseen.length && !/getQuestions\s*\(/.test(text)) {
     warnings.push(`index.html never mentions ${unseen.slice(0, 5).join(', ')}; check that these questions are shown.`);
@@ -230,7 +243,8 @@ const PAGE_FILE_RE = /["'(=]\s*((?:\.\/)?[^"'()<>\s:?#]*?([^"'()<>\s:?#/]+\.(?:j
  */
 export function pageReferencedFiles(html) {
   const refs = new Map();
-  const text = String(html || '');
+  // "unusedMedia" lists files the page does NOT show: naming them there asks for nothing.
+  const text = String(html || '').replace(/"unusedMedia"\s*:\s*\[[^\]]*\]/g, (list) => ' '.repeat(list.length));
   let m;
   PAGE_FILE_RE.lastIndex = 0;
   while ((m = PAGE_FILE_RE.exec(text))) {

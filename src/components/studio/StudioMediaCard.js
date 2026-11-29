@@ -23,7 +23,7 @@ import { uploadImageToR2 } from '../../lib/r2';
 import { compressImage } from '../../lib/templateRequest';
 import { adminProjectPath } from '../../lib/adminDeepLink';
 import { importStudioTemplateMedia, isStudioLocalMode } from '../../lib/studioData';
-import { pageMediaGaps } from '../../lib/spSchemeMediaBrief';
+import { pageMediaGaps, unusedLibraryFiles } from '../../lib/spSchemeMediaBrief';
 import { imageDrawPlan } from '../../lib/imageDrawPlan';
 import {
   appendUploadedMedia,
@@ -256,6 +256,11 @@ export default function StudioMediaCard({ project, config, busy = false, queue, 
     () => (pageHtml ? pageMediaGaps(pageHtml, project?.preloadedImages || [], mediaPrefix) : []),
     [pageHtml, project, mediaPrefix],
   );
+  // Files the AI that wrote the page said the page never shows (wrong name for its rule, no partner).
+  const unused = useMemo(
+    () => unusedLibraryFiles(config?.spSite?.unusedMedia, project?.preloadedImages || [], mediaPrefix),
+    [config, project, mediaPrefix],
+  );
   const canAskAi = Boolean(onAskAi && pageHtml && total > 0);
   const askAi = () => onAskAi(fitLibraryRequest(L));
   // A study made from a template, with nothing in its library yet: take the template's images in one click.
@@ -345,10 +350,10 @@ export default function StudioMediaCard({ project, config, busy = false, queue, 
           action={<Button color="inherit" size="small" onClick={() => setUpload({ folder: '' })} disabled={busy}>{L('Upload', '上传')}</Button>}
         >
           {total === 0
-            ? L(`One participant needs ${plan.need} different images for this survey. The image library is still empty.`, `这份问卷一位参与者要看 ${plan.need} 张不同的图片，图片库还是空的。`)
+            ? L(`One question of this survey shows one participant ${plan.need} different images. The image library is still empty.`, `这份问卷里有一道题，一位参与者要看 ${plan.need} 张不同的图片，图片库还是空的。`)
             : L(
-              `One participant needs ${plan.need} different images for this survey, but only ${plan.available} can be drawn: participants will see some images more than once.`,
-              `这份问卷一位参与者要看 ${plan.need} 张不同的图片，现在只有 ${plan.available} 张可以抽：参与者会看到重复的图片。`,
+              `One question shows one participant ${plan.need} different images, but only ${plan.available} can be drawn for it: participants will see some images twice in that question.`,
+              `有一道题一位参与者要看 ${plan.need} 张不同的图片，现在只有 ${plan.available} 张可以抽：这道题里参与者会看到重复的图片。`,
             )}
         </Alert>
       )}
@@ -381,7 +386,22 @@ export default function StudioMediaCard({ project, config, busy = false, queue, 
           {gaps.map((gap) => gapText(gap, L)).join(' ')}
         </Alert>
       )}
-      {canAskAi && gaps.length === 0 && (
+      {unused.length > 0 && (
+        <Alert
+          severity="warning"
+          sx={{ mt: 1, alignItems: 'center' }}
+          data-testid="studio-media-unused"
+          action={canAskAi ? (
+            <Button color="inherit" size="small" startIcon={<AutoAwesome />} onClick={askAi} disabled={busy}>{L('Let AI fit the page', '让 AI 调整页面')}</Button>
+          ) : null}
+        >
+          {L(
+            `The page will not show ${unused.length} of your files (${unused.slice(0, 3).join(', ')}${unused.length > 3 ? ', …' : ''}): their names do not fit the way the page finds its images. Rename them and upload again, or let the AI fit the page.`,
+            `有 ${unused.length} 个文件页面用不上（${unused.slice(0, 3).join('、')}${unused.length > 3 ? ' 等' : ''}）：文件名不符合页面找图的规则。改名后重新上传，或者让 AI 调整页面。`,
+          )}
+        </Alert>
+      )}
+      {canAskAi && gaps.length === 0 && unused.length === 0 && (
         <Box sx={{ mt: 1 }}>
           <Button size="small" startIcon={<AutoAwesome />} onClick={askAi} disabled={busy} data-testid="studio-media-fit">
             {L('Let AI fit the page to these images', '让 AI 按这些图片调整页面')}

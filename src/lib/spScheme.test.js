@@ -224,3 +224,31 @@ describe('a page that pairs the images itself under a platform image-choice type
     expect(validateSpSchemePackage(pkg('imagepicker'), { siteHtml: page("SPSite.answer('pair_choice', 'image_' + which, { key: pair.id, shown: [left.name, right.name] });") }).ok).toBe(true);
   });
 });
+
+describe('continuing after a refresh', () => {
+  const pkg = { format: 'sp-scheme', spScheme: '2.0', survey: { pages: [{ name: 'p', elements: [{ type: 'imagerating', name: 'a', imageCount: 1 }] }] } };
+  const page = (ready) => `<html><body><script>SPSite.onReady(function (ctx) { ${ready} }); SPSite.answer("a", 1); SPSite.complete();</script></body></html>`;
+
+  test('a page that never reads the recorded answers gets a warning, not an error', () => {
+    const report = validateSpSchemePackage(pkg, { siteHtml: page('show();') });
+    expect(report.ok).toBe(true);
+    expect(report.warnings.map((w) => w.message).join(' ')).toMatch(/starts again from the first screen/);
+  });
+
+  test('a page that reads them, and the example page, get none', () => {
+    const quiet = (html, own = pkg) => validateSpSchemePackage(own, { siteHtml: html }).warnings.map((w) => w.message).join(' ');
+    expect(quiet(page('if (ctx.answers.a != null) finish(); else show();'))).not.toMatch(/first screen/);
+    expect(quiet(page('var done = SPSite.getAnswers(); show(done);'))).not.toMatch(/first screen/);
+    expect(quiet(buildExampleSite(), SP_SCHEME_EXAMPLE_PACKAGE)).not.toMatch(/first screen/);
+  });
+});
+
+test('files the page author lists as never shown are kept on the page settings, as plain names', () => {
+  const pkg = { format: 'sp-scheme', spScheme: '2.0', survey: { unusedMedia: ['images/street05-before.jpg', 'street05-before.jpg', 7, ''], pages: [{ name: 'p', elements: [{ type: 'custom', name: 'a' }] }] } };
+  const html = '<html><body><script>SPSite.onReady(function (ctx) { ctx.answers; }); SPSite.getMedia("images"); SPSite.answer("a", 1); SPSite.complete();</script></body></html>';
+  const report = validateSpSchemePackage(pkg, { siteHtml: html });
+  expect(report.ok).toBe(true);
+  const config = applySpSchemePackage(report, {});
+  expect(config.spSite.unusedMedia).toEqual(['street05-before.jpg']);
+  expect(config.unusedMedia).toBeUndefined();
+});

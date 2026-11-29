@@ -27,7 +27,7 @@ import { getBrowserId, generateCompletionCode } from './lib/browserId';
 import { applyMapTaskOrder } from './lib/mapAnnotation';
 import { claimBalanceNumber, completeBalanceClaim, countProjectResponses, fetchConditionCounts, recruitmentParticipantDone } from './lib/surveyPublicApi';
 import { balanceResponseMetadata, createBalancePlan, forgetBalanceNumber, localBalanceNumber, recallBalanceNumber, rememberBalanceNumber } from './lib/balancedDraw';
-import { shuffled } from './lib/shuffle';
+import { hashSeed, shuffled } from './lib/shuffle';
 import RecruitmentReturn from './components/RecruitmentReturn';
 import { normalizeRecruitment, readRecruitmentContext, recruitmentCodeFor, recruitmentDoneHere, recruitmentMetadata, recruitmentReturnUrl, rememberRecruitmentDone } from './lib/recruitment';
 import { applyRuntimeVariables, conditionFromUrl, hasConditions, resolveRuntimeContext, runtimeMetadata } from './lib/surveyRuntimeContext';
@@ -1637,6 +1637,7 @@ export default function SurveyApp() {
           previewLibrary={sitePreviewLibraryRef.current}
           status={surveyPhase}
           completionCode={completionInfo?.completionCode || ''}
+          randomSeed={participantIdRef.current ? hashSeed(projectIdRef.current, participantIdRef.current) : null}
         />
       )}
 

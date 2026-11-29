@@ -51,7 +51,7 @@ export function createSpSchemePageTool({
 
   return {
     name: SP_SCHEME_WRITE_TOOL,
-    description: 'Write or change the study\'s SP-Scheme page (the whole participant page). Pass request: what the page should be (for a new study) or exactly what to change, with every detail the researcher gave (topic, tasks, number of trials, questions, wording, language). The page writer already sees the study\'s media library (folders, file names, counts), so to fit the page to the uploaded images just say so; never ask the researcher to list files. The platform writes the page, checks it and saves it only when it passes. Returns saved, a short note on what changed, any problems, mediaNotes (folders or files the page asks for that the media library does not hold: tell the researcher) and imagePlan (how the saved page gets its images, read from the page by the platform). Tell the researcher in one or two plain sentences how images are drawn, following imagePlan, and ask them to confirm it in the "How images are drawn" box on the study page. If imagePlan is not what the researcher asked for (for example they want fixed pairs and it says images are drawn independently), call this tool again and say exactly what to change.',
+    description: 'Write or change the study\'s SP-Scheme page (the whole participant page). Pass request: what the page should be (for a new study) or exactly what to change, with every detail the researcher gave (topic, tasks, number of trials, questions, wording, language). The page writer already sees the study\'s media library (folders, file names, counts), so to fit the page to the uploaded images just say so; never ask the researcher to list files. The platform writes the page, checks it and saves it only when it passes. Returns saved, a short note on what changed, any problems, mediaNotes (folders or files the page asks for that the media library does not hold: tell the researcher) and imagePlan (how the saved page gets its images, read from the page by the platform). When it returns unusedMedia (files in the media library the page will never show, because their names do not fit the way the page finds its images), name those files to the researcher and say they can rename and upload them again or ask for the page to be changed. Tell the researcher in one or two plain sentences how images are drawn, following imagePlan, and ask them to confirm it in the "How images are drawn" box on the study page. If imagePlan is not what the researcher asked for (for example they want fixed pairs and it says images are drawn independently), call this tool again and say exactly what to change.',
     minPermission: 'edit_draft',
     parameters: {
       type: 'object',
@@ -118,6 +118,7 @@ export function createSpSchemePageTool({
         ...(written.check.mediaNotes?.length ? { mediaNotes: written.check.mediaNotes } : {}),
         ...(written.check.imagePlan?.length ? { imagePlan: written.check.imagePlan } : {}),
         ...(written.check.imageNote ? { imageNote: written.check.imageNote } : {}),
+        ...(written.check.unusedMedia?.length ? { unusedMedia: written.check.unusedMedia } : {}),
         draftUpdatedAt: draft?.draftUpdatedAt || imported.draftUpdatedAt,
         surveyConfig: draft?.surveyConfig,
         spSchemePageChanged: true,

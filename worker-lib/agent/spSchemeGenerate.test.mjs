@@ -5,6 +5,7 @@ import {
   checkGeneratedPage,
   extractHtml,
   extractReply,
+  extractUnusedMedia,
   imageFactsNeedCheck,
   pageImageFacts,
   writeSpSchemePage,
@@ -155,8 +156,8 @@ describe('SP-Scheme page writer', () => {
       assert.match(first, /Use my street photos/);
       assert.equal(out.repairs, 0);
       assert.deepEqual(out.check.mediaNotes, []);
-      // Seven different images for one participant, three in the library: the facts say so.
-      assert.match(calls[1].messages.at(-1).content, /needs 7 different images .* only 3 can be drawn/);
+      // One question needs six different images, three in the library: the facts say so.
+      assert.match(calls[1].messages.at(-1).content, /needs 6 different images .* only 3 can be drawn/);
     });
 
     it('says so when the library is empty, and says nothing when there is no study', async () => {
@@ -191,5 +192,64 @@ describe('SP-Scheme page writer', () => {
       assert.equal(out.check.mediaNotes.length, 2);
       assert.match(out.check.mediaNotes[0], /"photos"/);
     });
+  });
+});
+
+describe('a page that would start over after a refresh', () => {
+  // Passes the check but never looks at the recorded answers.
+  const STARTS_OVER = GOOD.replaceAll('ctx.answers', 'ctx.earlier');
+
+  it('gets one round to continue where the answers stop', async () => {
+    const { chat, calls } = fakeChat([fenced(STARTS_OVER, 'Made it.'), fenced(GOOD, 'Now it continues.'), 'OK']);
+    const out = await writeSpSchemePage({ chat, route: ROUTE, request: 'Rate street safety' });
+    assert.match(calls[1].messages.at(-1).content, /never reads the answers already recorded/);
+    assert.equal(out.html, GOOD);
+    assert.equal(out.check.resumes, true);
+    assert.equal(out.passed, true);
+  });
+
+  it('is asked once and still saved when the model does not manage', async () => {
+    const { chat, calls } = fakeChat([fenced(STARTS_OVER, 'Made it.'), fenced(STARTS_OVER, 'Same.'), 'OK']);
+    const out = await writeSpSchemePage({ chat, route: ROUTE, request: 'Rate street safety' });
+    assert.equal(calls.filter((c) => /never reads the answers already recorded/.test(c.messages.at(-1).content)).length, 1);
+    assert.equal(out.passed, true);
+    assert.equal(out.check.resumes, false);
+  });
+});
+
+describe('library files the page will never show', () => {
+  const LIBRARY = ['street01_before.jpg', 'street01_after.jpg', 'street02-before.jpg'].map((name) => ({
+    url: `https://media.test/u1/p1/images/${name}`, key: `u1/p1/images/${name}`, name, folder: 'images',
+  }));
+  // The page finds its images itself in folder "images".
+  const PAIRS = GOOD.replace('</body>', "<script>var files = SPSite.getMedia('images');</script></body>");
+
+  it('reads the model\'s UNUSED line', () => {
+    assert.deepEqual(extractUnusedMedia('UNUSED: none\nOK'), []);
+    assert.deepEqual(extractUnusedMedia('UNUSED: []'), []);
+    assert.deepEqual(extractUnusedMedia('UNUSED: ["a.jpg", "images/b.jpg"]\nOK'), ['a.jpg', 'b.jpg']);
+    assert.equal(extractUnusedMedia('OK'), null);
+    assert.equal(extractUnusedMedia('UNUSED: a.jpg and b.jpg'), null);
+  });
+
+  it('asks which files do not fit, keeps the names the library holds and writes them into the page', async () => {
+    const { chat, calls } = fakeChat([fenced(PAIRS, 'Done.'), 'UNUSED: ["street02-before.jpg", "made_up.jpg"]\nOK']);
+    const out = await writeSpSchemePage({ chat, route: ROUTE, request: 'Before and after pairs', mediaLibrary: LIBRARY, mediaPrefix: 'u1/p1/' });
+    const asked = calls[1].messages.at(-1).content;
+    assert.match(asked, /hold 3 file\(s\) right now:\nstreet01_before\.jpg, street01_after\.jpg, street02-before\.jpg/);
+    assert.match(asked, /First line of your answer: UNUSED:/);
+    assert.deepEqual(out.check.unusedMedia, ['street02-before.jpg']);
+    assert.equal(out.imageCheck, 'ok');
+    assert.equal(out.passed, true);
+    const saved = checkGeneratedPage(out.html);
+    assert.equal(saved.ok, true);
+    assert.match(out.html, /"unusedMedia": \[\s*"street02-before\.jpg"\s*\]/);
+  });
+
+  it('writes nothing when every file fits', async () => {
+    const { chat } = fakeChat([fenced(PAIRS, 'Done.'), 'UNUSED: none\nOK']);
+    const out = await writeSpSchemePage({ chat, route: ROUTE, request: 'Before and after pairs', mediaLibrary: LIBRARY, mediaPrefix: 'u1/p1/' });
+    assert.deepEqual(out.check.unusedMedia, []);
+    assert.equal(out.html, PAIRS);
   });
 });

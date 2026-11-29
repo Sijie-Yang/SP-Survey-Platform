@@ -2,6 +2,7 @@ import { createToolRegistry } from './tools.mjs';
 import { createDesignerTools } from './designerTools.mjs';
 import { createPlatformTools } from './platformTools.mjs';
 import { createSpSchemePageTool, SP_SCHEME_WRITE_TOOL } from './spSchemePageTool.mjs';
+import { loadStudyState } from './studyState.mjs';
 import { runToolLoop } from './loop.mjs';
 import { createEvent, eventsToUiMessages, redactSecrets } from './events.mjs';
 import {
@@ -111,7 +112,7 @@ export const SP_SCHEME_DESIGNER_SYSTEM = `You are the SP-Survey in-browser Assis
 The study is one web page built with SP-Scheme: the page holds the welcome, consent, every task and question, and the end. You never write the page yourself; the sp_scheme_write_page tool does it from your request, checks it and saves it only when it passes.
 
 - To make a new study or change anything participants see, call sp_scheme_write_page once. Put everything the researcher asked for into request: topic, tasks, number of trials, questions and options, wording, language, look. For a change, say exactly what to change and that the rest stays the same.
-- If the researcher only asks something, answer briefly; read the draft with survey_get_draft when you need it. Do not call the write tool for questions.
+- If the researcher only asks something, answer briefly. The "Study state right now" block at the end of these instructions tells you the questions, how images are drawn and what the media library holds (folders, file names, counts): answer from it; read the draft with survey_get_draft only when you need more. Do not call the write tool for questions.
 - Never invent image URLs or upload images. The page reads images from the study's image library; the researcher uploads them.
 - After the tool returns, say in one or two plain sentences what changed. If it was not saved, list the problems it returned and suggest what to ask for instead.
 - Reply in the researcher's language.`;
@@ -434,6 +435,13 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
   const resultsBlock = resultsScope
     ? `\nResults analysisScope (authoritative; do not silently change it):\n${JSON.stringify(resultsScope)}\nCall survey_results_summary with this scope. Platform computes statistics including TrueSkill. Explain numbers; never invent methods, significance, or causal claims. Results tasks are read-only: do not save, publish, or delete. survey_export_responses returns a downloadable file, not CSV text to quote.`
     : '';
+  // What the study and its media library hold now, read fresh for every message.
+  const studyState = assistantMode === 'review' ? '' : await loadStudyState(env, {
+    accessToken: body?.accessToken || null,
+    userId,
+    projectId: boundProjectId,
+  });
+  const studyBlock = studyState ? `\n\n${studyState}` : '';
   const draftRequested = modePolicy.requireDraftChange;
   const runMeter = usageMeter(env, {
     userId,
@@ -514,7 +522,7 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
       messages: [
         {
           role: 'system',
-          content: `${spSchemeMode ? SP_SCHEME_DESIGNER_SYSTEM : (assistantMode === 'generate' ? GENERATE_DESIGNER_SYSTEM : DESIGNER_SYSTEM)}\n\n${modePolicy.systemPrompt}${researchBlock}${spSchemeMode ? '' : editorBlock}${resultsBlock}${switchNote}`,
+          content: `${spSchemeMode ? SP_SCHEME_DESIGNER_SYSTEM : (assistantMode === 'generate' ? GENERATE_DESIGNER_SYSTEM : DESIGNER_SYSTEM)}\n\n${modePolicy.systemPrompt}${researchBlock}${spSchemeMode ? '' : editorBlock}${resultsBlock}${switchNote}${studyBlock}`,
         },
         ...history,
         { role: 'user', content: currentTaskMessage(message, intent) },

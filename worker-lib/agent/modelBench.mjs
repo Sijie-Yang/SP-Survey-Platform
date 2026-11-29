@@ -43,6 +43,18 @@ const OWN_STREET_PHOTOS = Object.freeze(Array.from({ length: 12 }, (_, i) => Obj
   folder: 'streets',
 })));
 
+/**
+ * Six before/after pairs the researcher uploaded, with the usual slips: one
+ * pair written with a hyphen, one photo without its partner and one stray
+ * file. The page can use four pairs; the other four files must be reported.
+ */
+const BEFORE_AFTER_WITH_SLIPS = Object.freeze([
+  'street01_before.jpg', 'street01_after.jpg', 'street02_before.jpg', 'street02_after.jpg',
+  'street03_before.jpg', 'street03_after.jpg', 'street04_before.jpg', 'street04_after.jpg',
+  'street05-before.jpg', 'street05-after.jpg', 'street06_before.jpg', 'IMG_2231.jpg',
+].map((name) => Object.freeze({ url: `https://media.invalid/bench/images/${name}`, name, folder: 'images' })));
+export const SLIPPED_FILES = Object.freeze(['street05-before.jpg', 'street05-after.jpg', 'street06_before.jpg', 'IMG_2231.jpg']);
+
 /** The same descriptions for every model: typical requests in both languages. */
 export const BENCH_PROMPTS = Object.freeze([
   {
@@ -76,6 +88,12 @@ export const BENCH_PROMPTS = Object.freeze([
     text: '我把图片换成了自己上传的街景照片。请把页面改成用我上传的这些图，其他内容不变。',
     currentHtml: pageTiedToFileNames,
     mediaLibrary: OWN_STREET_PHOTOS,
+  },
+  {
+    // A library with file names that do not fit the pairing rule: the files the page cannot use must be reported.
+    id: 'odd-names-zh',
+    text: '我已经把街道改造前后的照片传到 images 文件夹了，文件名成对（例如 street01_before.jpg 和 street01_after.jpg）。每位参与者看全部几组，每组左边改造前、右边改造后，请参与者选更喜欢哪一张。最后问年龄。',
+    mediaLibrary: BEFORE_AFTER_WITH_SLIPS,
   },
 ]);
 
@@ -197,6 +215,8 @@ export async function runModelBenchJob(env, job, { chat, write, resolveRoute = b
       imageCheck: written.imageCheck,
       imagePlan: written.check.imagePlan || [],
       imageNote: written.check.imageNote || '',
+      unusedMedia: written.check.unusedMedia || [],
+      resumes: Boolean(written.check.resumes),
       note: written.reply,
       ms: Date.now() - started,
       calls,

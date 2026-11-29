@@ -63,18 +63,25 @@ function typeWords(types) {
     .join(', ');
 }
 
-/** The library as the text the page-writing model reads. */
-export function mediaLibraryText(brief) {
-  if (!brief?.total) {
-    return 'The study\'s media library is empty: declare the media folders the page needs; the researcher uploads the files afterwards.';
-  }
-  const shownFolders = brief.folders.slice(0, BRIEF_MAX_FOLDERS);
+/** The library as lines of plain text, one per folder: files by type, then the file names. */
+export function mediaLibraryLines(brief) {
+  const folders = Array.isArray(brief?.folders) ? brief.folders : [];
+  const shownFolders = folders.slice(0, BRIEF_MAX_FOLDERS);
   const lines = shownFolders.map(({ folder, count, types, names, more }) => {
     const where = folder ? `folder "${folder}"` : 'library root (no folder)';
     const listed = names.length ? `: ${names.join(', ')}${more ? `, … and ${more} more` : ''}` : '';
     return `- ${where}, ${typeWords(types) || `${count} files`}${listed}`;
   });
-  if (brief.folders.length > shownFolders.length) lines.push(`- … and ${brief.folders.length - shownFolders.length} more folders`);
+  if (folders.length > shownFolders.length) lines.push(`- … and ${folders.length - shownFolders.length} more folders`);
+  return lines;
+}
+
+/** The library as the text the page-writing model reads. */
+export function mediaLibraryText(brief) {
+  if (!brief?.total) {
+    return 'The study\'s media library is empty: declare the media folders the page needs; the researcher uploads the files afterwards.';
+  }
+  const lines = mediaLibraryLines(brief);
   return [
     `The study's media library holds ${brief.total} file(s) right now:`,
     ...lines,
@@ -151,4 +158,24 @@ export function pageMediaGaps(html, pool, projectPrefix = null) {
     });
   }
   return gaps;
+}
+
+/**
+ * Library files the page's author listed as never shown by the page
+ * (`unusedMedia` in the survey JSON), kept to those the library holds now.
+ * @param {string[]|null} unused names from the survey JSON
+ * @returns {string[]} file names as the library shows them
+ */
+export function unusedLibraryFiles(unused, pool, projectPrefix = null) {
+  if (!Array.isArray(unused) || !unused.length) return [];
+  const wanted = new Set(unused.map((name) => String(name || '').split(/[\\/]/).pop().toLowerCase()));
+  const seen = new Set();
+  return mediaLibraryFiles(pool, projectPrefix)
+    .map((file) => file.name)
+    .filter((name) => {
+      const key = name.toLowerCase();
+      if (!wanted.has(key) || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
 }

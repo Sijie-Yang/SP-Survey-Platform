@@ -1076,8 +1076,10 @@ export function linkImageSlots(html) {
  */
 /**
  * A script that makes Math.random repeatable (mulberry32). Used for card
- * covers so a page that draws its own random images looks the same on every
- * load; never used for participants.
+ * covers, so a page that draws its own random images looks the same on every
+ * load, and for participants with a seed from their own id, so their page
+ * draws the same images again after a refresh (every participant has their
+ * own sequence).
  */
 export function seededRandomScript(seed) {
   const s = (Number(seed) >>> 0) || 1;
