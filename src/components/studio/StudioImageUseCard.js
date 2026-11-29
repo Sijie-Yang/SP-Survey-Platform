@@ -82,7 +82,7 @@ export default function StudioImageUseCard({ project, config, busy = false, onSa
   return (
     <StudioCard title={L('How images are drawn', '抽图说明')} data-testid="studio-image-use">
       {note ? (
-        <Typography variant="body2" sx={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere' }} data-testid="studio-image-note">{note}</Typography>
+        <Typography variant="body2" sx={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere', maxHeight: 220, overflowY: 'auto' }} data-testid="studio-image-note">{note}</Typography>
       ) : (
         <Box data-testid="studio-image-plan">
           {shown.map((line) => (

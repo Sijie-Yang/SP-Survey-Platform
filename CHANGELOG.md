@@ -9,6 +9,13 @@ Notable changes for researchers using SP-Survey. Versions follow [docs/RELEASING
 - The built-in AI checks its page once against how the platform will really draw the images (read from the page, not from the model's words), so a study of fixed pairs is no longer written as an independent random draw without anyone noticing.
 - The classic editor's page cards have an "Add Question" button.
 
+### Fixed
+- An SP-Scheme page that pairs or picks the images itself but declares the question as an image-choice type (`imagepicker` and the like) is refused at import with the way to fix it. Before, it imported without a warning and every participant was stuck at the first click ("Expected one of image_0, image_1"); the built-in AI wrote such a page in about half of the "pair first, then draw at random" requests and now gets the problem back to repair.
+- Chinese (and other non-English) file names in an uploaded zip are read correctly, whether the zip was made on macOS, Linux or Chinese Windows. Before, "街道08.jpg" could arrive in the image library, the data and the exports as "è¡é08.jpg".
+- Studio no longer says "the page needs N files the image library lacks (for example _before.jpg)" for a page that builds file names in code; the same false alarm sent the AI on a needless repair round.
+- "Change it" in the "How images are drawn" box keeps what you had already typed in the AI assistant's box; a very long note scrolls inside the box.
+- Classic editor, "Add Question" on a page card: saving the question saves the page in one step, and cancelling leaves no empty "New Question" behind.
+
 ### Changed
 - Studio says how many different images one participant needs and how many can be drawn, instead of "needs at least N images", and warns beside the link while the image library of a live study is empty (participants then see the platform's sample images).
 - In the classic editor the SP-Scheme panel starts as one line in a survey built question by question.

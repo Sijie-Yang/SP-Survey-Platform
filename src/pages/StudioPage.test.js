@@ -309,7 +309,13 @@ test('how images are drawn: the page author\'s note, confirmed once and asked ag
   assistantMock.setUserMessage.mockClear();
   assistantMock.send.mockClear();
   fireEvent.click(within(box).getByRole('button', { name: 'Change it' }));
-  await waitFor(() => expect(assistantMock.setUserMessage).toHaveBeenCalledWith(expect.stringMatching(/^How images are drawn now: Each participant compares two street images[\s\S]*\nPlease change it to: $/)));
+  await waitFor(() => expect(assistantMock.setUserMessage).toHaveBeenCalledTimes(1));
+  const fill = assistantMock.setUserMessage.mock.calls[0][0];
+  const draftText = fill('');
+  expect(draftText).toMatch(/^How images are drawn now: Each participant compares two street images[\s\S]*\nPlease change it to: $/);
+  // Words already typed in the box stay in front; a second click does not repeat the text.
+  expect(fill('Use 10 pairs. ')).toBe(`Use 10 pairs.\n\n${draftText}`);
+  expect(fill(`${draftText}fixed pairs`)).toBe(`${draftText}fixed pairs`);
   expect(assistantMock.send).not.toHaveBeenCalled();
 });
 

@@ -28,6 +28,7 @@ import {
   externalHostsIn,
   extractEmbeddedScheme,
   normalizeAllowedHosts,
+  pageDrawnAnswerNames,
   siteMatchLevel,
   stripSitePreviewShim,
   utf8Bytes,
@@ -437,7 +438,7 @@ Images, videos and audio come from the researcher's project media pool; you neve
 
 **Paths.** The media library is the page's own folder: \`<img src="images/a.jpg">\` (or a CSS \`url(images/a.jpg)\`) shows the library file \`a.jpg\` in folder \`images\`. An empty image list in your code (for example \`const PHOTO_URLS = []\`) is filled with the images of the folders the researcher links in the Builder (the library root when none), in a random order for each participant; record the file names you show, not your own ids.
 
-**B. Your page draws (default when a page already has its own randomisation).** Declare the folders at the survey level by their names in the media library (the same as the folders of the researcher's zip, for example \`"mediaFolders": ["images"]\`), and read them with \`SPSite.getMedia('task_a')\` → \`[{ url, name, type }]\` (the whole folder). Keep the page's own logic for sampling, grouping, pairing and ordering, and record each answer with \`SPSite.answer(name, value, { key, shown })\`: \`shown\` lists the file names shown for that answer and \`key\` (for example the image id) makes a later answer replace an earlier one for the same item. The platform then records what was shown exactly like in A.
+**B. Your page draws (default when a page already has its own randomisation).** Declare the folders at the survey level by their names in the media library (the same as the folders of the researcher's zip, for example \`"mediaFolders": ["images"]\`), and read them with \`SPSite.getMedia('task_a')\` → \`[{ url, name, type }]\` (the whole folder). Keep the page's own logic for sampling, grouping, pairing and ordering, and record each answer with \`SPSite.answer(name, value, { key, shown })\`: \`shown\` lists the file names shown for that answer and \`key\` (for example the image id) makes a later answer replace an earlier one for the same item. The platform then records what was shown exactly like in A. A choice between images your page picked or paired itself (for example a before/after pair) is declared with \`"type": "custom"\`: \`imagepicker\` and the other image-choice types make the platform draw its own images and accept only \`image_0\`, \`image_1\` … as the answer.
 
 Settings for A:
 - Default for every media question: \`"imageSelectionMode": "huggingface_random", "randomImageSelection": true, "excludePreviouslyUsedImages": true\` and \`"choices": []\`.
@@ -628,6 +629,55 @@ function readMediaFiles(entries, inlined = []) {
     .map((name) => ({ path: name.slice(top.length), bytes: entries[name], size: entries[name].length }));
 }
 
+function decodeBytes(raw, encoding) {
+  try {
+    return new TextDecoder(encoding, { fatal: true }).decode(raw);
+  } catch {
+    return null; // not that encoding, or this runtime does not know it
+  }
+}
+
+/**
+ * File names of a zip that does not say its names are UTF-8. Most tools write
+ * UTF-8 anyway (macOS, Linux) and Chinese Windows writes GBK, while the unzip
+ * library reads such names byte by byte, which turns "街道.jpg" into "è¡é.jpg".
+ * @returns {Map<string, string>} name as the unzip library read it → real name
+ */
+function zipNameFixes(bytes) {
+  const fixes = new Map();
+  try {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    let end = bytes.length - 22;
+    while (end >= 0 && view.getUint32(end, true) !== 0x06054b50) end -= 1;
+    if (end < 0) return fixes;
+    const count = view.getUint16(end + 10, true);
+    let at = view.getUint32(end + 16, true);
+    for (let i = 0; i < count && at + 46 <= bytes.length && view.getUint32(at, true) === 0x02014b50; i += 1) {
+      const flags = view.getUint16(at + 8, true);
+      const nameLength = view.getUint16(at + 28, true);
+      const raw = bytes.subarray(at + 46, at + 46 + nameLength);
+      at += 46 + nameLength + view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
+      if ((flags & 0x800) || !raw.some((b) => b > 127)) continue;
+      const real = decodeBytes(raw, 'utf-8') || decodeBytes(raw, 'gbk');
+      if (real) fixes.set(Array.from(raw, (b) => String.fromCharCode(b)).join(''), real);
+    }
+  } catch {
+    /* an unusual zip: keep the names as read */
+  }
+  return fixes;
+}
+
+function withReadableNames(entries, bytes) {
+  const fixes = zipNameFixes(bytes);
+  if (!fixes.size) return entries;
+  const out = {};
+  Object.keys(entries).forEach((name) => {
+    const real = fixes.get(name);
+    out[real && !(real in entries) && !(real in out) ? real : name] = entries[name];
+  });
+  return out;
+}
+
 /**
  * Read an uploaded package: index.html on its own, a .zip holding it (plus
  * optional sp-scheme.json and local assets), or a bare sp-scheme.json.
@@ -664,6 +714,7 @@ export function readSpSchemeUpload(bytes, { maxZipBytes = MAX_ZIP_BYTES, maxUnzi
   } catch (err) {
     throw err === tooLarge ? err : new Error('The zip could not be opened.');
   }
+  entries = withReadableNames(entries, bytes);
   const names = Object.keys(entries);
   const shallowest = (list) => list.sort((a, b) => a.split('/').length - b.split('/').length)[0];
   const sitePath = shallowest(names.filter((name) => /^index\.html?$/i.test(name.split('/').pop())))
@@ -741,6 +792,9 @@ function allQuestions(survey) {
 function schemeQuestionNames(pkg) {
   return allQuestions(pkg?.survey || pkg).map(({ element }) => element.name).filter(Boolean).sort();
 }
+
+// Image questions whose answer names one of the platform's own image slots.
+const PLATFORM_IMAGE_CHOICE_TYPES = new Set(['imagepicker', 'mediapicker', 'imageranking', 'mediaranking']);
 
 const URL_RE = /^(https?:|data:|blob:)/i;
 function mentionsUrl(value) {
@@ -866,6 +920,17 @@ export function validateSpSchemePackage(pkg, { siteHtml = null, allowedHosts = [
     const checked = checkSiteHtml(html, answerable, { allowedHosts: hosts, raw: answerable.length === 0 });
     checked.errors.forEach((message) => issue(errors, 'index.html', message));
     checked.warnings.forEach((message) => issue(warnings, 'index.html', message));
+    // A page that pairs or picks the images itself but declares the question as
+    // a platform image choice: the platform would accept only image_0, image_1 …
+    // and the participant's click is refused. Seen from AI-written pages. A page
+    // that writes those values itself ('image_' + i, "image_0") is left alone.
+    const pageDrawn = new Set(pageDrawnAnswerNames(html));
+    if (pageDrawn.size && !/\b(?:image|media)_(?:\d|['"`$])/.test(html.replace(/<script\b[^>]*id=["']sp-scheme["'][^>]*>[\s\S]*?<\/script>/i, ''))) {
+      questions.forEach(({ element, path }) => {
+        if (!pageDrawn.has(element.name) || !PLATFORM_IMAGE_CHOICE_TYPES.has(element.type)) return;
+        issue(errors, `${path}.type`, `${element.name}: the page picks the images for this question itself (it records with { key, shown }), but the question is declared as ${element.type}. For that type the platform draws its own images and accepts only the answers image_0, image_1 …, so the participant's answer would be refused. Declare it with "type": "custom" (the value is stored as the page records it), or show the platform's images from SPSite.getQuestion('${element.name}') and record with { trial }.`);
+      });
+    }
     if (pkg.__embeddedNames && pkg.__embeddedNames.join(',') !== [...names].sort().join(',')) {
       issue(warnings, 'index.html', 'The questions embedded in index.html differ from sp-scheme.json; sp-scheme.json is used.');
     }

@@ -236,7 +236,35 @@ export function pageReferencedFiles(html) {
   while ((m = PAGE_FILE_RE.exec(text))) {
     const path = m[1].replace(/^\.\//, '').replace(/^\/+/, '');
     if (/^(data|blob|https?):/i.test(path) || path.startsWith('//')) continue;
+    // A piece of a name the page puts together in code (id + '_before.jpg',
+    // name.endsWith('-after.png')) is not a file.
+    if (/\+\s*$/.test(text.slice(Math.max(0, m.index - 12), m.index)) || /^[_-]|^\.(?!\.\/)/.test(path)) continue;
     refs.set(path.toLowerCase(), m[2].toLowerCase());
   }
   return refs;
+}
+
+/**
+ * Questions the page records with its own media draw: SPSite.answer('name',
+ * value, { key, shown }) with the name written out. Calls that pass the name
+ * in a variable cannot be read here and are left out.
+ * @returns {string[]}
+ */
+export function pageDrawnAnswerNames(html) {
+  const text = stripSitePreviewShim(html);
+  const names = new Set();
+  const re = /SPSite\s*\.\s*answer\s*\(\s*(['"`])([\w.-]+)\1/g;
+  let m;
+  while ((m = re.exec(text))) {
+    // The rest of the call, up to its closing bracket.
+    let depth = 1;
+    let end = re.lastIndex;
+    for (; end < text.length && end < re.lastIndex + 600 && depth > 0; end += 1) {
+      const c = text[end];
+      if (c === '(') depth += 1;
+      else if (c === ')') depth -= 1;
+    }
+    if (/\{[^{}]*\b(?:key|shown)\b\s*[:,}]/.test(text.slice(re.lastIndex, end))) names.add(m[2]);
+  }
+  return [...names];
 }

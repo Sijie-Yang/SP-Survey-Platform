@@ -348,7 +348,7 @@ export default function PageEditor({ page, pageIndex, onSave, onCancel, images, 
       ...editedPage,
       elements
     });
-    if (openEditor) setSelectedQuestion({ question: newQuestion, index: elements.length - 1 });
+    if (openEditor) setSelectedQuestion({ question: newQuestion, index: elements.length - 1, fromShortcut: true });
   };
 
   const startedWithNewQuestion = useRef(false);
@@ -538,10 +538,21 @@ export default function PageEditor({ page, pageIndex, onSave, onCancel, images, 
           pageName={editedPage?.name || page?.name}
           question={selectedQuestion.question}
           onSave={(updatedQuestion) => {
+            if (selectedQuestion.fromShortcut) {
+              // "Add Question" on the page card: saving the question saves the page too.
+              const elements = [...(editedPage.elements || [])];
+              elements[selectedQuestion.index] = updatedQuestion;
+              onSave({ ...editedPage, elements });
+              return;
+            }
             updateQuestion(selectedQuestion.index, updatedQuestion);
             setSelectedQuestion(null);
           }}
-          onCancel={() => setSelectedQuestion(null)}
+          onCancel={() => {
+            // Cancelling the shortcut's new question leaves the page as it was.
+            if (selectedQuestion.fromShortcut) onCancel();
+            else setSelectedQuestion(null);
+          }}
           onWorkingCopyChange={(info) => {
             onSelectionChange?.({
               pageName: editedPage?.name || page?.name,

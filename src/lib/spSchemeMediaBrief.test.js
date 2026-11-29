@@ -49,3 +49,8 @@ test('folders and named files the library lacks are listed; an empty library has
   expect(gaps[0].message).toContain('Its folders are: "sounds", "streets".');
   expect(pageMediaGaps(html, [])).toEqual([]);
 });
+
+test('pieces of a file name the page puts together in code are not missing files', () => {
+  const html = buildExampleSite().replace('</body>', "<script>SPSite.getMedia('streets').forEach(function (f) { var id = f.name.replace('_before.jpg', ''); var pair = { before: id + '_before.jpg', after: id + '_after.jpg', ok: f.name.endsWith('-after.png') }; });</script></body>");
+  expect(pageMediaGaps(html, LIBRARY, 'u1/p1/')).toEqual([]);
+});
