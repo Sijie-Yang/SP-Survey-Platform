@@ -47,6 +47,7 @@ import StudioImageUseCard from './StudioImageUseCard';
 import StudioAssistant from './StudioAssistant';
 import StudioLinkCard from './StudioLinkCard';
 import StudioResultsCard from './StudioResultsCard';
+import StudioEthicsCard from './StudioEthicsCard';
 import StudioSettingsDialog from './StudioSettingsDialog';
 import { StatusChip, StudioCard, useL, useWriteQueue } from './studioUi';
 
@@ -518,6 +519,7 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
             localMode={localMode}
             onProjectUpdated={(patch) => setProject((prev) => (prev ? { ...prev, ...patch } : prev))}
           />
+          {kind !== 'empty' && <StudioEthicsCard project={project} config={config} onSaveConfig={saveConfigPatch} />}
         </Box>
       </Box>
 

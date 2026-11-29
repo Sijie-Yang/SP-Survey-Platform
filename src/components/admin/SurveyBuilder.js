@@ -3,6 +3,7 @@ import DescriptionMarkdownEditor from './DescriptionMarkdownEditor';
 import React, { useMemo, useState } from 'react';
 import RuntimeContextSettings from './RuntimeContextSettings';
 import RecruitmentSettings from './RecruitmentSettings';
+import EthicsPackDialog from './EthicsPackDialog';
 import {
   Box,
   Typography,
@@ -48,6 +49,7 @@ import {
   Tune,
   PaletteOutlined,
   Preview,
+  GavelOutlined,
 } from '@mui/icons-material';
 import {
   DndContext,
@@ -603,6 +605,7 @@ export default function SurveyBuilder({ config, onChange, currentProject, onProj
             ['translations', uiPair(language, 'Translations', '翻译'), <GTranslate />],
             ['display', t.builderDisplaySettings, <Tune />],
             ['theme', t.builderThemeCustomization, <PaletteOutlined />],
+            ['ethics', uiPair(language, 'Ethics', '伦理审批'), <GavelOutlined />],
           ].map(([id, label, icon]) => (
             <AdminActionButton
               key={id}
@@ -698,6 +701,14 @@ export default function SurveyBuilder({ config, onChange, currentProject, onProj
           <Button onClick={closeSettings}>{t.resultsClose}</Button>
         </DialogActions>
       </Dialog>
+
+      <EthicsPackDialog
+        open={settingsDialog === 'ethics'}
+        onClose={closeSettings}
+        project={currentProject || {}}
+        config={config}
+        onSaveApproval={(value) => handleBasicInfoChange('ethics', value)}
+      />
 
       <Dialog open={settingsDialog === 'logo'} onClose={closeSettings} fullWidth maxWidth="sm">
         <DialogTitle>{t.builderLogoSettings}</DialogTitle>

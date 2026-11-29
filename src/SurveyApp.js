@@ -51,6 +51,7 @@ import {
   rehydrateTrialsAnswerStoreFromSurvey,
 } from './lib/trialNavigation';
 import { SurveyTrialNavProvider } from './contexts/SurveyTrialNavContext';
+import { withEthicsApprovalNotice } from './lib/ethicsPack';
 import SpSiteSurvey, { SP_SITE_REQUESTS_KEY } from './components/SpSiteSurvey';
 import { siteMatchLevel } from './lib/spSite';
 import { applySurveyLocale, surveyUiStrings, resolveSurveyJsLocale, resolveSurveyUiLanguage } from './lib/surveyLocale';
@@ -1054,6 +1055,8 @@ export default function SurveyApp() {
       const runtimeContext = finalSurveyJson._spRuntimeContext;
       clearMediaWatchLog();
       finalSurveyJson = applyMapTaskOrder(finalSurveyJson, `${projectId || 'preview'}:${getBrowserId()}`);
+      // The ethics approval the researcher recorded is stated under the consent question.
+      finalSurveyJson = withEthicsApprovalNotice(finalSurveyJson);
       // UI strings for extra languages are code-split; fetch the ones this
       // survey can show before building the model (bounded so it never blocks).
       {

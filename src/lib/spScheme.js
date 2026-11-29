@@ -427,6 +427,7 @@ Put this block inside \`<head>\`, before the preview shim:
 - \`title\` / \`description\` hold the wording, in the survey's \`locale\` language; your page may show them or its own text.
 - Pages group questions for the researcher's overview only; your page decides the real flow.
 - Start with a \`consent\` question when the study collects data from people, and mark questions the participant must answer with \`"isRequired": true\`.
+- On the consent screen, also show \`SPSite.getSurvey().ethics?.text\` when it is set: it is the ethics approval the researcher recorded (committee and reference number), worded in the survey language.
 - Do not include API keys, tokens, Supabase settings or any credential.
 
 ## 2. Stimuli and randomisation
