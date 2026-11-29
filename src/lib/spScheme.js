@@ -462,6 +462,8 @@ Settings for A:
 
 **Say how images are used.** Add \`"imageNote"\` at the survey level: two to four plain sentences in the researcher's language on how a participant gets their images (which folder, how many per round and how many rounds, drawn at random or fixed pairs and how files are paired, whether an image can repeat, how many images to upload). The researcher reads it on the study page and confirms it, so it must say what the page really does. No code words. When you know the files of the media library and some of them can never be shown by your page (a file whose name does not fit your pairing rule, a file without its partner), list their names in \`"unusedMedia"\` at the survey level, so the researcher is told. Never show a participant a placeholder picture: when a folder has no file your page can use, show one plain sentence that the survey is not ready yet.
 
+**An empty media library.** A researcher often asks for the page before uploading anything. Then write the page for the files they will upload, and end \`"imageNote"\` with what to upload: the folder by its name, at least how many files, and, when your page pairs or picks files by name, the names it looks for (offer them as one way: the researcher may also keep their own file names and ask for the page to be fitted to them; when they already told you their names, use those). When your page finds its files by name, also list a few names your rule accepts in \`"exampleFiles"\` at the survey level, enough to run the page once (for example \`["street01_before.jpg", "street01_after.jpg", "street02_before.jpg", "street02_after.jpg"]\`). While the library is empty the platform's preview shows its own sample pictures under these names, so the researcher can click through the page, and it shows the names to the researcher as an example of what the page looks for. The sample pictures are only stand-ins in the preview: never fit the page to their names or their number, and participants of a published survey never see them.
+
 Platform rules:
 
 ${rules.map((rule) => `- ${rule}`).join('\n')}
@@ -838,6 +840,22 @@ export function normalizeUnusedMedia(list) {
   return [...new Set(names)].slice(0, 200);
 }
 
+const EXAMPLE_FILE_RE = /\.(?:jpe?g|png|webp|gif|avif|bmp|svg|mp4|webm|mov|mp3|wav|ogg|m4a)$/i;
+export const MAX_EXAMPLE_FILES = 60;
+
+/**
+ * `exampleFiles` of a survey: file names the page's own rule accepts (plain
+ * names with a media extension, no folders). The preview shows the platform's
+ * sample pictures under these names while the study's library is empty.
+ */
+export function normalizeExampleFiles(list) {
+  if (!Array.isArray(list)) return null;
+  const names = list
+    .map((item) => String(typeof item === 'string' ? item : '').trim().split(/[\\/]/).pop())
+    .filter((name) => name && name.length <= 120 && EXAMPLE_FILE_RE.test(name));
+  return [...new Set(names)].slice(0, MAX_EXAMPLE_FILES);
+}
+
 function siteId(html) {
   let a = 0x811c9dc5;
   let b = 0x01000193;
@@ -957,7 +975,7 @@ export function validateSpSchemePackage(pkg, { siteHtml = null, allowedHosts = [
       issue(warnings, 'index.html', 'The questions embedded in index.html differ from sp-scheme.json; sp-scheme.json is used.');
     }
     const mediaFolders = normalizeMediaFolders(survey.mediaFolders);
-    site = { html, bytes: utf8Bytes(html), id: siteId(html), allowedHosts: hosts, externalHosts: externalHostsIn(html), mediaFolders, completeOn: typeof survey.completeOn === 'string' ? survey.completeOn.slice(0, 200) : null, imageNote: typeof survey.imageNote === 'string' ? survey.imageNote.trim().slice(0, MAX_IMAGE_NOTE_CHARS) : '', unusedMedia: normalizeUnusedMedia(survey.unusedMedia) };
+    site = { html, bytes: utf8Bytes(html), id: siteId(html), allowedHosts: hosts, externalHosts: externalHostsIn(html), mediaFolders, completeOn: typeof survey.completeOn === 'string' ? survey.completeOn.slice(0, 200) : null, imageNote: typeof survey.imageNote === 'string' ? survey.imageNote.trim().slice(0, MAX_IMAGE_NOTE_CHARS) : '', unusedMedia: normalizeUnusedMedia(survey.unusedMedia), exampleFiles: normalizeExampleFiles(survey.exampleFiles) };
   } else {
     issue(warnings, 'index.html', 'No index.html in the upload, so participants will see the platform\'s standard question style. Upload the page the model built to use its interface.');
   }
@@ -1009,6 +1027,7 @@ export function applySpSchemePackage(report, { baseConfig = {} } = {}) {
   delete next.completeOn;
   delete next.imageNote;
   delete next.unusedMedia;
+  delete next.exampleFiles;
   if (report.site) {
     next.spSite = { html: report.site.html, id: report.site.id, version: SP_SITE_VERSION, importedAt };
     // Domains the researcher allowed this page to reach; recorded with the survey.
@@ -1021,6 +1040,8 @@ export function applySpSchemePackage(report, { baseConfig = {} } = {}) {
     if (report.site.imageNote) next.spSite.imageNote = report.site.imageNote;
     // Library files the page author says the page never shows (shown as a warning while they are in the library).
     if (report.site.unusedMedia?.length) next.spSite.unusedMedia = [...report.site.unusedMedia];
+    // File names the page's rule accepts: the preview's sample pictures carry them while the library is empty.
+    if (report.site.exampleFiles?.length) next.spSite.exampleFiles = [...report.site.exampleFiles];
   } else {
     delete next.spSite;
   }

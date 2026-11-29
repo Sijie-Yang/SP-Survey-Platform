@@ -436,7 +436,8 @@ export function pageMediaFolderNames(html) {
 /**
  * Media for a page whose project library is empty, from the platform preview
  * library (as other surveys get): every folder the page asks for, or the
- * linked ones, holds the whole preview library; a page without
+ * linked ones, holds the whole preview library (under the page's
+ * `exampleFiles` names when it declares them); a page without
  * SPSite.getMedia gets it at the root, which fills its empty image lists.
  */
 export function sitePreviewMediaFolders(pool = [], config = {}) {
@@ -447,10 +448,16 @@ export function sitePreviewMediaFolders(pool = [], config = {}) {
     .map((item) => ({ url: item.url, name: siteMediaName(item.name || String(item.url).split('?')[0].split('/').pop()), type: item.type || 'image', folder: '' }));
   if (!items.length) return {};
   if (!pageReadsMedia(html)) return { '': items };
+  // A page that finds its files by name declares names its rule accepts: the
+  // samples carry them, so the page can be clicked through before any upload.
+  const examples = Array.isArray(config?.spSite?.exampleFiles) ? config.spSite.exampleFiles.filter((name) => typeof name === 'string' && name) : [];
+  const named = examples.length
+    ? examples.slice(0, SITE_MEDIA_MAX_ITEMS).map((name, i) => ({ ...items[i % items.length], name }))
+    : items;
   const names = new Set([...pageMediaFolderNames(html), ...siteMediaFolderNames(config).map((f) => (f === SITE_MEDIA_ROOT ? '' : f))]);
   if (!names.size) names.add('');
   const out = {};
-  names.forEach((name) => { out[name] = items; });
+  names.forEach((name) => { out[name] = named; });
   return out;
 }
 

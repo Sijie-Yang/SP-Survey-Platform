@@ -23,11 +23,11 @@
  */
 
 import { strToU8 } from 'fflate';
-import { buildSpSchemeText, normalizeUnusedMedia, readSpSchemeUpload } from '../../src/lib/spScheme.js';
+import { buildSpSchemeText, normalizeExampleFiles, normalizeUnusedMedia, readSpSchemeUpload } from '../../src/lib/spScheme.js';
 import { prepareSpSchemeUpload, summarizeSpSchemeImport } from '../../src/lib/spSchemeImport.js';
 import { mediaLibraryBrief, mediaLibraryFiles, mediaLibraryText, pageMediaGaps } from '../../src/lib/spSchemeMediaBrief.js';
 import { imageDrawPlan, imageDrawPlanLines } from '../../src/lib/imageDrawPlan.js';
-import { extractEmbeddedScheme, pageReadsAnswers, SITE_RESUME_WARNING } from '../../src/lib/spSiteCore.js';
+import { extractEmbeddedScheme, pagePicksFilesByName, pageReadsAnswers, SITE_RESUME_WARNING } from '../../src/lib/spSiteCore.js';
 
 export const MAX_REQUEST_CHARS = 20000;
 export const MAX_CURRENT_HTML_CHARS = 200000;
@@ -48,6 +48,7 @@ You write the study page for SP-Survey's built-in Assistant. The request below c
 - A participant may refresh the page: read ctx.answers in SPSite.onReady and continue at the first screen that has no answer yet, as the example page does. Never start at the welcome screen again when answers are recorded.
 - Never show a participant a placeholder picture. When a folder has no file the page can use, show one plain sentence that the survey is not ready yet.
 - Always write "imageNote" in the survey JSON when the study shows images: what the page really does, in the researcher's language. The researcher confirms it on the study page.
+- While the media library is empty (or the folder the page reads holds no files yet), the researcher has to upload after you. End the "imageNote" with what to upload: the folder by its name, at least how many files, and, when the page pairs or picks files by name, the names it looks for now with one example (for instance street01_before.jpg and street01_after.jpg). Offer it as one way, not a demand: say the researcher may also upload files under their own names and ask you to fit the page to them. When the researcher already described their files or names, write the page for those.
 - Write what participants read in the language the researcher writes in, unless they ask for another language.
 - Keep it simple and tidy: a clear welcome with consent, the tasks, and a short end. Works on phones.
 - If the researcher pasted an existing survey, keep its questions and wording and fit it to SP-Scheme.`;
@@ -159,12 +160,30 @@ export function pageImageFacts(html, mediaLibrary = [], mediaPrefix = null) {
   const ownFiles = own.size
     ? mediaLibraryFiles(pool, mediaPrefix).filter((file) => [...own].some((f) => file.folder === f || file.folder.startsWith(`${f}/`))).map((file) => file.name)
     : [];
+  const note = typeof survey.imageNote === 'string' ? survey.imageNote.trim() : '';
+  // Folders the survey takes images from that hold no file yet: the researcher still has to upload there.
+  const drawn = plan.questions.filter((q) => q.how !== 'manual');
+  const emptyFolders = [...new Set([
+    ...plan.page.folders.filter((f) => f.count === 0).map((f) => f.folder),
+    ...drawn.filter((q) => q.available === 0).flatMap((q) => q.folders),
+  ])];
+  const awaitsUpload = plan.usesImages && (emptyFolders.length > 0 || plan.total === 0);
+  const exampleFiles = normalizeExampleFiles(survey.exampleFiles) || [];
+  const noteLower = note.toLowerCase();
   return {
     plan,
     lines: imageDrawPlanLines(plan),
-    note: typeof survey.imageNote === 'string' ? survey.imageNote.trim() : '',
+    note,
     ownFiles,
     unusedMedia: normalizeUnusedMedia(survey.unusedMedia),
+    emptyFolders,
+    // The researcher has to upload before the survey can run.
+    awaitsUpload,
+    // ... and the note does not yet name every folder to upload into.
+    uploadNoteMissing: awaitsUpload && (!note || emptyFolders.some((folder) => !noteLower.includes(folder.toLowerCase()))),
+    // Names the page's own rule accepts; wanted while nothing is uploaded and the page finds files by name.
+    exampleFiles,
+    examplesMissing: awaitsUpload && !exampleFiles.length && pagePicksFilesByName(html),
   };
 }
 
@@ -204,6 +223,8 @@ export function withUnusedMedia(html, names) {
 export function imageFactsNeedCheck(facts) {
   if (!facts?.plan?.usesImages) return false;
   if (!facts.note) return true;
+  // Nothing is uploaded yet and the note does not say where to upload.
+  if (facts.uploadNoteMissing || facts.examplesMissing) return true;
   // The page finds its images itself and the library has files: ask which of them it never shows.
   if (facts.ownFiles?.length) return true;
   if (facts.plan.questions.some((q) => q.how === 'random' && q.perRound > 1)) return true;
@@ -221,17 +242,27 @@ function imageFactsMessage(facts) {
     files.slice(0, MAX_FACT_FILE_NAMES).join(', ') + (files.length > MAX_FACT_FILE_NAMES ? `, … and ${files.length - MAX_FACT_FILE_NAMES} more` : ''),
     'Go through these names with the rule your page uses (how it pairs or picks files by name). Which of them will your page NEVER show to any participant: a name that does not fit the rule, a file whose partner is missing? The researcher must be told about them.',
   ] : [];
+  const empty = facts.emptyFolders || [];
+  const uploadPart = facts.awaitsUpload ? [
+    '',
+    empty.length
+      ? `The folder${empty.length > 1 ? 's' : ''} ${empty.map((f) => `"${f}"`).join(', ')} hold${empty.length > 1 ? '' : 's'} no files yet: the researcher still has to upload.`
+      : 'The media library is empty: the researcher still has to upload.',
+    `The imageNote must end by telling them what to upload: ${empty.length ? `the folder by its name (${empty.map((f) => `"${f}"`).join(', ')}), ` : ''}at least how many files, and, when your page pairs or picks files by name, the names it looks for now with one example, offered as one way (they may also upload under their own names and ask you to fit the page).`,
+    ...(facts.examplesMissing ? ['Your page finds its files by name, but the survey JSON has no "exampleFiles": add a few names your rule accepts, enough to run the page once (for example ["street01_before.jpg", "street01_after.jpg", "street02_before.jpg", "street02_after.jpg"]). The preview shows sample pictures under these names.'] : []),
+  ] : [];
   return [
     'The platform read your page. This is how participants will get their images:',
     ...facts.lines.map((line) => `- ${line}`),
     '',
     facts.note ? `Your "imageNote" says: ${facts.note}` : 'The survey JSON has no "imageNote" yet.',
+    ...uploadPart,
     ...unusedPart,
     '',
     'Compare this with what the researcher asked for.',
     ...(askUnused ? ['- First line of your answer: UNUSED: none   or   UNUSED: ["file1.jpg", "file2.jpg"]   (exact file names from the list above).'] : []),
-    `- ${askUnused ? 'Then, if' : 'If'} the page does what they asked and the imageNote says the same in plain words, answer ${askUnused ? 'on the next line with' : 'with exactly'}: OK`,
-    '- Otherwise (the researcher wants images that belong together but the page draws them independently, the page needs more images than there are, the imageNote is missing, or it says something the page does not do), answer with the complete corrected index.html in one ```html block.',
+    `- ${askUnused ? 'Then, if' : 'If'} the page does what they asked and the imageNote says the same in plain words${facts.awaitsUpload ? ' and says what to upload' : ''}${facts.examplesMissing ? ' (not possible here: "exampleFiles" is missing)' : ''}, answer ${askUnused ? 'on the next line with' : 'with exactly'}: OK`,
+    `- Otherwise (the researcher wants images that belong together but the page draws them independently, the page needs more images than there are, the imageNote is missing${facts.uploadNoteMissing ? ' or does not name the folder to upload into' : ''}${facts.examplesMissing ? ', "exampleFiles" is missing' : ''}, or it says something the page does not do), answer with the complete corrected index.html in one \`\`\`html block.`,
   ].join('\n');
 }
 
@@ -252,8 +283,9 @@ function resumeMessage() {
  * @param {{ chat: Function, route: object, request: string, currentHtml?: string, mediaLibrary?: object[], mediaPrefix?: string }} input
  *   route = { apiKey, provider, baseUrl, model, modelRecord, protocol, compat, extra }
  *   mediaLibrary = the study's media list (projects.preloaded_images); leave out when there is no study yet
+ *   sampleLibrary = the platform's sample pictures (the preview shows them while the study's library is empty)
  */
-export async function writeSpSchemePage({ chat, route, request, currentHtml = '', mediaLibrary = null, mediaPrefix = null }) {
+export async function writeSpSchemePage({ chat, route, request, currentHtml = '', mediaLibrary = null, mediaPrefix = null, sampleLibrary = null }) {
   const text = String(request || '').trim();
   if (!text) throw fail('Say what the page should be or what to change.');
   if (text.length > MAX_REQUEST_CHARS) throw fail(`The request is too long (over ${MAX_REQUEST_CHARS} characters).`);
@@ -261,7 +293,7 @@ export async function writeSpSchemePage({ chat, route, request, currentHtml = ''
   if (html0.length > MAX_CURRENT_HTML_CHARS) throw fail('The current page is too large for the built-in AI to edit.');
 
   const knowsLibrary = Array.isArray(mediaLibrary);
-  const libraryText = knowsLibrary ? mediaLibraryText(mediaLibraryBrief(mediaLibrary, mediaPrefix)) : '';
+  const libraryText = knowsLibrary ? mediaLibraryText(mediaLibraryBrief(mediaLibrary, mediaPrefix), sampleLibrary) : '';
   const gapsOf = (html) => (knowsLibrary && html ? pageMediaGaps(html, mediaLibrary, mediaPrefix) : []);
   let askedToFitLibrary = false;
 
@@ -336,7 +368,7 @@ export async function writeSpSchemePage({ chat, route, request, currentHtml = ''
   }
   // The image-facts round: not needed, answered OK (or its correction was worse and the page stands), or the page changed.
   const imageCheck = !askedImageFacts ? 'none' : (best?.html === factsHtml ? 'ok' : 'changed');
-  if (!best) return { html: '', reply, rounds, repairs, imageCheck, passed: false, check: { ok: false, asIs: true, matchLevel: 'none', problems: [{ path: '', message: 'The AI did not return a page.' }], mediaNotes: [], imagePlan: [], imageNote: '', unusedMedia: [], resumes: false } };
+  if (!best) return { html: '', reply, rounds, repairs, imageCheck, passed: false, check: { ok: false, asIs: true, matchLevel: 'none', problems: [{ path: '', message: 'The AI did not return a page.' }], mediaNotes: [], imagePlan: [], imageNote: '', unusedMedia: [], resumes: false, awaitsUpload: false, emptyFolders: [], exampleFiles: [] } };
   const problems = pageFixList(best.summary);
   let imageFacts = pageImageFacts(best.html, mediaLibrary, mediaPrefix);
   // Files the page will never show: the model's answer to the image facts (else what the page's
@@ -376,6 +408,10 @@ export async function writeSpSchemePage({ chat, route, request, currentHtml = ''
       unusedMedia,
       // Whether the page continues after a refresh (it reads the recorded answers).
       resumes: Boolean(best.resumes),
+      // The folders the survey takes images from hold no file yet: the researcher has to upload.
+      awaitsUpload: Boolean(imageFacts?.awaitsUpload),
+      emptyFolders: imageFacts?.emptyFolders || [],
+      exampleFiles: imageFacts?.exampleFiles || [],
     },
   };
 }

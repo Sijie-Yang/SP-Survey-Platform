@@ -15,6 +15,7 @@
 import { writeSpSchemePage } from '../spSchemeGenerate.mjs';
 import { importSpScheme } from '../spSchemeAgent.mjs';
 import { loadOwned } from '../projectLifecycle.mjs';
+import { loadSampleLibrary } from '../sampleLibrary.mjs';
 import { getDraft } from '../projectHandlers.mjs';
 import { modeToolError } from './modes.mjs';
 
@@ -28,7 +29,7 @@ function draftConfig(row) {
  * @param {object} deps
  * @param {object} deps.route model route for the page writer (apiKey, provider, baseUrl, model, modelRecord, protocol, compat, extra)
  * @param {Function} [deps.chat] chatCompletions (tests pass a fake)
- * @param {object} [deps.io] { loadOwned, importSpScheme, getDraft } (tests pass fakes)
+ * @param {object} [deps.io] { loadOwned, importSpScheme, getDraft, loadSampleLibrary } (tests pass fakes)
  */
 export function createSpSchemePageTool({
   env,
@@ -44,6 +45,7 @@ export function createSpSchemePageTool({
   const load = io.loadOwned || loadOwned;
   const save = io.importSpScheme || importSpScheme;
   const readDraft = io.getDraft || getDraft;
+  const readSamples = io.loadSampleLibrary || loadSampleLibrary;
   const owner = ownerUserId || userId;
   const ctx = accessToken
     ? { accessToken, userId: owner }
@@ -51,7 +53,7 @@ export function createSpSchemePageTool({
 
   return {
     name: SP_SCHEME_WRITE_TOOL,
-    description: 'Write or change the study\'s SP-Scheme page (the whole participant page). Pass request: what the page should be (for a new study) or exactly what to change, with every detail the researcher gave (topic, tasks, number of trials, questions, wording, language). The page writer already sees the study\'s media library (folders, file names, counts), so to fit the page to the uploaded images just say so; never ask the researcher to list files. The platform writes the page, checks it and saves it only when it passes. Returns saved, a short note on what changed, any problems, mediaNotes (folders or files the page asks for that the media library does not hold: tell the researcher) and imagePlan (how the saved page gets its images, read from the page by the platform). When it returns unusedMedia (files in the media library the page will never show, because their names do not fit the way the page finds its images), name those files to the researcher and say they can rename and upload them again or ask for the page to be changed. Tell the researcher in one or two plain sentences how images are drawn, following imagePlan, and ask them to confirm it in the "How images are drawn" box on the study page. If imagePlan is not what the researcher asked for (for example they want fixed pairs and it says images are drawn independently), call this tool again and say exactly what to change.',
+    description: 'Write or change the study\'s SP-Scheme page (the whole participant page). Pass request: what the page should be (for a new study) or exactly what to change, with every detail the researcher gave (topic, tasks, number of trials, questions, wording, language). The page writer already sees the study\'s media library (folders, file names, counts), so to fit the page to the uploaded images just say so; never ask the researcher to list files. The platform writes the page, checks it and saves it only when it passes. Returns saved, a short note on what changed, any problems, mediaNotes (folders or files the page asks for that the media library does not hold: tell the researcher) and imagePlan (how the saved page gets its images, read from the page by the platform). When it returns unusedMedia (files in the media library the page will never show, because their names do not fit the way the page finds its images), name those files to the researcher and say they can rename and upload them again or ask for the page to be changed. When it returns awaitsUpload (the folders the page takes images from hold no file yet), end your reply by telling the researcher what to upload, following imageNote: the folder (uploadInto), at least how many files, and the names the page looks for now (exampleFiles), offered as one way: they may also upload files under their own names and ask you to fit the page to them; say too that the preview shows the platform\'s sample pictures until they upload. Tell the researcher in one or two plain sentences how images are drawn, following imagePlan, and ask them to confirm it in the "How images are drawn" box on the study page. If imagePlan is not what the researcher asked for (for example they want fixed pairs and it says images are drawn independently), call this tool again and say exactly what to change.',
     minPermission: 'edit_draft',
     parameters: {
       type: 'object',
@@ -75,13 +77,16 @@ export function createSpSchemePageTool({
       }
       const row = await load(env, { ...ctx, projectId });
       const currentHtml = draftConfig(row)?.spSite?.html || '';
+      const mediaLibrary = Array.isArray(row?.preloaded_images) ? row.preloaded_images : [];
       const chatFn = chat || (await import('./providers.mjs')).chatCompletions;
       const written = await writeSpSchemePage({
         chat: chatFn,
         route,
         request: text,
         currentHtml,
-        mediaLibrary: Array.isArray(row?.preloaded_images) ? row.preloaded_images : [],
+        mediaLibrary,
+        // An empty library: the writer is told so, and what the preview shows in its place.
+        sampleLibrary: mediaLibrary.length ? null : await readSamples(env),
         mediaPrefix: row?.user_id ? `${row.user_id}/${projectId}/` : null,
       });
       if (!written.passed) {
@@ -119,6 +124,7 @@ export function createSpSchemePageTool({
         ...(written.check.imagePlan?.length ? { imagePlan: written.check.imagePlan } : {}),
         ...(written.check.imageNote ? { imageNote: written.check.imageNote } : {}),
         ...(written.check.unusedMedia?.length ? { unusedMedia: written.check.unusedMedia } : {}),
+        ...(written.check.awaitsUpload ? { awaitsUpload: true, uploadInto: written.check.emptyFolders || [], ...(written.check.exampleFiles?.length ? { exampleFiles: written.check.exampleFiles } : {}) } : {}),
         draftUpdatedAt: draft?.draftUpdatedAt || imported.draftUpdatedAt,
         surveyConfig: draft?.surveyConfig,
         spSchemePageChanged: true,

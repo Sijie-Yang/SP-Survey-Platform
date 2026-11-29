@@ -16,17 +16,16 @@ import {
 import { AutoAwesome, CloudUploadOutlined, FolderOutlined } from '@mui/icons-material';
 import { Link as RouterLink } from 'react-router-dom';
 import { useOptionalAuth } from '../../contexts/AuthContext';
-import { IMAGE_COMPRESS_TARGET_BYTES, MEDIA_ACCEPT } from '../../lib/mediaUtils';
+import { MEDIA_ACCEPT } from '../../lib/mediaUtils';
 import { pickUploadMedia, uploadMediaBatch } from '../../lib/mediaUploadBatch';
 import { setActiveProject } from '../../lib/projectManager';
 import { uploadImageToR2 } from '../../lib/r2';
-import { compressImage } from '../../lib/templateRequest';
+import { newUploadId, prepareUpload, uploadedMediaChange } from '../../lib/studioUpload';
 import { adminProjectPath } from '../../lib/adminDeepLink';
 import { importStudioTemplateMedia, isStudioLocalMode } from '../../lib/studioData';
 import { pageMediaGaps, unusedLibraryFiles } from '../../lib/spSchemeMediaBrief';
 import { imageDrawPlan } from '../../lib/imageDrawPlan';
 import {
-  appendUploadedMedia,
   cleanFolderName,
   defaultUploadFolder,
   libraryFolders,
@@ -41,16 +40,6 @@ import { StudioCard, useL } from './studioUi';
 
 const MAX_FOLDERS_SHOWN = 6;
 
-function newId() {
-  return typeof window.crypto?.randomUUID === 'function'
-    ? window.crypto.randomUUID()
-    : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-}
-
-// Photos are made smaller before upload, like the classic media library does by default.
-function prepareUpload(raw, type) {
-  return type === 'image' && !/\.(gif|svg)$/i.test(raw.name) ? compressImage(raw, IMAGE_COMPRESS_TARGET_BYTES) : raw;
-}
 
 /**
  * Pick a folder (or type a new one), choose files, upload. The media list is
@@ -104,17 +93,10 @@ export function StudioUploadDialog({ open, project, config, initialFolder = '', 
         folder: target,
         prepare: prepareUpload,
         upload: uploadImageToR2,
-        makeId: newId,
+        makeId: newUploadId,
         onProgress: ({ processed }) => setProgress(processed),
         persist: async (uploaded) => {
-          const saved = await applyWrite((fresh, current) => ({
-            fields: {
-              preloadedImages: appendUploadedMedia(fresh.preloadedImages, uploaded),
-              preloadedAt: new Date().toISOString(),
-              preloadedSource: 'r2',
-            },
-            config: linkUploadFolder(current, target),
-          }));
+          const saved = await applyWrite(uploadedMediaChange(uploaded, target));
           if (!saved.success) throw new Error(saved.error || 'Save failed');
         },
       }));
@@ -221,6 +203,27 @@ export function fitLibraryRequest(L) {
   );
 }
 
+export function checkLibraryRequest(L) {
+  return L(
+    'I changed the images in the image library. Check the page against the library as it is now and fit the page to my files and their names (do not ask me to rename them unless there is no other way). Tell me which files the page will show and which it cannot use. Keep everything else as it is.',
+    '我更新了图片库里的图片。请按图片库现在的内容核对页面，并按我的图片和文件名调整页面（除非没有别的办法，不要让我改文件名）。告诉我哪些文件页面用得上、哪些用不上。其他内容保持不变。',
+  );
+}
+
+/**
+ * A page that finds its files by name (it declares `exampleFiles`) and a
+ * library that changed after the page was written: nobody has checked the
+ * new files against the page's rule yet.
+ */
+export function libraryChangedAfterPage(project, config) {
+  const site = config?.spSite;
+  if (!site?.html || !Array.isArray(site.exampleFiles) || !site.exampleFiles.length) return false;
+  if (!(project?.preloadedImages || []).length) return false;
+  const written = Date.parse(site.importedAt || '');
+  const changed = Date.parse(project?.preloadedAt || '');
+  return Number.isFinite(written) && Number.isFinite(changed) && changed > written;
+}
+
 function gapText(gap, L) {
   const first = gap.items[0];
   if (gap.kind === 'folders') {
@@ -263,6 +266,12 @@ export default function StudioMediaCard({ project, config, busy = false, queue, 
   );
   const canAskAi = Boolean(onAskAi && pageHtml && total > 0);
   const askAi = () => onAskAi(fitLibraryRequest(L));
+  // Names the page's rule accepts, declared by its author: the pattern to follow when uploading.
+  const examples = useMemo(
+    () => (Array.isArray(config?.spSite?.exampleFiles) ? config.spSite.exampleFiles.filter((name) => typeof name === 'string' && name) : []),
+    [config],
+  );
+  const uncheckedLibrary = useMemo(() => libraryChangedAfterPage(project, config), [project, config]);
   // A study made from a template, with nothing in its library yet: take the template's images in one click.
   const canUseTemplateImages = Boolean(project?.templateId && total === 0 && onReload && auth?.user?.id && !isStudioLocalMode());
   const useTemplateImages = async () => {
@@ -305,6 +314,23 @@ export default function StudioMediaCard({ project, config, busy = false, queue, 
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
           {L('No images yet.', '还没有图片。')}
         </Typography>
+      )}
+
+      {total === 0 && plan.usesImages && pageHtml && (
+        <Alert severity="info" sx={{ mb: 1 }} data-testid="studio-media-samples">
+          {L(
+            'Upload your own images before you publish (the preview uses sample pictures until then). What to upload is in the "How images are drawn" box below.',
+            '发布前请上传你自己的图片（在这之前预览用的是示例图）。要上传什么见下面的“抽图说明”。',
+          )}
+          {examples.length > 0 && (
+            <Box component="span" sx={{ display: 'block', mt: 0.5 }} data-testid="studio-media-examples">
+              {L(
+                `The page now looks for names like ${examples.slice(0, 4).join(', ')}${examples.length > 4 ? ', …' : ''}. Your own file names are fine too: upload them, then let the AI fit the page to them.`,
+                `页面现在按这样的文件名找图：${examples.slice(0, 4).join('、')}${examples.length > 4 ? ' 等' : ''}。用你自己的文件名也可以：上传后让 AI 按你的文件名调整页面。`,
+              )}
+            </Box>
+          )}
+        </Alert>
       )}
 
       {(canUseTemplateImages || copying) && (
@@ -401,7 +427,20 @@ export default function StudioMediaCard({ project, config, busy = false, queue, 
           )}
         </Alert>
       )}
-      {canAskAi && gaps.length === 0 && unused.length === 0 && (
+      {canAskAi && uncheckedLibrary && gaps.length === 0 && (
+        <Alert
+          severity="info"
+          sx={{ mt: 1, alignItems: 'center' }}
+          data-testid="studio-media-unchecked"
+          action={<Button color="inherit" size="small" startIcon={<AutoAwesome />} onClick={() => onAskAi(checkLibraryRequest(L))} disabled={busy}>{L('Let AI check', '让 AI 核对')}</Button>}
+        >
+          {L(
+            'The image library changed after the page was written. Let the AI check once: it fits the page to your files and their names, and tells you which ones it cannot use.',
+            '图片库在页面写好之后有变化。让 AI 核对一遍：它会按你的图片和文件名调整页面，并告诉你哪些图片用不上。',
+          )}
+        </Alert>
+      )}
+      {canAskAi && !uncheckedLibrary && gaps.length === 0 && unused.length === 0 && (
         <Box sx={{ mt: 1 }}>
           <Button size="small" startIcon={<AutoAwesome />} onClick={askAi} disabled={busy} data-testid="studio-media-fit">
             {L('Let AI fit the page to these images', '让 AI 按这些图片调整页面')}

@@ -217,6 +217,8 @@ export async function runModelBenchJob(env, job, { chat, write, resolveRoute = b
       imageNote: written.check.imageNote || '',
       unusedMedia: written.check.unusedMedia || [],
       resumes: Boolean(written.check.resumes),
+      awaitsUpload: Boolean(written.check.awaitsUpload),
+      exampleFiles: written.check.exampleFiles || [],
       note: written.reply,
       ms: Date.now() - started,
       calls,

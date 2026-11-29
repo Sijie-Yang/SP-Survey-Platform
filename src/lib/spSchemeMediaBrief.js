@@ -76,11 +76,37 @@ export function mediaLibraryLines(brief) {
   return lines;
 }
 
-/** The library as the text the page-writing model reads. */
-export function mediaLibraryText(brief) {
-  if (!brief?.total) {
-    return 'The study\'s media library is empty: declare the media folders the page needs; the researcher uploads the files afterwards.';
-  }
+const SAMPLE_NAMES_SHOWN = 8;
+
+/**
+ * The platform's sample pictures in one sentence: what the preview shows in
+ * place of the study's files while the study's own library is empty. '' when
+ * there are none. Pages get the pictures only (no video or audio).
+ * @param {object[]} samples the platform preview library
+ */
+export function sampleLibraryLine(samples) {
+  const images = mediaLibraryFiles(samples).filter((file) => file.type === 'image');
+  if (!images.length) return '';
+  const names = images.map((file) => file.name).sort(byNaturalOrder);
+  const shown = names.slice(0, SAMPLE_NAMES_SHOWN).join(', ');
+  return `Until the researcher uploads, the preview (and only the preview) shows ${images.length} sample picture${images.length === 1 ? '' : 's'} of the platform in place of every folder the survey reads (${shown}${names.length > SAMPLE_NAMES_SHOWN ? ', …' : ''}). They are stand-ins for looking at the page: participants of a published survey never see them, and they are not the study's images.`;
+}
+
+/** What the page-writing model reads when the study's own library holds nothing. */
+export function emptyLibraryText(samples = null) {
+  const sample = sampleLibraryLine(samples);
+  return [
+    'The study\'s own media library is EMPTY: the researcher has uploaded nothing yet.',
+    '- Write the page for the files the researcher will upload, and declare the media folders it needs.',
+    '- End the survey\'s "imageNote" with what to upload: the folder by its name, at least how many files, and, when the page pairs or picks files by name, the names it looks for now (with one example). Offer the names as one way, not a demand: the researcher may also upload files under their own names and ask you to fit the page to them. When the researcher already described their files or names, write the page for those.',
+    '- When the page finds its files by name, list a few names its rule accepts in "exampleFiles" (enough to run the page once): the preview shows sample pictures under these names, and the researcher sees them as the pattern to follow.',
+    ...(sample ? [`- ${sample} Never fit the page to their names or their number.`] : []),
+  ].join('\n');
+}
+
+/** The library as the text the page-writing model reads. `samples` = the platform preview library (used when the study's is empty). */
+export function mediaLibraryText(brief, samples = null) {
+  if (!brief?.total) return emptyLibraryText(samples);
   const lines = mediaLibraryLines(brief);
   return [
     `The study's media library holds ${brief.total} file(s) right now:`,

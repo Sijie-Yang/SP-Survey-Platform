@@ -163,10 +163,59 @@ describe('SP-Scheme page writer', () => {
     it('says so when the library is empty, and says nothing when there is no study', async () => {
       const empty = fakeChat([fenced(GOOD)]);
       await writeSpSchemePage({ chat: empty.chat, route: ROUTE, request: 'Rate streets', mediaLibrary: [] });
-      assert.match(empty.calls[0].messages[1].content, /media library is empty/);
+      assert.match(empty.calls[0].messages[1].content, /own media library is EMPTY/);
+      assert.match(empty.calls[0].messages[1].content, /"exampleFiles"/);
+      assert.doesNotMatch(empty.calls[0].messages[1].content, /of the platform/);
       const none = fakeChat([fenced(GOOD)]);
       await writeSpSchemePage({ chat: none.chat, route: ROUTE, request: 'Rate streets' });
       assert.equal(none.calls[0].messages[1].content, 'Rate streets');
+    });
+
+    it('tells the writer what the preview shows while the library is empty', async () => {
+      const { chat, calls } = fakeChat([fenced(GOOD)]);
+      const samples = [
+        { url: 'https://media.sp-survey.org/skill-preview/demo_a.jpg', name: 'demo_a.jpg', type: 'image/jpeg' },
+        { url: 'https://media.sp-survey.org/skill-preview/demo_b.jpg', name: 'demo_b.jpg', type: 'image/jpeg' },
+        { url: 'https://media.sp-survey.org/skill-preview/clip.mp4', name: 'clip.mp4', type: 'video/mp4' },
+      ];
+      await writeSpSchemePage({ chat, route: ROUTE, request: 'Rate streets', mediaLibrary: [], sampleLibrary: samples });
+      const first = calls[0].messages[1].content;
+      assert.match(first, /own media library is EMPTY/);
+      assert.match(first, /shows 2 sample pictures of the platform[^\n]*demo_a\.jpg, demo_b\.jpg/);
+      assert.match(first, /Never fit the page to their names/);
+    });
+
+    it('asks for the upload instructions and example names when nothing is uploaded and the page pairs by name', async () => {
+      const paired = GOOD
+        .replace(/"imageNote"\s*:\s*"[^"]*"/, '"imageNote": "Each participant sees every pair once."')
+        .replace('</body>', "<script>function pairs() { return SPSite.getMedia('streets').filter(function (f) { return f.name.endsWith('_before.jpg'); }); }</script></body>");
+      assert.equal(checkGeneratedPage(paired).ok, true);
+      const facts = pageImageFacts(paired, []);
+      assert.equal(facts.awaitsUpload, true);
+      assert.deepEqual(facts.emptyFolders, ['streets']);
+      assert.equal(facts.uploadNoteMissing, true);
+      assert.equal(facts.examplesMissing, true);
+      assert.equal(imageFactsNeedCheck(facts), true);
+
+      const fixed = paired
+        .replace('"imageNote": "Each participant sees every pair once."', '"imageNote": "Each participant sees every pair once. Upload at least 8 pairs into the folder streets, named like street01_before.jpg and street01_after.jpg.", "exampleFiles": ["street01_before.jpg", "street01_after.jpg", "notes.txt"]');
+      const { chat, calls } = fakeChat([fenced(paired, 'Made it.'), fenced(fixed, 'Added what to upload.')]);
+      const out = await writeSpSchemePage({ chat, route: ROUTE, request: 'Before and after pairs', mediaLibrary: [] });
+      assert.equal(calls.length, 2);
+      const asked = calls[1].messages.at(-1).content;
+      assert.match(asked, /folder "streets" holds no files yet/);
+      assert.match(asked, /must end by telling them what to upload: the folder by its name \("streets"\)/);
+      assert.match(asked, /has no "exampleFiles"/);
+      assert.equal(out.passed, true);
+      assert.equal(out.repairs, 0);
+      assert.equal(out.imageCheck, 'changed');
+      assert.equal(out.check.awaitsUpload, true);
+      assert.deepEqual(out.check.emptyFolders, ['streets']);
+      assert.deepEqual(out.check.exampleFiles, ['street01_before.jpg', 'street01_after.jpg']);
+      // With files in the folder nothing of this is asked.
+      const stocked = pageImageFacts(fixed, [{ url: 'https://media.sp-survey.org/u/p/streets/street01_before.jpg', name: 'street01_before.jpg', folder: 'streets', type: 'image/jpeg' }]);
+      assert.equal(stocked.awaitsUpload, false);
+      assert.equal(stocked.examplesMissing, false);
     });
 
     it('gives a page that does not fit the library one round to fit it', async () => {
