@@ -103,8 +103,10 @@ export function StudioFirstRun({ project, request, onDone, config = null, mode =
  * `onSaveConfig` stores a change the assistant made only locally (an undo).
  * `ask` ({ id, text }) is a message another card sends for the researcher
  * (the image library's "fit the page to my images"): a new id sends it once.
+ * `draft` ({ id, text }) only fills the message box, for the researcher to
+ * finish and send ("Change it" under how images are drawn).
  */
-export default function StudioAssistant({ project, config, defaultMode = 'spscheme', onSaved, onSaveConfig, ask = null }) {
+export default function StudioAssistant({ project, config, defaultMode = 'spscheme', onSaved, onSaveConfig, ask = null, draft = null }) {
   const L = useL();
   const assistant = useSurveyAssistant({
     currentProject: project,
@@ -117,6 +119,7 @@ export default function StudioAssistant({ project, config, defaultMode = 'spsche
   });
   const pending = useRef(undefined);
   if (pending.current === undefined) pending.current = project?.id ? takePendingPrompt(project.id) : null;
+  const cardRef = useRef(null);
   const askedId = useRef(null);
   if (ask?.id && ask.id !== askedId.current) {
     askedId.current = ask.id;
@@ -139,7 +142,22 @@ export default function StudioAssistant({ project, config, defaultMode = 'spsche
     handleSendMessage?.({ message: next.text, assistantMode: next.mode });
   }, [apiKeyValid, isLoading, handleSendMessage, setUserMessage, askId]);
 
+  const draftId = draft?.id || null;
+  const draftText = draft?.text || '';
+  useEffect(() => {
+    if (!draftId || !draftText) return;
+    setUserMessage?.(draftText);
+    cardRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+    // Typing continues at the end of the prepared text.
+    const box = cardRef.current?.querySelector?.('textarea');
+    if (box) {
+      box.focus();
+      window.requestAnimationFrame?.(() => { try { box.setSelectionRange(draftText.length, draftText.length); } catch { /* not a text box */ } });
+    }
+  }, [draftId, draftText, setUserMessage]);
+
   return (
+    <Box ref={cardRef}>
     <StudioCard
       data-testid="studio-assistant"
       title={(
@@ -153,5 +171,6 @@ export default function StudioAssistant({ project, config, defaultMode = 'spsche
         <ChatAssistant variant="content" fillHeight {...chatPropsFromAssistant(assistant)} />
       </Box>
     </StudioCard>
+    </Box>
   );
 }

@@ -1,0 +1,70 @@
+import { imageDrawPlan, imageDrawPlanLines } from './imageDrawPlan';
+
+const file = (folder, name) => ({ url: `https://media.example/u/p/${folder ? `${folder}/` : ''}${name}`, name, folder });
+const library = (folder, n) => Array.from({ length: n }, (_, i) => file(folder, `img_${String(i + 1).padStart(2, '0')}.jpg`));
+
+const random = { imageSelectionMode: 'huggingface_random', randomImageSelection: true, excludePreviouslyUsedImages: true };
+
+test('a pairwise question drawn by the platform: rounds, images per round and how many are needed', () => {
+  const config = { pages: [{ name: 'duel', elements: [
+    { type: 'imagepicker', name: 'safer', title: 'Which street is safer?', imageCount: 2, trialCount: 20, ...random },
+    { type: 'radiogroup', name: 'gender', choices: ['a', 'b'] },
+  ] }] };
+  const plan = imageDrawPlan(config, library('streets', 24));
+  expect(plan.questions).toEqual([expect.objectContaining({ name: 'safer', how: 'random', perRound: 2, rounds: 20, need: 40, available: 24 })]);
+  expect(plan).toMatchObject({ need: 40, available: 24, total: 24, short: true, usesImages: true });
+  const lines = imageDrawPlanLines(plan);
+  expect(lines[0]).toMatch(/draws 2 images at random from the media library for each of 20 rounds \(40 images for one participant\)/);
+  expect(lines[0]).toMatch(/NOT a fixed pair or set/);
+  expect(lines[lines.length - 1]).toMatch(/needs 40 different images .* only 24 can be drawn/);
+});
+
+test('enough images: nothing is short, and one image per round is not called a pair', () => {
+  const config = { pages: [{ name: 'rate', elements: [
+    { type: 'imagerating', name: 'beauty', imageCount: 1, trialCount: 8, ...random },
+  ] }] };
+  const plan = imageDrawPlan(config, library('', 8));
+  expect(plan).toMatchObject({ need: 8, available: 8, short: false });
+  expect(imageDrawPlanLines(plan).join(' ')).not.toMatch(/fixed pair|repeat/);
+});
+
+test('a question limited to folders counts only those folders', () => {
+  const config = { pages: [{ name: 'p', elements: [
+    { type: 'imagepicker', name: 'pick', imageCount: 2, trialCount: 4, mediaFolders: ['parks'], ...random },
+  ] }] };
+  const plan = imageDrawPlan(config, [...library('parks', 6), ...library('streets', 30)]);
+  expect(plan.questions[0]).toMatchObject({ folders: ['parks'], available: 6, need: 8 });
+  expect(plan).toMatchObject({ available: 6, total: 36, short: true });
+});
+
+test('questions that may reuse images need only one full round', () => {
+  const config = { pages: [{ name: 'p', elements: [
+    { type: 'imagepicker', name: 'pick', imageCount: 2, trialCount: 10, ...random, excludePreviouslyUsedImages: false },
+  ] }] };
+  expect(imageDrawPlan(config, library('', 5))).toMatchObject({ need: 2, short: false });
+});
+
+test('hand-picked images and plain questions ask nothing of the library', () => {
+  const config = { pages: [{ name: 'p', elements: [
+    { type: 'imagepicker', name: 'fixed', imageCount: 2, imageSelectionMode: 'huggingface_manual' },
+    { type: 'imagepicker', name: 'own_choices', imageCount: 2, randomImageSelection: false },
+    { type: 'text', name: 'age' },
+  ] }] };
+  const plan = imageDrawPlan(config, []);
+  expect(plan.questions.map((q) => [q.name, q.how])).toEqual([['fixed', 'manual']]);
+  expect(plan).toMatchObject({ need: 0, short: false, usesImages: true });
+});
+
+test('a page that reads its folders itself is reported as such, with the file counts', () => {
+  const html = '<script>SPSite.onReady(function () { var a = SPSite.getMedia("pairs"); var b = SPSite.getMedia(folderName); });</script>';
+  const plan = imageDrawPlan({ pages: [], spSite: { html } }, library('pairs', 16));
+  expect(plan.page).toEqual({ folders: [{ folder: 'pairs', count: 16 }], dynamic: true });
+  expect(plan).toMatchObject({ need: 0, short: false, usesImages: true });
+  expect(imageDrawPlanLines(plan)[0]).toMatch(/The page itself reads folder "pairs" \(16 files now\)/);
+});
+
+test('a survey without images has an empty plan', () => {
+  const plan = imageDrawPlan({ pages: [{ name: 'p', elements: [{ type: 'text', name: 'q' }] }] }, library('', 3));
+  expect(plan).toMatchObject({ questions: [], need: 0, usesImages: false, short: false });
+  expect(imageDrawPlanLines(plan)).toEqual([]);
+});

@@ -24,6 +24,7 @@ import { compressImage } from '../../lib/templateRequest';
 import { adminProjectPath } from '../../lib/adminDeepLink';
 import { importStudioTemplateMedia, isStudioLocalMode } from '../../lib/studioData';
 import { pageMediaGaps } from '../../lib/spSchemeMediaBrief';
+import { imageDrawPlan } from '../../lib/imageDrawPlan';
 import {
   appendUploadedMedia,
   cleanFolderName,
@@ -35,7 +36,6 @@ import {
   missingPageFolders,
   pageFolders,
   pageUsesFolders,
-  surveyImageNeed,
 } from '../../lib/studioProject';
 import { StudioCard, useL } from './studioUi';
 
@@ -248,12 +248,13 @@ export default function StudioMediaCard({ project, config, busy = false, queue, 
   const thumbs = useMemo(() => libraryThumbnails(project, 4), [project]);
   const loose = useMemo(() => looseFileCount(project), [project]);
   const missing = useMemo(() => missingPageFolders(project, config), [project, config]);
-  const need = useMemo(() => surveyImageNeed(config), [config]);
   const total = (project?.preloadedImages || []).length;
   const pageHtml = config?.spSite?.html || '';
+  const mediaPrefix = project?.userId ? `${project.userId}/${project.id}/` : null;
+  const plan = useMemo(() => imageDrawPlan(config, project?.preloadedImages || [], mediaPrefix), [config, project, mediaPrefix]);
   const gaps = useMemo(
-    () => (pageHtml ? pageMediaGaps(pageHtml, project?.preloadedImages || [], project?.userId ? `${project.userId}/${project.id}/` : null) : []),
-    [pageHtml, project],
+    () => (pageHtml ? pageMediaGaps(pageHtml, project?.preloadedImages || [], mediaPrefix) : []),
+    [pageHtml, project, mediaPrefix],
   );
   const canAskAi = Boolean(onAskAi && pageHtml && total > 0);
   const askAi = () => onAskAi(fitLibraryRequest(L));
@@ -336,14 +337,19 @@ export default function StudioMediaCard({ project, config, busy = false, queue, 
         </Box>
       )}
 
-      {need > total && (
+      {plan.need > 0 && (total === 0 || plan.short) && (
         <Alert
           severity="warning"
           sx={{ mt: 1, alignItems: 'center' }}
           data-testid="studio-image-need"
           action={<Button color="inherit" size="small" onClick={() => setUpload({ folder: '' })} disabled={busy}>{L('Upload', '上传')}</Button>}
         >
-          {L(`This survey needs at least ${need} images.`, `这个问卷至少需要 ${need} 张图片。`)}
+          {total === 0
+            ? L(`One participant needs ${plan.need} different images for this survey. The image library is still empty.`, `这份问卷一位参与者要看 ${plan.need} 张不同的图片，图片库还是空的。`)
+            : L(
+              `One participant needs ${plan.need} different images for this survey, but only ${plan.available} can be drawn: participants will see some images more than once.`,
+              `这份问卷一位参与者要看 ${plan.need} 张不同的图片，现在只有 ${plan.available} 张可以抽：参与者会看到重复的图片。`,
+            )}
         </Alert>
       )}
 

@@ -43,6 +43,7 @@ import { studioPublishProblems } from '../../lib/studioPublish';
 import { classicHasUnsavedEdits } from '../../lib/studioState';
 import StudioImportFlow, { CopySpecButton } from './StudioImport';
 import StudioMediaCard from './StudioMediaCard';
+import StudioImageUseCard from './StudioImageUseCard';
 import StudioAssistant from './StudioAssistant';
 import StudioLinkCard from './StudioLinkCard';
 import StudioResultsCard from './StudioResultsCard';
@@ -189,6 +190,7 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
   const [publishIssue, setPublishIssue] = useState(null);
   // A message another card sends to the AI assistant for the researcher.
   const [assistantAsk, setAssistantAsk] = useState(null);
+  const [assistantDraft, setAssistantDraft] = useState(null);
   const savedRef = useRef(onProjectSaved);
   savedRef.current = onProjectSaved;
 
@@ -479,6 +481,7 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
               })}
               onSaveConfig={(next) => write(() => ({ config: next }))}
               ask={assistantAsk}
+              draft={assistantDraft}
             />
           )}
           <StudioMediaCard
@@ -492,6 +495,13 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
               const next = await refresh();
               if (next) savedRef.current(next);
             }}
+          />
+          <StudioImageUseCard
+            project={project}
+            config={config}
+            busy={busy}
+            onSaveConfig={saveConfigPatch}
+            onDraftAi={aiChat ? (text) => setAssistantDraft({ id: Date.now(), text }) : null}
           />
           <StudioLinkCard
             project={project}

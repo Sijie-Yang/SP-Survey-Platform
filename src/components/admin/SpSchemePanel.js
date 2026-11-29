@@ -6,6 +6,7 @@ import {
   Button,
   Checkbox,
   Chip,
+  Collapse,
   Dialog,
   DialogActions,
   DialogContent,
@@ -85,7 +86,7 @@ function formatKb(bytes) {
  * SP-Scheme: copy the platform contract to any external LLM, then upload the
  * page it builds. Nothing changes until the researcher confirms import.
  */
-export default function SpSchemePanel({ config, onChange, currentProject = null, onProjectUpdate = null }) {
+export default function SpSchemePanel({ config, onChange, currentProject = null, onProjectUpdate = null, startCollapsed = false }) {
   const { language } = useRegion();
   const user = useOptionalAuth()?.user || null;
   const [mediaProgress, setMediaProgress] = useState(null);
@@ -94,6 +95,8 @@ export default function SpSchemePanel({ config, onChange, currentProject = null,
   const fileRef = useRef(null);
   const [notice, setNotice] = useState(null);
   const [open, setOpen] = useState(false);
+  // In a survey built question by question the panel starts as one line; a survey that runs on an uploaded page always shows it in full.
+  const [expanded, setExpanded] = useState(!startCollapsed);
   const [pasted, setPasted] = useState('');
   const [report, setReport] = useState(null);
   const [parseError, setParseError] = useState('');
@@ -272,6 +275,7 @@ export default function SpSchemePanel({ config, onChange, currentProject = null,
 
   const hasQuestions = (config?.pages || []).some((p) => (p.elements || []).length);
   const activeSite = config?.spSite?.html ? config.spSite : null;
+  const showBody = expanded || Boolean(activeSite) || dragging;
   const removeSite = () => {
     const { spSite: _site, ...rest } = config;
     onChange(rest);
@@ -312,8 +316,14 @@ export default function SpSchemePanel({ config, onChange, currentProject = null,
         <Typography variant="body2" color="text.secondary" sx={{ flexBasis: { xs: '100%', md: 'auto' } }}>
           {L('Design any survey interface with an external LLM, within the platform contract.', '用外部大模型设计任意问卷界面，同时保持平台的数据规范。')}
         </Typography>
+        {!showBody && (
+          <Button size="small" onClick={() => setExpanded(true)} sx={{ ml: 'auto' }} data-testid="sp-scheme-expand">
+            {L('Show', '展开')}
+          </Button>
+        )}
       </Box>
 
+      <Collapse in={showBody} unmountOnExit>
       <Box component="ol" sx={{ m: '8px 0 12px', pl: 2.5, color: 'text.secondary', '& li': { mb: 0.25 } }}>
         <Typography component="li" variant="body2">
           {L('Copy SP-Scheme into any LLM and describe your study.', '复制 SP-Scheme 发给任意大模型，并描述你的研究。')}
@@ -344,6 +354,8 @@ export default function SpSchemePanel({ config, onChange, currentProject = null,
           {L('Paste code or link', '粘贴代码或链接')}
         </Button>
       </Box>
+
+      </Collapse>
 
       {activeSite ? (
         <Alert
