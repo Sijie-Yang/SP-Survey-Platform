@@ -14,6 +14,7 @@ import { sliderScale } from './sliderScale';
 import { normalizeMediaEntry } from './mediaUtils';
 import { isTrialsAnswer, mediaSetToShownIds, mediaSetToShownImages } from './trialNavigation';
 import { NO_PREFERENCE } from './choiceTie';
+import { SP_SITE_SCREEN_TOP_SOURCE } from './spSiteScreenTop';
 import {
   ANSWER_SHAPES,
   SP_SITE_SCRIPT_HOSTS as CDN_HOSTS,
@@ -1102,6 +1103,7 @@ export function prepareSiteDocument(html, { boot = null, allowedHosts = [], rand
     + (randomSeed != null ? seededRandomScript(randomSeed) : '')
     + (bootData ? `<script>window.__SP_SITE_BOOT__=${JSON.stringify(bootData).replace(/</g, '\\u003c')};</script>` : '')
     + `<script>${escapeScript(SP_SITE_SDK_SOURCE)}</script>`
+    + `<script>${escapeScript(SP_SITE_SCREEN_TOP_SOURCE)}</script>`
     // Previews only (spSitePreviewTools.js); the survey link never passes one.
     + (previewScript ? `<script>${escapeScript(previewScript)}</script>` : '');
   const head = source.match(/<head\b[^>]*>/i);
