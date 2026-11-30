@@ -150,7 +150,7 @@ const modelCalls = (name, args = {}) => sse({ tool_calls: [{ index: 0, id: `c_${
 const modelSays = (content) => sse({ content }, 'stop');
 
 /** One SP-Scheme run the way designerChat.mjs sets it up, against a scripted model. */
-async function spSchemeRun(script, { stepBudget } = {}) {
+async function spSchemeRun(script, { stepBudget, effort } = {}) {
   const { tool, saved } = setup({ answers: [`Made the page.\n\`\`\`html\n${GOOD}\n\`\`\``] });
   const reads = createDesignerTools({ env: {}, projectId: 'proj_1', getProjectId: () => 'proj_1' })
     .filter((item) => ['survey_get_draft', 'survey_preview_urls'].includes(item.name))
@@ -173,6 +173,7 @@ async function spSchemeRun(script, { stepBudget } = {}) {
     modelRecord: route.model,
     protocol: route.protocol,
     compat: route.model.compat,
+    effort,
     registry,
     ctx: { permission: 'edit_draft' },
     onEvent: async (event) => events.push(event),
@@ -276,6 +277,52 @@ describe('SP-Scheme run: the page does not depend on the model taking up the wri
     // What it said instead of calling is kept with the step, for looking into a run later.
     assert.match(events.find((event) => event.type === 'step.end' && event.payload.reason === 'draft_change_required').payload.said, /不在我这个会话/);
     assert.equal(requests[3].messages.at(-1).role, 'user');
+  });
+
+  it('with thinking on, reads the draft itself and offers every tool from the first request', async () => {
+    // DashScope thinking mode cannot be told which tool to call. Offered only survey_get_draft first,
+    // DeepSeek V4.1 Flash said the write tool was missing in 3 of 3 real runs (2026-11-30).
+    const { result, saved, requests, events } = await spSchemeRun([
+      () => modelCalls(SP_SCHEME_WRITE_TOOL, { request: 'Two pairwise questions on one page' }),
+      () => modelSays('Done.'),
+    ], { effort: 'high' });
+    assert.equal(requests.length, 2);
+    for (const request of requests) {
+      assert.equal(request.enable_thinking, true);
+      assert.equal(request.tool_choice, undefined);
+      assert.deepEqual(toolNames(request), ['survey_get_draft', 'survey_preview_urls', SP_SCHEME_WRITE_TOOL]);
+    }
+    assert.match(requests[0].messages.at(-1).content, /^\[Platform\] The platform ran survey_get_draft for you\. Its result:\n.*Draft catalog loaded/);
+    // The chat shows the read as before; it is marked as the platform's.
+    const read = events.filter((event) => event.type === 'tool.call' && event.payload.name === 'survey_get_draft');
+    assert.equal(read.length, 1);
+    assert.equal(read[0].payload.argumentOrigin, 'platform');
+    assert.deepEqual(read[0].payload.args, { view: 'catalog' });
+    assert.equal(events.find((event) => event.type === 'tool.result' && event.payload.name === 'survey_get_draft').payload.ok, true);
+    assert.equal(saved.length, 1);
+    assert.equal(result.platformWrote, false);
+    assert.equal(result.content, 'Done.');
+  });
+
+  it('writes the page itself when the model only repeats a read', async () => {
+    for (const stepBudget of [undefined, 1]) {
+      // eslint-disable-next-line no-await-in-loop
+      const { result, saved, requests, events } = await spSchemeRun([
+        () => modelCalls('survey_get_draft', { view: 'catalog' }),
+        () => modelCalls('survey_preview_urls'),
+        () => modelCalls('survey_preview_urls'),
+        () => modelCalls('survey_preview_urls'),
+        () => modelSays('The page is written.'),
+      ], { stepBudget });
+      // Three identical steps used to end the run with "stopped without progress" and no page.
+      assert.equal(requests.length, 5);
+      assert.equal(saved.length, 1);
+      assert.equal(result.platformWrote, true);
+      assert.equal(result.content, 'The page is written.');
+      const call = events.find((event) => event.type === 'tool.call' && event.payload.name === SP_SCHEME_WRITE_TOOL);
+      assert.equal(call.payload.argumentOrigin, 'platform');
+      assert.match(said(requests[4]), /\[Platform\] You made no call to sp_scheme_write_page/);
+    }
   });
 
   it('does the same when the run is cut into slices, and writes only once', async () => {

@@ -46,15 +46,21 @@ export function toolRequestPolicy({
     };
   }
   return {
-    // DashScope thinking mode rejects required/object tool_choice. Restricting
-    // the advertised registry preserves the required-tool sequence without
-    // sending the unsupported parameter.
-    tools: requiredTool
-      ? tools.filter((tool) => tool?.function?.name === requiredTool)
-      : tools,
+    // DashScope thinking mode rejects required/object tool_choice. The model is
+    // still offered every tool: offered one tool only, it concludes that the
+    // others do not exist and says so for the rest of the run. A required read
+    // is made by the platform itself instead (platformReads).
+    tools,
     toolChoice: undefined,
+    platformReads: true,
   };
 }
+
+// Reads the platform can make itself when it cannot tell the model which tool to call.
+const PLATFORM_READ_ARGS = {
+  survey_capabilities: {},
+  survey_get_draft: { view: 'catalog' },
+};
 
 export async function runToolLoop({
   apiKey,
@@ -198,6 +204,24 @@ export async function runToolLoop({
       activeStep = step;
       await emit('step.start', { step });
 
+      let requiredTool = required();
+      const toolPolicy = toolRequestPolicy({
+        protocol,
+        requiredTool,
+        tools,
+        compat,
+        effort,
+      });
+      // The provider cannot be told which tool to call: the platform makes the required reads itself.
+      while (toolPolicy.platformReads && PLATFORM_READ_ARGS[requiredTool] && registry.get(requiredTool)) {
+        if (!await platformRead(requiredTool, step)) break;
+        const next = required();
+        if (next === requiredTool) break;
+        requiredTool = next;
+      }
+      // The model repeated the same step without writing: this step is the platform's own write call.
+      const platformTurn = canPlatformWrite() && stagnationLimit > 0 && repeatedFingerprint >= stagnationLimit;
+
       const prepared = compactModelMessages(working, {
         contextWindow: modelRecord?.contextWindow,
         maxOutputTokens: maxTokens,
@@ -226,23 +250,8 @@ export async function runToolLoop({
         }
       }
 
-      const requiredTool = nextRequiredTool({
-        requireDraftChange,
-        latestDraft,
-        loadedCapabilities,
-        loadedDraft,
-        lastRetryAction,
-        writeTool: defaultWriteTool,
-      });
-      const toolPolicy = toolRequestPolicy({
-        protocol,
-        requiredTool,
-        tools,
-        compat,
-        effort,
-      });
       try {
-        last = await withCooperativeCancellation((executionSignal) => chatCompletions({
+        last = platformTurn ? { content: '', toolCalls: [], usage: {} } : await withCooperativeCancellation((executionSignal) => chatCompletions({
           apiKey,
           provider,
           baseUrl,
@@ -308,11 +317,7 @@ export async function runToolLoop({
       );
       // Asked once, and again no call: the platform makes the write call itself.
       let byPlatform = false;
-      if (
-        !calls.length && requireDraftChange && !latestDraft
-        && typeof platformWrite === 'function' && !platformWrote
-        && editNudgeCount >= 1 && !attemptedDraftWrite
-      ) {
+      if (!calls.length && canPlatformWrite() && (editNudgeCount >= 1 || platformTurn)) {
         const own = platformWrite();
         if (own?.name && registry.get(own.name)) {
           platformWrote = true;
@@ -328,6 +333,7 @@ export async function runToolLoop({
           }], step, 'toolUse');
         }
       }
+      if (platformTurn && !byPlatform) throw stagnatedError(repeatedFingerprint);
       if (!calls.length && requireDraftChange && !latestDraft && !platformWrote && editNudgeCount < 3 && step < maxSteps - 1) {
         working.push(last.raw || { role: 'assistant', content: last.content || '' });
         working.push({
@@ -527,12 +533,7 @@ export async function runToolLoop({
         terminal = true;
         break;
       }
-      if (stagnated) {
-        throw Object.assign(
-          new Error(`Agent stopped after ${repeatedFingerprint} identical tool steps without progress.`),
-          { status: 422, code: 'AGENT_STAGNATED', retryable: false },
-        );
-      }
+      if (stagnated && !canPlatformWrite()) throw stagnatedError(repeatedFingerprint);
     }
 
     if (!terminal && step >= maxSteps && requireDraftChange && !latestDraft) {
@@ -611,6 +612,67 @@ export async function runToolLoop({
       });
     }
     throw error;
+  }
+
+  function required() {
+    return nextRequiredTool({
+      requireDraftChange,
+      latestDraft,
+      loadedCapabilities,
+      loadedDraft,
+      lastRetryAction,
+      writeTool: defaultWriteTool,
+    });
+  }
+
+  function canPlatformWrite() {
+    return Boolean(requireDraftChange && !latestDraft && typeof platformWrite === 'function'
+      && !platformWrote && !attemptedDraftWrite);
+  }
+
+  // One read made by the platform. The model gets the result as a note and keeps every tool.
+  async function platformRead(name, atStep) {
+    const [call] = normalizeToolCalls([{
+      id: `platform_${atStep}_${name}`,
+      name,
+      arguments: JSON.stringify(PLATFORM_READ_ARGS[name]),
+      argumentOrigin: 'platform',
+    }], atStep, 'toolUse');
+    await emit('tool.call', redactSecrets({
+      step: atStep,
+      id: call.id,
+      name: call.name,
+      args: call.args,
+      argumentOrigin: call.argumentOrigin,
+    }));
+    const [outcome] = await executeToolCalls({
+      calls: [call],
+      registry,
+      ctx,
+      signal,
+      checkCancelled,
+      toolExecutionMode,
+      isWriteTool,
+    });
+    if (outcome.cancelled) throw cancelledError();
+    updateDraftState(outcome);
+    await emit('tool.result', redactSecrets({
+      step: atStep,
+      id: outcome.id,
+      name: outcome.name,
+      ok: outcome.ok,
+      outcome: outcome.outcome,
+      retrySafe: outcome.outcome !== 'unknown',
+      stage: outcome.result?.stage || stageForTool(outcome),
+      summary: summarizeToolResult(outcome.name, outcome.result),
+      result: compactResult(outcome.result),
+    }));
+    if (!outcome.ok) return false;
+    working.push({
+      role: 'user',
+      content: `[Platform] The platform ran ${name} for you. Its result:\n${compactJsonForModel(redactSecrets(outcome.result))}\nYou do not need to call ${name} again before your next step. Every tool you were given is available.`,
+    });
+    return true;
   }
 
   function updateDraftState(outcome) {
@@ -991,6 +1053,13 @@ async function withCooperativeCancellation(run, {
     settled = true;
     signal?.removeEventListener?.('abort', abortFromParent);
   }
+}
+
+function stagnatedError(repeats) {
+  return Object.assign(
+    new Error(`Agent stopped after ${repeats} identical tool steps without progress.`),
+    { status: 422, code: 'AGENT_STAGNATED', retryable: false },
+  );
 }
 
 function cancelledError(reason) {
