@@ -7,6 +7,7 @@
  */
 
 import { reverseCodedConditions } from './conditionVariants.js';
+import { TRUESKILL_ORDER_RUNS } from './analysisVersion.js';
 
 export const PAPER_REFERENCES = Object.freeze({
   trueskill: 'Herbrich, R., Minka, T., & Graepel, T. (2006). TrueSkill: A Bayesian skill rating system. NIPS.',
@@ -64,7 +65,7 @@ export function questionLabel(surveyConfig, questionName) {
 
 const METHOD_TEXT = {
   qscore_pairwise: (it) => `Q-scores (Strength of Schedule; Salesses et al. 2013) on a 0–10 scale${it.minPerImage ? `, scoring images with at least ${it.minPerImage} comparisons` : ''}; ties counted in the denominator only`,
-  trueskill_pairwise: (it) => `TrueSkill ratings${it.runs > 1 ? ` averaged over ${it.runs} seeded orderings` : ''}${it.tieHandling === 'draw' ? ', with ties treated as draws' : ', using decisive outcomes only'}${it.scale ? `, min–max scaled to ${it.scale.replace('-', '–')}` : ''}`,
+  trueskill_pairwise: (it) => `TrueSkill ratings averaged over ${it.runs > 1 ? it.runs : TRUESKILL_ORDER_RUNS} seeded orderings of the comparisons${it.tieHandling === 'draw' ? ', with ties treated as draws' : ', using decisive outcomes only'}${it.scale ? `, min–max scaled to ${it.scale.replace('-', '–')}` : ''}`,
   choice_share: (it) => `choice shares (times chosen ÷ times shown) with Wilson 95% intervals${it.threshold ? `; images chosen at least ${it.threshold} times were labelled positive` : ''}`,
   scalar_distribution: (it) => `per-image mean ratings${it.minPerImage ? ` (at least ${it.minPerImage} ratings per image)` : ''}`,
   slider_dimensions: () => 'per-image means for each slider dimension',

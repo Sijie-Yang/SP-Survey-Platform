@@ -7,7 +7,8 @@ import { rowCountsForQuestion } from './practiceRows.js';
 import { ANALYSIS_ALGORITHM_VERSION, ANALYSIS_NOTES } from './analysisVersion.js';
 import { allocationStatus } from './allocationStats.js';
 import { computeQuestionIrr } from './reliability.js';
-import { mediaIdentityKey, resolveMediaAnswerKey, stimulusUnitKey, stimulusUnitLabel } from './mediaIdentity.js';
+import { mediaIdentityKey, mediaUploadName, resolveMediaAnswerKey, stimulusUnitKey, stimulusUnitLabel, stimulusUnitLabels } from './mediaIdentity.js';
+import { storedResponseRow } from './sameScreenMedia.js';
 import { VARIANT_README_LINES, surveyVariantAnalysis, variantExportFiles } from './variantAnalysis.js';
 import { journalMethodsFiles, methodsFacts } from './journalMethods.js';
 /**
@@ -172,6 +173,23 @@ function shownKeysFromLongRow(row) {
     .split('|')
     .map((s) => s.trim())
     .filter(Boolean);
+}
+
+/**
+ * Long rows of a plain question grouped by the image shown with the answer:
+ * a question answered on the same screen as an image question (sameScreenMedia.js),
+ * or one whose page recorded the image itself. Empty when no answer has an image.
+ */
+function longRowsByShownImage(longObjs) {
+  const groups = new Map();
+  (longObjs || []).forEach((row) => {
+    const keys = shownKeysFromLongRow(row);
+    if (!keys.length) return;
+    const key = stimulusUnitKey(keys);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(row);
+  });
+  return groups;
 }
 
 function questionFamily(type) {
@@ -824,12 +842,7 @@ function imageKeyFromShown(entry) { return mediaIdentityKey(entry); }
 /** A media URL or key as its file name ("street_07.jpg"), for reading a CSV by eye. */
 function mediaFileName(value) {
   if (typeof value !== 'string' || !value) return '';
-  const name = value.split(/[?#]/)[0].split('/').pop();
-  try {
-    return decodeURIComponent(name);
-  } catch {
-    return name;
-  }
+  return mediaUploadName(value);
 }
 
 function resolveImageChoiceKey(value, shownImages) {
@@ -891,7 +904,10 @@ function parsePayload(row, questionName) {
         shownMediaSet: firstDefined(trial?.shown_media_set, trial?.shown_media_group, qData.shown_media_set, qData.shown_media_group, row.displayed_media_groups?.[questionName], ''),
         shownMediaCategories: firstDefined(trial?.shown_media_categories, qData.shown_media_categories, row.displayed_media_categories?.[questionName], []),
         shownMedia: trial?.shown_media || [],
-        metadataScope: trial?.shown_media_set !== undefined || trial?.shown_media_categories !== undefined ? 'trial' : 'question_fallback',
+        // "same_screen:<question>": the image is the one that question showed in the same round.
+        metadataScope: trial?.shown_media_from
+          ? `same_screen:${trial.shown_media_from}`
+          : trial?.shown_media_set !== undefined || trial?.shown_media_categories !== undefined ? 'trial' : 'question_fallback',
         trialIndex: trial?.trial_index ?? trialIndex,
       };
     }).filter(Boolean);
@@ -1002,7 +1018,7 @@ function summaryRow(
   attributeKey = '',
   attributeLabel = '',
 ) {
-  return {
+  const row = {
     question_name: question.name,
     question_type: question.type || '',
     n_responses: nResponses,
@@ -1014,6 +1030,26 @@ function summaryRow(
     value: value == null || Number.isNaN(value) ? '' : value,
     n: n == null ? '' : n,
   };
+  // What the label was made from, for nameStimuliApart (never written to a file).
+  Object.defineProperty(row, UNIT_SOURCE, { value: unitLabel, enumerable: false });
+  return row;
+}
+
+const UNIT_SOURCE = Symbol('unitSource');
+
+/**
+ * unit_label is the name the file was uploaded with. Two different files of one
+ * name in the same table get their folder in front, so no two rows read alike.
+ */
+function nameStimuliApart(rows) {
+  if (!Array.isArray(rows)) return rows;
+  const sources = rows.map((row) => row[UNIT_SOURCE]).filter((source) => typeof source === 'string' && /^(https?:\/\/|\/)/.test(source));
+  if (!sources.length) return rows;
+  const labels = stimulusUnitLabels(sources);
+  rows.forEach((row) => {
+    if (labels.has(row[UNIT_SOURCE])) row.unit_label = labels.get(row[UNIT_SOURCE]);
+  });
+  return rows;
 }
 
 function pushStats(
@@ -1673,6 +1709,9 @@ function buildSummaryObjects(question, responses) {
       out.push(summaryRow(question, nResponses, k, k, 'count', count, nResponses));
       out.push(summaryRow(question, nResponses, k, k, 'pct', nResponses ? count / nResponses : 0, nResponses));
     });
+    longRowsByShownImage(longObjs).forEach((rows, key) => {
+      pushStats(out, question, nResponses, key, key, rows.map((r) => Number(r.value)).filter((n) => !Number.isNaN(n)));
+    });
   } else if (fam === 'boolean') {
     let yes = 0;
     let no = 0;
@@ -1685,6 +1724,12 @@ function buildSummaryObjects(question, responses) {
     out.push(summaryRow(question, nResponses, 'no', 'no', 'count', no, total));
     out.push(summaryRow(question, nResponses, 'yes', 'yes', 'yes_rate', total ? yes / total : 0, total));
     out.push(summaryRow(question, nResponses, 'overall', 'overall', 'count', total, total));
+    longRowsByShownImage(longObjs).forEach((rows, key) => {
+      const y = rows.filter((r) => r.value_norm === 1 || r.value_norm === '1').length;
+      const n = rows.filter((r) => r.value_norm === 0 || r.value_norm === '0').length;
+      out.push(summaryRow(question, nResponses, key, key, 'yes_rate', y + n ? y / (y + n) : 0, y + n));
+      out.push(summaryRow(question, nResponses, key, key, 'count', y + n, y + n));
+    });
   } else if (fam === 'choice') {
     const freq = {};
     longObjs.forEach((r) => {
@@ -1696,6 +1741,20 @@ function buildSummaryObjects(question, responses) {
     Object.entries(freq).forEach(([k, { count, label }]) => {
       out.push(summaryRow(question, nResponses, k, label, 'count', count, denom));
       out.push(summaryRow(question, nResponses, k, label, 'pct', denom ? count / denom : 0, denom));
+    });
+    // Per image (unit = image, attribute = option); the share is of the answers given on that image.
+    longRowsByShownImage(longObjs).forEach((rows, key) => {
+      const n = new Set(rows.map((r) => r[ANSWER_UNIT])).size;
+      const perOption = new Map();
+      rows.forEach((r) => {
+        const k = String(r.value ?? '');
+        if (!perOption.has(k)) perOption.set(k, { count: 0, label: r.label || k });
+        perOption.get(k).count += 1;
+      });
+      perOption.forEach(({ count, label }, k) => {
+        out.push(summaryRow(question, nResponses, key, key, 'select_count', count, n, k, label));
+        out.push(summaryRow(question, nResponses, key, key, 'select_rate', n ? count / n : 0, n, k, label));
+      });
     });
   } else if (fam === 'text') {
     const texts = longObjs.map((r) => String(r.text || '')).filter(Boolean);
@@ -2155,7 +2214,7 @@ export function buildQuestionSummaryRows(question, responses) {
     const adapted = adaptResponsesForSkillField(question, field, responses);
     return buildQuestionSummaryRows(adapted.question, adapted.responses);
   }
-  return buildSummaryObjects(question, responses);
+  return nameStimuliApart(buildSummaryObjects(question, responses));
 }
 
 export function buildQuestionLongCsv(question, responses, surveyConfig) {
@@ -2480,6 +2539,9 @@ export function buildExportReadme({ project, filters, nResponses, questionCount 
     '  shown_images uses full source paths (without URL signatures); unit_label is display-only.',
     '  Multi-stimulus shared answers are grouped by the ordered source list, counted once.',
     '  media_metadata_scope=question_fallback marks legacy context inherited from the question.',
+    '  media_metadata_scope=same_screen:<question> marks an answer given on the same screen as that image',
+    '  question: the image is the one it showed the same participant in the same round. Such questions',
+    '  (single choice, rating, yes/no) also get summary rows per image (unit = image).',
     '  n_responses counts submissions; n counts observations for each metric; rates range from 0 to 1.',
     '  Multi-trial wide subcolumns may be blank: use __trials_json or per-question long files.',
     'choice: value, label',
@@ -2590,7 +2652,7 @@ export function buildResultsExportBundle({
     { path: 'README.txt', content: readme },
     { path: 'manifest.json', content: `${JSON.stringify(manifest, null, 2)}\n` },
     { path: 'responses_wide.csv', content: wideCsv || rowsToCsv([['participant_id']]) },
-    { path: 'responses_raw.json', content: JSON.stringify(filteredResponses || [], null, 2) + '\n' },
+    { path: 'responses_raw.json', content: JSON.stringify((filteredResponses || []).map(storedResponseRow), null, 2) + '\n' },
     { path: 'data_dictionary.json', content: JSON.stringify(buildExportDictionary(answerable, (q) => buildQuestionLongTable(q, [], surveyConfig)?.headers || []), null, 2) + '\n' },
     { path: 'analysis_plan.json', content: JSON.stringify({ algorithm_version: ANALYSIS_ALGORITHM_VERSION, filters: filters || {}, exclude_flagged: !!excludeFlagged, included_response_ids: [...includedKeys], submission_count: (filteredResponses || []).length, participant_count: new Set((filteredResponses || []).map((r) => r.participant_id).filter(Boolean)).size, note: 'Export configuration for reproducibility; this is not a preregistration.' }, null, 2) + '\n' },
     { path: 'data_quality.csv', content: qualityCsv },
@@ -2669,7 +2731,7 @@ export function buildSiteResultsExportFiles({ project, filteredResponses, wideCs
   return [
     { path: 'README.txt', content: readme },
     { path: 'responses_wide.csv', content: wideCsv || rowsToCsv([['participant_id']]) },
-    { path: 'responses_raw.json', content: `${JSON.stringify(rows, null, 2)}\n` },
+    { path: 'responses_raw.json', content: `${JSON.stringify(rows.map(storedResponseRow), null, 2)}\n` },
     { path: 'references.bib', content: platformBibtex() },
     { path: 'CITATION.cff', content: resultsCitationCff({ project, releaseDate: exportDateStamp() }) },
     ...(aiAnalysisFiles || []),

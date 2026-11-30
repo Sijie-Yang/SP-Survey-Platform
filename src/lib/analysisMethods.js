@@ -50,7 +50,7 @@ export const ANALYSIS_METHOD_CATALOG = Object.freeze([
     charts: ['trueskill_mu'],
     metrics: ['rank', 'mu', 'sigma', 'conservative', 'muStd5', 'wins', 'losses', 'shown', 'comparisons'],
     averageable: false,
-    notes: NOTE('trueskill') || 'TrueSkill sequential pairwise updates. Ties do not update ratings.',
+    notes: NOTE('trueskill') || 'TrueSkill pairwise updates averaged over fixed reshuffles of the comparisons. Ties do not update ratings.',
   },
   {
     id: 'trueskill_forced_choice',

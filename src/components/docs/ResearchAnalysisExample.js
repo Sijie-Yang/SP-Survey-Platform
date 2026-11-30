@@ -19,7 +19,7 @@ export default function ResearchAnalysisExample({ id, language }) {
   const rows = useMemo(() => thermal
     ? scaleScores(trueSkillScores(votes, { runs: 20, seed: 1 }).rows, 'mu', '0-5')
     : trueskill
-      ? scaleScores(trueSkillScores(votes, { runs: 1, seed: 1 }).rows, 'mu', '0-10')
+      ? scaleScores(trueSkillScores(votes, { seed: 1 }).rows, 'mu', '0-10')
       : qScores(votes, { minComparisons: 1 }), [thermal, trueskill, votes]);
   const shares = useMemo(() => sharesFromOutcomes(votes.map(vote => (
     vote.tie ? { a: vote.a, b: vote.b, tie: true } : { a: vote.winner, b: vote.loser, winner: vote.winner }

@@ -19,6 +19,7 @@ import {
 } from '@mui/material';
 import Download from '@mui/icons-material/Download';
 import { ImageResolverContext } from './imageResolverContext';
+import { stimulusUnitLabel, stimulusUnitLabels } from '../../lib/mediaIdentity';
 import { DensityHistogramChart } from './analysisCharts';
 import { downloadTextFile } from '../../lib/methodsExport';
 
@@ -51,10 +52,10 @@ const INT_COLS = new Set([
 const ASC_DEFAULT_COLS = new Set(['avgRank', 'imageKey']);
 export const TRUESKILL_PAGE_SIZE = 10;
 
+/** The name the image was uploaded with (storage adds an id to the file name). */
 function imageDisplayName(key) {
   const source = String(key || '');
-  const filename = source.split(/[?#]/)[0].split('/').pop() || source;
-  try { return decodeURIComponent(filename); } catch { return filename; }
+  return stimulusUnitLabel(source) || source;
 }
 
 export function compareTrueSkillRows(a, b, orderBy, order) {
@@ -142,6 +143,8 @@ export function TrueSkillTable({
     if (!rankings?.length) return [];
     return [...rankings].sort((a, b) => compareTrueSkillRows(a, b, orderBy, order));
   }, [rankings, orderBy, order]);
+  // Uploaded names; two files of one name get their folder in front.
+  const names = useMemo(() => stimulusUnitLabels((rankings || []).map((row) => String(row.imageKey || ''))), [rankings]);
 
   if (!rankings?.length) return null;
 
@@ -181,7 +184,7 @@ export function TrueSkillTable({
           <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>{title}</Typography>
           <Typography variant="caption" color="text.secondary" display="block">
             {caption || 'Click a column header to sort (default: μ descending).'}
-            {' '}Sequential pairwise approximation; comparisons from one trial are dependent. Use as an exploratory ranking, not a significance test.
+            {' '}The scores do not depend on the order in which responses arrived. Comparisons from one trial are dependent: use as an exploratory ranking, not a significance test.
           </Typography>
         </Box>
         {onExport && (
@@ -236,7 +239,7 @@ export function TrueSkillTable({
                       />
                     )}
                     <Typography variant="caption" noWrap title={row.imageKey} sx={{ maxWidth: { xs: 160, sm: 280 } }}>
-                      {imageDisplayName(row.imageKey)}
+                      {names.get(String(row.imageKey || '')) || imageDisplayName(row.imageKey)}
                     </Typography>
                   </Box>
                 </TableCell>

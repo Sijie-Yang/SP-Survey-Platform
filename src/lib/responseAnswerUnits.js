@@ -51,6 +51,7 @@ function unitFromParts({
   shown_media_categories = [],
   trial_index = 0,
   participant_id = '',
+  shown_media_from = '',
 }, requireAnswer) {
   if (requireAnswer && !hasAnswer(answer)) return null;
   if (!requireAnswer && !hasAnswer(answer) && !shown_images.length && !shown_media.length) {
@@ -64,6 +65,8 @@ function unitFromParts({
     shown_media_categories: categoryList(shown_media_categories),
     trial_index,
     participant_id,
+    // Set when the image is the one of an image question on the same screen (sameScreenMedia.js).
+    ...(shown_media_from ? { shown_media_from } : {}),
   };
 }
 
@@ -117,6 +120,7 @@ export function expandQuestionAnswerUnits(row, questionName, { requireAnswer = t
         shown_media_categories: trial?.shown_media_categories,
         trial_index: trial?.trial_index ?? trialIndex,
         participant_id,
+        shown_media_from: trial?.shown_media_from || '',
       }, requireAnswer);
     }).filter(Boolean);
   }

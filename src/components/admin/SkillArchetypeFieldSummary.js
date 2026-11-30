@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Alert, Box, Typography, Tabs, Tab, Chip } from '@mui/material';
 import AggregateDensityOverlay from './AggregateDensityOverlay';
 import { average, pct, stdDev } from '../../lib/stats';
+import { mediaUploadName } from '../../lib/mediaIdentity';
 import { computeBordaScores, kendallW, interpretKendallW } from '../../lib/rankingStats';
 import { canonicalizeSkillResultType } from '../../lib/skillResultTypes';
 import {
@@ -38,8 +39,7 @@ function stimulusUrlFromAnswer(answer, entry) {
 function shortName(url) {
   if (!url) return 'Stimulus';
   try {
-    const u = String(url).split('?')[0];
-    return u.split('/').pop() || u;
+    return mediaUploadName(String(url)) || String(url);
   } catch {
     return String(url).slice(0, 40);
   }

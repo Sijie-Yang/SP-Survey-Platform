@@ -7,7 +7,7 @@ import {
   iccTwoWay, fleissKappa, raterAgreement, madScreen, robustStimulusStats, aggregateByParam,
   evaluativeMap, annotationNotes, samePositionParticipants, spearman,
 } from './paperMethods';
-import { computeQuestionTrueSkill } from './trueskill';
+import { computeQuestionTrueSkill, computeTrueSkillRatings, trueSkillPass, TRUESKILL_ORDER_RUNS } from './trueskill';
 import { reverseCodingFor } from './analysisRecommendation';
 import { fQuantile, normalQuantile, tTwoSidedP } from './statDistributions';
 import { NO_PREFERENCE } from './choiceTie';
@@ -58,13 +58,68 @@ describe('TrueSkill options (A2, A3)', () => {
     pick('p4', 'C', 'B', NO_PREFERENCE), pick('p5', 'A', 'B', 'B'),
   ];
 
-  test('exclude with one run reproduces the existing TrueSkill', () => {
+  test('the chart with its default settings is exactly the TrueSkill of the table and the exports', () => {
     const base = computeQuestionTrueSkill(rows, 'q');
     const ours = trueSkillScores(pairwiseOutcomes(rows, 'q'));
+    expect(ours.runs).toBe(TRUESKILL_ORDER_RUNS);
     base.rankings.forEach((r) => {
-      expect(ours.rows.find((x) => x.imageKey === r.imageKey).mu).toBeCloseTo(r.mu, 10);
+      const row = ours.rows.find((x) => x.imageKey === r.imageKey);
+      expect(row.mu).toBe(r.mu);
+      expect(row.sigma).toBe(r.sigma);
     });
     expect(ours.observedTies.ties).toBe(1);
+  });
+
+  describe('scores do not depend on the order of the responses', () => {
+    // 12 images, 60 participants, 8 pairs each; the lower-numbered image usually wins.
+    const many = [];
+    let state = 11;
+    const next = () => { state = (Math.imul(state, 1103515245) + 12345) & 0x7fffffff; return state / 0x7fffffff; };
+    for (let p = 0; p < 60; p += 1) {
+      for (let k = 0; k < 8; k += 1) {
+        const a = Math.floor(next() * 12);
+        const b = (a + 1 + Math.floor(next() * 11)) % 12;
+        const roll = next();
+        const answer = roll < 0.08 ? NO_PREFERENCE : (roll < 0.08 + 0.92 / (1 + Math.exp((a - b) / 3)) ? `img${a}` : `img${b}`);
+        many.push(pick(`p${p}`, `img${a}`, `img${b}`, answer));
+      }
+    }
+    const reversed = [...many].reverse();
+    const byParticipantDesc = [...many].sort((x, y) => (x.participant_id < y.participant_id ? 1 : -1));
+    const table = (list) => computeQuestionTrueSkill(list, 'q').rankings.map((r) => [r.rank, r.imageKey, r.mu, r.sigma, r.conservative]);
+
+    test('one pass on its own does: reversing the same matches moves the scores', () => {
+      const matches = computeQuestionTrueSkill(many, 'q').matches;
+      const first = trueSkillPass(matches);
+      const second = trueSkillPass([...matches].reverse());
+      expect([...first.keys()].some((key) => Math.abs(first.get(key).mu - second.get(key).mu) > 0.1)).toBe(true);
+    });
+
+    test('table, exports and MCP (computeQuestionTrueSkill): identical for any order of the rows', () => {
+      expect(table(reversed)).toEqual(table(many));
+      expect(table(byParticipantDesc)).toEqual(table(many));
+    });
+
+    test('chart (trueSkillScores): identical for any order, with ties excluded or as draws', () => {
+      for (const options of [{}, { tieHandling: 'draw' }, { runs: 20, seed: 7 }]) {
+        const a = trueSkillScores(pairwiseOutcomes(many, 'q'), options).rows;
+        const b = trueSkillScores(pairwiseOutcomes(reversed, 'q'), options).rows;
+        expect(b).toEqual(a);
+      }
+    });
+
+    test('the averaged score sits inside the spread of single passes and keeps the true order of strengths', () => {
+      const matches = computeQuestionTrueSkill(many, 'q').matches;
+      const fitted = computeTrueSkillRatings(matches);
+      const passes = [matches, [...matches].reverse()].map(trueSkillPass);
+      fitted.forEach((stats, key) => {
+        expect(stats.wins).toBe(passes[0].get(key).wins);
+        expect(stats.games).toBe(passes[0].get(key).games);
+        expect(Math.abs(stats.mu - passes[0].get(key).mu)).toBeLessThan(4);
+      });
+      const order = [...fitted.entries()].sort((x, y) => y[1].mu - x[1].mu).map(([key]) => Number(key.slice(3)));
+      expect(spearman(order, order.map((_, i) => i))).toBeGreaterThan(0.9);
+    });
   });
 
   test('draw handling moves tied players together and is seed-deterministic', () => {

@@ -38,6 +38,17 @@ describe('grouping', () => {
     expect(g.grouping).toBe('file_is_variant');
     expect([...g.scenes.keys()].sort()).toEqual(['active-1', 'bus-1', 'car-1']);
   });
+  test('uploaded files: the id storage adds to the name is not a version', () => {
+    const id = (n) => `0a1b2c3d-1111-2222-3333-44445555666${n}`;
+    const stored = (path, n) => u(path.replace(/\.jpg$/, `__${id(n)}.jpg`));
+    const bySuffix = groupVariants(['s1__base.jpg', 's1__trees.jpg', 's2__base.jpg', 's2__trees.jpg', 's3__base.jpg', 's3__trees.jpg'].map(stored));
+    expect(bySuffix.grouping).toBe('file_suffix');
+    expect(bySuffix.variants).toEqual(['base', 'trees']);
+    const byFolder = groupVariants(['before/a.jpg', 'after/a.jpg', 'before/b.jpg', 'after/b.jpg', 'before/c.jpg', 'after/c.jpg'].map(stored));
+    expect(byFolder.grouping).toBe('folder_is_variant');
+    // An ordinary upload (one folder, one file per scene) is still no set of versions.
+    expect(groupVariants(['streets/street_01.jpg', 'streets/street_02.jpg', 'streets/street_03.jpg', 'streets/street_04.jpg'].map(stored))).toBeNull();
+  });
   test('ordinary image sets are not mistaken for versions', () => {
     const urls = syntheticSurveyConfig({ images: 24 }).pages[1].elements[0].selectedImageUrls;
     expect(groupVariants(urls.map((key) => ({ key, label: key, value: 1 })))).toBeNull();

@@ -15,6 +15,7 @@ import {
 } from '../../src/lib/questionSummaryExport.js';
 import { createAnalysisScope, toToolFilters } from '../../src/lib/analysisScope.js';
 import { rowIsResult } from '../../src/lib/practiceRows.js';
+import { linkSameScreenMedia, storedResponseRow } from '../../src/lib/sameScreenMedia.js';
 import { buildDatasetPackageFiles, datasetFolderName, readDatasetMeta } from '../../src/lib/datasetPackage.js';
 import {
   computeResultsOverview,
@@ -260,7 +261,9 @@ export async function exportResponses(env, ctx, projectId, filters = {}) {
   requireKnownRevision(all, opts.surveyRevision);
   opts.surveyRevision = format === 'json' ? opts.surveyRevision : recordedRevisionSelection(all, opts.surveyRevision);
   const surveyConfig = recordedSurveyConfig(all, draftConfig(project), opts.surveyRevision);
-  const filtered = filterRows(all, opts, surveyConfig);
+  // Questions answered on the same screen as an image question get that image (analysis only).
+  const analysed = linkSameScreenMedia(all, surveyConfig);
+  const filtered = filterRows(analysed, opts, surveyConfig);
   if (filtered.length > EXPORT_MAX) {
     throw Object.assign(
       new Error(`Too many responses (${filtered.length}). Narrow filters (max ${EXPORT_MAX}).`),
@@ -294,7 +297,7 @@ export async function exportResponses(env, ctx, projectId, filters = {}) {
   };
 
   if (format === 'json' || format === 'both') {
-    result.responses = filtered.map(toFullRow);
+    result.responses = filtered.map((row) => toFullRow(storedResponseRow(row)));
   }
   if (format === 'wide_csv' || format === 'both') {
     result.wideCsv = buildResponsesWideCsv(filtered, questions, surveyConfig);
@@ -311,7 +314,7 @@ export async function exportResponses(env, ctx, projectId, filters = {}) {
       surveyConfig,
       questions,
       filteredResponses: filtered,
-      dateFilteredResponses: filterRows(all, { ...opts, excludeFlagged: false }, surveyConfig),
+      dateFilteredResponses: filterRows(analysed, { ...opts, excludeFlagged: false }, surveyConfig),
       filters: {
         date_from: opts.dateFrom,
         date_to: opts.dateTo,
@@ -367,7 +370,7 @@ export async function exportResponses(env, ctx, projectId, filters = {}) {
       };
       const files = buildResultsExportBundle({
         project, surveyConfig, questions, filteredResponses: filtered,
-        dateFilteredResponses: filterRows(all, { ...opts, excludeFlagged: false }, surveyConfig),
+        dateFilteredResponses: filterRows(analysed, { ...opts, excludeFlagged: false }, surveyConfig),
         filters: manifestFilters, excludeFlagged: opts.excludeFlagged,
         wideCsv: buildResponsesWideCsv(filtered, questions, surveyConfig),
       });
@@ -398,7 +401,7 @@ export async function summarizeResponses(env, ctx, projectId, filters = {}) {
   const payload = opts.view === 'question' || opts.questionName
     ? computeResultsQuestion({
       scope: { ...opts, projectId, surveyRevision: opts.surveyRevision },
-      rows: all,
+      rows: linkSameScreenMedia(all, surveyConfig),
       surveyConfig,
     })
     : computeResultsOverview({

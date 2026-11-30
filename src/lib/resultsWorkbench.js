@@ -26,7 +26,7 @@ import {
   extractPairwiseMatches,
   filenameKey,
 } from './trueskill.js';
-import { mediaIdentityKey } from './mediaIdentity.js';
+import { mediaDisplayName, mediaIdentityKey } from './mediaIdentity.js';
 
 const DISPLAY_ONLY = new Set(['expression', 'image', 'html', 'mediadisplay']);
 
@@ -229,7 +229,8 @@ function filterSummaryRows(rows, { dimensionId, mediaKey } = {}) {
     if (dimensionId && row.attribute_key !== dimensionId && row.attribute_label !== dimensionId) return false;
     if (mediaKey) {
       const key = mediaIdentityKey(row.unit_key || row.unit_label || '');
-      if (key !== mediaKey && row.unit_key !== mediaKey && row.unit_label !== mediaKey) return false;
+      // By full source, by the uploaded name shown in unit_label, or by the stored file name.
+      if (key !== mediaKey && row.unit_key !== mediaKey && row.unit_label !== mediaKey && mediaDisplayName(key) !== mediaKey) return false;
     }
     return true;
   });

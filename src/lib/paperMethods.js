@@ -5,8 +5,8 @@
 import { expandQuestionAnswerUnits, normalizeBooleanAnswer } from './responseAnswerUnits.js';
 import { isNoPreference } from './choiceTie.js';
 import { mediaIdentityKey, stimulusUnitKey } from './mediaIdentity.js';
-import { answerToSelectedKeys, computeTrueSkillRatings, matchesFromImagePickerAnswer } from './trueskill.js';
-import { average, median, stdDev, wilsonCI } from './stats.js';
+import { answerToSelectedKeys, matchesFromImagePickerAnswer, orderFreeTrueSkill, trueSkillPass, TRUESKILL_ORDER_RUNS } from './trueskill.js';
+import { average, median, wilsonCI } from './stats.js';
 import {
   fCdf, fQuantile, normalCdf, normalPdfStd, normalQuantile, tQuantile, tTwoSidedP,
 } from './statDistributions.js';
@@ -260,42 +260,35 @@ export function tieRate(outcomes) {
 }
 
 /**
- * tieHandling 'exclude' with runs = 1 reproduces the existing TrueSkill exactly.
- * runs > 1 refits on seeded permutations and reports mean μ, SD of μ, and mean σ.
+ * TrueSkill for the comparison chart. With tieHandling 'exclude' and the default
+ * runs this is exactly computeTrueSkillRatings (the Results table, the exports and
+ * the MCP tools); 'draw' adds ties as draws. Scores never depend on the order of
+ * the outcomes: see orderFreeTrueSkill. Reports mean μ, SD of μ across the orders, mean σ.
  */
-export function trueSkillScores(outcomes, { tieHandling = 'exclude', drawProbability = null, runs = 1, seed = 1 } = {}) {
-  const draw = tieHandling === 'draw';
-  const used = draw ? outcomes.filter((o) => o.tie || (o.winner && o.loser)) : outcomes.filter((o) => !o.tie && o.winner && o.loser);
+export function trueSkillScores(outcomes, { tieHandling = 'exclude', drawProbability = null, runs = TRUESKILL_ORDER_RUNS, seed = 1 } = {}) {
   const observed = tieRate(outcomes);
   const p = drawProbability ?? observed.rate;
-  const margin = draw && p > 0 ? drawMarginFromProbability(p) : 0;
-  const fit = (list) => (draw && margin > 0
-    ? trueSkillDraws(list, { drawMargin: margin })
-    : computeTrueSkillRatings(list.filter((o) => !o.tie)));
-  const nRuns = Math.max(1, Math.floor(runs));
-  const rand = seededRandom(seed);
-  const acc = new Map();
-  for (let r = 0; r < nRuns; r += 1) {
-    const order = nRuns === 1 ? used : shuffleSeeded(used, rand);
-    fit(order).forEach((s, key) => {
-      if (!acc.has(key)) acc.set(key, { mus: [], sigmas: [], wins: s.wins, losses: s.losses, ties: s.ties || 0 });
-      acc.get(key).mus.push(s.mu);
-      acc.get(key).sigmas.push(s.sigma);
-    });
-  }
+  const margin = tieHandling === 'draw' && p > 0 ? drawMarginFromProbability(p) : 0;
+  const draw = margin > 0;
+  const used = outcomes
+    .filter((o) => (o.tie ? draw && o.a && o.b && o.a !== o.b : o.winner && o.loser && o.winner !== o.loser))
+    // A tie between A and B is the same tie whichever side each was shown on.
+    .map((o) => (o.tie && o.a > o.b ? { ...o, a: o.b, b: o.a } : o));
+  const fit = (list) => (draw ? trueSkillDraws(list, { drawMargin: margin }) : trueSkillPass(list));
+  const said = (o) => (o.tie ? `${o.a}\u0000${o.b}\u0000tie` : `${o.winner}\u0000${o.loser}`);
+  const nRuns = Math.max(1, Math.floor(Number(runs)) || 1);
+  const fitted = orderFreeTrueSkill(used, fit, said, { runs: nRuns, seed });
   const tieCounts = new Map();
   outcomes.forEach((o) => { if (o.tie) { tieCounts.set(o.a, (tieCounts.get(o.a) || 0) + 1); tieCounts.set(o.b, (tieCounts.get(o.b) || 0) + 1); } });
-  const rows = [...acc.entries()].map(([imageKey, a]) => {
-    const mu = average(a.mus);
-    const sigma = average(a.sigmas);
+  const rows = [...fitted.entries()].map(([imageKey, a]) => {
     const ties = tieCounts.get(imageKey) || 0;
     const comparisons = a.wins + a.losses + ties;
     return {
-      imageKey, mu, sigma, muSd: a.mus.length > 1 ? stdDev(a.mus) : 0, conservative: mu - 3 * sigma,
+      imageKey, mu: a.mu, sigma: a.sigma, muSd: a.muSd, conservative: a.conservative,
       wins: a.wins, losses: a.losses, ties, comparisons, tieRate: comparisons ? ties / comparisons : 0,
     };
   }).sort((x, y) => y.mu - x.mu).map((row, i) => ({ rank: i + 1, ...row }));
-  return { rows, runs: nRuns, tieHandling: draw && margin > 0 ? 'draw' : 'exclude', drawProbability: draw ? p : null, observedTies: observed };
+  return { rows, runs: nRuns, tieHandling: draw ? 'draw' : 'exclude', drawProbability: tieHandling === 'draw' ? p : null, observedTies: observed };
 }
 
 // ─── A4. Scaling ──────────────────────────────────────────────────────────────
