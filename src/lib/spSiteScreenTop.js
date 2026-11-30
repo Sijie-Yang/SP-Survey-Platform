@@ -25,7 +25,17 @@ export const SP_SITE_SCREEN_TOP_SOURCE = String.raw`
   // How long after a press a new screen may still come (answers are saved, a short fade runs).
   var WATCH_MS = 2500;
   var LATER_MS = [80, 300, 800, 1600];
-  var NAV_RE = /\b(next|continue|start|begin|submit|finish|finished|done|proceed|go|ok|okay|i agree|agree|enter|confirm|save|send|complete|ready|show|back|previous|prev)\b|下一|继续|开始|提交|完成|确定|确认|进入|同意|保存|上一|返回/i;
+  // Words of a button that leads to another screen. The weaker ones count only
+  // at the start of the label ("OK", "Save and continue"). "Agree" alone is an
+  // answer on a scale, not a way on.
+  var NAV_RE = /\b(next|continue|start|begin|submit|finish|finished|proceed|back|previous|prev|i agree)\b|下一|继续|开始|提交|完成|进入|上一|返回|我同意/i;
+  var NAV_START_RE = /^(go|ok|okay|done|enter|confirm|save|send|complete|ready|show)\b|^(确定|确认|保存|好的)/i;
+  function leadsOn(text) {
+    if (!text || text.length > 40) return false;
+    return NAV_RE.test(text) || NAV_START_RE.test(text.replace(/^[^A-Za-z\u4e00-\u9fff]+/, ''));
+  }
+  // The real clock: the preview's "next screen" helper moves the page's own clock forward.
+  var clock = Date.now.bind(Date);
   var COUNTER_RE = /(^|[^0-9:.])([0-9]{1,4})\s*(?:of|out of|\/|／)\s*([0-9]{1,4})(?![0-9:])/gi;
 
   function visible(el) {
@@ -114,8 +124,8 @@ export const SP_SITE_SCREEN_TOP_SOURCE = String.raw`
   function check() {
     var w = watch;
     if (!w) return;
-    if (Date.now() > w.until) { stop(); return; }
-    looked = Date.now();
+    if (clock() > w.until) { stop(); return; }
+    looked = clock();
     var now = shown();
     var newScreen = w.nav
       ? swapped(w.before.all, now.all) || rewritten(w.before.lines, now.lines)
@@ -130,7 +140,7 @@ export const SP_SITE_SCREEN_TOP_SOURCE = String.raw`
   // (a running clock, an animation) is looked at a few times a second.
   function changed() {
     if (!watch || due) return;
-    var wait = 60 - (Date.now() - looked);
+    var wait = 60 - (clock() - looked);
     if (wait <= 0) check();
     else due = setTimeout(function () { due = 0; check(); }, wait);
   }
@@ -140,21 +150,20 @@ export const SP_SITE_SCREEN_TOP_SOURCE = String.raw`
     if (!target || !target.closest) return;
     // A click that ends a press already being watched keeps the picture taken
     // when the press began (the page may have moved on at mouse-up).
-    if (e.type === 'click' && watch && watch.down && Date.now() - watch.at < 1500) {
+    if (e.type === 'click' && watch && watch.down && clock() - watch.at < 1500) {
       watch.down = false;
-      watch.until = Date.now() + WATCH_MS;
+      watch.until = clock() + WATCH_MS;
       check();
       return;
     }
     stop();
     var button = target.closest('button,a,[role=button],input[type=submit],input[type=button],label,summary') || target;
-    var text = label(button);
     watch = {
       pressed: button,
-      nav: text.length <= 40 && NAV_RE.test(text),
+      nav: leadsOn(label(button)),
       before: shown(),
-      at: Date.now(),
-      until: Date.now() + WATCH_MS,
+      at: clock(),
+      until: clock() + WATCH_MS,
       down: e.type !== 'click',
     };
     looked = 0;

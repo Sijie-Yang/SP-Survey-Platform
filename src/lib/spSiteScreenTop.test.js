@@ -176,3 +176,15 @@ test('one message taking the place of another is not a new screen', async () => 
   await press('#go');
   expect(toTop()).toBe(0);
 });
+
+test('"Agree" on a scale is an answer, not a button that leads on', async () => {
+  let done = 0;
+  const draw = () => {
+    document.body.innerHTML = `<h2>Your street</h2><p>${done} of 6 answered</p><span id="agree">Strongly agree</span><span id="zh">同意</span><button>Next</button>`;
+    ['agree', 'zh'].forEach((id) => { document.getElementById(id).onclick = () => { done += 1; draw(); }; });
+  };
+  draw();
+  await press('#agree');
+  await press('#zh');
+  expect(toTop()).toBe(0);
+});
