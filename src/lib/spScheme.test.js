@@ -301,6 +301,7 @@ describe('a question declared as hand-picked files with nothing picked', () => {
 
   test('the text for the AI no longer offers the mode', () => {
     expect(buildSpSchemeText()).toContain('Do not write `"imageSelectionMode": "huggingface_manual"`');
+    expect(buildSpSchemeText()).toContain('only when the researcher says exactly which file goes where');
   });
 });
 
