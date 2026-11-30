@@ -391,7 +391,7 @@ const TOOLS = [
   },
   {
     name: 'model_bench_start',
-    description: 'PLATFORM ADMINS ONLY. Run the fixed study descriptions through one model with the production page writer (Studio import check + repair rounds) on the server, keys never leave it. Pass the same benchId to put several models in one bench. Results arrive in a few minutes: model_bench_result. Uses the model provider\'s quota. Needs surveys:publish and confirm:true.',
+    description: 'PLATFORM ADMINS ONLY. Run the fixed study descriptions through one model with the production page writer (Studio import check + repair rounds) on the server, keys never leave it. Descriptions marked assistantRun (model_bench_routes) go through the whole Assistant run of SP-Scheme mode instead (read the draft, call the write tool, report) on a study kept in memory, nothing is saved; those marked onlyWhenNamed run only when listed in prompts. Pass the same benchId to put several models in one bench. Results arrive in a few minutes: model_bench_result. Uses the model provider\'s quota. Needs surveys:publish and confirm:true.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -406,7 +406,7 @@ const TOOLS = [
   },
   {
     name: 'model_bench_result',
-    description: 'PLATFORM ADMINS ONLY. Results of a model bench: per model and description, passed, first try, repair rounds, question count, problems, time and token use. includeHtml {promptId, model} also returns that page. Needs surveys:read.',
+    description: 'PLATFORM ADMINS ONLY. Results of a model bench: per model and description, passed, first try, repair rounds, question count, problems, time and token use; for an Assistant run, who called the write tool (writeToolCalledBy: model, platform or nobody), the tool calls in order and what the model said when it made no call. includeHtml {promptId, model} also returns that page. Needs surveys:read.',
     inputSchema: {
       type: 'object',
       properties: {

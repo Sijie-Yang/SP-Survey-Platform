@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildExampleSite } from '../../src/lib/spScheme.js';
 import { BENCH_PROMPTS, runModelBenchJob, startModelBench } from './modelBench.mjs';
+import { resolveModelRoute } from './runtime/registry.mjs';
 
 const GOOD = buildExampleSite().trim();
 const route = async () => ({ apiKey: 'k', provider: 'x', model: 'm', modelRecord: { maxTokens: 8000 }, keySource: 'user' });
@@ -16,7 +17,10 @@ describe('model bench', () => {
       write: async (key, body) => writes.push({ key, body }),
     });
     assert.equal(out.benchId, 'bench-0001');
-    assert.equal(jobs.length, BENCH_PROMPTS.length);
+    // Every description except the ones that only run when named.
+    assert.equal(jobs.length, BENCH_PROMPTS.filter((p) => !p.onRequest).length);
+    assert.equal(jobs.some((job) => job.promptId === 'assistant-zh'), true);
+    assert.equal(jobs.some((job) => job.promptId === 'assistant-long-tool-zh'), false);
     assert.equal(jobs[0].kind, 'model-bench');
     assert.match(writes[0].key, /^_admin-model-bench\/bench-0001\/openrouter__a-b-free__/);
     await assert.rejects(startModelBench({}, 'u1', { provider: 'p', model: 'm', prompts: ['nope'] }, { dispatch: async () => {}, resolveRoute: route }), /Unknown prompt/);
@@ -56,4 +60,85 @@ describe('model bench', () => {
     assert.match(saved.error, /429/);
     assert.match(saved.calls[0].error, /429/);
   });
+
+  describe('the whole Assistant run in SP-Scheme mode', () => {
+    const sse = (delta, finish) => new Response(
+      `data: ${JSON.stringify({ choices: [{ delta, finish_reason: finish }] })}\n\ndata: [DONE]\n\n`,
+      { status: 200, headers: { 'content-type': 'text/event-stream' } },
+    );
+    const calls = (name, args = {}) => sse({ tool_calls: [{ index: 0, id: `c_${name}`, type: 'function', function: { name, arguments: JSON.stringify(args) } }] }, 'tool_calls');
+    const says = (content) => sse({ content }, 'stop');
+    const loopRoute = async () => {
+      const found = resolveModelRoute('qwen-dashscope', 'deepseek-v4.1-flash');
+      return { apiKey: 'k', provider: 'qwen-dashscope', baseUrl: found.baseUrl, model: found.model.id, modelRecord: found.model, protocol: found.protocol, compat: found.model.compat, keySource: 'subsidy' };
+    };
+    // The page writer: the page, then "OK" to the platform's image facts.
+    const pageChat = () => {
+      let n = 0;
+      return async () => ({ content: (n += 1) === 1 ? `Made it.\n\`\`\`html\n${GOOD}\n\`\`\`` : 'OK', usage: {} });
+    };
+    async function run(promptId, script) {
+      const requests = [];
+      const originalFetch = globalThis.fetch;
+      globalThis.fetch = async (_url, init) => {
+        requests.push(JSON.parse(init.body));
+        return script[Math.min(requests.length, script.length) - 1]();
+      };
+      let saved;
+      try {
+        await runModelBenchJob({}, { userId: 'u1', benchId: 'b', provider: 'qwen-dashscope', model: 'deepseek-v4.1-flash', promptId }, {
+          chat: pageChat(), resolveRoute: loopRoute, write: async (body) => { saved = body; },
+        });
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+      return { saved, requests };
+    }
+
+    it('records a model that calls the write tool itself', async () => {
+      const { saved, requests } = await run('assistant-zh', [
+        () => calls('survey_get_draft', { view: 'catalog' }),
+        () => calls('sp_scheme_write_page', { request: 'two pairwise questions' }),
+        () => says('写好了。'),
+      ]);
+      assert.equal(saved.status, 'done');
+      assert.equal(saved.assistantRun, true);
+      assert.equal(saved.passed, true);
+      assert.equal(saved.writeToolCalledBy, 'model');
+      assert.deepEqual(saved.toolCalls.map((call) => call.name), ['survey_get_draft', 'sp_scheme_write_page']);
+      assert.equal(saved.reply, '写好了。');
+      assert.equal(saved.html, GOOD);
+      assert.ok(saved.writeToolDescriptionChars < 600);
+      // The model is told the study as the Assistant is: the system prompt of SP-Scheme mode and the study state.
+      assert.match(requests[0].messages[0].content, /SP-Scheme mode/);
+      assert.match(requests[0].messages[0].content, /Study: "Bench study"/);
+    });
+
+    it('records a model that never calls it: the platform writes the page, and what the model said is kept', async () => {
+      const { saved } = await run('assistant-zh', [
+        () => calls('survey_get_draft', { view: 'catalog' }),
+        () => says('这个工具不在我的工具列表里。'),
+        () => says('这个工具不在我的工具列表里。'),
+        () => says('页面已写好。'),
+      ]);
+      assert.equal(saved.passed, true);
+      assert.equal(saved.writeToolCalledBy, 'platform');
+      assert.deepEqual(saved.saidInsteadOfCalling, ['这个工具不在我的工具列表里。']);
+      assert.equal(saved.reply, '页面已写好。');
+    });
+
+    it('with the long description and no platform call, the same model leaves the study without a page', async () => {
+      const { saved, requests } = await run('assistant-long-tool-zh', [
+        () => calls('survey_get_draft', { view: 'catalog' }),
+        () => says('这个工具不在我的工具列表里。'),
+      ]);
+      assert.equal(saved.status, 'done');
+      assert.equal(saved.passed, false);
+      assert.equal(saved.writeToolCalledBy, 'nobody');
+      assert.match(saved.error, /DRAFT_NOT_CHANGED/);
+      assert.equal(saved.writeToolDescriptionChars, 1842);
+      assert.equal(requests[1].tools.find((tool) => tool.function.name === 'sp_scheme_write_page').function.description.length, 1842);
+    });
+  });
 });
+

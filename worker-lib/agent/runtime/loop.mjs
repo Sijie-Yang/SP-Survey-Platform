@@ -93,6 +93,10 @@ export async function runToolLoop({
   requireCapabilities = true,
   // Usage meter for the admin dashboard (usageLog.mjs); optional.
   meter = null,
+  // () => ({ name, args }): the write call the platform makes itself when the
+  // model was asked for it once and still made none (SP-Scheme mode). The page
+  // must not depend on a model taking up the tool.
+  platformWrite = null,
 }) {
   const terminalToolNames = new Set(terminalTools || []);
   const writeToolNames = new Set(writeTools?.length ? writeTools : DEFAULT_WRITE_TOOLS);
@@ -121,6 +125,7 @@ export async function runToolLoop({
   let previousFingerprint = checkpoint?.previousFingerprint || '';
   let overflowRecoveries = Number(checkpoint?.overflowRecoveries || 0);
   let lastRetryAction = checkpoint?.lastRetryAction || '';
+  let platformWrote = Boolean(checkpoint?.platformWrote);
   const repairFamilies = {
     ...(checkpoint?.repairFamilies && typeof checkpoint.repairFamilies === 'object'
       ? checkpoint.repairFamilies
@@ -296,21 +301,44 @@ export async function runToolLoop({
       usage.prompt_tokens += Number(last.usage.prompt_tokens || 0);
       usage.completion_tokens += Number(last.usage.completion_tokens || 0);
 
-      const calls = normalizeToolCalls(
+      let calls = normalizeToolCalls(
         last.toolCalls,
         step,
         stopReasonOverride || last.stopReason || last.rawStopReason,
       );
-      if (!calls.length && requireDraftChange && !latestDraft && editNudgeCount < 3 && step < maxSteps - 1) {
+      // Asked once, and again no call: the platform makes the write call itself.
+      let byPlatform = false;
+      if (
+        !calls.length && requireDraftChange && !latestDraft
+        && typeof platformWrite === 'function' && !platformWrote
+        && editNudgeCount >= 1 && !attemptedDraftWrite
+      ) {
+        const own = platformWrite();
+        if (own?.name && registry.get(own.name)) {
+          platformWrote = true;
+          byPlatform = true;
+          // The model's "I cannot" and the reminder it got would only mislead its report.
+          if (working[working.length - 1]?.content === notSavedNudge(defaultWriteTool)) working.splice(-2);
+          last = { ...last, content: '', raw: null, toolCalls: [] };
+          calls = normalizeToolCalls([{
+            id: `platform_${step}_${own.name}`,
+            name: own.name,
+            arguments: JSON.stringify(own.args || {}),
+            argumentOrigin: 'platform',
+          }], step, 'toolUse');
+        }
+      }
+      if (!calls.length && requireDraftChange && !latestDraft && !platformWrote && editNudgeCount < 3 && step < maxSteps - 1) {
         working.push(last.raw || { role: 'assistant', content: last.content || '' });
         working.push({
           role: 'user',
           content: lastDraftWriteError
             ? repairNudge(lastDraftWriteError, lastRetryAction)
-            : `The survey is not saved yet. Submit it now with ${defaultWriteTool}. Do not only describe it.`,
+            : notSavedNudge(defaultWriteTool),
         });
         editNudgeCount += 1;
-        await emit('step.end', { step, status: 'continuing', reason: 'draft_change_required' });
+        // What the model said instead of calling is kept with the step (not shown in the chat).
+        await emit('step.end', { step, status: 'continuing', reason: 'draft_change_required', said: String(last.content || '').slice(0, 500) });
         activeStep = null;
         step += 1;
         workSteps += 1;
@@ -335,11 +363,14 @@ export async function runToolLoop({
         break;
       }
 
-      working.push(last.raw || {
-        role: 'assistant',
-        content: last.content || null,
-        tool_calls: Array.isArray(last.toolCalls) ? last.toolCalls : [],
-      });
+      // A call of the platform's own is not the model's: the model gets its result as a note.
+      if (!byPlatform) {
+        working.push(last.raw || {
+          role: 'assistant',
+          content: last.content || null,
+          tool_calls: Array.isArray(last.toolCalls) ? last.toolCalls : [],
+        });
+      }
       for (const call of calls) {
         await emit('tool.call', redactSecrets({
           step,
@@ -385,6 +416,13 @@ export async function runToolLoop({
           summary,
           result: compactResult(outcome.result),
         }));
+        if (byPlatform) {
+          working.push({
+            role: 'user',
+            content: `[Platform] You made no call to ${outcome.name}, so the platform ran it with the researcher's own request. Its result:\n${compactJsonForModel(redactSecrets(outcome.result))}\nNow reply to the researcher exactly as you would after calling the tool yourself. Do not say that a tool is missing.`,
+          });
+          continue;
+        }
         working.push({
           role: 'toolResult',
           toolCallId: outcome.id,
@@ -433,6 +471,7 @@ export async function runToolLoop({
             previousFingerprint,
             overflowRecoveries,
             lastRetryAction,
+            platformWrote,
             repairFamilies,
             successfulTools,
             pendingToolCall: {
@@ -517,6 +556,7 @@ export async function runToolLoop({
         previousFingerprint,
         overflowRecoveries,
         lastRetryAction,
+        platformWrote,
         repairFamilies,
         successfulTools,
       };
@@ -553,6 +593,7 @@ export async function runToolLoop({
       attemptedDraftWrite,
       successfulTools,
       lastDraftWriteError,
+      platformWrote,
     };
   } catch (error) {
     if (activeStep != null) {
@@ -1082,6 +1123,10 @@ function writeFailedError(lastDraftWriteError, attemptedDraftWrite) {
       retryable: false,
     },
   );
+}
+
+function notSavedNudge(writeTool) {
+  return `The survey is not saved yet. Submit it now with ${writeTool}. Do not only describe it.`;
 }
 
 function repairNudge(lastDraftWriteError, lastRetryAction) {
