@@ -207,3 +207,24 @@ export function resultsCitationCff({ project, releaseDate, version = PLATFORM_VE
   ];
   return `${lines.join('\n')}\n`;
 }
+
+/**
+ * The paper to cite for SP-Survey today. The platform paper above is still a
+ * manuscript under review, so the homepage asks readers to cite this one.
+ */
+export const RECOMMENDED_PAPER = Object.freeze({
+  shortTitle: 'Thermal comfort in sight',
+  url: 'https://doi.org/10.1016/j.buildenv.2025.112569',
+  apa: 'Yang, S., Chong, A., Liu, P., & Biljecki, F. (2025). Thermal comfort in sight: Thermal affordance and its visual assessment for sustainable streetscape design. Building and Environment, 271, 112569. https://doi.org/10.1016/j.buildenv.2025.112569',
+  bibtex: [
+    '@article{yang2025thermal,',
+    '  title   = {Thermal comfort in sight: Thermal affordance and its visual assessment for sustainable streetscape design},',
+    '  author  = {Yang, Sijie and Chong, Adrian and Liu, Pengyuan and Biljecki, Filip},',
+    '  journal = {Building and Environment},',
+    '  volume  = {271},',
+    '  pages   = {112569},',
+    '  year    = {2025},',
+    '  doi     = {10.1016/j.buildenv.2025.112569}',
+    '}',
+  ].join('\n'),
+});

@@ -18,6 +18,7 @@ import { tf } from '../contexts/adminI18n';
 import { getBenchPublic } from '../lib/spBenchApi';
 import StreetscapeAtmosphere from '../components/StreetscapeAtmosphere';
 import SiteFeedbackButton from '../components/SiteFeedbackButton';
+import HomeCiteButton from '../components/HomeCiteButton';
 import {
   isSpSchemeTemplate, SchemeExampleCard, TemplateCard, useTemplateLibrary,
 } from '../components/templates/TemplateLibrary';
@@ -41,7 +42,7 @@ export default function LandingPage() {
   const workspacePath = researcherEntryPath(!authLoading && isAuthenticated);
   // Templates are listed in the classic editor's sidebar.
   const signedIn = !authLoading && isAuthenticated;
-  const { t } = useRegion();
+  const { t, language } = useRegion();
   const githubStars = useGithubStars();
   const { templates, loading: loadingTemplates } = useTemplateLibrary();
   const [onlineLiveCount, setOnlineLiveCount] = useState(0);
@@ -266,6 +267,16 @@ export default function LandingPage() {
             >
               {t.landReadPaper}
             </Button>
+            <HomeCiteButton
+              language={language}
+              sx={{
+                color: 'white',
+                borderColor: 'rgba(255,255,255,0.55)',
+                bgcolor: 'rgba(255,255,255,0.06)',
+                backdropFilter: 'blur(8px)',
+                '&:hover': { borderColor: 'white', bgcolor: 'rgba(255,255,255,0.14)' },
+              }}
+            />
             <Button
               variant="outlined"
               size="large"
