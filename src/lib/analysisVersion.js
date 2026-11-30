@@ -1,6 +1,7 @@
 /** Recomputed summaries can change while the original answers remain unchanged. */
-export const ANALYSIS_ALGORITHM_VERSION = '2026-10-02.1';
+export const ANALYSIS_ALGORITHM_VERSION = '2026-11-30.1';
 export const ANALYSIS_NOTES = [
+  'SD is the sample standard deviation (n − 1) on the Results page, in every export and in the MCP tools; one value has no SD. Exact agreement among raters is reported for categorical answers only.',
   'TrueSkill uses sequential decisive pairwise updates. Multiway choices/rankings are expanded into dependent pairs; rankings are exploratory, not significance tests.',
   'muStd5 is min-max scaling within the current question/sample; it is not a cross-study rating scale.',
   'When a question samples one category per trial, TrueSkill, Q-score and choice share are each fit separately per category. Rank and the within-category scale stay inside that category. Other sampling modes keep one ranking.',

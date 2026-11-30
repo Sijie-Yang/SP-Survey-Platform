@@ -23,7 +23,7 @@ import { siteMatchLevel } from '../../lib/spSite';
 import { SP_SITE_REQUESTS_KEY, SP_SITE_STATE_KEY } from '../SpSiteSurvey';
 import { supportsTrialCount } from '../../lib/questionTypeConstraints';
 import { computeTrueSkillFromMatches, matchesFromOrderedRanking, attachMatchCategory, splitsTrueSkillByCategory, trueSkillBoards } from '../../lib/trueskill';
-import { average, pct, wilsonCI } from '../../lib/stats';
+import { average, pct, stdDev, wilsonCI } from '../../lib/stats';
 import { computeBordaScores, kendallW, interpretKendallW } from '../../lib/rankingStats';
 import { wordFrequency, textLengthStats } from '../../lib/textStats';
 import { createAnalysisScope, defaultAnalysisTimezone } from '../../lib/analysisScope';
@@ -989,7 +989,7 @@ function ImageRankingTrueSkillAnalysis({
     const merged = [...byKey.values()].map(row => {
       const ranks = imageRankPositions[row.imageKey] || [];
       const avg = ranks.length ? average(ranks) : null;
-      const sd = ranks.length > 1 ? Math.sqrt(ranks.reduce((s, r) => s + (r - avg) ** 2, 0) / ranks.length) : 0;
+      const sd = stdDev(ranks) ?? 0;
       return {
         ...row,
         displayUrl: imageUrls[row.imageKey] || null,
@@ -1972,7 +1972,7 @@ function RankingDistribution({
   const sorted = Object.entries(rankPositions).map(([val, ranks]) => ({
     val,
     avg: average(ranks),
-    sd: ranks.length > 1 ? Math.sqrt(ranks.reduce((s, r) => s + (r - average(ranks)) ** 2, 0) / ranks.length) : 0,
+    sd: stdDev(ranks) ?? 0,
     borda: bordaMap[val]?.borda,
     n: ranks.length
   })).sort((a, b) => (a.avg ?? 999) - (b.avg ?? 999));
@@ -2121,7 +2121,7 @@ function ImageSliderGroupAnalysis({
     return <Typography variant="body2" color="text.secondary">No dimensions configured.</Typography>;
   }
   const mean = average(allVals);
-  const sd = allVals.length > 1 ? Math.sqrt(allVals.reduce((s, v) => s + (v - mean) ** 2, 0) / allVals.length) : 0;
+  const sd = stdDev(allVals) ?? 0;
   return <Box>
       <Box sx={{
       display: 'flex',
@@ -2275,7 +2275,7 @@ function SliderGroupAnalysis({
   const stats = dims.map(d => {
     const vals = answers.map(a => a.answer && a.answer[d.id] != null && a.answer[d.id] !== '' ? Number(a.answer[d.id]) : NaN).filter(Number.isFinite);
     const mean = vals.length ? vals.reduce((s, v) => s + v, 0) / vals.length : null;
-    const sd = vals.length > 1 ? Math.sqrt(vals.reduce((s, v) => s + (v - mean) ** 2, 0) / vals.length) : 0;
+    const sd = stdDev(vals) ?? 0;
     return {
       ...d,
       mean,
@@ -2320,7 +2320,7 @@ function PointAllocationAnalysis({
   const stats = choices.map(c => {
     const vals = answers.map(a => a.answer && typeof a.answer === 'object' ? Number(a.answer[c.value]) || 0 : 0);
     const mean = vals.length ? vals.reduce((s, v) => s + v, 0) / vals.length : 0;
-    const sd = vals.length > 1 ? Math.sqrt(vals.reduce((s, v) => s + (v - mean) ** 2, 0) / vals.length) : 0;
+    const sd = stdDev(vals) ?? 0;
     return {
       ...c,
       mean,
