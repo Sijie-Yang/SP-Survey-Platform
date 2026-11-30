@@ -8,6 +8,7 @@ import { downloadPerceptionFile } from '../../lib/imagePerceptionJoin';
 import { COVERAGE_THRESHOLDS, aggregateByParam, annotationBaseImage, annotationNotes, choiceRetestKappa, comparisonCounts, coverageSummary, evaluativeMap, imageChoiceShares, longFormatRows, pairChoiceShares, pairwiseGroupComparison, pairwiseOutcomes, participantGroupMap, perStimulusStats, qScores, raterAgreement, ratingGroupComparison, ratingRetestKappa, responseGroups, robustStimulusStats, samePositionParticipants, scaleScores, splitHalfReliability, stimulusObservations, thresholdLabels, trueSkillScores, BFI10_KEY } from '../../lib/paperMethods';
 import { isReverseCoded, pooledQuestions, recommendationsForQuestion, reverseCodingFor } from '../../lib/analysisRecommendation';
 import { reverseCodedConditions } from '../../lib/surveyRuntimeContext';
+import { rowCountsForQuestion } from '../../lib/practiceRows';
 import { computeQuestionTrueSkill, splitsTrueSkillByCategory, trueSkillBoards } from '../../lib/trueskill';
 import { TrueSkillBoardStack, TrueSkillMuChart, TrueSkillTable, exportTrueSkillCsv } from './trueSkillAnalysisUi';
 const NUMERIC = new Set(['rating', 'imagerating', 'mediarating', 'slidergroup', 'imageslidergroup', 'mediaslidergroup', 'matrix', 'imagematrix', 'mediamatrix', 'boolean', 'imageboolean', 'mediaboolean', 'number']);
@@ -117,10 +118,7 @@ function GroupComparison({
     </Box>;
 }
 function responsesForQuestion(questionName, responses) {
-  return (responses || []).filter((row) => {
-    if (row.survey_metadata?.practice_mode) return row.survey_metadata?.practice_question === questionName;
-    return true;
-  });
+  return (responses || []).filter((row) => rowCountsForQuestion(row, questionName));
 }
 
 /** One ranking per category when the question shows a single category on each trial. */

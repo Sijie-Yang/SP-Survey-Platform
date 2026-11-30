@@ -3,6 +3,7 @@ import { isNoPreference } from './choiceTie.js';
 import { choiceOutcome, summarizeChoiceOutcomes } from './choiceOutcomes.js';
 import { buildExportDictionary } from './exportDictionary.js';
 import { responseRecordKey } from './responseIdentity.js';
+import { rowCountsForQuestion } from './practiceRows.js';
 import { ANALYSIS_ALGORITHM_VERSION, ANALYSIS_NOTES } from './analysisVersion.js';
 import { allocationStatus } from './allocationStats.js';
 import { computeQuestionIrr } from './reliability.js';
@@ -815,12 +816,7 @@ function isDisplayOnly(question) {
 }
 
 function responsesEligibleForQuestion(questionName, responses) {
-  return (responses || []).filter((row) => {
-    if (row.survey_metadata?.practice_mode) {
-      return row.survey_metadata?.practice_question === questionName;
-    }
-    return true;
-  });
+  return (responses || []).filter((row) => rowCountsForQuestion(row, questionName));
 }
 
 function imageKeyFromShown(entry) { return mediaIdentityKey(entry); }

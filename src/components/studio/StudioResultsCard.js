@@ -7,28 +7,35 @@ import {
   CircularProgress,
   Dialog,
   IconButton,
+  Link,
   Toolbar,
   Tooltip,
   Typography,
 } from '@mui/material';
 import { Close, DownloadOutlined, InsightsOutlined } from '@mui/icons-material';
-import { countStudioResponses } from '../../lib/studioData';
+import { countStudioResponses, countStudioTestFills } from '../../lib/studioData';
 import { downloadStudioResults } from '../../lib/studioResults';
-import { StudioCard, useL } from './studioUi';
+import { BAR_CONTROL_HEIGHT, StudioBarLabel, StudioBarNote, StudioBarRow, useL } from './studioUi';
 
 const ResultsAnalysis = lazy(() => import('../admin/ResultsAnalysis'));
 
 /**
- * Response count, one-click download, and the full analysis in a dialog. The
+ * The results half of the bar under the study's name: response count,
+ * one-click download, and the full analysis in a dialog. The
  * count is what the download holds (practice runs only when the survey
- * includes them). `status` is projectStatus(); `onProjectUpdated(patch)`
- * receives what the analysis saved on the project.
+ * includes them). Test fills (the link filled on the platform's sample images)
+ * are counted beside it, never in it, with a way to look at them, and one line
+ * says which fills count.
+ * `onProjectUpdated(patch)` receives what the
+ * analysis saved on the project.
  */
-export default function StudioResultsCard({ project, config, status, localMode = false, onProjectUpdated }) {
+export default function StudioResultsCard({ project, config, onProjectUpdated }) {
   const L = useL();
   const [count, setCount] = useState(undefined);
+  const [tests, setTests] = useState(0);
   const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState('');
+  // false, true (the results) or 'tests' (the test fills).
   const [open, setOpen] = useState(false);
 
   const includePractice = config?.includeResearcherPractice === true;
@@ -38,6 +45,10 @@ export default function StudioResultsCard({ project, config, status, localMode =
     countStudioResponses(project.id, { includeResearcherPractice: includePractice })
       .then((n) => { if (!cancelled) setCount(n); })
       .catch(() => { if (!cancelled) setCount(null); });
+    setTests(0);
+    countStudioTestFills(project.id)
+      .then((n) => { if (!cancelled) setTests(n || 0); })
+      .catch(() => {});
     return () => { cancelled = true; };
   }, [project.id, includePractice]);
 
@@ -54,35 +65,51 @@ export default function StudioResultsCard({ project, config, status, localMode =
   };
 
   const none = count === 0;
-  const canOpen = localMode || (status?.state && status.state !== 'draft');
+
+  const control = { height: BAR_CONTROL_HEIGHT, whiteSpace: 'nowrap', flexShrink: 0 };
 
   return (
-    <StudioCard title={L('Results', '结果')} data-testid="studio-results">
-      <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1 }}>
-        <Typography component="span" sx={{ fontSize: 30, fontWeight: 800, lineHeight: 1.1 }} data-testid="studio-response-count">
-          {count === undefined ? <CircularProgress size={20} aria-label={L('Loading', '加载中')} /> : (count ?? '–')}
-        </Typography>
-        <Typography component="span" variant="body2" color="text.secondary">{L('responses', '份回答')}</Typography>
-      </Box>
-      {none ? (
-        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
-          {canOpen
-            ? L('No responses yet. Send the link to participants.', '还没有回答。把链接发给参与者。')
-            : L('No responses yet. After you publish, send the link to participants.', '还没有回答。发布后把链接发给参与者。')}
-        </Typography>
-      ) : (
-        <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mt: 1.5 }}>
-          <Button size="small" variant="outlined" startIcon={<DownloadOutlined />} onClick={download} disabled={downloading || count === undefined}>
-            {downloading ? L('Preparing…', '正在准备…') : L('Download data', '下载数据')}
-          </Button>
-          <Button size="small" variant="outlined" startIcon={<InsightsOutlined />} onClick={() => setOpen(true)} disabled={count === undefined}>
-            {L('View analysis', '查看分析')}
-          </Button>
+    <Box data-testid="studio-results" sx={{ minWidth: 0 }}>
+      <StudioBarLabel>{L('Results', '结果')}</StudioBarLabel>
+      <StudioBarRow>
+        <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 0.75, mr: 1, whiteSpace: 'nowrap' }}>
+          <Typography component="span" sx={{ fontSize: 28, fontWeight: 800, lineHeight: `${BAR_CONTROL_HEIGHT}px` }} data-testid="studio-response-count">
+            {count === undefined ? <CircularProgress size={18} aria-label={L('Loading', '加载中')} /> : (count ?? '–')}
+          </Typography>
+          <Typography component="span" variant="body2" color="text.secondary">{L('responses', '份回答')}</Typography>
         </Box>
+        {!none && (
+          <>
+            <Button size="small" variant="outlined" startIcon={<InsightsOutlined />} onClick={() => setOpen(true)} disabled={count === undefined} sx={control}>
+              {L('View analysis', '查看分析')}
+            </Button>
+            <Button size="small" variant="outlined" startIcon={<DownloadOutlined />} onClick={download} disabled={downloading || count === undefined} sx={control}>
+              {downloading ? L('Preparing…', '正在准备…') : L('Download data', '下载数据')}
+            </Button>
+          </>
+        )}
+      </StudioBarRow>
+      <StudioBarNote data-testid="studio-what-counts">
+        {L(
+          'Every fill through the link counts as a response, your own too. Fills in the preview are not saved.',
+          '用链接填的每一份都算回答，你自己填的也算。预览里填的不保存。',
+        )}
+      </StudioBarNote>
+      {tests > 0 && (
+        <StudioBarNote tone="warning.dark" data-testid="studio-test-fills">
+          {L(
+            `Plus ${tests} test fill(s) on the platform's sample images, not counted in the results.`,
+            `另有 ${tests} 份试填（在平台示例图片上填的），不计入结果。`,
+          )}
+          {' '}
+          <Link component="button" type="button" onClick={() => setOpen('tests')} sx={{ verticalAlign: 'baseline', fontSize: 'inherit' }} data-testid="studio-test-fills-open">
+            {L('Look at them', '查看')}
+          </Link>
+        </StudioBarNote>
       )}
-      {error && <Alert severity="error" sx={{ mt: 1.5 }}>{error}</Alert>}
+      {error && <Alert severity="error" sx={{ mt: 1 }}>{error}</Alert>}
 
-      <Dialog fullScreen open={open} onClose={() => setOpen(false)}>
+      <Dialog fullScreen open={Boolean(open)} onClose={() => setOpen(false)}>
         <AppBar position="sticky" color="inherit" elevation={0} sx={{ bgcolor: 'background.paper', borderBottom: '1px solid', borderColor: 'divider' }}>
           <Toolbar sx={{ gap: 1 }}>
             <Typography variant="h6" sx={{ fontWeight: 700, flex: 1, minWidth: 0 }} noWrap>
@@ -96,11 +123,11 @@ export default function StudioResultsCard({ project, config, status, localMode =
         <Box sx={{ p: { xs: 1.5, sm: 3 }, bgcolor: 'background.default', flex: 1 }}>
           {open && (
             <Suspense fallback={<Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}><CircularProgress aria-label={L('Loading', '加载中')} /></Box>}>
-              <ResultsAnalysis currentProject={project} surveyConfig={config} onProjectUpdated={onProjectUpdated} />
+              <ResultsAnalysis currentProject={project} surveyConfig={config} onProjectUpdated={onProjectUpdated} initialDataSource={open === 'tests' ? 'practice' : 'human'} />
             </Suspense>
           )}
         </Box>
       </Dialog>
-    </StudioCard>
+    </Box>
   );
 }

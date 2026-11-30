@@ -16,6 +16,7 @@ import ImagePerceptionPanel from './ImagePerceptionPanel';
 import { getPresetSkill } from '../../lib/presetSkills';
 import { ImageResolverContext } from './imageResolverContext';
 import { summarizeQuality, QUALITY_FLAG_LABELS, attentionCheckQuestionStats } from '../../lib/quality';
+import { isTestFill, rowCountsForQuestion, rowIsResult } from '../../lib/practiceRows';
 import { computeQuestionIrr } from '../../lib/reliability';
 import { expandQuestionAnswerUnits, normalizeBooleanAnswer } from '../../lib/responseAnswerUnits';
 import { siteMatchLevel } from '../../lib/spSite';
@@ -104,16 +105,12 @@ function isAnswerableQuestion(question) {
 
 /**
  * Responses that count toward a question's completion denominator / analysis pool.
- * Full survey submissions count for every question; researcher practice rows only
- * count for the single question they practiced (survey_metadata.practice_question).
+ * Full survey submissions count for every question (a test fill on sample images
+ * too, once practice rows are included); researcher practice rows only count for
+ * the single question they practiced. See practiceRows.js.
  */
 export function responsesEligibleForQuestion(questionName, responses) {
-  return (responses || []).filter(row => {
-    if (row.survey_metadata?.practice_mode) {
-      return row.survey_metadata?.practice_question === questionName;
-    }
-    return true;
-  });
+  return (responses || []).filter(row => rowCountsForQuestion(row, questionName));
 }
 
 // Collect answers for a question from all responses.
@@ -2661,7 +2658,8 @@ export default function ResultsAnalysis({
   onAnalyzeCurrent,
   onExplainQuestion,
   onProjectUpdated,
-  analysisBusy = false
+  analysisBusy = false,
+  initialDataSource = 'human'
 }) {
   const {
     t,
@@ -2706,7 +2704,7 @@ export default function ResultsAnalysis({
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [selectedQuestionName, setSelectedQuestionName] = useState('');
   const [perceptionOpen, setPerceptionOpen] = useState(false);
-  const [dataSource, setDataSource] = useState('human');
+  const [dataSource, setDataSource] = useState(initialDataSource === 'practice' ? 'practice' : 'human');
   const [siliconRunId, setSiliconRunId] = useState('');
   const [siliconAgreementFiles, setSiliconAgreementFiles] = useState([]);
   const [demographicFilters, setDemographicFilters] = useState([]);
@@ -2732,7 +2730,7 @@ export default function ResultsAnalysis({
     setView('overview');
     setSelectedQuestionName('');
     setPerceptionOpen(false);
-    setDataSource('human');
+    setDataSource(initialDataSource === 'practice' ? 'practice' : 'human');
     setSiliconRunId('');
     setSavedReport(readResultsReport(currentProject?.id));
     setReportError(null);
@@ -2927,7 +2925,7 @@ export default function ResultsAnalysis({
         if (!row.survey_metadata?.practice_mode) return false;
       } else if (dataSource === 'silicon') {
         if (row.source !== 'silicon' && !row.survey_metadata?.silicon_run_id) return false;
-      } else if (!includePractice && row.survey_metadata?.practice_mode) return false;
+      } else if (!rowIsResult(row, includePractice)) return false;
       if (dataSource !== 'silicon' && (row.source === 'silicon' || row.survey_metadata?.silicon_run_id)) return false;
       return true;
     });
@@ -2997,7 +2995,8 @@ export default function ResultsAnalysis({
     });
     return [...ids];
   }, [responses]);
-  const practiceCount = useMemo(() => responses.filter(r => r.survey_metadata?.practice_mode).length, [responses]);
+  const practiceCount = useMemo(() => responses.filter(r => r.survey_metadata?.practice_mode && !isTestFill(r)).length, [responses]);
+  const testFillCount = useMemo(() => responses.filter(isTestFill).length, [responses]);
 
   // Filter questions by search
   const filteredQuestions = useMemo(() => {
@@ -3349,8 +3348,18 @@ export default function ResultsAnalysis({
           </Box>
           <ResultsScopeChips scope={analysisScope} counts={{
             nIncluded: filteredResponses.length,
-            nLoaded: responses.length
+            // Test fills are named in their own line below, not as responses left out by a filter.
+            nLoaded: dataSource === 'human' ? responses.length - testFillCount : responses.length
           }} t={t} tf={tf} />
+          {testFillCount > 0 && dataSource !== 'silicon' && <Alert severity="info" data-testid="results-test-fills" sx={{
+            mt: 1.5
+          }} action={<Button color="inherit" size="small" onClick={() => setDataSource(dataSource === 'practice' ? 'human' : 'practice')}>
+              {dataSource === 'practice' ? uiPair(language, 'Back to responses', '回到正式回答') : uiPair(language, 'Show test fills', '查看试填')}
+            </Button>}>
+            {dataSource === 'practice'
+              ? uiPair(language, `Shown here: practice and test fills (${testFillCount} test fill(s) on the platform's sample images). They are not part of the results or of a download.`, `这里显示的是练习和试填（其中 ${testFillCount} 份是在平台示例图片上的试填）。它们不计入结果，也不在下载的数据里。`)
+              : uiPair(language, `${testFillCount} test fill(s) are kept apart: filled through the link on the platform's sample images, before the study had images of its own. They are not part of the results.`, `另有 ${testFillCount} 份试填：研究还没有自己的图片时，用链接在平台示例图片上填的。不计入结果。`)}
+          </Alert>}
           {demographicFilters.length > 0 && <Chip size="small" variant="outlined" sx={{
             mt: 1
           }} label={tf(t.resultsAttributeFilters, {
@@ -3583,7 +3592,7 @@ export default function ResultsAnalysis({
                           fontSize: '0.8rem'
                         }}>
                           {row.participant_id || '—'}
-                          {row.survey_metadata?.practice_mode && <Chip size="small" label={row.survey_metadata?.practice_question ? `practice: ${row.survey_metadata.practice_question}` : 'practice'} color="secondary" variant="outlined" sx={{
+                          {row.survey_metadata?.practice_mode && <Chip size="small" label={isTestFill(row) ? uiPair(language, 'test fill (sample images)', '试填（示例图片）') : `practice: ${row.survey_metadata.practice_question}`} color="secondary" variant="outlined" sx={{
                             ml: 1,
                             height: 20,
                             fontSize: '0.65rem'

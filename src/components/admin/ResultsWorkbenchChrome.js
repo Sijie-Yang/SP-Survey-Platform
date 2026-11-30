@@ -114,7 +114,7 @@ export function ResultsFilterForm({
       )}
       <FormControlLabel
         control={<Switch size="small" checked={includePractice} onChange={(e) => onChange({ includePractice: e.target.checked })} />}
-        label={practiceCount > 0 ? `Include researcher practice (${practiceCount})` : 'Include researcher practice'}
+        label={practiceCount > 0 ? `${t.resultsIncludePractice} (${practiceCount})` : t.resultsIncludePractice}
       />
       <FormControlLabel
         control={<Switch size="small" checked={excludeFlagged} onChange={(e) => onChange({ excludeFlagged: e.target.checked })} />}

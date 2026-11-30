@@ -15,6 +15,12 @@ test('the download leaves out silicon runs, and practice runs unless the survey 
   expect(studioExportRows(rows, { ...classic, includeResearcherPractice: true }).map((r) => r.id)).toEqual(['r1', 'r2']);
 });
 
+test('a test fill on sample images is never in the download, with practice included or not', () => {
+  const fill = { id: 'r5', participant_id: 'e', responses: { q1: 2 }, survey_metadata: { practice_mode: true, practice_reason: 'preview_media_library' } };
+  expect(studioExportRows([...rows, fill], classic).map((r) => r.id)).toEqual(['r1']);
+  expect(studioExportRows([...rows, fill], { ...classic, includeResearcherPractice: true }).map((r) => r.id)).toEqual(['r1', 'r2']);
+});
+
 test('a classic survey downloads the wide table and the raw records', () => {
   const files = studioExportFiles({ project: { id: 'p1', name: 'Study' }, config: classic, responses: rows });
   expect(files.map((f) => f.path)).toEqual(['responses_wide.csv', 'responses_raw.json']);

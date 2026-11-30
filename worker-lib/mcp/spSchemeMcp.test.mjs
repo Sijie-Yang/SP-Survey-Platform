@@ -943,6 +943,16 @@ describe('survey_download_url limits and ownership', () => {
     assert.deepEqual(JSON.parse(raw).map((r) => r.id).sort(), ['r1', 'r2']);
   });
 
+  it('never includes a test fill on the sample images, whatever the survey or the caller says', async () => {
+    const { downloadRows } = await import('../agent/resultsDownload.mjs');
+    const fill = { id: 'r9', responses: { q1: 2 }, survey_metadata: { practice_mode: true, practice_reason: 'preview_media_library' } };
+    const practice = { id: 'r2', responses: { q1: 5 }, survey_metadata: { practice_mode: true, practice_question: 'q1' } };
+    const formal = { id: 'r1', responses: { q1: 3 }, survey_metadata: {} };
+    assert.deepEqual(downloadRows([formal, practice, fill], {}).map((r) => r.id), ['r1']);
+    assert.deepEqual(downloadRows([formal, practice, fill], { includeResearcherPractice: true }).map((r) => r.id), ['r1', 'r2']);
+    assert.deepEqual(downloadRows([formal, practice, fill], {}, true).map((r) => r.id), ['r1', 'r2']);
+  });
+
   it('streams responses_raw.json exactly as JSON.stringify writes it, and the ZIP without breaking characters', async () => {
     const { rawJsonPieces, zipDataStream } = await import('../agent/resultsDownload.mjs');
     const sample = [{ id: 'a', n: 1, nested: { list: [1, { x: '雨 "q"\n' }], empty: {}, arr: [] } }, { id: 'b' }];

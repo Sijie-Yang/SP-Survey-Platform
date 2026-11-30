@@ -22,6 +22,7 @@ import {
   saveProjectFull,
 } from './projectManager';
 import { countOwnerResponses } from './adminResults';
+import { TEST_FILL_REASON } from './practiceRows';
 import { deleteImagesFromR2, isR2Configured, listImagesFromR2 } from './r2';
 import { importTemplateMediaViaApi } from './agentApi';
 import { sanitizeMediaFolderConfig } from './mediaUtils';
@@ -234,10 +235,12 @@ export async function removeStudioProject(projectId, { userId = null } = {}) {
   return result;
 }
 
+const TEST_FILL_FILTER = { 'survey_metadata->>practice_reason': `eq.${TEST_FILL_REASON}` };
+
 /**
  * How many responses the download holds: researcher practice runs only when
- * the survey includes them (silicon runs live in their own table). Null when
- * it cannot be told.
+ * the survey includes them, test fills never (silicon runs live in their own
+ * table). Null when it cannot be told.
  */
 export async function countStudioResponses(projectId, config = {}) {
   if (!projectId) return null;
@@ -249,9 +252,22 @@ export async function countStudioResponses(projectId, config = {}) {
     }
   }
   const total = await countOwnerResponses(projectId);
-  if (!total || config?.includeResearcherPractice === true) return total;
-  const practice = await countOwnerResponses(projectId, { filters: { 'survey_metadata->>practice_mode': 'eq.true' } });
-  return practice === null ? null : Math.max(0, total - practice);
+  if (!total) return total;
+  // Test fills are practice rows too, so "all practice" covers them when practice is left out.
+  const left = config?.includeResearcherPractice === true
+    ? await countOwnerResponses(projectId, { filters: TEST_FILL_FILTER })
+    : await countOwnerResponses(projectId, { filters: { 'survey_metadata->>practice_mode': 'eq.true' } });
+  return left === null ? null : Math.max(0, total - left);
+}
+
+/**
+ * Test fills: whole-survey responses given through the link while the study had no images of its own
+ * (the platform's sample images were shown). Kept, but never counted as responses. Null when unknown.
+ */
+export async function countStudioTestFills(projectId) {
+  if (!projectId) return null;
+  if (isStudioLocalMode()) return 0;
+  return countOwnerResponses(projectId, { filters: TEST_FILL_FILTER });
 }
 
 /**
