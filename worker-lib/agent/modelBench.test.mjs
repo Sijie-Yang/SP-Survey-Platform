@@ -95,7 +95,7 @@ describe('model bench', () => {
     }
 
     it('records a model that calls the write tool itself', async () => {
-      const { saved, requests } = await run('assistant-zh', [
+      const { saved, requests } = await run('assistant-no-thinking-zh', [
         () => calls('survey_get_draft', { view: 'catalog' }),
         () => calls('sp_scheme_write_page', { request: 'two pairwise questions' }),
         () => says('写好了。'),
@@ -129,21 +129,48 @@ describe('model bench', () => {
       // DeepSeek V4.1 Flash on DashScope: the Assistant picks "high"; Qwen 3.6 Flash: "off".
       assert.equal(uiDefaultEffort(resolveModelRoute('qwen-dashscope', 'deepseek-v4.1-flash').model), 'high');
       assert.equal(uiDefaultEffort(resolveModelRoute('qwen-dashscope', 'qwen3.6-flash').model), 'off');
-      const script = [
-        () => calls('survey_get_draft', { view: 'catalog' }),
+      const write = [
         () => calls('sp_scheme_write_page', { request: 'two pairwise questions' }),
         () => says('写好了。'),
       ];
-      const thinking = await run('assistant-zh', script);
+      const thinking = await run('assistant-zh', write);
       assert.equal(thinking.saved.effort, 'high');
       assert.equal(thinking.requests[0].enable_thinking, true);
-      // Thinking on DashScope: the first request offers only the tool it needs first.
-      assert.deepEqual(thinking.requests[0].tools.map((tool) => tool.function.name), ['survey_get_draft']);
-      assert.deepEqual(thinking.requests[1].tools.map((tool) => tool.function.name), ['survey_get_draft', 'survey_preview_urls', 'sp_scheme_write_page']);
-      const plain = await run('assistant-no-thinking-zh', script);
+      // Thinking on DashScope cannot be told which tool to call. The model is offered every tool
+      // from its first request (offered one, it says the others are missing: 3 of 3 real runs,
+      // 2026-11-30), and the platform has read the draft for it.
+      assert.equal(thinking.requests[0].tool_choice, undefined);
+      assert.deepEqual(thinking.requests[0].tools.map((tool) => tool.function.name), ['survey_get_draft', 'survey_preview_urls', 'sp_scheme_write_page']);
+      assert.match(thinking.requests[0].messages.at(-1).content, /^\[Platform\] The platform ran survey_get_draft for you/);
+      assert.deepEqual(thinking.saved.toolCalls, [
+        { step: 0, name: 'survey_get_draft', by: 'platform' },
+        { step: 0, name: 'sp_scheme_write_page', by: 'model' },
+      ]);
+      assert.equal(thinking.saved.passed, true);
+      const plain = await run('assistant-no-thinking-zh', [() => calls('survey_get_draft', { view: 'catalog' }), ...write]);
       assert.equal(plain.saved.effort, 'none');
       assert.equal(plain.requests[0].enable_thinking, false);
+      assert.deepEqual(plain.requests[0].tool_choice, { type: 'function', function: { name: 'survey_get_draft' } });
       assert.equal(plain.saved.passed, true);
+    });
+
+    it('a model that only repeats a read: the platform writes the page', async () => {
+      const { saved } = await run('assistant-hidden-tool-zh', [
+        () => calls('survey_preview_urls'),
+        () => calls('survey_preview_urls'),
+        () => calls('survey_preview_urls'),
+        () => says('页面已写好。'),
+      ]);
+      assert.equal(saved.error, undefined);
+      assert.deepEqual(saved.toolCalls.map((call) => `${call.name} by ${call.by}`), [
+        'survey_get_draft by platform',
+        'survey_preview_urls by model', 'survey_preview_urls by model', 'survey_preview_urls by model',
+        'sp_scheme_write_page by platform',
+      ]);
+      assert.equal(saved.passed, true);
+      assert.equal(saved.writeToolCalledBy, 'platform');
+      assert.equal(saved.html, GOOD);
+      assert.equal(saved.reply, '页面已写好。');
     });
 
     it('a model that is not offered the write tool: the platform writes the page', async () => {

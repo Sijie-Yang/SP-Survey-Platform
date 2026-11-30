@@ -88,10 +88,12 @@ describe('runtime tool loop', () => {
       effort: 'high',
     });
     assert.equal(policy.toolChoice, undefined);
+    // Every tool stays offered; the platform makes the required read itself.
     assert.deepEqual(
       policy.tools.map((tool) => tool.function.name),
-      ['survey_get_draft'],
+      ['survey_capabilities', 'survey_get_draft'],
     );
+    assert.equal(policy.platformReads, true);
     assert.deepEqual(toolRequestPolicy({
       protocol: 'openai-completions',
       requiredTool: 'survey_get_draft',
@@ -102,6 +104,75 @@ describe('runtime tool loop', () => {
       type: 'function',
       function: { name: 'survey_get_draft' },
     });
+  });
+
+  it('in Qwen thinking mode makes the required reads itself and offers every tool from the first request', async () => {
+    const route = resolveModelRoute('qwen-dashscope', 'deepseek-v4.1-flash');
+    const run = async ({ draftFails = false } = {}) => {
+      const originalFetch = globalThis.fetch;
+      const requests = [];
+      globalThis.fetch = async (_url, init) => {
+        requests.push(JSON.parse(init.body));
+        return requests.length === 1
+          ? sseToolCalls([{ id: 'c1', name: 'survey_apply_operations', args: { expectedDraftUpdatedAt: 'v1', operations: [] } }])
+          : sseText('Saved.');
+      };
+      const events = [];
+      const registry = createToolRegistry([
+        { name: 'survey_capabilities', minPermission: 'ask', parameters: { type: 'object', properties: {} }, execute: async () => ({ summary: 'Loaded overview capabilities' }) },
+        {
+          name: 'survey_get_draft',
+          minPermission: 'ask',
+          parameters: { type: 'object', properties: {} },
+          execute: async (args) => {
+            if (draftFails) throw new Error('database is away');
+            return { summary: 'Draft catalog loaded', view: args.view, draftUpdatedAt: 'v1' };
+          },
+        },
+        { name: 'survey_apply_operations', minPermission: 'edit_draft', parameters: { type: 'object', properties: {} }, execute: async () => ({ surveyConfig: { title: 'T', pages: [] }, draftUpdatedAt: 'v2' }) },
+      ]);
+      try {
+        const result = await runToolLoop({
+          apiKey: 'test-key',
+          provider: 'qwen-dashscope',
+          baseUrl: route.baseUrl,
+          model: route.model.id,
+          modelRecord: route.model,
+          protocol: route.protocol,
+          compat: route.model.compat,
+          effort: 'high',
+          messages: [{ role: 'user', content: 'Add an age question' }],
+          registry,
+          ctx: { permission: 'edit_draft' },
+          onEvent: async (event) => events.push(event),
+          requireDraftChange: true,
+        });
+        return { result, requests, events };
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+    };
+    const names = (request) => request.tools.map((tool) => tool.function.name);
+    const notes = (request) => request.messages.filter((message) => /^\[Platform\]/.test(String(message.content)));
+
+    const { result, requests, events } = await run();
+    assert.equal(result.content, 'Saved.');
+    assert.equal(requests.length, 2);
+    assert.equal(requests[0].tool_choice, undefined);
+    assert.deepEqual(names(requests[0]), ['survey_capabilities', 'survey_get_draft', 'survey_apply_operations']);
+    assert.equal(notes(requests[0]).length, 2);
+    assert.match(notes(requests[0])[0].content, /ran survey_capabilities for you[^]*Loaded overview capabilities/);
+    assert.match(notes(requests[0])[1].content, /ran survey_get_draft for you[^]*"view":"catalog"/);
+    assert.deepEqual(
+      events.filter((event) => event.type === 'tool.call').map((event) => `${event.payload.name}:${event.payload.argumentOrigin === 'platform' ? 'platform' : 'model'}`),
+      ['survey_capabilities:platform', 'survey_get_draft:platform', 'survey_apply_operations:model'],
+    );
+
+    // A read that fails is not handed on; the model still has every tool and can read itself.
+    const failed = await run({ draftFails: true });
+    assert.deepEqual(names(failed.requests[0]), ['survey_capabilities', 'survey_get_draft', 'survey_apply_operations']);
+    assert.equal(notes(failed.requests[0]).length, 1);
+    assert.equal(failed.events.find((event) => event.type === 'tool.result' && event.payload.name === 'survey_get_draft').payload.ok, false);
   });
 
   it('honors registry execution metadata and explicit concurrency overrides', () => {
