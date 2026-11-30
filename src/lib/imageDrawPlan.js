@@ -11,8 +11,8 @@
  * Pure (no DOM, no Supabase): the Worker imports it too.
  */
 
-import { flatElements } from './spSiteCore.js';
-import { mediaLibraryFiles } from './spSchemeMediaBrief.js';
+import { flatElements, isUnpickedMedia } from './spSiteCore.js';
+import { mediaLibraryFiles, pageNamedFiles } from './spSchemeMediaBrief.js';
 
 // The same question types surveyMediaInjection.js fills from the media library.
 const DRAWN_TYPES = new Set([
@@ -98,7 +98,7 @@ function pageReads(html) {
  * @param {object[]} pool the study's media list (projects.preloaded_images)
  * @returns {{
  *   questions: { name, title, how: 'random'|'set'|'category'|'manual', perRound, rounds, need, noRepeat, folders, available }[],
- *   page: { folders: { folder, count }[], dynamic: boolean },
+ *   page: { folders: { folder, count }[], dynamic: boolean, named: { name, inLibrary }[] },
  *   need: number, available: number, total: number, short: boolean, usesImages: boolean,
  * }}
  *   need = different images one participant needs within one question the platform draws (the
@@ -110,8 +110,12 @@ export function imageDrawPlan(config, pool = [], projectPrefix = null) {
   const inFolders = (folders) => (folders.length
     ? files.filter((file) => folders.some((f) => file.folder === f || file.folder.startsWith(`${f}/`)))
     : files);
+  // On an SP-Scheme page a "hand-picked" question with nothing picked is drawn by the platform (see settleUnpickedMedia).
+  const onPage = Boolean(config?.spSite?.html);
   const questions = flatElements(config?.pages)
-    .map(({ element }) => element)
+    .map(({ element }) => (onPage && usesLibrary(element) && isUnpickedMedia(element)
+      ? { ...element, imageSelectionMode: 'huggingface_random', randomImageSelection: true }
+      : element))
     .filter((element) => usesLibrary(element) && (drawnByPlatform(element) || isCurated(element)))
     .map((element) => {
       const folders = (Array.isArray(element.mediaFolders) ? element.mediaFolders : []).map(cleanFolder).filter(Boolean);
@@ -145,6 +149,8 @@ export function imageDrawPlan(config, pool = [], projectPrefix = null) {
   const page = {
     folders: reads.folders.map((folder) => ({ folder, count: inFolders([folder]).length })),
     dynamic: reads.dynamic,
+    // Files the page fixes by name, and whether the library holds each.
+    named: config?.spSite?.html ? pageNamedFiles(config.spSite.html, pool, projectPrefix) : [],
   };
   return {
     questions,
@@ -153,10 +159,11 @@ export function imageDrawPlan(config, pool = [], projectPrefix = null) {
     available,
     total: files.length,
     short: need > 0 && need > available,
-    usesImages: Boolean(questions.length || page.folders.length || page.dynamic),
+    usesImages: Boolean(questions.length || page.folders.length || page.dynamic || page.named.length),
   };
 }
 
+const NAMED_SHOWN = 8;
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /** The plan as plain English lines, for the AI that wrote the page (and its tool result). */
@@ -183,6 +190,12 @@ export function imageDrawPlanLines(plan) {
     lines.push(`The page itself reads folder "${folder}" (${plural(count, 'file')} now) with SPSite.getMedia and decides how to pick, pair and order them.`);
   });
   if (plan?.page?.dynamic) lines.push('The page itself reads media folders with SPSite.getMedia and decides how to pick, pair and order the files.');
+  const named = plan?.page?.named || [];
+  if (named.length) {
+    const missing = named.filter((file) => !file.inLibrary);
+    lines.push(`The page fixes ${plural(named.length, 'file')} by name: ${named.slice(0, NAMED_SHOWN).map((file) => file.name).join(', ')}${named.length > NAMED_SHOWN ? ', …' : ''}.`
+      + (missing.length ? ` The media library does not hold ${missing.length === named.length ? (named.length === 1 ? 'it' : 'any of them') : `${missing.length} of them (${missing.slice(0, NAMED_SHOWN).map((file) => file.name).join(', ')}${missing.length > NAMED_SHOWN ? ', …' : ''})`}: nothing shows for a file that is not there.` : ''));
+  }
   if (plan?.short && plan.total > 0) {
     lines.push(`One question needs ${plural(plan.need, 'different image')} for one participant, but only ${plan.available} can be drawn for it: images will repeat within that question.`);
   }

@@ -66,7 +66,7 @@ test('hand-picked images and plain questions ask nothing of the library', () => 
 test('a page that reads its folders itself is reported as such, with the file counts', () => {
   const html = '<script>SPSite.onReady(function () { var a = SPSite.getMedia("pairs"); var b = SPSite.getMedia(folderName); });</script>';
   const plan = imageDrawPlan({ pages: [], spSite: { html } }, library('pairs', 16));
-  expect(plan.page).toEqual({ folders: [{ folder: 'pairs', count: 16 }], dynamic: true });
+  expect(plan.page).toEqual({ folders: [{ folder: 'pairs', count: 16 }], dynamic: true, named: [] });
   expect(plan).toMatchObject({ need: 0, short: false, usesImages: true });
   expect(imageDrawPlanLines(plan)[0]).toMatch(/The page itself reads folder "pairs" \(16 files now\)/);
 });
@@ -75,4 +75,30 @@ test('a survey without images has an empty plan', () => {
   const plan = imageDrawPlan({ pages: [{ name: 'p', elements: [{ type: 'text', name: 'q' }] }] }, library('', 3));
   expect(plan).toMatchObject({ questions: [], need: 0, usesImages: false, short: false });
   expect(imageDrawPlanLines(plan)).toEqual([]);
+});
+
+test('on an AI-written page, a "hand-picked" question with nothing picked counts as a random draw', () => {
+  const pages = [{ name: 'p', elements: [{ type: 'imagerating', name: 'safe', title: 'Safe?', imageCount: 1, trialCount: 4, imageSelectionMode: 'huggingface_manual', choices: [] }] }];
+  const pool = ['a', 'b', 'c', 'd'].map((n) => ({ name: `${n}.jpg`, url: `https://m/x/streets/${n}.jpg`, folder: 'streets' }));
+  const onPage = imageDrawPlan({ pages, spSite: { html: '<html></html>' } }, pool);
+  expect(onPage.questions[0]).toMatchObject({ how: 'random', perRound: 1, rounds: 4, need: 4 });
+  expect(onPage.usesImages).toBe(true);
+  // Classic surveys keep the mode: the researcher picks the files in the editor.
+  expect(imageDrawPlan({ pages }, pool).questions[0].how).toBe('manual');
+  // Picked files stay hand-picked on a page too.
+  const picked = [{ name: 'p', elements: [{ ...pages[0].elements[0], selectedImageUrls: ['https://m/x/streets/a.jpg'] }] }];
+  expect(imageDrawPlan({ pages: picked, spSite: { html: '<html></html>' } }, pool).questions[0].how).toBe('manual');
+});
+
+test('files a page fixes by name are listed, with whether the library holds them', () => {
+  const html = '<img src="streets/A.jpg"><script>var second = "streets/missing.png"; SPSite.onReady(function () {});</script>'
+    + '<script type="application/json" id="sp-scheme">{"survey":{"imageNote":"Upload (streets/other.jpg) first.","pages":[]}}</script>';
+  const pool = [{ name: 'A.jpg', url: 'https://m/x/streets/A.jpg', folder: 'streets' }];
+  const plan = imageDrawPlan({ pages: [], spSite: { html } }, pool);
+  // The words of the note name no file the page shows.
+  expect(plan.page.named).toEqual([{ name: 'streets/A.jpg', inLibrary: true }, { name: 'streets/missing.png', inLibrary: false }]);
+  expect(plan.usesImages).toBe(true);
+  expect(imageDrawPlanLines(plan).join(' ')).toMatch(/The page fixes 2 files by name: streets\/A\.jpg, streets\/missing\.png\. The media library does not hold 1 of them \(streets\/missing\.png\)/);
+  // An empty library holds none of them.
+  expect(imageDrawPlan({ pages: [], spSite: { html } }, []).page.named.every((file) => !file.inLibrary)).toBe(true);
 });

@@ -24,6 +24,7 @@ import {
 } from '../../lib/surveyMediaInjection';
 import { getTrialCount } from '../../lib/trialNavigation';
 import { applySurveyLocale } from '../../lib/surveyLocale';
+import { settleUnpickedMedia } from '../../lib/spSiteCore';
 import { SurveyTrialNavProvider } from '../../contexts/SurveyTrialNavContext';
 import SurveyProgressBridge, { isProgressEnabled } from '../SurveyProgressBridge';
 import { adaptSurveyForPreviewLibrary, resolvePreviewMediaContext, surveyUsesSampledMedia } from '../../lib/previewMediaLibrary';
@@ -332,6 +333,8 @@ export default function SurveyPreview({
                 // Process random image selection for imagepicker, imageranking, imagerating, imageboolean, imagematrix, and image questions
                 // ✅ Skip if manual selection mode - use existing choices
                 const isImageQuestion = isRandomMediaQuestion(element);
+                // AI-written pages saved with "hand-picked files" and nothing picked: draw, or no image shows.
+                if (isImageQuestion && configCopy.spSite?.html) settleUnpickedMedia(element);
                 const isManualMode = (element.imageSelectionMode === 'huggingface_manual' || element.imageSelectionMode === 'manual');
                 
                 if (isImageQuestion && isManualMode && element.choices && element.choices.length > 0) {

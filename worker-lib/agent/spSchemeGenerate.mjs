@@ -45,9 +45,10 @@ You write the study page for SP-Survey's built-in Assistant. The request below c
 - The page must work on its own: no external scripts, stylesheets, fonts or CDNs; plain HTML, CSS and JavaScript inline.
 - Do not hard-code image URLs. Declare the media folders the study needs. When the message lists the study's media library, fit the page to what it holds; otherwise the researcher uploads the images afterwards.
 - Follow what the researcher asks about images. When images belong together (before/after, the same place in two conditions, any fixed pair or set), the platform's own draw (imageCount / trialCount) does not keep them together: read the folder with SPSite.getMedia and pair the files by name in the page; you may still pick pairs at random and shuffle their order when asked.
+- Unless the researcher says exactly which file is shown where, images are drawn at random (the default settings of a media question). Never write "imageSelectionMode": "huggingface_manual". When the researcher does name the files, read the folder with SPSite.getMedia and pick those files by name in the page. Only files the media library holds can be fixed: when a named file is not in the library (or the library is empty), say so in your first sentences and in the imageNote, and that it shows only after it is uploaded under exactly that name.
 - A participant may refresh the page: read ctx.answers in SPSite.onReady and continue at the first screen that has no answer yet, as the example page does. Never start at the welcome screen again when answers are recorded.
 - Never show a participant a placeholder picture. When a folder has no file the page can use, show one plain sentence that the survey is not ready yet.
-- Always write "imageNote" in the survey JSON when the study shows images: what the page really does, in the researcher's language. The researcher confirms it on the study page.
+- Always write "imageNote" in the survey JSON when the study shows images: what the page really does, in the researcher's language. Say it for every question that shows images: drawn at random (how many each round, how many rounds, from which folder, whether an image can come twice) or fixed (which files). The researcher confirms it on the study page.
 - While the media library is empty (or the folder the page reads holds no files yet), the researcher has to upload after you. End the "imageNote" with what to upload: the folder by its name, at least how many files, and, when the page pairs or picks files by name, the names it looks for now with one example (for instance street01_before.jpg and street01_after.jpg). Offer it as one way, not a demand: say the researcher may also upload files under their own names and ask you to fit the page to them. When the researcher already described their files or names, write the page for those.
 - Write what participants read in the language the researcher writes in, unless they ask for another language.
 - Keep it simple and tidy: a clear welcome with consent, the tasks, and a short end. Works on phones.
@@ -184,6 +185,8 @@ export function pageImageFacts(html, mediaLibrary = [], mediaPrefix = null) {
     // Names the page's own rule accepts; wanted while nothing is uploaded and the page finds files by name.
     exampleFiles,
     examplesMissing: awaitsUpload && !exampleFiles.length && pagePicksFilesByName(html),
+    // Files the page fixes by name that the media library does not hold.
+    namedMissing: plan.page.named.filter((file) => !file.inLibrary).map((file) => file.name),
   };
 }
 
@@ -225,6 +228,8 @@ export function imageFactsNeedCheck(facts) {
   if (!facts.note) return true;
   // Nothing is uploaded yet and the note does not say where to upload.
   if (facts.uploadNoteMissing || facts.examplesMissing) return true;
+  // The page fixes files the library does not hold.
+  if (facts.namedMissing?.length) return true;
   // The page finds its images itself and the library has files: ask which of them it never shows.
   if (facts.ownFiles?.length) return true;
   if (facts.plan.questions.some((q) => q.how === 'random' && q.perRound > 1)) return true;
@@ -233,8 +238,23 @@ export function imageFactsNeedCheck(facts) {
 
 const MAX_FACT_FILE_NAMES = 400;
 
-function imageFactsMessage(facts) {
+/** Of the files a page fixes that the library lacks: those the researcher did not write themselves (request or the page they had). */
+export function unaskedFixedFiles(namedMissing = [], said = '') {
+  const text = String(said || '').toLowerCase();
+  return namedMissing.filter((name) => !text.includes(String(name).split('/').pop().toLowerCase()));
+}
+
+function imageFactsMessage(facts, said = '') {
   const files = facts.ownFiles || [];
+  const fixed = facts.namedMissing || [];
+  const unasked = unaskedFixedFiles(fixed, said);
+  const fixedPart = fixed.length ? [
+    '',
+    `Your page fixes ${fixed.length} file(s) by name that the study's media library does not hold: ${fixed.slice(0, 12).join(', ')}${fixed.length > 12 ? ', …' : ''}. A page may fix particular files only when the researcher said exactly which file goes where, and only files the media library holds can be shown.`,
+    unasked.length
+      ? `The researcher did not name ${unasked.length === fixed.length ? 'these files' : `${unasked.slice(0, 12).join(', ')}`}: do not fix files there. Draw from the folder instead (the platform's draw, or SPSite.getMedia without naming files) and answer with the corrected page.`
+      : 'The researcher named these files themselves: keep them, and the imageNote must say that exactly these files have to be uploaded before the page can show them.',
+  ] : [];
   const askUnused = files.length > 0;
   const unusedPart = askUnused ? [
     '',
@@ -257,9 +277,10 @@ function imageFactsMessage(facts) {
     '',
     facts.note ? `Your "imageNote" says: ${facts.note}` : 'The survey JSON has no "imageNote" yet.',
     ...uploadPart,
+    ...fixedPart,
     ...unusedPart,
     '',
-    'Compare this with what the researcher asked for.',
+    'Compare this with what the researcher asked for. The imageNote must say, for every question that shows images, whether its images are drawn at random (how many each round, how many rounds, from which folder) or fixed (which files).',
     ...(askUnused ? ['- First line of your answer: UNUSED: none   or   UNUSED: ["file1.jpg", "file2.jpg"]   (exact file names from the list above).'] : []),
     `- ${askUnused ? 'Then, if' : 'If'} the page does what they asked and the imageNote says the same in plain words${facts.awaitsUpload ? ' and says what to upload' : ''}${facts.examplesMissing ? ' (not possible here: "exampleFiles" is missing)' : ''}, answer ${askUnused ? 'on the next line with' : 'with exactly'}: OK`,
     `- Otherwise (the researcher wants images that belong together but the page draws them independently, the page needs more images than there are, the imageNote is missing${facts.uploadNoteMissing ? ' or does not name the folder to upload into' : ''}${facts.examplesMissing ? ', "exampleFiles" is missing' : ''}, or it says something the page does not do), answer with the complete corrected index.html in one \`\`\`html block.`,
@@ -360,7 +381,7 @@ export async function writeSpSchemePage({ chat, route, request, currentHtml = ''
       askedImageFacts = true;
       awaitingFactsAnswer = true;
       factsHtml = html;
-      messages.push({ role: 'user', content: imageFactsMessage(facts) });
+      messages.push({ role: 'user', content: imageFactsMessage(facts, `${text}\n${html0}`) });
     } else {
       repairs += 1;
       messages.push({ role: 'user', content: problemsMessage(fixes) });

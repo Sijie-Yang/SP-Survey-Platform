@@ -8,6 +8,7 @@ import {
   extractUnusedMedia,
   imageFactsNeedCheck,
   pageImageFacts,
+  unaskedFixedFiles,
   writeSpSchemePage,
 } from './spSchemeGenerate.mjs';
 
@@ -300,5 +301,51 @@ describe('library files the page will never show', () => {
     const out = await writeSpSchemePage({ chat, route: ROUTE, request: 'Before and after pairs', mediaLibrary: LIBRARY, mediaPrefix: 'u1/p1/' });
     assert.deepEqual(out.check.unusedMedia, []);
     assert.equal(out.html, PAIRS);
+  });
+});
+
+describe('a page whose image question is declared as hand-picked files', () => {
+  // Seen on a real study: the model wrote "huggingface_manual" with nothing picked, so no image was ever shown.
+  const MANUAL = GOOD.replace(/"imageSelectionMode":\s*"huggingface_random"/g, '"imageSelectionMode": "huggingface_manual"');
+
+  it('is checked as a random draw, so the facts name the question and the images it needs', async () => {
+    assert.notEqual(MANUAL, GOOD);
+    const facts = pageImageFacts(MANUAL, []);
+    assert.ok(facts.plan.questions.length > 0);
+    assert.ok(facts.plan.questions.every((q) => q.how !== 'manual'));
+    const { chat } = fakeChat([fenced(MANUAL, 'Made it.'), 'OK']);
+    const out = await writeSpSchemePage({ chat, route: ROUTE, request: 'Rate street safety' });
+    assert.equal(out.passed, true);
+    assert.ok(out.check.imagePlan.some((line) => /draws/.test(line)));
+    assert.ok(!out.check.imagePlan.some((line) => /by hand/.test(line)));
+  });
+});
+
+describe('a page that fixes files the media library does not hold', () => {
+  const FIXED = GOOD.replace('</body>', '<img src="streets/street_01.jpg" alt=""></body>');
+
+  it('is told so; files the researcher never named must go, files they named must be asked for', async () => {
+    assert.deepEqual(pageImageFacts(FIXED, []).namedMissing, ['streets/street_01.jpg']);
+    assert.equal(imageFactsNeedCheck(pageImageFacts(FIXED, [])), true);
+    assert.deepEqual(unaskedFixedFiles(['streets/street_01.jpg'], 'Rate street safety'), ['streets/street_01.jpg']);
+    assert.deepEqual(unaskedFixedFiles(['streets/street_01.jpg'], 'Show STREET_01.jpg first'), []);
+
+    const invented = fakeChat([fenced(FIXED, 'Made it.'), fenced(GOOD, 'Draws now.')]);
+    const out = await writeSpSchemePage({ chat: invented.chat, route: ROUTE, request: 'Rate street safety', mediaLibrary: [] });
+    const told = invented.calls[1].messages.at(-1).content;
+    assert.match(told, /fixes 1 file\(s\) by name that the study's media library does not hold: streets\/street_01\.jpg/);
+    assert.match(told, /The researcher did not name these files: do not fix files there/);
+    assert.match(told, /for every question that shows images, whether its images are drawn at random/);
+    assert.equal(out.imageCheck, 'changed');
+    assert.equal(out.html, GOOD);
+
+    const asked = fakeChat([fenced(FIXED, 'Made it.'), 'OK']);
+    await writeSpSchemePage({ chat: asked.chat, route: ROUTE, request: 'Show street_01.jpg on the first screen', mediaLibrary: [] });
+    assert.match(asked.calls[1].messages.at(-1).content, /The researcher named these files themselves: keep them/);
+  });
+
+  it('a fixed file the library holds raises nothing', () => {
+    const pool = [{ name: 'street_01.jpg', url: 'https://m/u/p/streets/street_01.jpg', folder: 'streets' }];
+    assert.deepEqual(pageImageFacts(FIXED, pool).namedMissing, []);
   });
 });

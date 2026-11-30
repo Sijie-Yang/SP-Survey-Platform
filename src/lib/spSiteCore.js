@@ -257,7 +257,10 @@ export function pageReferencedFiles(html) {
   const refs = new Map();
   // "unusedMedia" lists files the page does NOT show and "exampleFiles" names that
   // would fit its rule: naming a file there asks the library for nothing.
-  const text = String(html || '').replace(/"(?:unusedMedia|exampleFiles)"\s*:\s*\[[^\]]*\]/g, (list) => ' '.repeat(list.length));
+  // The same for the words of "imageNote" (it may tell the researcher which names to upload).
+  const text = String(html || '')
+    .replace(/"(?:unusedMedia|exampleFiles)"\s*:\s*\[[^\]]*\]/g, (list) => ' '.repeat(list.length))
+    .replace(/"imageNote"\s*:\s*"(?:[^"\\]|\\.)*"/g, (note) => ' '.repeat(note.length));
   let m;
   PAGE_FILE_RE.lastIndex = 0;
   while ((m = PAGE_FILE_RE.exec(text))) {
@@ -294,4 +297,32 @@ export function pageDrawnAnswerNames(html) {
     if (/\{[^{}]*\b(?:key|shown)\b\s*[:,}]/.test(text.slice(re.lastIndex, end))) names.add(m[2]);
   }
   return [...names];
+}
+
+const CHOICES_ARE_FILES = new Set(['imagepicker', 'imageranking', 'mediaranking', 'mediapicker']);
+
+/** A question in hand-picked mode that really carries picked files, not just the mode. */
+function hasPickedMedia(element) {
+  const filled = (value) => Array.isArray(value) && value.length > 0;
+  return filled(element?.selectedImageUrls) || filled(element?.imageLinks) || filled(element?.imageUrls)
+    || (CHOICES_ARE_FILES.has(element?.type) && filled(element?.choices))
+    || ['imageLink', 'imageHtml', 'annotationImageUrl'].some((key) => String(element?.[key] || '').trim());
+}
+
+/** Hand-picked mode with nothing picked. */
+export function isUnpickedMedia(element) {
+  const mode = element?.imageSelectionMode;
+  return (mode === 'huggingface_manual' || mode === 'manual') && !hasPickedMedia(element);
+}
+
+/**
+ * A media question declared as hand-picked files ("huggingface_manual") with
+ * nothing picked can never show an image: make it the platform's random draw.
+ * Call it only for media questions. Changes the element in place; true when it did.
+ */
+export function settleUnpickedMedia(element) {
+  if (!isUnpickedMedia(element)) return false;
+  element.imageSelectionMode = 'huggingface_random';
+  element.randomImageSelection = true;
+  return true;
 }
