@@ -1,0 +1,154 @@
+import React from 'react';
+import '@testing-library/jest-dom';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { RegionProvider } from '../../contexts/RegionContext';
+import StudioWalkCheck, { forgetWalks, walkFixRequest } from './StudioWalkCheck';
+
+const L = (en) => en;
+const page = '<!doctype html><html><body><script type="application/json" id="sp-scheme">{}</script></body></html>';
+const config = (importedAt = '2026-11-01T00:00:00Z') => ({ pages: [], spSite: { html: page, id: 'site-1', importedAt } });
+const project = { id: 'p1', userId: 'u1', preloadedImages: [] };
+const loop = {
+  ran: true, finished: false, steps: 18, problems: [],
+  stuck: { kind: 'loop', screen: 'Street walk', button: 'Next', answered: ['consent', 'walk_impression'], error: '' },
+};
+
+function show(props) {
+  return render(<RegionProvider><StudioWalkCheck project={project} config={config()} {...props} /></RegionProvider>);
+}
+async function afterWalk() {
+  await act(async () => { jest.advanceTimersByTime(1300); });
+}
+
+beforeEach(() => {
+  jest.useFakeTimers();
+  forgetWalks();
+  window.sessionStorage.clear();
+});
+afterEach(() => { jest.useRealTimers(); });
+
+test('a page that reaches the end says so, with the number of steps', async () => {
+  const walk = jest.fn(async () => ({ ran: true, finished: true, steps: 12, stuck: null, problems: [] }));
+  show({ walk, onAskAi: jest.fn() });
+  expect(screen.getByTestId('studio-walk-running')).toBeInTheDocument();
+  await afterWalk();
+  expect(await screen.findByTestId('studio-walk-ok')).toHaveTextContent('Walk-through passed: the platform pressed through 12 steps and reached the end.');
+  expect(walk).toHaveBeenCalledTimes(1);
+  expect(walk.mock.calls[0][2]).toBe('u1/p1/');
+});
+
+test('a dead end names the screen and the button, and one click asks the AI to fix it', async () => {
+  const onAskAi = jest.fn();
+  show({ walk: async () => loop, onAskAi });
+  await afterWalk();
+  const alert = await screen.findByTestId('studio-walk-stuck');
+  expect(alert).toHaveTextContent('This page cannot be finished');
+  expect(alert).toHaveTextContent('stops at the screen "Street walk": after pressing "Next" the page stays on this screen');
+  // An old page: nothing is sent by itself.
+  expect(onAskAi).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByTestId('studio-walk-fix'));
+  expect(onAskAi).toHaveBeenCalledTimes(1);
+  expect(onAskAi.mock.calls[0][0]).toMatch(/It stops at the screen "Street walk" after pressing "Next"/);
+  expect(onAskAi.mock.calls[0][0]).toMatch(/Recorded so far: consent, walk_impression\./);
+  expect(onAskAi.mock.calls[0][0]).toMatch(/Change nothing else\.$/);
+});
+
+test('a dead end in a page the AI wrote a moment ago is sent back to the AI by itself, at most twice', async () => {
+  const onAskAi = jest.fn();
+  const fresh = (id) => ({ pages: [], spSite: { html: page, id, importedAt: new Date().toISOString() } });
+  const open = (id) => render(<RegionProvider><StudioWalkCheck project={project} config={fresh(id)} walk={async () => loop} onAskAi={onAskAi} /></RegionProvider>);
+  const { unmount } = open('site-1');
+  await afterWalk();
+  await waitFor(() => expect(onAskAi).toHaveBeenCalledTimes(1));
+  expect(screen.getByTestId('studio-walk-auto')).toHaveTextContent('The AI has been asked to fix it');
+  expect(screen.queryByTestId('studio-walk-fix')).not.toBeInTheDocument();
+  unmount();
+  // The AI's second version is a dead end too: one more request.
+  const { unmount: unmountSecond } = open('site-2');
+  await afterWalk();
+  await waitFor(() => expect(onAskAi).toHaveBeenCalledTimes(2));
+  unmountSecond();
+  // The third: now it is the researcher's turn, with the button.
+  open('site-3');
+  await afterWalk();
+  expect(await screen.findByTestId('studio-walk-stuck')).toBeInTheDocument();
+  expect(screen.getByTestId('studio-walk-fix')).toBeInTheDocument();
+  expect(onAskAi).toHaveBeenCalledTimes(2);
+});
+
+test('a screen the walk cannot work is a soft note, never an error and never sent by itself', async () => {
+  const onAskAi = jest.fn();
+  const halt = { ran: true, finished: false, steps: 6, problems: [], stuck: { kind: 'halt', screen: 'Draw your route', button: '', answered: [], error: '' } };
+  render(<RegionProvider><StudioWalkCheck project={project} config={config(new Date().toISOString())} walk={async () => halt} onAskAi={onAskAi} /></RegionProvider>);
+  await afterWalk();
+  expect(await screen.findByTestId('studio-walk-halt')).toHaveTextContent('could not go on by itself');
+  expect(screen.queryByTestId('studio-walk-stuck')).not.toBeInTheDocument();
+  expect(onAskAi).not.toHaveBeenCalled();
+});
+
+test('a refused answer is shown with the reason', async () => {
+  const refused = { ran: true, finished: false, steps: 9, problems: [], stuck: { kind: 'refused', screen: 'Rank the trees', button: 'Continue', answered: [], error: 'rank: Rank all 12 items' } };
+  show({ walk: async () => refused });
+  await afterWalk();
+  expect(await screen.findByTestId('studio-walk-refused')).toHaveTextContent('rank: Rank all 12 items');
+});
+
+test('a page too long to judge shows nothing', async () => {
+  const { container } = show({ walk: async () => ({ ran: true, finished: false, steps: 150, problems: [], stuck: { kind: 'long', screen: '', button: '', answered: [], error: '' } }) });
+  await afterWalk();
+  await waitFor(() => expect(screen.queryByTestId('studio-walk-running')).not.toBeInTheDocument());
+  expect(container).toBeEmptyDOMElement();
+});
+
+test('a walk that could not run shows nothing', async () => {
+  const { container } = show({ walk: async () => { throw new Error('no frame'); } });
+  await afterWalk();
+  await waitFor(() => expect(screen.queryByTestId('studio-walk-running')).not.toBeInTheDocument());
+  expect(container).toBeEmptyDOMElement();
+});
+
+test('the same page is walked once; a changed library is walked again', async () => {
+  const walk = jest.fn(async () => ({ ran: true, finished: true, steps: 5, stuck: null, problems: [] }));
+  const { unmount } = show({ walk });
+  await afterWalk();
+  await screen.findByTestId('studio-walk-ok');
+  unmount();
+  const { unmount: unmountSecond } = show({ walk });
+  expect(screen.getByTestId('studio-walk-ok')).toBeInTheDocument();
+  unmountSecond();
+  expect(walk).toHaveBeenCalledTimes(1);
+  render(<RegionProvider><StudioWalkCheck project={{ ...project, preloadedImages: [{ url: 'https://media.example/u1/p1/a.jpg', name: 'a.jpg' }] }} config={config()} walk={walk} /></RegionProvider>);
+  await afterWalk();
+  await waitFor(() => expect(walk).toHaveBeenCalledTimes(2));
+});
+
+test('a study without a page shows nothing and walks nothing', () => {
+  const walk = jest.fn();
+  const { container } = render(<RegionProvider><StudioWalkCheck project={project} config={{ pages: [] }} walk={walk} /></RegionProvider>);
+  expect(container).toBeEmptyDOMElement();
+  expect(walk).not.toHaveBeenCalled();
+});
+
+test('the request to the AI says where the page stops and what the platform refused', () => {
+  const text = walkFixRequest({ problems: ['ReferenceError: showScreen is not defined'], stuck: { kind: 'refused', screen: 'Pick one', button: 'Next', answered: ['consent'], error: 'choice: Expected one of a, b' } }, L);
+  expect(text).toMatch(/what the page records there is refused \(choice: Expected one of a, b\)/);
+  expect(text).toMatch(/Script errors on the page: ReferenceError: showScreen is not defined\./);
+  expect(text).toMatch(/the last screen calls SPSite\.complete\(\)/);
+});
+
+test('a walk that reached the end without ever seeing one of the study\'s images says so', async () => {
+  const onAskAi = jest.fn();
+  show({ walk: async () => ({ ran: true, finished: true, steps: 9, stuck: null, problems: [], imagesGiven: 12, imagesSeen: 0 }), onAskAi });
+  await afterWalk();
+  expect(await screen.findByTestId('studio-walk-noimage')).toHaveTextContent("reached the end in 9 steps, but none of the study's images was ever on screen");
+  expect(screen.queryByTestId('studio-walk-ok')).not.toBeInTheDocument();
+  expect(onAskAi).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByTestId('studio-walk-fix'));
+  expect(onAskAi.mock.calls[0][0]).toMatch(/none of the images it handed to the page was ever on screen/);
+});
+
+test('a page without images, or one whose images were seen, simply passes', async () => {
+  show({ walk: async () => ({ ran: true, finished: true, steps: 4, stuck: null, problems: [], imagesGiven: 0, imagesSeen: 0 }) });
+  await afterWalk();
+  expect(await screen.findByTestId('studio-walk-ok')).toBeInTheDocument();
+});
