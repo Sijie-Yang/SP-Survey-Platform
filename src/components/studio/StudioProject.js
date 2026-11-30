@@ -377,6 +377,37 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
         </Box>
       </Box>
 
+      {/* The bar under the name: what a researcher looks at on every visit, the link and how many answered. */}
+      <Box
+        data-testid="studio-bar"
+        sx={{
+          px: { xs: 2, sm: 3.5 },
+          py: { xs: 1.5, sm: 1.75 },
+          bgcolor: 'background.paper',
+          borderBottom: '1px solid',
+          borderColor: 'divider',
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'flex-start',
+          columnGap: { xs: 2, lg: 4 },
+          rowGap: 1.5,
+        }}
+      >
+        <StudioLinkCard
+          project={project}
+          config={config}
+          status={status}
+          localMode={localMode}
+          onSaveConfig={saveConfigPatch}
+          onProjectPatched={(patch) => setProject((prev) => (prev ? { ...prev, ...patch } : prev))}
+        />
+        <StudioResultsCard
+          project={project}
+          config={config}
+          onProjectUpdated={(patch) => setProject((prev) => (prev ? { ...prev, ...patch } : prev))}
+        />
+      </Box>
+
       {classicUnsaved && (
         <Alert severity="warning" sx={{ mx: { xs: 2, sm: 3.5 }, mt: { xs: 2, sm: 2.5 } }} data-testid="studio-classic-unsaved">
           {L('The classic editor still has changes that are not saved. ', '经典编辑器里还有未保存的修改，')}
@@ -397,22 +428,6 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
           alignItems: 'start',
         }}
       >
-        {/* First row: the two things a researcher comes back for, the link and how many answered. */}
-        <StudioLinkCard
-          project={project}
-          config={config}
-          status={status}
-          localMode={localMode}
-          onSaveConfig={saveConfigPatch}
-          onProjectPatched={(patch) => setProject((prev) => (prev ? { ...prev, ...patch } : prev))}
-        />
-        <StudioResultsCard
-          project={project}
-          config={config}
-          status={status}
-          localMode={localMode}
-          onProjectUpdated={(patch) => setProject((prev) => (prev ? { ...prev, ...patch } : prev))}
-        />
         <StudioCard
           title={L('What participants see', '参与者看到的样子')}
           data-testid="studio-preview"

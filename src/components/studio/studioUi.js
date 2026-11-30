@@ -56,6 +56,15 @@ export function StudioCard({ title, action = null, children, sx = {}, ...rest })
   );
 }
 
+/** The small label over one half of the bar under the study's name. */
+export function StudioBarLabel({ children }) {
+  return (
+    <Typography variant="caption" component="h2" sx={{ display: 'block', fontWeight: 700, color: 'text.secondary', letterSpacing: 0.4, mb: 0.5 }}>
+      {children}
+    </Typography>
+  );
+}
+
 const STATUS_TONE = { draft: 'warning', pending: 'warning', published: 'success', live: 'success' };
 
 /** Draft / live / published / changes waiting, as a small soft chip. */

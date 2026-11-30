@@ -516,7 +516,8 @@ test('a study that is not release-managed is live: saves go live, publishing fix
   expect(screen.getByRole('button', { name: 'Copy for your AI to edit' })).toBeInTheDocument();
   expect(screen.getByTestId('studio-share-url')).toHaveTextContent(`${window.location.origin}/survey?project=p1`);
   expect(screen.getByTestId('studio-link-live')).toHaveTextContent('Participants see the latest saved version.');
-  expect(await screen.findByText('No responses yet. Send the link to participants.')).toBeInTheDocument();
+  await waitFor(() => expect(screen.getByTestId('studio-response-count')).toHaveTextContent('0'));
+  expect(screen.queryByRole('button', { name: 'Download data' })).toBeNull();
   expect(screen.queryByText(/After you publish, send the link/)).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Phone' }));
   expect(screen.getByTestId('survey-preview')).toHaveTextContent('preview mobile');
@@ -529,7 +530,7 @@ test('an empty study is a draft: no link yet, and the drop zone is in the previe
   expect(screen.getByTestId('studio-status')).toHaveTextContent('Draft, not published yet');
   expect(screen.getByRole('button', { name: 'Publish and get the link' })).toBeEnabled();
   expect(screen.getByTestId('studio-link')).toHaveTextContent('After you publish, the participant link and QR code appear here.');
-  expect(await screen.findByText('No responses yet. After you publish, send the link to participants.')).toBeInTheDocument();
+  await waitFor(() => expect(screen.getByTestId('studio-response-count')).toHaveTextContent('0'));
   expect(within(preview).getByText('Drop the survey your AI built here')).toBeInTheDocument();
   expect(within(preview).getByRole('button', { name: 'open the classic editor' })).toBeInTheDocument();
 });
@@ -608,11 +609,11 @@ test('test fills on sample images are shown beside the response count, never in 
   await waitFor(() => expect(screen.getByTestId('studio-response-count')).toHaveTextContent('0'));
   expect(await screen.findByTestId('studio-test-fills')).toHaveTextContent("Plus 1 test fill(s): filled through the link on the platform's sample images, before the study had images of its own. Not counted in the results.");
   expect(screen.getByTestId('studio-test-fills-open')).toBeInTheDocument();
-  expect(screen.getByTestId('studio-what-counts')).toHaveTextContent('every fill through the link is a response, your own too. Fills in the preview below are not saved.');
+  expect(screen.getByTestId('studio-what-counts')).toHaveTextContent('Every fill through the link counts as a response, your own too. Fills in the preview are not saved.');
   expect(countStudioTestFills).toHaveBeenCalledWith('p1');
 });
 
-test('the link and the response count come first on the study page, before the preview', async () => {
+test('the link and the response count sit in one bar under the name, before the preview', async () => {
   loadStudioProject.mockResolvedValue(project());
   openAt('/studio/p1');
   const link = await screen.findByTestId('studio-link');
@@ -621,6 +622,10 @@ test('the link and the response count come first on the study page, before the p
   const before = (a, b) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING); // eslint-disable-line no-bitwise
   expect(before(link, results)).toBe(true);
   expect(before(results, preview)).toBe(true);
+  const bar = screen.getByTestId('studio-bar');
+  expect(bar).toContainElement(link);
+  expect(bar).toContainElement(results);
+  expect(bar).not.toContainElement(preview);
 });
 
 test('a published study whose draft differs from the release offers a new version', async () => {
