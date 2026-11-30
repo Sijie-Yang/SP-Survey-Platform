@@ -1,6 +1,9 @@
 import { mediaIdentityKey, resolveMediaAnswerKey } from './mediaIdentity.js';
 import { normalizeMediaAssignmentMode } from './mediaUtils.js';
 import { isNoPreference } from './choiceTie.js';
+import { seededRandom, shuffled } from './shuffle.js';
+import { average, stdDev } from './stats.js';
+import { TRUESKILL_ORDER_RUNS } from './analysisVersion.js';
 /** TrueSkill-style 1v1 rating for imagepicker (any count, single or multi-select). */
 
 import { expandQuestionAnswerUnits } from './responseAnswerUnits.js';
@@ -144,9 +147,10 @@ export function extractPairwiseMatches(responses, questionName) {
 }
 
 /**
- * Run TrueSkill updates over all matches.
+ * One TrueSkill pass over the matches in the order given. On its own the result
+ * depends on that order; scores shown anywhere come from computeTrueSkillRatings.
  */
-export function computeTrueSkillRatings(matches) {
+export function trueSkillPass(matches) {
   const players = new Map();
 
   matches.forEach(({ winner, loser }) => {
@@ -180,6 +184,58 @@ export function computeTrueSkillRatings(matches) {
     });
   });
   return result;
+}
+
+export { TRUESKILL_ORDER_RUNS };
+
+/**
+ * TrueSkill takes one comparison at a time, so a single pass depends on the
+ * order of the comparisons, and that order is only the order in which the
+ * responses happened to arrive. To take it out: the comparisons are first put
+ * in a fixed order (sorted by what they say), the pass is repeated on `runs`
+ * seeded reshuffles of that list, and μ and σ are averaged. The same answers
+ * give the same scores however the rows are ordered.
+ *
+ * fit(list) → Map key → { mu, sigma, ...counts }; keyOf(item) → text of what the comparison says.
+ * Returns Map key → { ...counts, mu, sigma, muSd (SD of μ across the orders), conservative }.
+ */
+export function orderFreeTrueSkill(items, fit, keyOf, { runs = TRUESKILL_ORDER_RUNS, seed = 1 } = {}) {
+  const sorted = (items || [])
+    .map((item) => [keyOf(item), item])
+    .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
+    .map(([, item]) => item);
+  const nRuns = Math.max(1, Math.floor(Number(runs)) || 1);
+  const rand = seededRandom(seed);
+  const acc = new Map();
+  for (let r = 0; r < nRuns; r += 1) {
+    fit(shuffled(sorted, rand)).forEach((stats, key) => {
+      if (!acc.has(key)) acc.set(key, { stats, mus: [], sigmas: [] });
+      acc.get(key).mus.push(stats.mu);
+      acc.get(key).sigmas.push(stats.sigma);
+    });
+  }
+  const result = new Map();
+  // Players in a fixed order too, so equal scores always list the same way.
+  [...acc.keys()].sort().forEach((key) => {
+    const { stats, mus, sigmas } = acc.get(key);
+    const mu = average(mus);
+    const sigma = average(sigmas);
+    result.set(key, { ...stats, mu, sigma, muSd: stdDev(mus) ?? 0, conservative: mu - 3 * sigma });
+  });
+  return result;
+}
+
+const matchText = (match) => `${match.winner}\u0000${match.loser}`;
+
+/**
+ * TrueSkill scores from { winner, loser } matches: the one place the table, the
+ * chart, the exports and the MCP tools get them from. Does not depend on the
+ * order of the matches.
+ */
+export function computeTrueSkillRatings(matches, options = {}) {
+  const valid = (matches || []).filter((m) => m?.winner && m?.loser && m.winner !== m.loser);
+  if (!valid.length) return new Map();
+  return orderFreeTrueSkill(valid, trueSkillPass, matchText, options);
 }
 
 export function rankTrueSkillPlayers(ratings) {

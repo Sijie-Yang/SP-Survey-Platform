@@ -5,7 +5,8 @@ import { recordedRevisionSelection, recordedSurveyConfig } from '../../lib/recor
 import { responseWithinDateRange } from '../../lib/responseIdentity';
 import { dimensionDisplayName, sliderScale } from '../../lib/sliderScale';
 import { allocationStatus } from '../../lib/allocationStats';
-import { mediaIdentityKey, resolveMediaAnswerKey, stimulusUnitKey, stimulusUnitLabel } from '../../lib/mediaIdentity';
+import { mediaIdentityKey, mediaUploadName, resolveMediaAnswerKey, stimulusUnitKey, stimulusUnitLabel, stimulusUnitLabels } from '../../lib/mediaIdentity';
+import { linkSameScreenMedia } from '../../lib/sameScreenMedia';
 import { countOwnerResponses, createResponseLoadSession, fetchAdminResponsePage, fetchOwnerResponsePage } from '../../lib/adminResults';
 import React, { useState, useEffect, useMemo, useCallback, useContext, useRef } from 'react';
 import { Box, Typography, Paper, Card, CardContent, Button, IconButton, Chip, CircularProgress, Alert, Divider, Tooltip, Grid, Table, TableBody, TableCell, TableContainer, TablePagination, TableHead, TableRow, Collapse, TextField, InputAdornment, Switch, FormControlLabel, Dialog, DialogTitle, DialogContent, DialogContentText, DialogActions, Tabs, Tab } from '@mui/material';
@@ -23,7 +24,7 @@ import { siteMatchLevel } from '../../lib/spSite';
 import { SP_SITE_REQUESTS_KEY, SP_SITE_STATE_KEY } from '../SpSiteSurvey';
 import { supportsTrialCount } from '../../lib/questionTypeConstraints';
 import { computeTrueSkillFromMatches, matchesFromOrderedRanking, attachMatchCategory, splitsTrueSkillByCategory, trueSkillBoards } from '../../lib/trueskill';
-import { average, pct, wilsonCI } from '../../lib/stats';
+import { average, pct, stdDev, wilsonCI } from '../../lib/stats';
 import { computeBordaScores, kendallW, interpretKendallW } from '../../lib/rankingStats';
 import { wordFrequency, textLengthStats } from '../../lib/textStats';
 import { createAnalysisScope, defaultAnalysisTimezone } from '../../lib/analysisScope';
@@ -51,6 +52,7 @@ import PaperMethodsPanel, { PairwiseAnalysis } from './PaperMethodsPanel';
 import ConditionWordingSummary from './ConditionWordingSummary';
 import { tf } from '../../contexts/adminI18n';
 import AiQuestionAnalysis from './AiQuestionAnalysis';
+import PerImageAnswers from './PerImageAnswers';
 import { aiAnalysisExportFiles, buildAnalysisRecords, evaluateAnalysis, readSavedAnalyses } from '../../lib/aiQuestionAnalysis';
 import { runAnalysisInSandbox } from '../../lib/aiAnalysisSandbox';
 import { saveQuestionAnalysis } from '../../lib/aiQuestionAnalysisStore';
@@ -362,6 +364,8 @@ function CompactImageRanking({
 }) {
   if (!items?.length) return null;
   const peak = maxValue ?? Math.max(...items.map(i => i.value), 0.001);
+  // Uploaded names; two files of one name get their folder in front.
+  const names = stimulusUnitLabels(items.map(i => i.key));
   return <Box sx={{
     mb: 3
   }}>
@@ -401,7 +405,7 @@ function CompactImageRanking({
         }}>
               <Typography variant="body2" noWrap sx={{
             maxWidth: '50%'
-          }}>{stimulusUnitLabel(key) || shortName(url || key)}</Typography>
+          }}>{names.get(key) || shortName(url || key)}</Typography>
               <Typography variant="caption" color="text.secondary">
                 {formatLabel ? formatLabel(value, label) : `${(value * 100).toFixed(0)}%`}
               </Typography>
@@ -827,10 +831,10 @@ function isUrl(str) {
 }
 
 // Extract a short display name from a URL or filename
+// Extract a short display name from a URL or filename: the name the file was uploaded with
 function shortName(str) {
   if (!str) return '(unknown)';
-  const base = str.split('?')[0].split('/').pop();
-  return base || str;
+  return mediaUploadName(str) || str;
 }
 
 // Resolve a value (URL or filename) to a displayable image URL
@@ -989,7 +993,7 @@ function ImageRankingTrueSkillAnalysis({
     const merged = [...byKey.values()].map(row => {
       const ranks = imageRankPositions[row.imageKey] || [];
       const avg = ranks.length ? average(ranks) : null;
-      const sd = ranks.length > 1 ? Math.sqrt(ranks.reduce((s, r) => s + (r - avg) ** 2, 0) / ranks.length) : 0;
+      const sd = stdDev(ranks) ?? 0;
       return {
         ...row,
         displayUrl: imageUrls[row.imageKey] || null,
@@ -1704,11 +1708,14 @@ function skillAnswerStimulusKey(entry) {
 /** The single native analysis renderer used by native questions and Skill fields. */
 function renderNativeQuestionAnalysisBody(question, answers, allResponses, surveyConfig) {
   const type = question?.type || 'text';
-  if (type === 'rating') return <><IrrSummary responses={allResponses} question={question} /><RatingDistribution answers={answers} rateMin={question.rateMin ?? 1} rateMax={question.rateMax ?? 5} /></>;
-  if (type === 'number') return <NumberDistribution answers={answers} question={question} />;
-  if (type === 'radiogroup' || type === 'dropdown') return <ChoiceDistribution answers={answers} choices={question.choices} />;
-  if (type === 'checkbox') return <ChoiceDistribution answers={answers} choices={question.choices} isCheckbox />;
-  if (type === 'boolean' || type === 'consent') return <BooleanDistribution answers={answers} />;
+  // A plain question answered about an image (same screen as an image question) also gets a table per image.
+  const byImage = <PerImageAnswers question={question} answers={answers} surveyConfig={surveyConfig} />;
+  if (type === 'rating') return <><IrrSummary responses={allResponses} question={question} /><RatingDistribution answers={answers} rateMin={question.rateMin ?? 1} rateMax={question.rateMax ?? 5} />{byImage}</>;
+  if (type === 'number') return <><NumberDistribution answers={answers} question={question} />{byImage}</>;
+  if (type === 'radiogroup' || type === 'dropdown') return <><ChoiceDistribution answers={answers} choices={question.choices} />{byImage}</>;
+  if (type === 'checkbox') return <><ChoiceDistribution answers={answers} choices={question.choices} isCheckbox />{byImage}</>;
+  if (type === 'boolean') return <><BooleanDistribution answers={answers} />{byImage}</>;
+  if (type === 'consent') return <BooleanDistribution answers={answers} />;
   if (type === 'comment' || type === 'text') return question.inputType === 'number' ? <NumberDistribution answers={answers} question={question} /> : <TextAnswers answers={answers} />;
   if (type === 'matrix') return <MatrixDistribution answers={answers} rows={question.rows} columns={question.columns} />;
   if (type === 'ranking') return <RankingDistribution answers={answers} choices={question.choices} />;
@@ -1972,7 +1979,7 @@ function RankingDistribution({
   const sorted = Object.entries(rankPositions).map(([val, ranks]) => ({
     val,
     avg: average(ranks),
-    sd: ranks.length > 1 ? Math.sqrt(ranks.reduce((s, r) => s + (r - average(ranks)) ** 2, 0) / ranks.length) : 0,
+    sd: stdDev(ranks) ?? 0,
     borda: bordaMap[val]?.borda,
     n: ranks.length
   })).sort((a, b) => (a.avg ?? 999) - (b.avg ?? 999));
@@ -2121,7 +2128,7 @@ function ImageSliderGroupAnalysis({
     return <Typography variant="body2" color="text.secondary">No dimensions configured.</Typography>;
   }
   const mean = average(allVals);
-  const sd = allVals.length > 1 ? Math.sqrt(allVals.reduce((s, v) => s + (v - mean) ** 2, 0) / allVals.length) : 0;
+  const sd = stdDev(allVals) ?? 0;
   return <Box>
       <Box sx={{
       display: 'flex',
@@ -2275,7 +2282,7 @@ function SliderGroupAnalysis({
   const stats = dims.map(d => {
     const vals = answers.map(a => a.answer && a.answer[d.id] != null && a.answer[d.id] !== '' ? Number(a.answer[d.id]) : NaN).filter(Number.isFinite);
     const mean = vals.length ? vals.reduce((s, v) => s + v, 0) / vals.length : null;
-    const sd = vals.length > 1 ? Math.sqrt(vals.reduce((s, v) => s + (v - mean) ** 2, 0) / vals.length) : 0;
+    const sd = stdDev(vals) ?? 0;
     return {
       ...d,
       mean,
@@ -2320,7 +2327,7 @@ function PointAllocationAnalysis({
   const stats = choices.map(c => {
     const vals = answers.map(a => a.answer && typeof a.answer === 'object' ? Number(a.answer[c.value]) || 0 : 0);
     const mean = vals.length ? vals.reduce((s, v) => s + v, 0) / vals.length : 0;
-    const sd = vals.length > 1 ? Math.sqrt(vals.reduce((s, v) => s + (v - mean) ** 2, 0) / vals.length) : 0;
+    const sd = stdDev(vals) ?? 0;
     return {
       ...c,
       mean,
@@ -2915,8 +2922,10 @@ export default function ResultsAnalysis({
     }
     return map;
   }, [allQuestions]);
+  // Questions answered on the same screen as an image question get that image (analysis only; saved rows are untouched).
+  const analysisRows = useMemo(() => linkSameScreenMedia(responses, surveyConfig), [responses, surveyConfig]);
   const dateFilteredResponses = useMemo(() => {
-    return responses.filter(row => {
+    return analysisRows.filter(row => {
       if (currentProject?.id && row.project_id && row.project_id !== currentProject.id) return false;
       if (!responseWithinDateRange(row, dateFrom, dateTo)) return false;
       if (revisionFilter && (row.survey_metadata?.survey_revision || 'historical_unknown') !== revisionFilter) return false;
@@ -2929,7 +2938,7 @@ export default function ResultsAnalysis({
       if (dataSource !== 'silicon' && (row.source === 'silicon' || row.survey_metadata?.silicon_run_id)) return false;
       return true;
     });
-  }, [responses, currentProject?.id, dataSource, dateFrom, dateTo, sessionFilter, revisionFilter, includePractice]);
+  }, [analysisRows, currentProject?.id, dataSource, dateFrom, dateTo, sessionFilter, revisionFilter, includePractice]);
   const handleDeleteResponse = async () => {
     if (adminMode || !deleteTarget) return;
     setDeleting(true);

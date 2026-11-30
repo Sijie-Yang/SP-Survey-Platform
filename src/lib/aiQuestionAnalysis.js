@@ -422,7 +422,7 @@ export function computeAnalysisBlocks(blocks) {
       const series = block.items.length ? block.items : [{ label: block.title || 'value', values: block.values }];
       const rows = series.map((item) => {
         const s = descriptiveStats(item.values);
-        const se = s.n > 1 ? s.sd * Math.sqrt(s.n / (s.n - 1)) / Math.sqrt(s.n) : null;
+        const se = s.n > 1 ? s.sd / Math.sqrt(s.n) : null;
         return [item.label, s.n, round(s.mean), round(s.sd), round(s.median), round(s.min), round(s.max), se == null ? null : round(s.mean - 1.96 * se), se == null ? null : round(s.mean + 1.96 * se)];
       });
       if (block.items.length) rows.sort((a, b) => (b[2] ?? -Infinity) - (a[2] ?? -Infinity));
@@ -1114,15 +1114,22 @@ export async function generateQuestionAnalysis({ question, records: rawRecords, 
     provider = reply.provider; model = reply.model;
     let checked = checkPlan(reply.plan, inventory);
     planAttempts = 1;
-    if (checked.missing.length || checked.unknown.length) {
+    // What the platform can see is wrong without understanding the survey: fields left out, paths or
+    // references that do not exist, and a choice that goes against the scores of the same images.
+    const opposite = (c) => runPlan(records, c.plan).warnings || [];
+    const faults = (c) => c.missing.length + c.unknown.length + c.broken.length + opposite(c).length;
+    if (faults(checked)) {
       const error = [
         checked.missing.length ? `These fields have no entry: ${checked.missing.join(', ')}.` : '',
         checked.unknown.length ? `These paths do not exist in FIELDS (copy paths exactly): ${checked.unknown.join(', ')}.` : '',
+        checked.broken.length ? `These references do not exist: ${checked.broken.join(' ')}` : '',
+        opposite(checked).length ? `In ${opposite(checked).map((w) => w.field).join(', ')} the chosen image has the LOWER score in most rounds: the option → image mapping (options.picks) or the score → image mapping (image) is probably reversed. Check both against the page code.` : '',
       ].filter(Boolean).join(' ');
       reply = await request({ ...planBase, previous: JSON.stringify(checked.plan, null, 1), error });
       const again = checkPlan(reply.plan, inventory);
-      // Keep whichever plan covers more.
-      checked = again.missing.length <= checked.missing.length ? again : checked;
+      // Keep whichever plan has fewer of these faults; a tie keeps the one that covers more.
+      const better = faults(again) < faults(checked) || (faults(again) === faults(checked) && again.missing.length <= checked.missing.length);
+      checked = better ? again : checked;
       planAttempts = 2;
     }
     plan = checked.plan;

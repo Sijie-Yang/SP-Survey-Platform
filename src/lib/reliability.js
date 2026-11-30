@@ -134,7 +134,9 @@ export function computeQuestionIrr(responses, question) {
   const level = irrLevelForQuestion(question);
   const calculate = (dimension = null) => {
     const alpha = krippendorffAlpha(responses, question.name, { level, dimension });
-    const agreement = percentAgreement(responses, question.name, { interval: level === 'interval', dimension });
+    // "Every rater gave exactly the same answer" only says something for categories.
+    // On a scale it is 0 as soon as two of ten raters differ by one point, so it is not reported there.
+    const agreement = level === 'interval' ? null : percentAgreement(responses, question.name, { dimension });
     return { alpha, agreement, level, interpretation: interpretAlpha(alpha) };
   };
   if (['slidergroup', 'imageslidergroup', 'mediaslidergroup'].includes(question.type)) {

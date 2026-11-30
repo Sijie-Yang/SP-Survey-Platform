@@ -20,6 +20,9 @@ const MAX_INVENTORY = 120;
 
 export const PLAN_USES = ['image', 'score', 'pick', 'option', 'tags', 'group', 'duration', 'time', 'text', 'skip', 'custom'];
 export const PLAN_VERSION = 2;
+// A pick whose chosen image scored lower in this share of at least this many rounds is reported as probably reversed.
+const OPPOSITE_SHARE = 0.6;
+const OPPOSITE_MIN_ROUNDS = 5;
 
 /**
  * One row per stored entry: each trial of a { trials: [...] } answer or the
@@ -123,12 +126,16 @@ export function requiredPaths(inventory) {
 }
 
 /**
- * Check a plan against the inventory: { plan, missing, unknown, problems }.
+ * Check a plan against the inventory: { plan, missing, unknown, broken, problems }.
  * Entries are normalised (use lower-case, paths trimmed); unknown uses become
- * "skip" with a problem noted.
+ * "skip" with a problem noted. `broken` lists references to fields that do not
+ * exist (the image a score belongs to, the images a pick chooses between, an
+ * item field): such a reference is dropped and reported, never silently
+ * ignored, because without it a per-image score turns into one overall number.
  */
 export function checkPlan(raw, inventory) {
   const problems = [];
+  const broken = [];
   const plan = { summary: String(raw?.summary || '').slice(0, 300), fields: [] };
   const list = Array.isArray(raw?.fields) ? raw.fields : Array.isArray(raw) ? raw : [];
   const known = new Set(inventory.fields.map((f) => f.path));
@@ -161,6 +168,19 @@ export function checkPlan(raw, inventory) {
         else e.options[String(k)] = { label: String(v ?? k).slice(0, 80), picks: null };
       });
     }
+    // References must point at fields that exist; "@name" refers to another question.
+    const exists = (p) => known.has(p);
+    if (e.image && !exists(e.image)) { broken.push(`${path}: image "${e.image}" is not a field in FIELDS.`); delete e.image; }
+    if (e.item && !exists(e.item)) { broken.push(`${path}: item "${e.item}" is not a field in FIELDS.`); delete e.item; }
+    if (e.images) {
+      const gone = e.images.filter((f) => !exists(f));
+      if (gone.length) { broken.push(`${path}: images ${gone.map((f) => `"${f}"`).join(', ')} are not fields in FIELDS.`); e.images = e.images.filter(exists); }
+    }
+    if (e.options && e.images) {
+      Object.entries(e.options).forEach(([value, opt]) => {
+        if (opt.picks && !e.images.includes(opt.picks)) { broken.push(`${path}: option "${value}" picks "${opt.picks}", which is not one of images.`); opt.picks = null; }
+      });
+    }
     if (use === 'pick' && !(e.images?.length >= 2)) { problems.push(`${path}: a pick needs images: [the fields that hold the images chosen between].`); e.use = 'option'; }
     if (use === 'pick' && e.images?.length >= 2 && !e.options) problems.push(`${path}: a pick should give options: { value: { label, picks: <image field or null> } }; values are matched to the image fields by name instead.`);
     plan.fields.push(e);
@@ -169,7 +189,8 @@ export function checkPlan(raw, inventory) {
   const covered = (p) => seen.has(p) || [...seen].some((s) => p.startsWith(`${s}.`) || p.startsWith(`${s}[]`) || p.startsWith(`${s}{json}`));
   const missing = required.filter((p) => !covered(p));
   const unknown = plan.fields.filter((e) => e.unknown).map((e) => e.path);
-  return { plan, missing, unknown, problems };
+  problems.push(...broken);
+  return { plan, missing, unknown, broken, problems };
 }
 
 // ── Reading values along a plan path ──
@@ -248,10 +269,11 @@ export function runPlan(records, plan, { imageItemTable = false } = {}) {
   const participants = new Set(rows.map((r) => r.participant)).size;
   const blocks = [];
   const coverage = [];
+  const warnings = [];
   const covered = new Set();
   const done = (e, what) => { covered.add(e.path); coverage.push({ field: e.path, meaning: title(e), status: 'analysed', what }); };
   const skip = (e, why) => { covered.add(e.path); coverage.push({ field: e.path, meaning: e.meaning || '', status: 'skipped', what: why }); };
-  if (!rows.length) return { blocks, coverage, rows: 0, participants: 0 };
+  if (!rows.length) return { blocks, coverage, warnings, rows: 0, participants: 0 };
   const byUse = (use) => fields.filter((e) => e.use === use);
   const imageOf = (row, entry, elements) => { const v = siblingValue(row, entry.path, entry.image, elements); return v ? fileName(v) : (row.shown.length === 1 ? row.shown[0] : ''); };
 
@@ -385,6 +407,11 @@ export function runPlan(records, plan, { imageItemTable = false } = {}) {
     }
     blocks.push({ type: 'choice', platform: true, title: `${title(e)}：各选项次数`, note: '', values: counts, codes, total: counts.length, multi: false });
     if (compared) {
+      // People rarely choose the image they scored lower. When most rounds do, the plan has the sides the wrong way round.
+      const opposite = compared >= OPPOSITE_MIN_ROUNDS && tally.lower / compared >= OPPOSITE_SHARE
+        ? `「${title(e)}」里，被选中的图在 ${fmt(tally.lower / compared * 100, 0)}% 的轮次分数反而更低。很可能是方案把选项和图片对应反了，或把分数对应到了另一张图，下面的排名和每张图的分数先不要用。请对照上面的方案检查，在说明里写清对应关系后重新生成。`
+        : '';
+      if (opposite) warnings.push({ field: e.path, title: title(e), share: Math.round(tally.lower / compared * 100), text: opposite });
       blocks.push({
         type: 'table', platform: true, title: `${title(e)}：选择和打分是否一致`,
         note: '“选中的图分数更高”是一致；“更低”说明选择和打分矛盾，可以检查这些作答。',
@@ -557,7 +584,7 @@ export function runPlan(records, plan, { imageItemTable = false } = {}) {
   });
   const order = new Map(fields.map((e, i) => [e.path, i]));
   coverage.sort((a, b) => (order.get(a.field) ?? 999) - (order.get(b.field) ?? 999));
-  return { blocks, coverage, rows: rows.length, participants };
+  return { blocks, coverage, warnings, rows: rows.length, participants };
 }
 
 /** The plan as a block shown first and exported as a CSV. */
@@ -569,6 +596,7 @@ export function planBlock(plan, run) {
   return {
     type: 'coverage', platform: true,
     title: '分析方案',
+    warnings: run.warnings || [],
     summary: plan?.summary || '',
     note: `${run.participants} 人 · ${run.rows} 条作答。模型读题后写出每个字段的含义和分析方式；数字由平台按方案算出，每次一样。已分析 ${analysed.length} 个字段${custom.length ? `，${custom.length} 个由模型代码补充` : ''}，跳过 ${skipped.length} 个。`,
     analysed: [...analysed, ...custom],

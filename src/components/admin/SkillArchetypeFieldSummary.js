@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { Alert, Box, Typography, Tabs, Tab, Chip } from '@mui/material';
 import AggregateDensityOverlay from './AggregateDensityOverlay';
-import { average, pct } from '../../lib/stats';
+import { average, pct, stdDev } from '../../lib/stats';
+import { mediaUploadName } from '../../lib/mediaIdentity';
 import { computeBordaScores, kendallW, interpretKendallW } from '../../lib/rankingStats';
 import { canonicalizeSkillResultType } from '../../lib/skillResultTypes';
 import {
@@ -38,8 +39,7 @@ function stimulusUrlFromAnswer(answer, entry) {
 function shortName(url) {
   if (!url) return 'Stimulus';
   try {
-    const u = String(url).split('?')[0];
-    return u.split('/').pop() || u;
+    return mediaUploadName(String(url)) || String(url);
   } catch {
     return String(url).slice(0, 40);
   }
@@ -243,9 +243,7 @@ function AllocationFieldSummary({ field, answers }) {
     const rows = Object.entries(totals).map(([key, vals]) => ({
       key,
       mean: average(vals) ?? 0,
-      sd: vals.length > 1
-        ? Math.sqrt(vals.reduce((s, v) => s + (v - (average(vals) ?? 0)) ** 2, 0) / vals.length)
-        : 0,
+      sd: stdDev(vals) ?? 0,
       n: vals.length,
     })).sort((a, b) => b.mean - a.mean);
     return { rows, n };
@@ -295,9 +293,7 @@ function RankedListFieldSummary({ field, answers }) {
       .map(([val, ranks]) => ({
         val,
         avg: average(ranks),
-        sd: ranks.length > 1
-          ? Math.sqrt(ranks.reduce((s, r) => s + (r - (average(ranks) ?? 0)) ** 2, 0) / ranks.length)
-          : 0,
+        sd: stdDev(ranks) ?? 0,
         borda: bordaMap[val]?.borda,
         n: ranks.length,
       }))

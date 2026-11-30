@@ -151,7 +151,7 @@ export function aggregateContinuousRating(answers, bucketSize = 1) {
     const vals = bucketVals.get(b);
     const mean = vals.reduce((s, v) => s + v, 0) / vals.length;
     return { t: b * bucketSize, mean,
-      sd: Math.sqrt(vals.reduce((s, v) => s + (v - mean) ** 2, 0) / vals.length), n: vals.length };
+      sd: vals.length > 1 ? Math.sqrt(vals.reduce((s, v) => s + (v - mean) ** 2, 0) / (vals.length - 1)) : 0, n: vals.length };
   });
   return { timeline, globalMean: responseMeans.length
     ? responseMeans.reduce((s, v) => s + v, 0) / responseMeans.length : null,

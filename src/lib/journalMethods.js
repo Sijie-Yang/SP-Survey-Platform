@@ -17,7 +17,7 @@
  * left as a [bracketed] placeholder. The researcher edits the result.
  */
 import { PLATFORM_PAPER, PLATFORM_SOFTWARE_AUTHORS, PLATFORM_URL, PLATFORM_VERSION, platformDois, platformInText } from './platformCitation.js';
-import { ANALYSIS_ALGORITHM_VERSION } from './analysisVersion.js';
+import { ANALYSIS_ALGORITHM_VERSION, TRUESKILL_ORDER_RUNS } from './analysisVersion.js';
 import { flattenQuestions, getAttentionCheckQuestions } from './quality.js';
 import { readEthicsApproval } from './ethicsPack.js';
 
@@ -243,7 +243,7 @@ export function renderJournalMethods(facts, styleId = 'generic', { doi = '' } = 
   parts.push(heading(style, s(3), 'Data analysis'));
   const analysis = [];
   if (f.pairwise.length) {
-    analysis.push(`Pairwise choices were converted into a score for each image with the TrueSkill rating system ${trueskillCite(style)}, in which every choice updates the estimated perceived quality (μ) and its uncertainty (σ) of both images (initial μ = 25, σ = 25/3)${f.pairwise.some((p) => p.tie) ? '; "no preference" answers were excluded from scoring' : ''}.`);
+    analysis.push(`Pairwise choices were converted into a score for each image with the TrueSkill rating system ${trueskillCite(style)}, in which every choice updates the estimated perceived quality (μ) and its uncertainty (σ) of both images (initial μ = 25, σ = 25/3)${f.pairwise.some((p) => p.tie) ? '; "no preference" answers were excluded from scoring' : ''}. So that the scores do not depend on the order in which responses arrived, μ and σ were averaged over ${TRUESKILL_ORDER_RUNS} fixed random orderings of the comparisons.`);
   }
   if (f.ratings.length || f.sliders.length) analysis.push('Ratings were summarized per image as the mean, standard deviation and 95% confidence interval.');
   analysis.push(`All scores were computed by the platform (analysis algorithm ${ANALYSIS_ALGORITHM_VERSION}); the per-image tables, the raw responses and the survey definition are provided so that every number can be reproduced.`);

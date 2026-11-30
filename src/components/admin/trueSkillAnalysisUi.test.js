@@ -3,11 +3,12 @@ import { render, screen, fireEvent, within } from '@testing-library/react';
 import { TrueSkillTable, TRUESKILL_PAGE_SIZE } from './trueSkillAnalysisUi';
 import { ForcedChoicePreferenceAnalysis, MaxDiffAnalysis } from './skillAnalysis';
 
-test('ranking labels use readable filenames while same-name sources remain distinct', () => {
+test('ranking labels use readable filenames; two sources of one name show their folder', () => {
   const urls = ['https://media.test/a/%E8%A1%97%E6%99%AF.jpg?token=first', 'https://media.test/b/%E8%A1%97%E6%99%AF.jpg?token=second'];
   const rankings = urls.map((imageKey, index) => ({ imageKey, displayUrl: imageKey, mu: 25 - index, games: index + 1 }));
   render(<TrueSkillTable rankings={rankings} />);
-  expect(screen.getAllByText('街景.jpg')).toHaveLength(2);
+  expect(screen.getByText('a/街景.jpg')).toBeTruthy();
+  expect(screen.getByText('b/街景.jpg')).toBeTruthy();
   expect(screen.getAllByRole('img').map((img) => img.getAttribute('src'))).toEqual(urls);
   expect(screen.getAllByRole('img').map((img) => img.getAttribute('alt'))).toEqual(['街景.jpg', '街景.jpg']);
   expect(screen.getByRole('table').textContent).not.toContain('https://');
@@ -99,4 +100,11 @@ test('Image sorting follows filenames rather than host or folder names', () => {
   expect(within(screen.getAllByRole('row')[1]).getByText('image2.jpg')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Image' }));
   expect(within(screen.getAllByRole('row')[1]).getByText('image10.jpg')).toBeTruthy();
+});
+
+test('an uploaded file shows the name it was uploaded with, not the stored one', () => {
+  const stored = 'https://media.test/u/p/streets/street_11__0a1b2c3d-1111-2222-3333-444455556666.jpg';
+  render(<TrueSkillTable rankings={[{ imageKey: stored, displayUrl: stored, mu: 25, games: 3 }]} />);
+  expect(screen.getByText('street_11.jpg')).toBeTruthy();
+  expect(screen.getByRole('table').textContent).not.toContain('0a1b2c3d');
 });

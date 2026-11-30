@@ -148,6 +148,9 @@ function PlanView({ block, zh }) {
   </TableRow>);
   return <Box data-testid="ai-analysis-coverage" sx={{ mb: 3, p: 1.5, border: '1px solid', borderColor: 'divider', borderRadius: 1, bgcolor: 'background.paper' }}>
     <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 0.5 }}>{zh ? block.title : 'Analysis plan'}</Typography>
+    {(block.warnings || []).map((w) => <Alert key={w.field} severity="warning" data-testid="ai-analysis-plan-warning" sx={{ mb: 1 }}>
+      {zh ? w.text : `In "${w.title}" the chosen image has the lower score in ${w.share}% of rounds. The plan probably has the options and images the wrong way round, or ties the scores to the other image, so do not use the ranking and per-image scores below yet. Check the plan, write the right mapping in the notes and generate again.`}
+    </Alert>)}
     {block.summary && <Typography variant="body2" sx={{ mb: 0.5 }}>{block.summary}</Typography>}
     <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
       {zh ? block.note : `${block.analysed.length} fields analysed, ${block.skipped.length} skipped. The model read what each field means; the platform computed the numbers from that plan, the same every time.`}

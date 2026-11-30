@@ -16,6 +16,7 @@
  */
 import { buildQuestionSummaryRows, exportFamilyForQuestion } from './questionSummaryExport.js';
 import { tQuantile, tTwoSidedP } from './statDistributions.js';
+import { withoutStoredId } from './mediaIdentity.js';
 
 export const VARIANT_SCHEMA = 'sp-variant-contrasts/1';
 export const MIN_SCENES = 2;
@@ -40,7 +41,8 @@ function pathParts(key) {
     if (/^https?:\/\//i.test(path)) path = new URL(path).pathname;
   } catch { /* plain path */ }
   const segs = decodeURIComponent(path.split('?')[0]).split('/').filter(Boolean);
-  const file = segs.pop() || '';
+  // The name the file was uploaded with: storage adds "__<uuid>" to it, which is not a version.
+  const file = withoutStoredId(segs.pop() || '');
   const dot = file.lastIndexOf('.');
   return { stem: dot > 0 ? file.slice(0, dot) : file, folder: segs.pop() || '' };
 }

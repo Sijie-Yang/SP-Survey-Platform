@@ -2,19 +2,19 @@ import React, { useMemo, useState } from 'react';
 import { isChineseLanguage, uiPair } from '../../lib/uiLanguages';
 import { Alert, Box, Button, Chip, FormControl, FormControlLabel, InputLabel, MenuItem, Select, Stack, Switch, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from '@mui/material';
 import { useRegion } from '../../contexts/RegionContext';
-import { mediaDisplayName, stimulusUnitLabel } from '../../lib/mediaIdentity';
+import { mediaUploadName, stimulusUnitLabel } from '../../lib/mediaIdentity';
 import { objectsToCsv } from '../../lib/csvUtil';
 import { downloadPerceptionFile } from '../../lib/imagePerceptionJoin';
 import { COVERAGE_THRESHOLDS, aggregateByParam, annotationBaseImage, annotationNotes, choiceRetestKappa, comparisonCounts, coverageSummary, evaluativeMap, imageChoiceShares, longFormatRows, pairChoiceShares, pairwiseGroupComparison, pairwiseOutcomes, participantGroupMap, perStimulusStats, qScores, raterAgreement, ratingGroupComparison, ratingRetestKappa, responseGroups, robustStimulusStats, samePositionParticipants, scaleScores, splitHalfReliability, stimulusObservations, thresholdLabels, trueSkillScores, BFI10_KEY } from '../../lib/paperMethods';
 import { isReverseCoded, pooledQuestions, recommendationsForQuestion, reverseCodingFor } from '../../lib/analysisRecommendation';
 import { reverseCodedConditions } from '../../lib/surveyRuntimeContext';
 import { rowCountsForQuestion } from '../../lib/practiceRows';
-import { computeQuestionTrueSkill, splitsTrueSkillByCategory, trueSkillBoards } from '../../lib/trueskill';
+import { computeQuestionTrueSkill, splitsTrueSkillByCategory, trueSkillBoards, TRUESKILL_ORDER_RUNS } from '../../lib/trueskill';
 import { TrueSkillBoardStack, TrueSkillMuChart, TrueSkillTable, exportTrueSkillCsv } from './trueSkillAnalysisUi';
 const NUMERIC = new Set(['rating', 'imagerating', 'mediarating', 'slidergroup', 'imageslidergroup', 'mediaslidergroup', 'matrix', 'imagematrix', 'mediamatrix', 'boolean', 'imageboolean', 'mediaboolean', 'number']);
 const GROUPABLE = new Set(['radiogroup', 'dropdown', 'boolean', 'rating', 'text']);
 const fmt = (v, d = 2) => v == null || !Number.isFinite(v) ? '—' : Number(v).toFixed(d);
-const nameOf = (key) => String(key).startsWith('[') ? stimulusUnitLabel(key) : mediaDisplayName(key) || key;
+const nameOf = (key) => String(key).startsWith('[') ? stimulusUnitLabel(key) : mediaUploadName(key) || key;
 const csv = (rows, file) => {
   if (!rows.length) return;
   downloadPerceptionFile(objectsToCsv(Object.keys(rows[0]), rows), file, 'text/csv;charset=utf-8');
@@ -306,7 +306,8 @@ function PairwiseMethods({
   // The question chart stays on the existing TrueSkill ranking until a control changes.
   const [method, setMethod] = useState(analysis ? 'trueskill' : defaultMethod);
   const [tieHandling, setTieHandling] = useState(analysis ? 'exclude' : rec.tieHandling || 'exclude');
-  const [runs, setRuns] = useState(analysis ? 1 : rec.runs || 1);
+  // Every score is an average over this many fixed random orders of the comparisons (a template may name its own number).
+  const [runs, setRuns] = useState(!analysis && rec.runs > 1 ? rec.runs : TRUESKILL_ORDER_RUNS);
   const [scale, setScale] = useState(analysis ? 'none' : rec.scale || 'none');
   const [minComparisons, setMinComparisons] = useState(rec.minPerImage ?? (defaultMethod === 'qscore' ? 4 : 0));
   const [threshold, setThreshold] = useState(rec.threshold || 3);
@@ -372,7 +373,7 @@ function PairwiseMethods({
       minPerImage: Number(coverageMin) || 0
     });
   }, [groupId, groupOptions, responses, outcomes, method, options, questionsByName, coverageMin]);
-  const official = analysis && method === 'trueskill' && tieHandling === 'exclude' && Number(runs) === 1 && scale === 'none' && !pooled;
+  const official = analysis && method === 'trueskill' && tieHandling === 'exclude' && Number(runs) === TRUESKILL_ORDER_RUNS && scale === 'none' && !pooled;
   const officialResult = useMemo(() => {
     if (!official || !responses?.length || !question?.name) return null;
     return computeQuestionTrueSkill(responsesForQuestion(question.name, responses), question.name, question);

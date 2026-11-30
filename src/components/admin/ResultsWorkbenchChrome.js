@@ -45,7 +45,7 @@ export function ResultsScopeChips({ scope, counts, t, tf }) {
       {(scope.dateFrom || scope.dateTo) && (
         <Chip size="small" variant="outlined" label={`${scope.dateFrom || '…'} – ${scope.dateTo || '…'}`} />
       )}
-      {scope.includePractice && scope.dataSource !== 'practice' && <Chip size="small" variant="outlined" label="practice" />}
+      {scope.includePractice && scope.dataSource !== 'practice' && <Chip size="small" variant="outlined" label={t.resultsIncludePractice} />}
       {scope.excludeFlagged && <Chip size="small" variant="outlined" label={t.resultsExcludeFlagged} />}
       {counts && (
         <Typography variant="caption" color="text.secondary">

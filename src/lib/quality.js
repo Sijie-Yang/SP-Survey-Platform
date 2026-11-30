@@ -217,16 +217,19 @@ export const QUALITY_FLAG_LABELS = {
 
 export function summarizeQuality(allResponses, surveyConfig) {
   const perResponse = {};
+  const flagCounts = {};
   let flagged = 0;
   allResponses.forEach((row) => {
     const flags = evaluateResponseQuality(row, surveyConfig, allResponses);
     perResponse[responseRecordKey(row)] = flags;
     if (flags.length) flagged += 1;
+    flags.forEach((flag) => { flagCounts[flag] = (flagCounts[flag] || 0) + 1; });
   });
   return {
     total: allResponses.length,
     clean: allResponses.length - flagged,
     flagged,
+    flagCounts,
     perResponse,
   };
 }

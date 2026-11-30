@@ -12,7 +12,7 @@ export const EXPORT_FIELD_DESCRIPTIONS = {
   shown_media_ids: 'Media identities for joining answers to stimuli.',
   shown_media_json: 'Structured metadata about the presented media.',
   shown_media_set: 'Assigned stimulus set.', shown_media_categories: 'Assigned stimulus categories.',
-  media_metadata_scope: 'Whether media metadata belongs to the trial or a broader question context.',
+  media_metadata_scope: 'Whether media metadata belongs to the trial or a broader question context; same_screen:<question> = the image shown by that image question in the same round.',
   survey_revision: 'Recorded question-contract revision; missing historical revisions are unknown.',
   n_responses: 'Response units contributing to a summary, not necessarily independent participants.',
   value: 'Answer or metric value; interpret using question settings, metric and attribute columns.',

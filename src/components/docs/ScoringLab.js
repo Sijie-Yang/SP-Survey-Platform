@@ -1,12 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import { Box, Button, MenuItem, Stack, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from '@mui/material';
 import { qScores, trueSkillScores } from '../../lib/paperMethods';
+import { TRUESKILL_ORDER_RUNS } from '../../lib/trueskill';
 
 export const LAB_OUTCOMES = [
   { winner: 'A', loser: 'B' }, { winner: 'A', loser: 'C' }, { winner: 'B', loser: 'C' },
   { winner: 'A', loser: 'B' }, { winner: 'C', loser: 'A' }, { winner: 'B', loser: 'C' },
 ];
-export function labScores(outcomes, { tieHandling = 'exclude', runs = 1, minComparisons = 1 } = {}) {
+export function labScores(outcomes, { tieHandling = 'exclude', runs = TRUESKILL_ORDER_RUNS, minComparisons = 1 } = {}) {
   const q = qScores(outcomes, { minComparisons });
   const ts = new Map(trueSkillScores(outcomes, { tieHandling, runs, seed: 1 }).rows.map(row => [row.imageKey, row]));
   return q.map(row => ({ ...row, ...ts.get(row.imageKey) })).sort((a, b) => a.imageKey.localeCompare(b.imageKey));
@@ -16,10 +17,10 @@ export default function ScoringLab({ language }) {
   const zh = language === 'zh';
   const [outcomes, setOutcomes] = useState(LAB_OUTCOMES);
   const [tieHandling, setTies] = useState('exclude');
-  const [runs, setRuns] = useState(1);
+  const [runs, setRuns] = useState(TRUESKILL_ORDER_RUNS);
   const [minimum, setMinimum] = useState(1);
   const rows = useMemo(() => labScores(outcomes, { tieHandling, runs, minComparisons: minimum }), [outcomes, tieHandling, runs, minimum]);
-  const reset = () => { setOutcomes(LAB_OUTCOMES); setTies('exclude'); setRuns(1); setMinimum(1); };
+  const reset = () => { setOutcomes(LAB_OUTCOMES); setTies('exclude'); setRuns(TRUESKILL_ORDER_RUNS); setMinimum(1); };
   const low = Math.min(...rows.map(r => r.mu - r.sigma));
   const high = Math.max(...rows.map(r => r.mu + r.sigma));
   const x = n => 65 + (n - low) / Math.max(high - low, 1) * 420;
@@ -37,7 +38,7 @@ export default function ScoringLab({ language }) {
       <TextField select size="small" label={zh ? 'TrueSkill 平局规则' : 'TrueSkill tie rule'} value={tieHandling} onChange={e => setTies(e.target.value)} sx={{ minWidth: 190 }}>
         <MenuItem value="exclude">{zh ? '排除平局' : 'Exclude ties'}</MenuItem><MenuItem value="draw">{zh ? '视为打平' : 'Treat as draws'}</MenuItem>
       </TextField>
-      <TextField select size="small" label={zh ? 'TrueSkill 运行次数' : 'TrueSkill runs'} value={runs} onChange={e => setRuns(Number(e.target.value))} sx={{ minWidth: 180 }}><MenuItem value={1}>1</MenuItem><MenuItem value={20}>20</MenuItem></TextField>
+      <TextField select size="small" label={zh ? 'TrueSkill 重排次数' : 'TrueSkill reshuffles'} value={runs} onChange={e => setRuns(Number(e.target.value))} sx={{ minWidth: 180 }}><MenuItem value={1}>1</MenuItem><MenuItem value={20}>20</MenuItem><MenuItem value={TRUESKILL_ORDER_RUNS}>{TRUESKILL_ORDER_RUNS}</MenuItem></TextField>
       <TextField select size="small" label={zh ? 'Q-score 最低比较次数' : 'Q-score minimum count'} value={minimum} onChange={e => setMinimum(Number(e.target.value))} sx={{ minWidth: 200 }}><MenuItem value={1}>1</MenuItem><MenuItem value={4}>4</MenuItem><MenuItem value={8}>8</MenuItem></TextField>
     </Stack>
     <Typography role="status" aria-live="polite" variant="body2" sx={{ mb: 1 }}>{zh ? `当前 ${outcomes.length} 次比较。` : `${outcomes.length} comparisons in the current example.`}</Typography>

@@ -1,10 +1,12 @@
 import { computeTrueSkillRatings } from './trueskill';
-import { krippendorffAlpha } from './reliability';
+import { computeQuestionIrr, krippendorffAlpha } from './reliability';
 import { kendallW } from './rankingStats';
 import { aggregateSegmentTimeline, aggregateContinuousRating } from './videoStats';
 import { prepareAblationFold, runPerceptionAblation } from './perceptionAblation';
 import { allocationStatus } from './allocationStats';
 import { buildQuestionSummaryRows, buildManifest } from './questionSummaryExport';
+import { descriptiveStats, stdDev } from './stats';
+import { summarizeQuality } from './quality';
 
 const row = (id, media, answer) => ({ id, participant_id: id, responses: { q: { answer, shown_images: [media] } } });
 
@@ -86,7 +88,7 @@ test('holdout and CV each retain training-only preprocessing metadata', async ()
     expect(result.preprocessing).toHaveLength(folds);
     expect(result.results[0].failed).toBe(false);
   }
-  expect(buildManifest({ responses: [] }).analysis_algorithm_version).toBe('2026-10-02.1');
+  expect(buildManifest({ responses: [] }).analysis_algorithm_version).toBe('2026-11-30.1');
 });
 
 
@@ -96,4 +98,51 @@ test('extreme holdout fractions never fall back to testing on the training data'
   expect(result.nTrain + result.nTest).toBe(12);
   expect(result.nTest).toBe(6);
   expect(result.nTrain).toBe(6);
+});
+
+// ── One SD everywhere, counts of each quality flag, agreement only where it means something ──
+
+const ratingRow = (participant, pairs) => ({
+  id: participant, participant_id: participant, created_at: '2026-11-30T00:00:00Z', survey_metadata: {},
+  responses: { safe: { type: 'imagerating', answer: pairs.map(([, v]) => v), trials: pairs.map(([img, v], i) => ({ trial_index: i, answer: v, shown_images: [`https://media.example/${img}`] })) } },
+});
+const RATING_QUESTION = { name: 'safe', type: 'imagerating', rateMin: 1, rateMax: 5, imageCount: 1, trialCount: 2 };
+const RATING_ROWS = [
+  ratingRow('p1', [['a.jpg', 2], ['b.jpg', 5]]),
+  ratingRow('p2', [['a.jpg', 4], ['b.jpg', 5]]),
+  ratingRow('p3', [['a.jpg', 3], ['b.jpg', 4]]),
+  ratingRow('p4', [['a.jpg', 5]]),
+];
+
+test('the SD is the sample SD (n − 1), and one value has none', () => {
+  expect(stdDev([2, 4, 3, 5])).toBeCloseTo(1.290994, 6);
+  expect(stdDev([7])).toBeNull();
+  expect(stdDev([])).toBeNull();
+  expect(descriptiveStats([2, 4, 3, 5])).toMatchObject({ n: 4, mean: 3.5, median: 3.5, min: 2, max: 5 });
+  expect(descriptiveStats([7])).toMatchObject({ n: 1, mean: 7, sd: null });
+});
+
+test('the summary export gives each image the same mean, sample SD and n as a hand calculation', () => {
+  const rows = buildQuestionSummaryRows(RATING_QUESTION, RATING_ROWS);
+  const metric = (image, name) => rows.find((r) => String(r.unit_key).endsWith(image) && r.metric === name);
+  expect(metric('a.jpg', 'mean')).toMatchObject({ value: 3.5, n: 4 });
+  expect(metric('a.jpg', 'sd').value).toBeCloseTo(1.290994, 6);
+  expect(metric('b.jpg', 'mean').value).toBeCloseTo(14 / 3, 9);
+  expect(metric('b.jpg', 'sd').value).toBeCloseTo(0.577350, 6);
+  expect(metric('b.jpg', 'count')).toMatchObject({ value: 3, n: 3 });
+});
+
+test('exact agreement is reported for categories, not for a rating scale', () => {
+  expect(computeQuestionIrr(RATING_ROWS, RATING_QUESTION).agreement).toBeNull();
+  expect(computeQuestionIrr(RATING_ROWS, RATING_QUESTION).alpha).not.toBeNull();
+  expect(buildQuestionSummaryRows(RATING_QUESTION, RATING_ROWS).some((r) => r.metric === 'agreement_rate')).toBe(false);
+});
+
+test('the quality summary counts how many submissions carry each flag', () => {
+  const timed = (id, seconds) => ({ ...ratingRow(id, [['a.jpg', 3], ['b.jpg', 3]]), survey_metadata: { timing: { total_seconds: seconds } } });
+  const summary = summarizeQuality([timed('p1', 1), timed('p2', 1), timed('p3', 60)], { pages: [{ elements: [RATING_QUESTION] }] });
+  expect(summary.flagged).toBe(Object.values(summary.perResponse).filter((flags) => flags.length).length);
+  const counted = Object.values(summary.flagCounts).reduce((a, b) => a + b, 0);
+  expect(counted).toBe(Object.values(summary.perResponse).reduce((a, flags) => a + flags.length, 0));
+  if (summary.flagged) expect(Object.keys(summary.flagCounts).length).toBeGreaterThan(0);
 });

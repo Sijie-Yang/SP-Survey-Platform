@@ -12,10 +12,16 @@ export function median(nums) {
   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
+/**
+ * Sample standard deviation (divides by n − 1), the one papers report.
+ * Null with fewer than two values: one value has no spread to estimate.
+ * Every SD on the Results page, in the exports and in the MCP tools comes
+ * from here, so the same data never shows two different SDs.
+ */
 export function stdDev(nums) {
-  if (!nums?.length) return null;
+  if (!nums || nums.length < 2) return null;
   const avg = average(nums);
-  return Math.sqrt(nums.reduce((s, n) => s + (n - avg) ** 2, 0) / nums.length);
+  return Math.sqrt(nums.reduce((s, n) => s + (n - avg) ** 2, 0) / (nums.length - 1));
 }
 
 export function descriptiveStats(nums) {

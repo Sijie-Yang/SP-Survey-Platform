@@ -32,6 +32,7 @@ import {
 import { wordFrequency } from '../../lib/textStats';
 import { downloadTextFile } from '../../lib/methodsExport';
 import { mediaFilenameKey, imageStimulusKey } from '../../lib/skillMediaUtils';
+import { mediaUploadName } from '../../lib/mediaIdentity';
 import { resolveEmotionIntensity, getEmotionPalette, nearestPaletteOption } from '../../lib/emotionColor';
 import {
   DensityHistogramChart,
@@ -43,16 +44,22 @@ import {
   BAR_COLORS,
 } from './analysisCharts';
 
-function shortName(str) {
+function storedName(str) {
   if (!str) return '(unknown)';
   return str.split('?')[0].split('/').pop() || str;
+}
+
+/** For showing: the name the file was uploaded with. */
+function shortName(str) {
+  if (!str) return '(unknown)';
+  return mediaUploadName(str) || str;
 }
 
 function resolveImageKey(key, resolvedUrl) {
   if (!key) return null;
   if (resolvedUrl?.has(key)) return resolvedUrl.get(key);
   if (key.startsWith('http') || key.startsWith('/') || key.startsWith('data:')) return key;
-  return resolvedUrl?.get(key) || resolvedUrl?.get(shortName(key)) || null;
+  return resolvedUrl?.get(key) || resolvedUrl?.get(storedName(key)) || null;
 }
 
 function useMediaResolver() {

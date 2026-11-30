@@ -213,7 +213,7 @@ describe('runPlan on the children page', () => {
     const single = runPlan(oneGrade, { ...plan, fields: plan.fields.map((f) => (f.path === '@grade' ? { ...f, compare: true } : f)) });
     expect(single.coverage.find((c) => c.field === '@grade')).toMatchObject({ status: 'skipped', what: expect.stringMatching(/所有人都是“二年级”/) });
     expect(single.blocks.some((b) => /按年级分组/.test(b.title))).toBe(false);
-    expect(runPlan([], plan)).toEqual({ blocks: [], coverage: [], rows: 0, participants: 0 });
+    expect(runPlan([], plan)).toEqual({ blocks: [], coverage: [], warnings: [], rows: 0, participants: 0 });
   });
 });
 
@@ -498,5 +498,81 @@ describe('generateQuestionAnalysis with a plan', () => {
     expect(result.ok).toBe(true);
     expect(result.problems).toEqual(['Fields still not in the plan: durationMs']);
     expect(result.saved.plan.fields).toHaveLength(11);
+  });
+});
+
+// ── What the platform catches in a wrong plan without understanding the survey ──
+
+describe('a plan that is wrong in a way the data shows', () => {
+  // Three people, four rounds each: the image with the higher rating is always the one chosen.
+  const SCORE = { 's1.jpg': 1, 's2.jpg': 2, 's3.jpg': 4, 's4.jpg': 5 };
+  const PAIRS = [['s1.jpg', 's3.jpg'], ['s4.jpg', 's2.jpg'], ['s2.jpg', 's3.jpg'], ['s4.jpg', 's1.jpg']];
+  const rows = ['p1', 'p2', 'p3'].map((participant) => ({
+    id: participant, participant_id: participant,
+    responses: { pair_task: { trials: PAIRS.map(([a, b], i) => ({
+      key: `r${i + 1}`, shown_images: [a, b],
+      value: { imageA: a, imageB: b, ratingA: SCORE[a], ratingB: SCORE[b], compare: SCORE[a] > SCORE[b] ? 'a_safer' : 'b_safer' },
+    })) } },
+  }));
+  const records = buildAnalysisRecords(rows, QUESTION);
+  const inventory = fieldInventory(records);
+  const field = (path, extra) => ({ path, ...extra });
+  const planOf = ({ picksA = 'imageA', picksB = 'imageB', imageOfA = 'imageA', imageOfB = 'imageB' } = {}) => ({ summary: 'x', fields: [
+    field('imageA', { use: 'image', meaning: 'A' }), field('imageB', { use: 'image', meaning: 'B' }),
+    field('compare', { use: 'pick', meaning: '哪张更安全', images: ['imageA', 'imageB'], options: { a_safer: { label: 'A', picks: picksA }, b_safer: { label: 'B', picks: picksB } } }),
+    field('ratingA', { use: 'score', meaning: 'A 的评分', image: imageOfA, measure: '安全感' }),
+    field('ratingB', { use: 'score', meaning: 'B 的评分', image: imageOfB, measure: '安全感' }),
+  ] });
+  const run = (raw) => runPlan(records, checkPlan(raw, inventory).plan);
+
+  test('the right plan gives each image its own mean and raises nothing', () => {
+    const result = run(planOf());
+    expect(result.warnings).toEqual([]);
+    const scores = computeAnalysisBlocks(result.blocks.filter((b) => b.type === 'per_item'))[0];
+    expect(Object.fromEntries(scores.items.map((r) => [r.item, r.mean]))).toEqual(SCORE);
+  });
+
+  test('options tied to the other image are reported: the chosen image has the lower score in every round', () => {
+    const result = run(planOf({ picksA: 'imageB', picksB: 'imageA' }));
+    expect(result.warnings).toHaveLength(1);
+    expect(result.warnings[0]).toMatchObject({ field: 'compare', share: 100 });
+    expect(result.warnings[0].text).toMatch(/对应反了/);
+    // The warning is shown on top of the plan.
+    expect(planBlock(checkPlan(planOf({ picksA: 'imageB', picksB: 'imageA' }), inventory).plan, result).warnings).toHaveLength(1);
+  });
+
+  test('scores tied to the other image are reported the same way', () => {
+    expect(run(planOf({ imageOfA: 'imageB', imageOfB: 'imageA' })).warnings).toHaveLength(1);
+  });
+
+  test('a reference to a field that does not exist is dropped and named, not silently ignored', () => {
+    const checked = checkPlan(planOf({ imageOfA: 'picture_a', picksB: 'right' }), inventory);
+    expect(checked.broken).toEqual([
+      'compare: option "b_safer" picks "right", which is not one of images.',
+      'ratingA: image "picture_a" is not a field in FIELDS.',
+    ]);
+    expect(checked.problems).toEqual(checked.broken);
+    expect(checked.plan.fields.find((f) => f.path === 'ratingA').image).toBeUndefined();
+  });
+
+  test('generating sends these faults back to the model once and keeps the better plan', async () => {
+    const calls = [];
+    const request = async (body) => {
+      calls.push(body);
+      return { plan: calls.length === 1 ? planOf({ picksA: 'imageB', picksB: 'imageA' }) : planOf(), model: 'm', provider: 'p' };
+    };
+    const result = await generateQuestionAnalysis({ question: QUESTION, records, request, runner: syncRunner });
+    expect(calls).toHaveLength(2);
+    expect(calls[1].error).toMatch(/In compare the chosen image has the LOWER score in most rounds/);
+    expect(result.attempts).toBe(2);
+    expect(result.blocks[0].warnings).toEqual([]);
+    expect(result.saved.plan.fields.find((f) => f.path === 'compare').options.a_safer.picks).toBe('imageA');
+  });
+
+  test('when the model repeats the reversed plan, the result carries the warning', async () => {
+    const request = async () => ({ plan: planOf({ picksA: 'imageB', picksB: 'imageA' }), model: 'm', provider: 'p' });
+    const result = await generateQuestionAnalysis({ question: QUESTION, records, request, runner: syncRunner });
+    expect(result.attempts).toBe(2);
+    expect(result.blocks[0].warnings).toHaveLength(1);
   });
 });
