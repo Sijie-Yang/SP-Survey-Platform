@@ -1,7 +1,7 @@
 import { createToolRegistry } from './tools.mjs';
 import { createDesignerTools } from './designerTools.mjs';
 import { createPlatformTools } from './platformTools.mjs';
-import { createSpSchemePageTool, SP_SCHEME_WRITE_TOOL } from './spSchemePageTool.mjs';
+import { createSpSchemePageTool, platformWriteCall, SP_SCHEME_WRITE_TOOL } from './spSchemePageTool.mjs';
 import { loadStudyState } from './studyState.mjs';
 import { runToolLoop } from './loop.mjs';
 import { createEvent, eventsToUiMessages, redactSecrets } from './events.mjs';
@@ -568,6 +568,13 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
       readInbox: () => claimSessionInput(env, session.id).catch(() => []),
       checkpoint: body?._checkpoint || null,
       stepBudget: body?._sessionPrepared ? 3 : Number.POSITIVE_INFINITY,
+      // SP-Scheme mode: a model that makes no call to the write tool does not stop the page from being written.
+      platformWrite: spSchemeMode
+        ? () => platformWriteCall(message, {
+          continuesPrior: intent.continuePrior,
+          earlier: history.filter((item) => item.role === 'user').map((item) => String(item.content).replace(/^\[Prior task[^\]]*\]\n/, '')),
+        })
+        : null,
     });
     if (result.awaitingApproval) {
       await updateRunCheckpoint(env, run.id, result.checkpoint, 'awaiting_approval');

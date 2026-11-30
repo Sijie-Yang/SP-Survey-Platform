@@ -7,6 +7,12 @@
  * two repair rounds). Keys stay on the server: the admin's own provider keys,
  * else the free-model routes. Each description runs as its own queue job and
  * writes one result JSON (with the page) to R2 under a random bench id.
+ *
+ * Descriptions marked `assistant` go through the whole Assistant run of
+ * SP-Scheme mode instead (the tool loop of designerChat.mjs: read the draft,
+ * call sp_scheme_write_page, report) on a study kept in memory, so the bench
+ * also shows whether a model takes up the write tool. Nothing is saved to a
+ * project.
  */
 
 import { buildExampleSite } from '../../src/lib/spScheme.js';
@@ -55,6 +61,11 @@ const BEFORE_AFTER_WITH_SLIPS = Object.freeze([
 ].map((name) => Object.freeze({ url: `https://media.invalid/bench/images/${name}`, name, folder: 'images' })));
 export const SLIPPED_FILES = Object.freeze(['street05-before.jpg', 'street05-after.jpg', 'street06_before.jpg', 'IMG_2231.jpg']);
 
+const ASSISTANT_REQUEST = '做一个单页调查：两道街景两两比较题，一道选哪条街看起来更安全，一道选哪条街更漂亮，每道 5 组。';
+
+/** The write tool's description as it was until 2026-11-30 (1,842 characters), for 'assistant-long-tool-zh' only. */
+const LONG_TOOL_DESCRIPTION = 'Write or change the study\'s SP-Scheme page (the whole participant page). Pass request: what the page should be (for a new study) or exactly what to change, with every detail the researcher gave (topic, tasks, number of trials, questions, wording, language). The page writer already sees the study\'s media library (folders, file names, counts), so to fit the page to the uploaded images just say so; never ask the researcher to list files. The platform writes the page, checks it and saves it only when it passes. Returns saved, a short note on what changed, any problems, mediaNotes (folders or files the page asks for that the media library does not hold: tell the researcher) and imagePlan (how the saved page gets its images, read from the page by the platform). When it returns unusedMedia (files in the media library the page will never show, because their names do not fit the way the page finds its images), name those files to the researcher and say they can rename and upload them again or ask for the page to be changed. When it returns awaitsUpload (the folders the page takes images from hold no file yet), end your reply by telling the researcher what to upload, following imageNote: the folder (uploadInto), at least how many files, and the names the page looks for now (exampleFiles), offered as one way: they may also upload files under their own names and ask you to fit the page to them; say too that the preview shows the platform\'s sample pictures until they upload. Tell the researcher in one or two plain sentences how images are drawn, following imagePlan, and ask them to confirm it in the "How images are drawn" box on the study page. If imagePlan is not what the researcher asked for (for example they want fixed pairs and it says images are drawn independently), call this tool again and say exactly what to change.';
+
 /** The same descriptions for every model: typical requests in both languages. */
 export const BENCH_PROMPTS = Object.freeze([
   {
@@ -95,7 +106,25 @@ export const BENCH_PROMPTS = Object.freeze([
     text: '我已经把街道改造前后的照片传到 images 文件夹了，文件名成对（例如 street01_before.jpg 和 street01_after.jpg）。每位参与者看全部几组，每组左边改造前、右边改造后，请参与者选更喜欢哪一张。最后问年龄。',
     mediaLibrary: BEFORE_AFTER_WITH_SLIPS,
   },
+  {
+    // The whole Assistant run in SP-Scheme mode, as a new study gets it.
+    id: 'assistant-zh',
+    assistant: true,
+    text: ASSISTANT_REQUEST,
+  },
+  {
+    // The same run with the write tool described at length, as it was until 2026-11-30, and without
+    // the platform's own call: tells whether a model loses a tool whose description is long.
+    id: 'assistant-long-tool-zh',
+    assistant: true,
+    longTool: true,
+    onRequest: true,
+    text: ASSISTANT_REQUEST,
+  },
 ]);
+
+/** The descriptions a bench runs when none are named. */
+const defaultPromptIds = () => BENCH_PROMPTS.filter((p) => !p.onRequest).map((p) => p.id);
 
 function fail(message, status = 400, code = 'BAD_REQUEST') {
   return Object.assign(new Error(message), { status, code });
@@ -112,7 +141,7 @@ export async function listBenchRoutes(env, userId) {
   return {
     ownProviders: own.map((row) => ({ provider: row.provider, models: Array.isArray(row.models) ? row.models : undefined })),
     freeModelRoutes: subsidy ? normalizeSubsidyRoutes(subsidy.allowed_routes) : [],
-    prompts: BENCH_PROMPTS.map((p) => ({ id: p.id, text: p.text })),
+    prompts: BENCH_PROMPTS.map((p) => ({ id: p.id, text: p.text, ...(p.assistant ? { assistantRun: true } : {}), ...(p.onRequest ? { onlyWhenNamed: true } : {}) })),
     note: 'Any model of an own provider can be benched (catalog ids). Free-model routes run on the free-model key.',
   };
 }
@@ -144,7 +173,7 @@ export async function startModelBench(env, userId, args = {}, { dispatch, now = 
   const provider = String(args.provider || '').trim();
   const model = String(args.model || '').trim();
   if (!provider || !model) throw fail('provider and model are required');
-  const ids = Array.isArray(args.prompts) && args.prompts.length ? args.prompts.map(String) : BENCH_PROMPTS.map((p) => p.id);
+  const ids = Array.isArray(args.prompts) && args.prompts.length ? args.prompts.map(String) : defaultPromptIds();
   const unknown = ids.filter((id) => !BENCH_PROMPTS.some((p) => p.id === id));
   if (unknown.length) throw fail(`Unknown prompt ids: ${unknown.join(', ')}`);
   // Fail now (no key, unknown model) rather than in five queue jobs.
@@ -192,6 +221,17 @@ export async function runModelBenchJob(env, job, { chat, write, resolveRoute = b
         throw error;
       }
     };
+    if (prompt.assistant) {
+      await save({
+        ...base,
+        status: 'done',
+        keySource: route.keySource,
+        ...(await runAssistantBench(env, job, prompt, route, timedChat)),
+        ms: Date.now() - started,
+        calls,
+      });
+      return { success: true };
+    }
     const written = await writeSpSchemePage({
       chat: timedChat,
       route,
@@ -229,6 +269,114 @@ export async function runModelBenchJob(env, job, { chat, write, resolveRoute = b
     await save({ ...base, status: 'failed', error: String(error?.message || error).slice(0, 500), ms: Date.now() - started, calls });
   }
   return { success: true };
+}
+
+/**
+ * One Assistant run in SP-Scheme mode, set up as designerChat.mjs sets it up,
+ * on a new study that lives in memory. Says who called the write tool (the
+ * model or the platform), what the model said when it made no call, and
+ * whether a page that passes the check came out.
+ */
+async function runAssistantBench(env, job, prompt, route, pageChat) {
+  const { runToolLoop } = await import('./runtime/loop.mjs');
+  const { createToolRegistry } = await import('./runtime/tools.mjs');
+  const { createDesignerTools } = await import('./runtime/designerTools.mjs');
+  const { applyAssistantModeToTools, getAssistantModePolicy } = await import('./runtime/modes.mjs');
+  const { createSpSchemePageTool, platformWriteCall, SP_SCHEME_WRITE_TOOL } = await import('./runtime/spSchemePageTool.mjs');
+  const { SP_SCHEME_DESIGNER_SYSTEM } = await import('./runtime/designerChat.mjs');
+  const { classifyUserIntent, currentTaskMessage } = await import('./runtime/taskIntent.mjs');
+  const { studyStateText } = await import('./runtime/studyState.mjs');
+
+  const projectId = 'bench_study';
+  let page = '';
+  const row = () => ({
+    id: projectId,
+    name: 'Bench study',
+    user_id: job.userId,
+    draft_updated_at: page ? 'bench-2' : 'bench-1',
+    survey_config_draft: page ? { title: 'Bench study', spSite: { html: page } } : { title: 'Bench study', pages: [{ name: 'page1', elements: [] }] },
+    preloaded_images: [],
+  });
+  const reads = createDesignerTools({ env, projectId, getProjectId: () => projectId, assistantMode: 'spscheme' })
+    .filter((tool) => ['survey_get_draft', 'survey_preview_urls'].includes(tool.name))
+    .map((tool) => ({
+      ...tool,
+      execute: async () => ({ summary: 'Draft catalog loaded', projectId, source: 'saved', draftUpdatedAt: row().draft_updated_at, catalog: [{ name: 'page1', questions: [] }], pageCount: 1 }),
+    }));
+  const write = createSpSchemePageTool({
+    env,
+    userId: job.userId,
+    getProjectId: () => projectId,
+    route,
+    chat: pageChat,
+    io: {
+      loadOwned: async () => row(),
+      importSpScheme: async (_env, _ctx, args) => { page = args.html; return { imported: true, draftUpdatedAt: 'bench-2', summary: {} }; },
+      getDraft: async () => ({ draftUpdatedAt: 'bench-2', surveyConfig: { title: 'Bench study', spSite: { note: 'page' } } }),
+      loadSampleLibrary: async () => [],
+    },
+  });
+  const writeTool = prompt.longTool
+    ? { ...write, description: LONG_TOOL_DESCRIPTION, parameters: { ...write.parameters, additionalProperties: false } }
+    : write;
+  const intent = classifyUserIntent(prompt.text, 'spscheme');
+  const policy = getAssistantModePolicy('spscheme', { goalRequiresDraftChange: intent.draftWrite, denyPublish: true });
+  const events = [];
+  let result = null;
+  let error = '';
+  try {
+    result = await runToolLoop({
+      apiKey: route.apiKey,
+      provider: route.provider,
+      baseUrl: route.baseUrl,
+      model: route.model,
+      modelRecord: route.modelRecord,
+      protocol: route.protocol,
+      compat: route.compat,
+      extra: route.extra,
+      retryPolicy: route.retryPolicy,
+      effort: null,
+      efforts: route.modelRecord?.reasoningEfforts || false,
+      temperature: 0.4,
+      maxTokens: Math.min(Number(route.modelRecord?.maxTokens) || 8192, 8192),
+      messages: [
+        { role: 'system', content: `${SP_SCHEME_DESIGNER_SYSTEM}\n\n${policy.systemPrompt}\n\n${studyStateText(row())}` },
+        { role: 'user', content: currentTaskMessage(prompt.text, intent) },
+      ],
+      registry: createToolRegistry(applyAssistantModeToTools([...reads, writeTool], policy)),
+      ctx: { permission: 'edit_draft', userId: job.userId, projectId, assistantMode: 'spscheme' },
+      onEvent: async (event) => { events.push(event); },
+      requireDraftChange: policy.requireDraftChange,
+      requireCapabilities: false,
+      writeTools: [SP_SCHEME_WRITE_TOOL],
+      platformWrite: prompt.longTool ? null : () => platformWriteCall(prompt.text),
+    });
+  } catch (caught) {
+    error = `${caught?.code || ''} ${String(caught?.message || caught)}`.trim().slice(0, 500);
+  }
+  const toolCalls = events.filter((event) => event.type === 'tool.call').map((event) => ({
+    step: event.payload.step,
+    name: event.payload.name,
+    by: event.payload.argumentOrigin === 'platform' ? 'platform' : 'model',
+  }));
+  const wrote = toolCalls.filter((call) => call.name === SP_SCHEME_WRITE_TOOL);
+  return {
+    assistantRun: true,
+    passed: Boolean(page),
+    writeToolCalledBy: wrote.length ? wrote[0].by : 'nobody',
+    toolCalls,
+    // What the model said at a step where it made no call although the page was not written yet.
+    saidInsteadOfCalling: events
+      .filter((event) => event.type === 'step.end' && event.payload.reason === 'draft_change_required')
+      .map((event) => event.payload.said || ''),
+    reply: String(result?.content || '').slice(0, 1500),
+    ...(error ? { error } : {}),
+    intent: intent.goals,
+    writeToolDescriptionChars: writeTool.description.length,
+    steps: result?.steps ?? null,
+    htmlChars: page.length,
+    html: page,
+  };
 }
 
 /** Results of a bench: a summary row per model and description; the page itself only when asked. */

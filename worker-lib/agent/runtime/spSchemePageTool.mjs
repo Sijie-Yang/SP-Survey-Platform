@@ -21,6 +21,28 @@ import { modeToolError } from './modes.mjs';
 
 export const SP_SCHEME_WRITE_TOOL = 'sp_scheme_write_page';
 
+/** A tool description longer than this is not taken up by every model (OpenAI's own limit is 1,024). */
+export const MAX_TOOL_DESCRIPTION = 600;
+
+/**
+ * The call the platform makes itself when the model was asked to write the
+ * page and did not: the researcher's own words go to the page writer. A
+ * message that only says "continue the last task" takes the message before it
+ * along.
+ */
+export function platformWriteCall(message, { continuesPrior = false, earlier = [] } = {}) {
+  const now = String(message || '').trim();
+  const before = continuesPrior ? String(earlier[earlier.length - 1] || '').trim() : '';
+  return {
+    name: SP_SCHEME_WRITE_TOOL,
+    args: {
+      request: before
+        ? `${now}\n\nThe researcher's message before this one, which it continues:\n${before.slice(0, 4000)}`
+        : now,
+    },
+  };
+}
+
 function draftConfig(row) {
   return row?.survey_config_draft ?? row?.survey_config ?? {};
 }
@@ -53,11 +75,13 @@ export function createSpSchemePageTool({
 
   return {
     name: SP_SCHEME_WRITE_TOOL,
-    description: 'Write or change the study\'s SP-Scheme page (the whole participant page). Pass request: what the page should be (for a new study) or exactly what to change, with every detail the researcher gave (topic, tasks, number of trials, questions, wording, language). The page writer already sees the study\'s media library (folders, file names, counts), so to fit the page to the uploaded images just say so; never ask the researcher to list files. The platform writes the page, checks it and saves it only when it passes. Returns saved, a short note on what changed, any problems, mediaNotes (folders or files the page asks for that the media library does not hold: tell the researcher) and imagePlan (how the saved page gets its images, read from the page by the platform). When it returns unusedMedia (files in the media library the page will never show, because their names do not fit the way the page finds its images), name those files to the researcher and say they can rename and upload them again or ask for the page to be changed. When it returns awaitsUpload (the folders the page takes images from hold no file yet), end your reply by telling the researcher what to upload, following imageNote: the folder (uploadInto), at least how many files, and the names the page looks for now (exampleFiles), offered as one way: they may also upload files under their own names and ask you to fit the page to them; say too that the preview shows the platform\'s sample pictures until they upload. Tell the researcher in one or two plain sentences how images are drawn, following imagePlan, and ask them to confirm it in the "How images are drawn" box on the study page. If imagePlan is not what the researcher asked for (for example they want fixed pairs and it says images are drawn independently), call this tool again and say exactly what to change.',
+    // Kept short on purpose: what to do with the result is in the SP-Scheme mode
+    // prompt (modes.mjs). A model that is handed a very long tool description
+    // may not take the tool up at all.
+    description: 'Write or change the study\'s SP-Scheme page (the whole page participants see). Pass request: what the page should be (for a new study) or exactly what to change, with every detail the researcher gave. The platform writes the page, checks it and saves it only when it passes; it already sees the study\'s media library. Returns saved, a note on what changed, any problems, and notes about images to pass on to the researcher.',
     minPermission: 'edit_draft',
     parameters: {
       type: 'object',
-      additionalProperties: false,
       required: ['request'],
       properties: {
         request: { type: 'string', description: 'What to build or change, in full.' },
