@@ -14,6 +14,7 @@ import {
   buildQuestionSummaryCsv,
 } from '../../src/lib/questionSummaryExport.js';
 import { createAnalysisScope, toToolFilters } from '../../src/lib/analysisScope.js';
+import { rowIsResult } from '../../src/lib/practiceRows.js';
 import { buildDatasetPackageFiles, datasetFolderName, readDatasetMeta } from '../../src/lib/datasetPackage.js';
 import {
   computeResultsOverview,
@@ -66,8 +67,8 @@ function filterRows(rows, filters, surveyConfig) {
   }
   if (scope.dataSource === 'practice') {
     out = out.filter((r) => r.survey_metadata?.practice_mode);
-  } else if (!scope.includePractice) {
-    out = out.filter((r) => !r.survey_metadata?.practice_mode);
+  } else {
+    out = out.filter((r) => rowIsResult(r, scope.includePractice));
   }
   if (filters.sessionId) {
     out = out.filter((r) => r.survey_metadata?.session_id === filters.sessionId);
@@ -99,6 +100,7 @@ function metaSummary(meta = {}) {
     attempt_index: meta.attempt_index ?? null,
     practice_mode: Boolean(meta.practice_mode),
     practice_question: meta.practice_question || null,
+    practice_reason: meta.practice_reason || null,
     survey_revision: meta.survey_revision || null,
     timing_total_seconds: meta.timing?.total_seconds ?? null,
     browser_id: meta.browser_id || null,

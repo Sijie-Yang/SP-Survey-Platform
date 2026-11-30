@@ -10,6 +10,7 @@
 import { supabase } from './supabase';
 import { readAllResponsePages } from './responsePagination';
 import { createResponseLoadSession, fetchOwnerResponsePage } from './adminResults';
+import { rowIsResult } from './practiceRows';
 import { recordedSurveyConfig } from './recordedSurvey';
 import { buildResponsesWideCsv } from './responsesWideExport';
 import { buildSiteResultsExportFiles } from './questionSummaryExport';
@@ -41,7 +42,7 @@ export function studioExportRows(responses = [], config = {}) {
   const includePractice = config?.includeResearcherPractice === true;
   return (Array.isArray(responses) ? responses : [])
     .filter((row) => !isSilicon(row))
-    .filter((row) => includePractice || !row?.survey_metadata?.practice_mode);
+    .filter((row) => rowIsResult(row, includePractice));
 }
 
 /**

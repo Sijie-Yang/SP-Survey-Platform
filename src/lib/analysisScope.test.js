@@ -41,6 +41,12 @@ describe('analysisScope', () => {
     expect(filterRowsByScope([human, practice, silicon], scope).map((row) => row.id)).toEqual(['r1']);
   });
 
+  test('a test fill on sample images is a result in no human scope and is listed with practice', () => {
+    const fill = { ...practice, id: 'r9', survey_metadata: { ...practice.survey_metadata, practice_reason: 'preview_media_library' } };
+    expect(filterRowsByScope([human, practice, fill], createAnalysisScope({ projectId: 'p1', includePractice: true })).map((row) => row.id)).toEqual(['r1', 'r2']);
+    expect(filterRowsByScope([human, practice, fill], createAnalysisScope({ projectId: 'p1', dataSource: 'practice' })).map((row) => row.id)).toEqual(['r2', 'r9']);
+  });
+
   test('practice and silicon stay isolated unless selected', () => {
     expect(filterRowsByScope([human, practice], createAnalysisScope({
       projectId: 'p1',

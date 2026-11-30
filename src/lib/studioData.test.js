@@ -135,7 +135,9 @@ test('the response count matches the download: practice runs are left out unless
   countOwnerResponses.mockImplementation(async (id, { filters } = {}) => (filters ? 3 : 10));
   expect(await countStudioResponses('p1', {})).toBe(7);
   expect(countOwnerResponses).toHaveBeenLastCalledWith('p1', { filters: { 'survey_metadata->>practice_mode': 'eq.true' } });
-  expect(await countStudioResponses('p1', { includeResearcherPractice: true })).toBe(10);
+  // With practice included, test fills (sample images) are still taken off.
+  expect(await countStudioResponses('p1', { includeResearcherPractice: true })).toBe(7);
+  expect(countOwnerResponses).toHaveBeenLastCalledWith('p1', { filters: { 'survey_metadata->>practice_reason': 'eq.preview_media_library' } });
   countOwnerResponses.mockImplementation(async (id, { filters } = {}) => (filters ? null : 10));
   expect(await countStudioResponses('p1', {})).toBeNull();
   countOwnerResponses.mockResolvedValue(0);

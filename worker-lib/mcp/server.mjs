@@ -203,7 +203,7 @@ const TOOLS = [
     description:
       'Get a signed GET link (15 minutes) to download all data of a project you own as one ZIP for analysis: README.txt (what every file and column means), '
       + 'responses_wide.csv, responses_raw.json, stimuli.csv, survey.json, page.html (for pages), references.bib, CITATION.cff. '
-      + 'Same rows as Studio and the Results page: silicon runs never; the researcher\'s practice runs with includePractice:true, or when the survey itself includes them (includeResearcherPractice). '
+      + 'Same rows as Studio and the Results page: silicon runs never; the researcher\'s practice runs with includePractice:true, or when the survey itself includes them (includeResearcherPractice); test fills on the platform\'s sample images never. '
       + `At most ${DOWNLOAD_MAX_ROWS} responses and ${MB(DOWNLOAD_MAX_JSON_BYTES)} of response data per download; larger projects use the CSV export on the Results page in the site. `
       + 'Only the project owner can get a link. Run the returned curl line.',
     inputSchema: {

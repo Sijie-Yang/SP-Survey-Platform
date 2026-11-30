@@ -55,6 +55,7 @@ jest.mock('../lib/studioData', () => ({
   importStudioTemplateMedia: jest.fn(),
   removeStudioProject: jest.fn(),
   countStudioResponses: jest.fn(),
+  countStudioTestFills: jest.fn(),
   publishStudioProject: jest.fn(),
 }));
 
@@ -76,6 +77,7 @@ import { __mock as assistantMock } from '../hooks/useSurveyAssistant';
 import { getTemplateById } from '../lib/templateManager';
 import {
   countStudioResponses,
+  countStudioTestFills,
   createStudioProject,
   createStudioProjectFromTemplate,
   importStudioTemplateMedia,
@@ -158,6 +160,7 @@ beforeEach(() => {
   writeStudioProject.mockImplementation(applyChange);
   createStudioProject.mockResolvedValue({ success: true, project: { id: 'p1', name: 'Street perception study' }, surveyConfig: { pages: [] } });
   countStudioResponses.mockResolvedValue(0);
+  countStudioTestFills.mockResolvedValue(0);
   publishStudioProject.mockResolvedValue({ success: true, publishedVersion: 1 });
   uploadImageToR2.mockImplementation(async (file, key) => ({ success: true, url: `https://media.test/${key}`, key }));
   deleteImagesFromR2.mockResolvedValue({ success: true });
@@ -548,7 +551,7 @@ test('the example page cannot be published while the image library is empty', as
   loadStudioProject.mockResolvedValue(project({ _surveyConfig: config }));
   openAt('/studio/p1');
   expect(await screen.findByTestId('studio-image-need')).toHaveTextContent('One question of this survey shows one participant 6 different images. The image library is still empty.');
-  expect(screen.getByTestId('studio-link-no-images')).toHaveTextContent("participants who open the link now see the platform's sample images, not yours");
+  expect(screen.getByTestId('studio-link-no-images')).toHaveTextContent("whoever opens the link now sees the platform's sample images, not yours, and what they fill is kept only as a test fill");
   fireEvent.click(screen.getByRole('button', { name: 'Publish a fixed version' }));
   expect(await screen.findByTestId('studio-publish-problems')).toHaveTextContent(/does not have enough images/);
   expect(publishStudioProject).not.toHaveBeenCalled();
@@ -595,6 +598,29 @@ test('a published study shows its link; the clocks alone never make it look chan
   expect(screen.queryByTestId('studio-link-pending')).toBeNull();
   expect(screen.queryByText(/After you publish/)).toBeNull();
   expect(loadStudioRelease).toHaveBeenCalledWith('p1');
+});
+
+test('test fills on sample images are shown beside the response count, never in it, with the rule on what counts', async () => {
+  loadStudioProject.mockResolvedValue(project());
+  countStudioResponses.mockResolvedValue(0);
+  countStudioTestFills.mockResolvedValue(1);
+  openAt('/studio/p1');
+  await waitFor(() => expect(screen.getByTestId('studio-response-count')).toHaveTextContent('0'));
+  expect(await screen.findByTestId('studio-test-fills')).toHaveTextContent("Plus 1 test fill(s): filled through the link on the platform's sample images, before the study had images of its own. Not counted in the results.");
+  expect(screen.getByTestId('studio-test-fills-open')).toBeInTheDocument();
+  expect(screen.getByTestId('studio-what-counts')).toHaveTextContent('every fill through the link is a response, your own too. Fills in the preview below are not saved.');
+  expect(countStudioTestFills).toHaveBeenCalledWith('p1');
+});
+
+test('the link and the response count come first on the study page, before the preview', async () => {
+  loadStudioProject.mockResolvedValue(project());
+  openAt('/studio/p1');
+  const link = await screen.findByTestId('studio-link');
+  const results = screen.getByTestId('studio-results');
+  const preview = screen.getByTestId('studio-preview');
+  const before = (a, b) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING); // eslint-disable-line no-bitwise
+  expect(before(link, results)).toBe(true);
+  expect(before(results, preview)).toBe(true);
 });
 
 test('a published study whose draft differs from the release offers a new version', async () => {

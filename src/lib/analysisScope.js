@@ -2,6 +2,7 @@ import { ANALYSIS_ALGORITHM_VERSION } from './analysisVersion.js';
 import { recordedRevisionSelection } from './recordedSurvey.js';
 import { responseRecordKey } from './responseIdentity.js';
 import { rowMatchesDemographicFilters } from './mapAnnotation.js';
+import { rowIsResult } from './practiceRows.js';
 
 export const ANALYSIS_SCOPE_VERSION = '1.1.0';
 export const DATA_SOURCES = Object.freeze(['human', 'practice', 'silicon']);
@@ -114,9 +115,7 @@ export function rowMatchesAnalysisScope(row, scope, { flagged = false } = {}) {
   const next = createAnalysisScope(scope);
   if (next.projectId && row?.project_id && row.project_id !== next.projectId) return false;
   if (next.dataSource === 'practice' && !row?.survey_metadata?.practice_mode) return false;
-  if (next.dataSource !== 'practice' && !next.includePractice && row?.survey_metadata?.practice_mode) {
-    return false;
-  }
+  if (next.dataSource !== 'practice' && !rowIsResult(row, next.includePractice)) return false;
   if (next.dataSource === 'silicon') {
     const runId = row?.survey_metadata?.silicon_run_id || row?.run_id;
     if (next.siliconRunId && runId !== next.siliconRunId) return false;

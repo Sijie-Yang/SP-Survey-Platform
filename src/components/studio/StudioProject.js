@@ -397,6 +397,22 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
           alignItems: 'start',
         }}
       >
+        {/* First row: the two things a researcher comes back for, the link and how many answered. */}
+        <StudioLinkCard
+          project={project}
+          config={config}
+          status={status}
+          localMode={localMode}
+          onSaveConfig={saveConfigPatch}
+          onProjectPatched={(patch) => setProject((prev) => (prev ? { ...prev, ...patch } : prev))}
+        />
+        <StudioResultsCard
+          project={project}
+          config={config}
+          status={status}
+          localMode={localMode}
+          onProjectUpdated={(patch) => setProject((prev) => (prev ? { ...prev, ...patch } : prev))}
+        />
         <StudioCard
           title={L('What participants see', '参与者看到的样子')}
           data-testid="studio-preview"
@@ -512,23 +528,7 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
             onSaveConfig={saveConfigPatch}
             onDraftAi={aiChat ? (text) => setAssistantDraft({ id: Date.now(), text }) : null}
           />
-          {/* Before the link: approval comes before the survey is sent out. */}
           {kind !== 'empty' && <StudioEthicsCard project={project} config={config} onSaveConfig={saveConfigPatch} />}
-          <StudioLinkCard
-            project={project}
-            config={config}
-            status={status}
-            localMode={localMode}
-            onSaveConfig={saveConfigPatch}
-            onProjectPatched={(patch) => setProject((prev) => (prev ? { ...prev, ...patch } : prev))}
-          />
-          <StudioResultsCard
-            project={project}
-            config={config}
-            status={status}
-            localMode={localMode}
-            onProjectUpdated={(patch) => setProject((prev) => (prev ? { ...prev, ...patch } : prev))}
-          />
         </Box>
       </Box>
 

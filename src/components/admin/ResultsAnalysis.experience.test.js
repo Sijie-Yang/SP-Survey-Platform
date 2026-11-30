@@ -119,6 +119,30 @@ test('question card uses submission denominator for repeat participants', () => 
   expect(screen.getByText(/2 \/ 2 submissions answered \(100%\) · 1 participants/)).toBeTruthy();
 });
 
+test('a test fill on sample images counts for its questions; a one-question practice only for that question', () => {
+  const testFill = {id: 'fill', participant_id: 'p9', responses: {q: 4}, survey_metadata: {practice_mode: true, practice_question: null, practice_reason: 'preview_media_library'}};
+  const { unmount } = render(<RegionProvider><QuestionCard {...buildQuestionCardProps(q, [testFill])} /></RegionProvider>);
+  expect(screen.getByText(/1 \/ 1 submissions answered \(100%\)/)).toBeTruthy();
+  unmount();
+  const otherPractice = {id: 'practice', participant_id: 'p9', responses: {other: 4}, survey_metadata: {practice_mode: true, practice_question: 'other'}};
+  expect(buildQuestionCardProps(q, [otherPractice]).totalResponses).toBe(0);
+});
+
+test('a test fill stays out of the results even when practice is included, and one line leads to it', async () => {
+  const testFill = {id: 'fill', participant_id: 'p9', responses: {q: 4}, survey_metadata: {practice_mode: true, practice_reason: 'preview_media_library'}};
+  const previousFetch = global.fetch;
+  global.fetch = jest.fn().mockResolvedValue({ok: true, json: async () => ({responses: [...responses, testFill]})});
+  try {
+    render(<RegionProvider><ResultsAnalysis currentProject={{id: 'project', name: 'Project'}} surveyConfig={{...config, includeResearcherPractice: true}} /></RegionProvider>);
+    await screen.findByText(/2 \/ 2 submissions in analysis/);
+    expect(screen.getByTestId('results-test-fills').textContent).toMatch(/1 test fill\(s\) are kept apart/);
+    fireEvent.click(screen.getByRole('button', { name: 'Show test fills' }));
+    await screen.findByText(/1 \/ 3 submissions in analysis/);
+    expect(screen.getByTestId('results-test-fills').textContent).toMatch(/not part of the results or of a download/);
+    expect(screen.getByRole('button', { name: 'Back to responses' })).toBeTruthy();
+  } finally { global.fetch = previousFetch; }
+});
+
 test('filter preference does not save the survey and submission details are available', async () => {
   const previousFetch = global.fetch;
   global.fetch = jest.fn().mockResolvedValue({ok: true, json: async () => ({responses})});

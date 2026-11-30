@@ -22,6 +22,7 @@ import { buildSiteResultsExportFiles } from '../../src/lib/questionSummaryExport
 import { howToCiteLines, platformBibtex, resultsCitationCff } from '../../src/lib/platformCitation.js';
 import { exportDateStamp, rowsToCsv } from '../../src/lib/csvUtil.js';
 import { inferMediaType } from '../../src/lib/mediaUtils.js';
+import { rowIsResult } from '../../src/lib/practiceRows.js';
 import { isSafeProjectId, sanitizeForAgent } from '../designProtocol.mjs';
 import { loadOwned } from './projectLifecycle.mjs';
 import { exportResponses, fetchAllResponses } from './resultsHandlers.mjs';
@@ -60,7 +61,7 @@ export function downloadRows(responses = [], config = {}, includePractice = fals
   const practice = includePractice === true || config?.includeResearcherPractice === true;
   return (Array.isArray(responses) ? responses : [])
     .filter((row) => !isSilicon(row))
-    .filter((row) => practice || !row?.survey_metadata?.practice_mode);
+    .filter((row) => rowIsResult(row, practice));
 }
 
 function hasSitePage(config) {

@@ -311,6 +311,8 @@ export default function SurveyApp() {
         storage: result.storage,
         isRepeatMode,
         repeatTotal,
+        // Filled on the platform's sample images: kept as a test fill, not as study data.
+        testFill: completeData.survey_metadata?.practice_reason === 'preview_media_library',
       });
       setPendingSubmission(null);
       if (isRepeatMode) setRepeatProgress(null);
@@ -1263,8 +1265,8 @@ export default function SurveyApp() {
             survey_response_contract: revision.contract,
             published_version: finalSurveyJson._spPublishedVersion || null,
             ...(finalSurveyJson.spSite ? { sp_site: { id: finalSurveyJson.spSite.id || null, version: finalSurveyJson.spSite.version || null, allowed_hosts: finalSurveyJson.spSite.allowedHosts || [], match: siteMatchLevel(finalSurveyJson).level, captured_requests: Array.isArray(responses?.[SP_SITE_REQUESTS_KEY]) ? responses[SP_SITE_REQUESTS_KEY].length : 0, preview_media_library: sitePreviewLibraryRef.current } } : {}),
-            // Answers given on the platform's preview images are not study data: they
-            // count as practice, which Results and every export leave out by default.
+            // Answers given on the platform's sample images are not study data: a test
+            // fill, which the response count, Results and every export leave out (practiceRows.js).
             ...(sitePreviewLibraryRef.current || previewLibraryRef.current
               ? { practice_mode: true, practice_reason: 'preview_media_library', preview_media_library: true }
               : {}),
@@ -1514,6 +1516,13 @@ export default function SurveyApp() {
             ? participantText.participantSavedLocally
             : participantText.participantSaved}
         </Typography>
+        {completionInfo.testFill && (
+          <Alert severity="info" sx={{ mt: 2, textAlign: 'left' }} data-testid="participant-test-fill">
+            {resolveSurveyJsLocale(participantLocale) === 'zh-cn'
+              ? '这是一份试填：这个研究还没有自己的图片，刚才看到的是平台的示例图片。这份回答已保存，但不计入研究结果。'
+              : 'This was a test fill: the study has no images of its own yet, so you saw the platform\'s sample images. The response is saved but does not count toward the study\'s results.'}
+          </Alert>
+        )}
         <PlatformBadge surveyJson={publishedSurveyJson} locale={participantLocale} sx={{ mt: 3 }} />
       </Box>
     );

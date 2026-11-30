@@ -107,8 +107,8 @@ export default function StudioLinkCard({ project, config, status, localMode = fa
           {!localMode && state === 'live' && noImages && (
             <Alert severity="warning" sx={{ mt: 1 }} data-testid="studio-link-no-images">
               {L(
-                'The image library is empty: participants who open the link now see the platform\'s sample images, not yours. Upload your images before you share the link.',
-                '图片库还是空的：参与者现在打开链接，看到的是平台的示例图片，不是你的图片。先上传图片，再把链接发出去。',
+                'The image library is empty: whoever opens the link now sees the platform\'s sample images, not yours, and what they fill is kept only as a test fill, not counted in the results. Upload your images before you share the link; from then on fills count as responses.',
+                '图片库还是空的：现在打开链接看到的是平台的示例图片，不是你的图片；这时填的只算试填，不计入结果。先上传图片再把链接发出去，之后填的才算正式回答。',
               )}
             </Alert>
           )}
