@@ -295,3 +295,31 @@ export function pageDrawnAnswerNames(html) {
   }
   return [...names];
 }
+
+const CHOICES_ARE_FILES = new Set(['imagepicker', 'imageranking', 'mediaranking', 'mediapicker']);
+
+/** A question in hand-picked mode that really carries picked files, not just the mode. */
+function hasPickedMedia(element) {
+  const filled = (value) => Array.isArray(value) && value.length > 0;
+  return filled(element?.selectedImageUrls) || filled(element?.imageLinks) || filled(element?.imageUrls)
+    || (CHOICES_ARE_FILES.has(element?.type) && filled(element?.choices))
+    || ['imageLink', 'imageHtml', 'annotationImageUrl'].some((key) => String(element?.[key] || '').trim());
+}
+
+/** Hand-picked mode with nothing picked. */
+export function isUnpickedMedia(element) {
+  const mode = element?.imageSelectionMode;
+  return (mode === 'huggingface_manual' || mode === 'manual') && !hasPickedMedia(element);
+}
+
+/**
+ * A media question declared as hand-picked files ("huggingface_manual") with
+ * nothing picked can never show an image: make it the platform's random draw.
+ * Call it only for media questions. Changes the element in place; true when it did.
+ */
+export function settleUnpickedMedia(element) {
+  if (!isUnpickedMedia(element)) return false;
+  element.imageSelectionMode = 'huggingface_random';
+  element.randomImageSelection = true;
+  return true;
+}

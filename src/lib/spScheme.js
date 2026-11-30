@@ -29,6 +29,7 @@ import {
   extractEmbeddedScheme,
   normalizeAllowedHosts,
   pageDrawnAnswerNames,
+  settleUnpickedMedia,
   siteMatchLevel,
   stripSitePreviewShim,
   utf8Bytes,
@@ -455,7 +456,7 @@ Settings for A:
 - Default for every media question: \`"imageSelectionMode": "huggingface_random", "randomImageSelection": true, "excludePreviouslyUsedImages": true\` and \`"choices": []\`.
 - \`imageCount\` = how many files are drawn per presentation. \`trialCount\` = how many rounds the question repeats, each with a fresh draw; each round is recorded separately, so loop over \`question.trials\` in your page rather than declaring many similar questions.
 - \`mediaAssignmentMode\`: \`individual\` (random files, default), \`set\` (one whole folder tagged set; imageCount must equal the folder size) or \`category\` (folders tagged category). \`mediaFolders\` optionally limits eligible folders.
-- If the researcher must curate specific files, use \`"imageSelectionMode": "huggingface_manual"\` and tell them to pick the files in the Builder after import.
+- To show particular files (a fixed list, a fixed order), use B: read the folder and pick the files by name in your page. Do not write \`"imageSelectionMode": "huggingface_manual"\`: no file is picked at import, so the question would show no image (the platform turns it back into the random draw).
 - Remind the researcher to upload their images to the project's Media Dataset before publishing.
 
 **Images that belong together** (before/after, the same place in two conditions, any fixed pair or set): draw A (default mode) picks every image on its own, so the images of one round are unrelated. Use B: read the folder, pair the files by name in your page (for example \`street01_before.jpg\` / \`street01_after.jpg\`), and pick and order the pairs as the researcher asks (all of them, or a random few). Tell the researcher how to name the files.
@@ -937,8 +938,10 @@ export function validateSpSchemePackage(pkg, { siteHtml = null, allowedHosts = [
         issue(errors, `${path}.${urlFields[0]}`, `${label}: media URLs are not allowed; the platform draws media from the project pool. Leave ${urlFields.join(', ')} empty.`);
       } else if (urlFields.length) {
         issue(warnings, `${path}.${urlFields[0]}`, `${label}: curated media URLs must already be in this project's media library; re-pick them in the Builder if unsure.`);
+      } else if (settleUnpickedMedia(element)) {
+        issue(warnings, path, `${label}: declared as hand-picked files, but no file is picked, so it would show no image. The platform now draws its images at random from the media library. To show particular files, read the folder in the page with SPSite.getMedia and pick them by name.`);
       } else if (manual) {
-        issue(warnings, path, `${label}: curated media mode — pick the files in the Builder after import.`);
+        issue(warnings, path, `${label}: curated media mode — check the picked files in the Builder after import.`);
       }
     }
   });
@@ -975,7 +978,7 @@ export function validateSpSchemePackage(pkg, { siteHtml = null, allowedHosts = [
       issue(warnings, 'index.html', 'The questions embedded in index.html differ from sp-scheme.json; sp-scheme.json is used.');
     }
     const mediaFolders = normalizeMediaFolders(survey.mediaFolders);
-    site = { html, bytes: utf8Bytes(html), id: siteId(html), allowedHosts: hosts, externalHosts: externalHostsIn(html), mediaFolders, completeOn: typeof survey.completeOn === 'string' ? survey.completeOn.slice(0, 200) : null, imageNote: typeof survey.imageNote === 'string' ? survey.imageNote.trim().slice(0, MAX_IMAGE_NOTE_CHARS) : '', unusedMedia: normalizeUnusedMedia(survey.unusedMedia), exampleFiles: normalizeExampleFiles(survey.exampleFiles) };
+    site = { html, bytes: utf8Bytes(html), id: siteId(html), allowedHosts: hosts, externalHosts: externalHostsIn(html), mediaFolders, completeOn: typeof survey.completeOn === 'string' ? survey.completeOn.slice(0, 200) : null, imageNote: typeof survey.imageNote === 'string' ? survey.imageNote.trim().slice(0, MAX_IMAGE_NOTE_CHARS) : '', unusedMedia: normalizeUnusedMedia(survey.unusedMedia), exampleFiles: /SPSite\s*\.\s*getMedia\s*\(/.test(html) ? normalizeExampleFiles(survey.exampleFiles) : [] };
   } else {
     issue(warnings, 'index.html', 'No index.html in the upload, so participants will see the platform\'s standard question style. Upload the page the model built to use its interface.');
   }

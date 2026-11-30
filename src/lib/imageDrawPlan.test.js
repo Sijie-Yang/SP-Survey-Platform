@@ -76,3 +76,16 @@ test('a survey without images has an empty plan', () => {
   expect(plan).toMatchObject({ questions: [], need: 0, usesImages: false, short: false });
   expect(imageDrawPlanLines(plan)).toEqual([]);
 });
+
+test('on an AI-written page, a "hand-picked" question with nothing picked counts as a random draw', () => {
+  const pages = [{ name: 'p', elements: [{ type: 'imagerating', name: 'safe', title: 'Safe?', imageCount: 1, trialCount: 4, imageSelectionMode: 'huggingface_manual', choices: [] }] }];
+  const pool = ['a', 'b', 'c', 'd'].map((n) => ({ name: `${n}.jpg`, url: `https://m/x/streets/${n}.jpg`, folder: 'streets' }));
+  const onPage = imageDrawPlan({ pages, spSite: { html: '<html></html>' } }, pool);
+  expect(onPage.questions[0]).toMatchObject({ how: 'random', perRound: 1, rounds: 4, need: 4 });
+  expect(onPage.usesImages).toBe(true);
+  // Classic surveys keep the mode: the researcher picks the files in the editor.
+  expect(imageDrawPlan({ pages }, pool).questions[0].how).toBe('manual');
+  // Picked files stay hand-picked on a page too.
+  const picked = [{ name: 'p', elements: [{ ...pages[0].elements[0], selectedImageUrls: ['https://m/x/streets/a.jpg'] }] }];
+  expect(imageDrawPlan({ pages: picked, spSite: { html: '<html></html>' } }, pool).questions[0].how).toBe('manual');
+});

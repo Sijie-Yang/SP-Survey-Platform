@@ -302,3 +302,20 @@ describe('library files the page will never show', () => {
     assert.equal(out.html, PAIRS);
   });
 });
+
+describe('a page whose image question is declared as hand-picked files', () => {
+  // Seen on a real study: the model wrote "huggingface_manual" with nothing picked, so no image was ever shown.
+  const MANUAL = GOOD.replace(/"imageSelectionMode":\s*"huggingface_random"/g, '"imageSelectionMode": "huggingface_manual"');
+
+  it('is checked as a random draw, so the facts name the question and the images it needs', async () => {
+    assert.notEqual(MANUAL, GOOD);
+    const facts = pageImageFacts(MANUAL, []);
+    assert.ok(facts.plan.questions.length > 0);
+    assert.ok(facts.plan.questions.every((q) => q.how !== 'manual'));
+    const { chat } = fakeChat([fenced(MANUAL, 'Made it.'), 'OK']);
+    const out = await writeSpSchemePage({ chat, route: ROUTE, request: 'Rate street safety' });
+    assert.equal(out.passed, true);
+    assert.ok(out.check.imagePlan.some((line) => /draws/.test(line)));
+    assert.ok(!out.check.imagePlan.some((line) => /by hand/.test(line)));
+  });
+});

@@ -11,6 +11,7 @@ import {
   validateSpSchemePackage,
 } from './spScheme';
 import { pagePicksFilesByName } from './spSiteCore';
+import { shouldInjectMedia } from './surveyMediaInjection';
 
 const messages = (list) => list.map((item) => item.message).join('\n');
 const check = (read) => validateSpSchemePackage(read.pkg, { siteHtml: read.siteHtml });
@@ -271,4 +272,44 @@ test('a page that pairs files by name is told apart from one that takes any file
   expect(pagePicksFilesByName(page("var m = /^(.*)_(before|after)\\./.exec(file.name); SPSite.getMedia('s');"))).toBe(true);
   expect(pagePicksFilesByName(page("SPSite.getMedia('s').forEach(function (f) { show(f.url, f.name); })"))).toBe(false);
   expect(pagePicksFilesByName(page("var n = item.name.split('_');"))).toBe(false);
+});
+
+describe('a question declared as hand-picked files with nothing picked', () => {
+  const withMode = (patch) => {
+    const pkg = JSON.parse(JSON.stringify(SP_SCHEME_EXAMPLE_PACKAGE));
+    Object.assign(pkg.survey.pages[1].elements[0], patch);
+    return validateSpSchemePackage(pkg, { siteHtml: buildExampleSite() });
+  };
+  const first = (report) => report.survey.pages[1].elements[0];
+
+  test('becomes the random draw, because it would show no image, and the report says so', () => {
+    ['huggingface_manual', 'manual'].forEach((mode) => {
+      const report = withMode({ imageSelectionMode: mode, randomImageSelection: false, choices: [] });
+      expect(report.ok).toBe(true);
+      expect(first(report).imageSelectionMode).toBe('huggingface_random');
+      expect(first(report).randomImageSelection).toBe(true);
+      expect(shouldInjectMedia(first(report))).toBe(true);
+      expect(messages(report.warnings)).toContain('would show no image');
+    });
+  });
+
+  test('stays hand-picked when files are picked', () => {
+    const report = withMode({ imageSelectionMode: 'huggingface_manual', selectedImageUrls: ['a.jpg', 'b.jpg'] });
+    expect(first(report).imageSelectionMode).toBe('huggingface_manual');
+    expect(messages(report.warnings)).not.toContain('would show no image');
+  });
+
+  test('the text for the AI no longer offers the mode', () => {
+    expect(buildSpSchemeText()).toContain('Do not write `"imageSelectionMode": "huggingface_manual"`');
+  });
+});
+
+test('example file names are dropped when the page never reads a folder itself', () => {
+  const pkg = JSON.parse(JSON.stringify(SP_SCHEME_EXAMPLE_PACKAGE));
+  pkg.survey.exampleFiles = ['street_01.jpg', 'street_02.jpg'];
+  const html = buildExampleSite();
+  expect(html).not.toMatch(/SPSite\.getMedia\(/);
+  const report = validateSpSchemePackage(pkg, { siteHtml: html });
+  expect(report.ok).toBe(true);
+  expect(applySpSchemePackage(report, {}).spSite.exampleFiles).toBeUndefined();
 });

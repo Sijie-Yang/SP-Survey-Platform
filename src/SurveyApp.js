@@ -54,6 +54,7 @@ import { SurveyTrialNavProvider } from './contexts/SurveyTrialNavContext';
 import EthicsApprovalNote from './components/EthicsApprovalNote';
 import SpSiteSurvey, { SP_SITE_REQUESTS_KEY } from './components/SpSiteSurvey';
 import { siteMatchLevel } from './lib/spSite';
+import { settleUnpickedMedia } from './lib/spSiteCore';
 import { applySurveyLocale, surveyUiStrings, resolveSurveyJsLocale, resolveSurveyUiLanguage } from './lib/surveyLocale';
 import { loadLocaleBundle } from './lib/uiLanguages';
 import {
@@ -710,6 +711,8 @@ export default function SurveyApp() {
                 // Process random image selection for imagepicker, imageranking, imagerating, imageboolean, imagematrix, and image questions
                 // ✅ Skip if manual selection mode - use existing choices
                 const isImageQuestion = isRandomMediaQuestion(element);
+                // AI-written pages saved with "hand-picked files" and nothing picked: draw, or no image shows.
+                if (isImageQuestion && finalSurveyJson.spSite?.html) settleUnpickedMedia(element);
                 const isManualMode = (element.imageSelectionMode === 'huggingface_manual' || element.imageSelectionMode === 'manual');
                 
                 if (isImageQuestion && isManualMode && element.choices && element.choices.length > 0) {

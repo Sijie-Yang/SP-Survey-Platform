@@ -11,7 +11,7 @@
  * Pure (no DOM, no Supabase): the Worker imports it too.
  */
 
-import { flatElements } from './spSiteCore.js';
+import { flatElements, isUnpickedMedia } from './spSiteCore.js';
 import { mediaLibraryFiles } from './spSchemeMediaBrief.js';
 
 // The same question types surveyMediaInjection.js fills from the media library.
@@ -110,8 +110,12 @@ export function imageDrawPlan(config, pool = [], projectPrefix = null) {
   const inFolders = (folders) => (folders.length
     ? files.filter((file) => folders.some((f) => file.folder === f || file.folder.startsWith(`${f}/`)))
     : files);
+  // On an SP-Scheme page a "hand-picked" question with nothing picked is drawn by the platform (see settleUnpickedMedia).
+  const onPage = Boolean(config?.spSite?.html);
   const questions = flatElements(config?.pages)
-    .map(({ element }) => element)
+    .map(({ element }) => (onPage && usesLibrary(element) && isUnpickedMedia(element)
+      ? { ...element, imageSelectionMode: 'huggingface_random', randomImageSelection: true }
+      : element))
     .filter((element) => usesLibrary(element) && (drawnByPlatform(element) || isCurated(element)))
     .map((element) => {
       const folders = (Array.isArray(element.mediaFolders) ? element.mediaFolders : []).map(cleanFolder).filter(Boolean);
