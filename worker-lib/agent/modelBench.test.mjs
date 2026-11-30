@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildExampleSite } from '../../src/lib/spScheme.js';
-import { BENCH_PROMPTS, runModelBenchJob, startModelBench } from './modelBench.mjs';
+import { BENCH_PROMPTS, runModelBenchJob, startModelBench, uiDefaultEffort } from './modelBench.mjs';
 import { resolveModelRoute } from './runtime/registry.mjs';
 
 const GOOD = buildExampleSite().trim();
@@ -125,6 +125,27 @@ describe('model bench', () => {
       assert.equal(saved.reply, '页面已写好。');
     });
 
+    it('runs with the thinking level the Assistant picks for the model, or with thinking off when asked', async () => {
+      // DeepSeek V4.1 Flash on DashScope: the Assistant picks "high"; Qwen 3.6 Flash: "off".
+      assert.equal(uiDefaultEffort(resolveModelRoute('qwen-dashscope', 'deepseek-v4.1-flash').model), 'high');
+      assert.equal(uiDefaultEffort(resolveModelRoute('qwen-dashscope', 'qwen3.6-flash').model), 'off');
+      const script = [
+        () => calls('survey_get_draft', { view: 'catalog' }),
+        () => calls('sp_scheme_write_page', { request: 'two pairwise questions' }),
+        () => says('写好了。'),
+      ];
+      const thinking = await run('assistant-zh', script);
+      assert.equal(thinking.saved.effort, 'high');
+      assert.equal(thinking.requests[0].enable_thinking, true);
+      // Thinking on DashScope: the first request offers only the tool it needs first.
+      assert.deepEqual(thinking.requests[0].tools.map((tool) => tool.function.name), ['survey_get_draft']);
+      assert.deepEqual(thinking.requests[1].tools.map((tool) => tool.function.name), ['survey_get_draft', 'survey_preview_urls', 'sp_scheme_write_page']);
+      const plain = await run('assistant-no-thinking-zh', script);
+      assert.equal(plain.saved.effort, 'none');
+      assert.equal(plain.requests[0].enable_thinking, false);
+      assert.equal(plain.saved.passed, true);
+    });
+
     it('a model that is not offered the write tool: the platform writes the page', async () => {
       const { saved, requests } = await run('assistant-hidden-tool-zh', [
         () => calls('survey_get_draft', { view: 'catalog' }),
@@ -133,7 +154,7 @@ describe('model bench', () => {
         () => says('页面已写好。'),
       ]);
       for (const request of requests) {
-        assert.deepEqual(request.tools.map((tool) => tool.function.name), ['survey_get_draft', 'survey_preview_urls']);
+        assert.equal(request.tools.some((tool) => tool.function.name === 'sp_scheme_write_page'), false);
       }
       assert.deepEqual(saved.toolsOfferedToModel, ['survey_get_draft', 'survey_preview_urls']);
       assert.equal(saved.passed, true);

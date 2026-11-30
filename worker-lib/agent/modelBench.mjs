@@ -104,9 +104,17 @@ export const BENCH_PROMPTS = Object.freeze([
     mediaLibrary: BEFORE_AFTER_WITH_SLIPS,
   },
   {
-    // The whole Assistant run in SP-Scheme mode, as a new study gets it.
+    // The whole Assistant run in SP-Scheme mode, as a new study gets it: with the thinking level the
+    // Assistant picks for the model when the researcher chooses it (uiDefaultEffort).
     id: 'assistant-zh',
     assistant: true,
+    text: ASSISTANT_REQUEST,
+  },
+  {
+    // The same run with thinking off, whatever the model's default is.
+    id: 'assistant-no-thinking-zh',
+    assistant: true,
+    noThinking: true,
     text: ASSISTANT_REQUEST,
   },
   {
@@ -120,6 +128,18 @@ export const BENCH_PROMPTS = Object.freeze([
 ]);
 
 const defaultPromptIds = () => BENCH_PROMPTS.map((p) => p.id);
+
+/**
+ * The thinking level the Assistant sends when the researcher picks this model
+ * and touches nothing else: the model's default level, else the first one it
+ * lists (src/hooks/useSurveyAssistant.js, handleAssistantRouteChange).
+ */
+export function uiDefaultEffort(modelRecord) {
+  const efforts = modelRecord?.reasoningEfforts;
+  return modelRecord?.defaultEffort
+    || (efforts && typeof efforts === 'object' ? Object.keys(efforts)[0] : '')
+    || null;
+}
 
 function fail(message, status = 400, code = 'BAD_REQUEST') {
   return Object.assign(new Error(message), { status, code });
@@ -318,6 +338,7 @@ async function runAssistantBench(env, job, prompt, route, pageChat) {
   const registry = prompt.hiddenTool
     ? { ...fullRegistry, list: () => fullRegistry.list().filter((tool) => tool.name !== SP_SCHEME_WRITE_TOOL) }
     : fullRegistry;
+  const effort = prompt.noThinking ? null : uiDefaultEffort(route.modelRecord);
   const events = [];
   let result = null;
   let error = '';
@@ -332,7 +353,7 @@ async function runAssistantBench(env, job, prompt, route, pageChat) {
       compat: route.compat,
       extra: route.extra,
       retryPolicy: route.retryPolicy,
-      effort: null,
+      effort,
       efforts: route.modelRecord?.reasoningEfforts || false,
       temperature: 0.4,
       maxTokens: Math.min(Number(route.modelRecord?.maxTokens) || 8192, 8192),
@@ -369,6 +390,7 @@ async function runAssistantBench(env, job, prompt, route, pageChat) {
     reply: String(result?.content || '').slice(0, 1500),
     ...(error ? { error } : {}),
     intent: intent.goals,
+    effort: effort || 'none',
     writeToolDescriptionChars: write.description.length,
     toolsOfferedToModel: registry.list().map((tool) => tool.name),
     steps: result?.steps ?? null,

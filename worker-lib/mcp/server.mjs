@@ -391,7 +391,7 @@ const TOOLS = [
   },
   {
     name: 'model_bench_start',
-    description: 'PLATFORM ADMINS ONLY. Run the fixed study descriptions through one model with the production page writer (Studio import check + repair rounds) on the server, keys never leave it. Descriptions marked assistantRun (model_bench_routes) go through the whole Assistant run of SP-Scheme mode instead (read the draft, call the write tool, report) on a study kept in memory, nothing is saved. Pass the same benchId to put several models in one bench. Results arrive in a few minutes: model_bench_result. Uses the model provider\'s quota. Needs surveys:publish and confirm:true.',
+    description: 'PLATFORM ADMINS ONLY. Run the fixed study descriptions through one model with the production page writer (Studio import check + repair rounds) on the server, keys never leave it. Descriptions marked assistantRun (model_bench_routes) go through the whole Assistant run of SP-Scheme mode instead (read the draft, call the write tool, report) on a study kept in memory, nothing is saved, with the thinking level the Assistant picks for that model. Pass the same benchId to put several models in one bench. Results arrive in a few minutes: model_bench_result. Uses the model provider\'s quota. Needs surveys:publish and confirm:true.',
     inputSchema: {
       type: 'object',
       properties: {
