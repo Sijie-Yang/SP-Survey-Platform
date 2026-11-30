@@ -305,6 +305,12 @@ test('how images are drawn: the page author\'s note, confirmed once and asked ag
   const box = await screen.findByTestId('studio-image-use');
   expect(within(box).getByTestId('studio-image-note')).toHaveTextContent('the two images of a round are not a fixed pair');
   expect(within(box).getByText('Written by the AI that made the page.')).toBeInTheDocument();
+  // Under the AI's words, what the platform itself reads, question by question.
+  expect(within(box).getByText('Overall')).toBeInTheDocument();
+  const rows = within(box).getAllByTestId('studio-image-row');
+  expect(rows).toHaveLength(2);
+  expect(rows[0]).toHaveTextContent(/^Random.*2 per round, 3 rounds · from the whole image library · no image twice for one participant · the 2 images of a round are put together at random, not a fixed pair or set$/);
+  expect(rows[1]).toHaveTextContent(/^Random.*1 image · from the whole image library$/);
   // Twelve images for seven draws: nothing is short.
   expect(screen.queryByTestId('studio-image-need')).toBeNull();
   expect(screen.queryByTestId('studio-link-no-images')).toBeNull();
@@ -337,9 +343,22 @@ test('a survey without a note shows what the platform reads from it, and a chang
   loadStudioProject.mockImplementation(async () => project({ preloadedImages: twelveImages, _surveyConfig: { ...pairwise(4), imageUseConfirmed: { signature } } }));
   openAt('/studio/p1');
   const box = await screen.findByTestId('studio-image-use');
-  expect(within(box).getByTestId('studio-image-plan')).toHaveTextContent('"Which street is safer?": each round draws 2 at random from the image library, 4 rounds. The 2 images of a round are put together at random, not a fixed pair or set.');
-  expect(within(box).getByText('Read from the survey by the platform.')).toBeInTheDocument();
+  expect(within(box).getByTestId('studio-image-row')).toHaveTextContent('RandomWhich street is safer?2 per round, 4 rounds · from the whole image library · no image twice for one participant · the 2 images of a round are put together at random, not a fixed pair or set');
+  expect(within(box).getByTestId('studio-image-no-note')).toHaveTextContent('The rows below are read from the survey by the platform.');
   expect(within(box).getByTestId('studio-image-use-confirmed')).toBeInTheDocument();
+});
+
+test('fixed images are named in the box, with the ones the library does not hold', async () => {
+  const read = readSpSchemeUpload(buildExampleZip());
+  const prepared = prepareSpSchemeUpload(read, { name: 'example.zip' });
+  const config = finalizeSpSchemeImport(prepared.report, prepared.upload, {});
+  config.spSite.html = config.spSite.html.replace('</body>', '<img src="images/3.jpg" alt=""><img src="images/cover-street.jpg" alt=""></body>');
+  loadStudioProject.mockImplementation(async () => project({ preloadedImages: twelveImages, _surveyConfig: config }));
+  openAt('/studio/p1');
+  const rows = within(await screen.findByTestId('studio-image-use')).getAllByTestId('studio-image-row');
+  const fixed = rows[rows.length - 1];
+  expect(fixed).toHaveTextContent('FixedFiles written into the pageAlways these 2 files: images/3.jpg, images/cover-street.jpg.');
+  expect(within(fixed).getByTestId('studio-image-row-warn')).toHaveTextContent('Not in the image library yet: images/cover-street.jpg. It shows only after uploading under exactly this name.');
 });
 
 test('a survey without images has no box about drawing them', async () => {

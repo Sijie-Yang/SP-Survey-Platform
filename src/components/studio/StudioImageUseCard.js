@@ -1,10 +1,11 @@
 import React, { useMemo } from 'react';
-import { Box, Button, Typography } from '@mui/material';
+import { Box, Button, Chip, Typography } from '@mui/material';
 import { AutoAwesome, CheckCircle } from '@mui/icons-material';
 import { imageDrawPlan, imageUseSignature } from '../../lib/imageDrawPlan';
 import { StudioCard, useL } from './studioUi';
 
-const MAX_PLAN_LINES = 6;
+const MAX_PLAN_LINES = 8;
+const MAX_NAMED_SHOWN = 6;
 
 /** One sentence per image question: how its images are chosen (from imageDrawPlan, no model). */
 export function drawPlanSentences(plan, L) {
@@ -40,6 +41,18 @@ export function drawPlanSentences(plan, L) {
       `页面自己读取 ${folder} 文件夹（${count} 个文件），怎么抽取、配对和排序由页面决定。`,
     ));
   });
+  const named = plan?.page?.named || [];
+  if (named.length) {
+    const list = (files) => files.slice(0, MAX_NAMED_SHOWN).map((file) => file.name).join(L(', ', '、')) + (files.length > MAX_NAMED_SHOWN ? L(', …', ' 等') : '');
+    const missing = named.filter((file) => !file.inLibrary);
+    lines.push(L(
+      `Fixed images: the page always shows ${named.length === 1 ? 'this file' : `these ${named.length} files`}: ${list(named)}.`,
+      `固定图片：页面固定显示这 ${named.length} 个文件：${list(named)}。`,
+    ) + (missing.length ? L(
+      ` ${missing.length === named.length ? (named.length === 1 ? 'It is not' : 'None of them is') : `${missing.length} of them ${missing.length === 1 ? 'is' : 'are'} not`} in the image library yet${missing.length === named.length ? '' : ` (${list(missing)})`}, so nothing shows for ${missing.length === 1 ? 'it' : 'them'} until uploaded.`,
+      `其中 ${missing.length} 个图片库里还没有${missing.length === named.length ? '' : `（${list(missing)}）`}，上传之前显示不出来。`,
+    ) : ''));
+  }
   if (plan?.page?.dynamic && !plan.page.folders.length) {
     lines.push(L(
       'The page reads the image folders itself and decides how to pick, pair and order them.',
@@ -50,11 +63,105 @@ export function drawPlanSentences(plan, L) {
 }
 
 /**
+ * One row per place the survey takes images from (from imageDrawPlan, no model):
+ * every question the platform draws for, every folder the page reads itself,
+ * and the files the page fixes by name.
+ * @returns {{ key, title, tag, tone: 'random'|'fixed'|'page', detail, warn }[]}
+ */
+export function drawPlanRows(plan, L) {
+  const rows = [];
+  const sep = L(' · ', ' · ');
+  (plan?.questions || []).forEach((q) => {
+    const from = q.folders.length
+      ? L(`from the folder ${q.folders.join(', ')}`, `来自 ${q.folders.join('、')} 文件夹`)
+      : L('from the whole image library', '来自整个图片库');
+    const rounds = q.rounds > 1
+      ? L(`${q.perRound} per round, ${q.rounds} rounds`, `每轮 ${q.perRound} 张，共 ${q.rounds} 轮`)
+      : L(`${q.perRound} image${q.perRound === 1 ? '' : 's'}`, `${q.perRound} 张`);
+    const base = { key: `q:${q.name}`, title: q.title };
+    if (q.how === 'manual') {
+      rows.push({ ...base, tag: L('Fixed', '固定'), tone: 'fixed', detail: L('Always the images you picked by hand in the editor.', '始终显示你在编辑器里手动选定的图片。'), warn: '' });
+      return;
+    }
+    if (q.how === 'set') {
+      rows.push({ ...base, tag: L('Whole set', '整组'), tone: 'random', detail: [L(`one whole set of ${q.perRound} each time`, `每次显示一整组（${q.perRound} 张）`), q.rounds > 1 ? L(`${q.rounds} rounds`, `共 ${q.rounds} 轮`) : '', from].filter(Boolean).join(sep), warn: '' });
+      return;
+    }
+    if (q.how === 'category') {
+      rows.push({ ...base, tag: L('By category', '按类别'), tone: 'random', detail: [rounds, L('drawn by category', '按类别抽取'), from].join(sep), warn: '' });
+      return;
+    }
+    const need = q.noRepeat ? q.need : q.perRound;
+    rows.push({
+      ...base,
+      tag: L('Random', '随机'),
+      tone: 'random',
+      detail: [
+        rounds,
+        from,
+        q.rounds > 1 ? (q.noRepeat ? L('no image twice for one participant', '同一位参与者不重复') : L('an image may come again', '同一张可能再次出现')) : '',
+        q.perRound > 1 ? L(`the ${q.perRound} images of a round are put together at random, not a fixed pair or set`, `同一轮的 ${q.perRound} 张是随机凑在一起的，不是固定的一对（一组）`) : '',
+      ].filter(Boolean).join(sep),
+      warn: need > q.available
+        ? L(`Needs ${need} different images, ${q.available} there now.`, `需要 ${need} 张不同的图，现在有 ${q.available} 张。`)
+        : '',
+    });
+  });
+  (plan?.page?.folders || []).forEach(({ folder, count }) => {
+    rows.push({
+      key: `f:${folder}`,
+      title: L(`Folder ${folder}`, `${folder} 文件夹`),
+      tag: L('Page picks', '页面取图'),
+      tone: 'page',
+      detail: L(
+        `${count} file${count === 1 ? '' : 's'} now. The page reads this folder itself; how it picks, pairs and orders them is in the description above.`,
+        `现有 ${count} 个文件。页面自己读取这个文件夹，怎么抽取、配对和排序见上面的总体说明。`,
+      ),
+      warn: '',
+    });
+  });
+  if (plan?.page?.dynamic && !(plan.page.folders || []).length) {
+    rows.push({
+      key: 'f:*',
+      title: L('Image folders', '图片文件夹'),
+      tag: L('Page picks', '页面取图'),
+      tone: 'page',
+      detail: L('The page reads the folders itself; how it picks, pairs and orders the files is in the description above.', '页面自己读取文件夹，怎么抽取、配对和排序见上面的总体说明。'),
+      warn: '',
+    });
+  }
+  const named = plan?.page?.named || [];
+  if (named.length) {
+    const list = (files) => files.slice(0, MAX_NAMED_SHOWN).map((file) => file.name).join(L(', ', '、')) + (files.length > MAX_NAMED_SHOWN ? L(', …', ' 等') : '');
+    const missing = named.filter((file) => !file.inLibrary);
+    rows.push({
+      key: 'named',
+      title: L('Files written into the page', '页面里写定的文件'),
+      tag: L('Fixed', '固定'),
+      tone: 'fixed',
+      detail: L(`Always ${named.length === 1 ? 'this file' : `these ${named.length} files`}: ${list(named)}.`, `始终是这 ${named.length} 个文件：${list(named)}。`),
+      warn: missing.length
+        ? L(
+          `Not in the image library yet: ${list(missing)}. ${missing.length === 1 ? 'It shows' : 'They show'} only after uploading under exactly ${missing.length === 1 ? 'this name' : 'these names'}.`,
+          `图片库里还没有：${list(missing)}。按这个文件名上传之后才显示得出来。`,
+        )
+        : '',
+    });
+  }
+  return rows;
+}
+
+const TAG_COLORS = { random: 'primary', fixed: 'warning', page: 'default' };
+
+/**
  * "How images are drawn": what a participant gets, in plain words, for the
  * researcher to confirm. The text is the note the AI wrote with the page
  * (`spSite.imageNote`, checked against the page when the built-in AI writes
- * it); a survey without one shows the sentences the platform reads from the
- * survey itself. "Confirm" stores the confirmation with a fingerprint of the
+ * it) as the overall description, and under it one row per place images are
+ * taken from, read from the survey by the platform: each question drawn at
+ * random (how many, how many rounds, from where, repeats) or fixed, each
+ * folder the page reads itself, and the files written into the page (with the
+ * ones the library does not hold). "Confirm" stores the confirmation with a fingerprint of the
  * page and its draw, so a later change asks again; "Change it" puts a
  * message in the AI assistant's box for the researcher to finish.
  * Shows nothing for a survey without images.
@@ -68,10 +175,11 @@ export default function StudioImageUseCard({ project, config, busy = false, onSa
   const note = String(config?.spSite?.imageNote || '').trim();
   const sentences = useMemo(() => drawPlanSentences(plan, L), [plan, L]);
   const signature = useMemo(() => imageUseSignature(plan, { note, siteId: config?.spSite?.id }), [plan, note, config]);
+  const rows = useMemo(() => drawPlanRows(plan, L), [plan, L]);
   if (!plan.usesImages) return null;
 
   const confirmed = config?.imageUseConfirmed?.signature === signature;
-  const shown = sentences.slice(0, MAX_PLAN_LINES);
+  const shownRows = rows.slice(0, MAX_PLAN_LINES);
   const text = note || sentences.join(' ');
   const confirm = () => onSaveConfig({ imageUseConfirmed: { signature, at: new Date().toISOString() } });
   const change = () => onDraftAi(L(
@@ -81,25 +189,53 @@ export default function StudioImageUseCard({ project, config, busy = false, onSa
 
   return (
     <StudioCard title={L('How images are drawn', '抽图说明')} data-testid="studio-image-use">
+      <Typography variant="caption" color="text.secondary" sx={{ display: 'block', fontWeight: 600, mb: 0.5 }}>
+        {L('Overall', '总体说明')}
+      </Typography>
       {note ? (
-        <Typography variant="body2" sx={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere', maxHeight: 220, overflowY: 'auto' }} data-testid="studio-image-note">{note}</Typography>
+        <>
+          <Typography variant="body2" sx={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere', maxHeight: 220, overflowY: 'auto' }} data-testid="studio-image-note">{note}</Typography>
+          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
+            {L('Written by the AI that made the page.', '由写这个页面的 AI 说明。')}
+          </Typography>
+        </>
       ) : (
-        <Box data-testid="studio-image-plan">
-          {shown.map((line) => (
-            <Typography key={line} variant="body2" sx={{ overflowWrap: 'anywhere', mb: 0.25 }}>{line}</Typography>
-          ))}
-          {sentences.length > shown.length && (
-            <Typography variant="body2" color="text.secondary">
-              {L(`${sentences.length - shown.length} more image questions work the same way.`, `还有 ${sentences.length - shown.length} 道图片题，用法类似。`)}
+        <Typography variant="body2" color="text.secondary" data-testid="studio-image-no-note">
+          {L('No description was written for this survey. The rows below are read from the survey by the platform.', '这份问卷没有写总体说明。下面每一行由平台从问卷里读出。')}
+        </Typography>
+      )}
+      {rows.length > 0 && (
+        <Box data-testid="studio-image-plan" sx={{ mt: 1.5 }}>
+          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', fontWeight: 600, mb: 0.5 }}>
+            {note
+              ? L('Each place images are taken from (read from the page by the platform)', '每一处取图（平台从页面里读出，供你核对）')
+              : L('Each place images are taken from', '每一处取图')}
+          </Typography>
+          <Box sx={{ border: '1px solid', borderColor: 'divider', borderRadius: '10px', overflow: 'hidden' }}>
+            {shownRows.map((row, index) => (
+              <Box
+                key={row.key}
+                data-testid="studio-image-row"
+                sx={{ px: 1.25, py: 1, borderTop: index ? '1px solid' : 'none', borderColor: 'divider' }}
+              >
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                  <Chip size="small" label={row.tag} color={TAG_COLORS[row.tone]} variant={row.tone === 'page' ? 'outlined' : 'filled'} sx={{ flexShrink: 0, fontWeight: 600 }} />
+                  <Typography variant="body2" sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{row.title}</Typography>
+                </Box>
+                <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25, overflowWrap: 'anywhere' }}>{row.detail}</Typography>
+                {row.warn && (
+                  <Typography variant="body2" color="warning.dark" sx={{ mt: 0.25, overflowWrap: 'anywhere' }} data-testid="studio-image-row-warn">{row.warn}</Typography>
+                )}
+              </Box>
+            ))}
+          </Box>
+          {rows.length > shownRows.length && (
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+              {L(`${rows.length - shownRows.length} more image questions work the same way.`, `还有 ${rows.length - shownRows.length} 道图片题，用法类似。`)}
             </Typography>
           )}
         </Box>
       )}
-      <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.75 }}>
-        {note
-          ? L('Written by the AI that made the page.', '由写这个页面的 AI 说明。')
-          : L('Read from the survey by the platform.', '由平台从问卷里读出。')}
-      </Typography>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', mt: 1.25 }}>
         {confirmed ? (
           <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, color: 'success.main' }} data-testid="studio-image-use-confirmed">

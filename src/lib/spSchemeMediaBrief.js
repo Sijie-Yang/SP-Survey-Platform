@@ -141,6 +141,26 @@ export function pageWantedFolders(html) {
 }
 
 /**
+ * Files the page fixes by name ("streets/a.jpg" written out in the page), as
+ * the page writes them, and whether the study's media library holds each.
+ * @returns {{ name: string, inLibrary: boolean }[]}
+ */
+export function pageNamedFiles(html, pool, projectPrefix = null) {
+  const files = mediaLibraryFiles(pool, projectPrefix);
+  const paths = new Set(files.map((file) => `${file.folder ? `${file.folder}/` : ''}${file.name}`.toLowerCase()));
+  const names = new Set(files.map((file) => file.name.toLowerCase()));
+  const text = String(html || '');
+  const lower = text.toLowerCase();
+  const out = [];
+  pageReferencedFiles(html).forEach((name, path) => {
+    // pageReferencedFiles lower-cases; show the name as the page writes it.
+    const at = lower.indexOf(path);
+    out.push({ name: at >= 0 ? text.slice(at, at + path.length) : path, inLibrary: paths.has(path) || names.has(name) });
+  });
+  return out;
+}
+
+/**
  * What the page asks for that the library does not hold: folders it reads and
  * files it names. Empty for an empty library (nothing is uploaded yet) and
  * for a page that fits. `[{ path: 'media library', kind: 'folders' | 'files', items, message }]`;
@@ -163,17 +183,7 @@ export function pageMediaGaps(html, pool, projectPrefix = null) {
         + (named.length ? `Its folders are: ${named.map((f) => `"${f}"`).join(', ')}.` : 'Its files are in the library root, not in a folder.'),
     });
   }
-  const paths = new Set(files.map((file) => `${file.folder ? `${file.folder}/` : ''}${file.name}`.toLowerCase()));
-  const names = new Set(files.map((file) => file.name.toLowerCase()));
-  const missingFiles = [];
-  const text = String(html || '');
-  const lower = text.toLowerCase();
-  pageReferencedFiles(html).forEach((name, path) => {
-    if (paths.has(path) || names.has(name)) return;
-    // pageReferencedFiles lower-cases; show the name as the page writes it.
-    const at = lower.indexOf(path);
-    missingFiles.push(at >= 0 ? text.slice(at, at + path.length) : path);
-  });
+  const missingFiles = pageNamedFiles(html, pool, projectPrefix).filter((file) => !file.inLibrary).map((file) => file.name);
   if (missingFiles.length) {
     const shown = missingFiles.slice(0, GAP_NAMES_SHOWN).join(', ');
     gaps.push({

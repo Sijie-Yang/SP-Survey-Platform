@@ -257,7 +257,10 @@ export function pageReferencedFiles(html) {
   const refs = new Map();
   // "unusedMedia" lists files the page does NOT show and "exampleFiles" names that
   // would fit its rule: naming a file there asks the library for nothing.
-  const text = String(html || '').replace(/"(?:unusedMedia|exampleFiles)"\s*:\s*\[[^\]]*\]/g, (list) => ' '.repeat(list.length));
+  // The same for the words of "imageNote" (it may tell the researcher which names to upload).
+  const text = String(html || '')
+    .replace(/"(?:unusedMedia|exampleFiles)"\s*:\s*\[[^\]]*\]/g, (list) => ' '.repeat(list.length))
+    .replace(/"imageNote"\s*:\s*"(?:[^"\\]|\\.)*"/g, (note) => ' '.repeat(note.length));
   let m;
   PAGE_FILE_RE.lastIndex = 0;
   while ((m = PAGE_FILE_RE.exec(text))) {
