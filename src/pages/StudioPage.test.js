@@ -552,7 +552,7 @@ test('the example page cannot be published while the image library is empty', as
   loadStudioProject.mockResolvedValue(project({ _surveyConfig: config }));
   openAt('/studio/p1');
   expect(await screen.findByTestId('studio-image-need')).toHaveTextContent('One question of this survey shows one participant 6 different images. The image library is still empty.');
-  expect(screen.getByTestId('studio-link-no-images')).toHaveTextContent("whoever opens the link now sees the platform's sample images, not yours, and what they fill is kept only as a test fill");
+  expect(screen.getByTestId('studio-link-no-images')).toHaveTextContent("the link now shows the platform's sample images, and a fill is kept only as a test fill, not counted in the results");
   fireEvent.click(screen.getByRole('button', { name: 'Publish a fixed version' }));
   expect(await screen.findByTestId('studio-publish-problems')).toHaveTextContent(/does not have enough images/);
   expect(publishStudioProject).not.toHaveBeenCalled();
@@ -607,7 +607,7 @@ test('test fills on sample images are shown beside the response count, never in 
   countStudioTestFills.mockResolvedValue(1);
   openAt('/studio/p1');
   await waitFor(() => expect(screen.getByTestId('studio-response-count')).toHaveTextContent('0'));
-  expect(await screen.findByTestId('studio-test-fills')).toHaveTextContent("Plus 1 test fill(s): filled through the link on the platform's sample images, before the study had images of its own. Not counted in the results.");
+  expect(await screen.findByTestId('studio-test-fills')).toHaveTextContent("Plus 1 test fill(s) on the platform's sample images, not counted in the results.");
   expect(screen.getByTestId('studio-test-fills-open')).toBeInTheDocument();
   expect(screen.getByTestId('studio-what-counts')).toHaveTextContent('Every fill through the link counts as a response, your own too. Fills in the preview are not saved.');
   expect(countStudioTestFills).toHaveBeenCalledWith('p1');

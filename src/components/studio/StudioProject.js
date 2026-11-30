@@ -47,6 +47,7 @@ import StudioMediaCard from './StudioMediaCard';
 import StudioImageUseCard from './StudioImageUseCard';
 import StudioAssistant from './StudioAssistant';
 import StudioLinkCard from './StudioLinkCard';
+import { imageDrawPlan } from '../../lib/imageDrawPlan';
 import StudioResultsCard from './StudioResultsCard';
 import StudioEthicsCard from './StudioEthicsCard';
 import StudioSettingsDialog from './StudioSettingsDialog';
@@ -216,6 +217,11 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
   const config = useMemo(() => projectConfig(project), [project]);
   const kind = projectKind(config);
   const status = projectStatus(project, release || null);
+  // A live study that shows images while its library is empty: the link shows the platform's sample images.
+  const linkShowsSamples = useMemo(
+    () => !localMode && status.state === 'live' && !(project?.preloadedImages || []).length && imageDrawPlan(config, []).usesImages,
+    [localMode, status.state, project, config],
+  );
   const releaseUnknown = Boolean(project?.releaseManaged) && release === null;
   // Read each render: the classic editor of this tab may hold edits Studio must not hide.
   const classicUnsaved = classicHasUnsavedEdits(projectId);
@@ -386,10 +392,10 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
           bgcolor: 'background.paper',
           borderBottom: '1px solid',
           borderColor: 'divider',
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'flex-start',
-          columnGap: { xs: 2, lg: 4 },
+          display: 'grid',
+          gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'minmax(0, 1fr) fit-content(460px)' },
+          alignItems: 'start',
+          columnGap: { md: 4, lg: 5 },
           rowGap: 1.5,
         }}
       >
@@ -406,6 +412,14 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
           config={config}
           onProjectUpdated={(patch) => setProject((prev) => (prev ? { ...prev, ...patch } : prev))}
         />
+        {linkShowsSamples && (
+          <Alert severity="warning" sx={{ gridColumn: '1 / -1', py: 0, '& .MuiAlert-message': { py: 0.75 } }} data-testid="studio-link-no-images">
+            {L(
+              'The image library is empty: the link now shows the platform\'s sample images, and a fill is kept only as a test fill, not counted in the results. Fills count as responses once you have uploaded your images.',
+              '图片库还是空的：现在打开链接看到的是平台示例图片，这时填的只算试填，不计入结果。上传自己的图片后，填的才算正式回答。',
+            )}
+          </Alert>
+        )}
       </Box>
 
       {classicUnsaved && (

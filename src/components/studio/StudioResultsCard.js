@@ -15,7 +15,7 @@ import {
 import { Close, DownloadOutlined, InsightsOutlined } from '@mui/icons-material';
 import { countStudioResponses, countStudioTestFills } from '../../lib/studioData';
 import { downloadStudioResults } from '../../lib/studioResults';
-import { StudioBarLabel, useL } from './studioUi';
+import { BAR_CONTROL_HEIGHT, StudioBarLabel, StudioBarNote, StudioBarRow, useL } from './studioUi';
 
 const ResultsAnalysis = lazy(() => import('../admin/ResultsAnalysis'));
 
@@ -66,46 +66,48 @@ export default function StudioResultsCard({ project, config, onProjectUpdated })
 
   const none = count === 0;
 
+  const control = { height: BAR_CONTROL_HEIGHT, whiteSpace: 'nowrap', flexShrink: 0 };
+
   return (
-    <Box data-testid="studio-results" sx={{ flex: '1 1 320px', minWidth: 0, maxWidth: { lg: 440 } }}>
+    <Box data-testid="studio-results" sx={{ minWidth: 0 }}>
       <StudioBarLabel>{L('Results', '结果')}</StudioBarLabel>
-      <Box sx={{ display: 'flex', alignItems: 'center', columnGap: 1.5, rowGap: 0.75, flexWrap: 'wrap' }}>
-        <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 0.75, mr: 0.5 }}>
-          <Typography component="span" sx={{ fontSize: 28, fontWeight: 800, lineHeight: '32px' }} data-testid="studio-response-count">
+      <StudioBarRow>
+        <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 0.75, mr: 1, whiteSpace: 'nowrap' }}>
+          <Typography component="span" sx={{ fontSize: 28, fontWeight: 800, lineHeight: `${BAR_CONTROL_HEIGHT}px` }} data-testid="studio-response-count">
             {count === undefined ? <CircularProgress size={18} aria-label={L('Loading', '加载中')} /> : (count ?? '–')}
           </Typography>
           <Typography component="span" variant="body2" color="text.secondary">{L('responses', '份回答')}</Typography>
         </Box>
         {!none && (
           <>
-            <Button size="small" variant="outlined" startIcon={<InsightsOutlined />} onClick={() => setOpen(true)} disabled={count === undefined}>
+            <Button size="small" variant="outlined" startIcon={<InsightsOutlined />} onClick={() => setOpen(true)} disabled={count === undefined} sx={control}>
               {L('View analysis', '查看分析')}
             </Button>
-            <Button size="small" variant="outlined" startIcon={<DownloadOutlined />} onClick={download} disabled={downloading || count === undefined}>
+            <Button size="small" variant="outlined" startIcon={<DownloadOutlined />} onClick={download} disabled={downloading || count === undefined} sx={control}>
               {downloading ? L('Preparing…', '正在准备…') : L('Download data', '下载数据')}
             </Button>
           </>
         )}
-      </Box>
+      </StudioBarRow>
+      <StudioBarNote data-testid="studio-what-counts">
+        {L(
+          'Every fill through the link counts as a response, your own too. Fills in the preview are not saved.',
+          '用链接填的每一份都算回答，你自己填的也算。预览里填的不保存。',
+        )}
+      </StudioBarNote>
       {tests > 0 && (
-        <Typography variant="caption" component="p" sx={{ mt: 0.75, mb: 0, color: 'warning.dark' }} data-testid="studio-test-fills">
+        <StudioBarNote tone="warning.dark" data-testid="studio-test-fills">
           {L(
-            `Plus ${tests} test fill(s): filled through the link on the platform's sample images, before the study had images of its own. Not counted in the results.`,
-            `另有 ${tests} 份试填：研究还没有自己的图片时，用链接在平台示例图片上填的。不计入结果。`,
+            `Plus ${tests} test fill(s) on the platform's sample images, not counted in the results.`,
+            `另有 ${tests} 份试填（在平台示例图片上填的），不计入结果。`,
           )}
           {' '}
           <Link component="button" type="button" onClick={() => setOpen('tests')} sx={{ verticalAlign: 'baseline', fontSize: 'inherit' }} data-testid="studio-test-fills-open">
             {L('Look at them', '查看')}
           </Link>
-        </Typography>
+        </StudioBarNote>
       )}
-      <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 0.75, mb: 0 }} data-testid="studio-what-counts">
-        {L(
-          'Every fill through the link counts as a response, your own too. Fills in the preview are not saved.',
-          '用链接填的每一份都算回答，你自己填的也算。预览里填的不保存。',
-        )}
-      </Typography>
-      {error && <Alert severity="error" sx={{ mt: 1.5 }}>{error}</Alert>}
+      {error && <Alert severity="error" sx={{ mt: 1 }}>{error}</Alert>}
 
       <Dialog fullScreen open={Boolean(open)} onClose={() => setOpen(false)}>
         <AppBar position="sticky" color="inherit" elevation={0} sx={{ bgcolor: 'background.paper', borderBottom: '1px solid', borderColor: 'divider' }}>

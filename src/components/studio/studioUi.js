@@ -56,10 +56,32 @@ export function StudioCard({ title, action = null, children, sx = {}, ...rest })
   );
 }
 
-/** The small label over one half of the bar under the study's name. */
+/**
+ * The bar under the study's name has two halves (link, results) built from the
+ * same three rows, so they line up: a small label, one row of controls of one
+ * height, and one-line notes.
+ */
+export const BAR_CONTROL_HEIGHT = 34;
+
 export function StudioBarLabel({ children }) {
   return (
-    <Typography variant="caption" component="h2" sx={{ display: 'block', fontWeight: 700, color: 'text.secondary', letterSpacing: 0.4, mb: 0.5 }}>
+    <Typography variant="caption" component="h2" sx={{ display: 'block', fontWeight: 700, color: 'text.secondary', lineHeight: '18px', mb: 0.5 }}>
+      {children}
+    </Typography>
+  );
+}
+
+export function StudioBarRow({ children }) {
+  return (
+    <Box sx={{ display: 'flex', alignItems: 'center', columnGap: 1, rowGap: 0.75, flexWrap: { xs: 'wrap', sm: 'nowrap' }, minHeight: BAR_CONTROL_HEIGHT }}>
+      {children}
+    </Box>
+  );
+}
+
+export function StudioBarNote({ children, tone = 'text.secondary', ...rest }) {
+  return (
+    <Typography variant="caption" component="p" sx={{ m: 0, mt: 0.75, lineHeight: '18px', color: tone }} {...rest}>
       {children}
     </Typography>
   );
