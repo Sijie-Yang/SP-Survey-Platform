@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildExampleSite } from '../../src/lib/spScheme.js';
-import { BENCH_PROMPTS, runModelBenchJob, startModelBench } from './modelBench.mjs';
+import { BENCH_PROMPTS, runModelBenchJob, startModelBench, uiDefaultEffort } from './modelBench.mjs';
 import { resolveModelRoute } from './runtime/registry.mjs';
 
 const GOOD = buildExampleSite().trim();
@@ -17,10 +17,9 @@ describe('model bench', () => {
       write: async (key, body) => writes.push({ key, body }),
     });
     assert.equal(out.benchId, 'bench-0001');
-    // Every description except the ones that only run when named.
-    assert.equal(jobs.length, BENCH_PROMPTS.filter((p) => !p.onRequest).length);
+    assert.equal(jobs.length, BENCH_PROMPTS.length);
     assert.equal(jobs.some((job) => job.promptId === 'assistant-zh'), true);
-    assert.equal(jobs.some((job) => job.promptId === 'assistant-long-tool-zh'), false);
+    assert.equal(jobs.some((job) => job.promptId === 'assistant-hidden-tool-zh'), true);
     assert.equal(jobs[0].kind, 'model-bench');
     assert.match(writes[0].key, /^_admin-model-bench\/bench-0001\/openrouter__a-b-free__/);
     await assert.rejects(startModelBench({}, 'u1', { provider: 'p', model: 'm', prompts: ['nope'] }, { dispatch: async () => {}, resolveRoute: route }), /Unknown prompt/);
@@ -108,7 +107,6 @@ describe('model bench', () => {
       assert.deepEqual(saved.toolCalls.map((call) => call.name), ['survey_get_draft', 'sp_scheme_write_page']);
       assert.equal(saved.reply, '写好了。');
       assert.equal(saved.html, GOOD);
-      assert.ok(saved.writeToolDescriptionChars < 600);
       // The model is told the study as the Assistant is: the system prompt of SP-Scheme mode and the study state.
       assert.match(requests[0].messages[0].content, /SP-Scheme mode/);
       assert.match(requests[0].messages[0].content, /Study: "Bench study"/);
@@ -127,17 +125,42 @@ describe('model bench', () => {
       assert.equal(saved.reply, '页面已写好。');
     });
 
-    it('with the long description and no platform call, the same model leaves the study without a page', async () => {
-      const { saved, requests } = await run('assistant-long-tool-zh', [
+    it('runs with the thinking level the Assistant picks for the model, or with thinking off when asked', async () => {
+      // DeepSeek V4.1 Flash on DashScope: the Assistant picks "high"; Qwen 3.6 Flash: "off".
+      assert.equal(uiDefaultEffort(resolveModelRoute('qwen-dashscope', 'deepseek-v4.1-flash').model), 'high');
+      assert.equal(uiDefaultEffort(resolveModelRoute('qwen-dashscope', 'qwen3.6-flash').model), 'off');
+      const script = [
         () => calls('survey_get_draft', { view: 'catalog' }),
-        () => says('这个工具不在我的工具列表里。'),
+        () => calls('sp_scheme_write_page', { request: 'two pairwise questions' }),
+        () => says('写好了。'),
+      ];
+      const thinking = await run('assistant-zh', script);
+      assert.equal(thinking.saved.effort, 'high');
+      assert.equal(thinking.requests[0].enable_thinking, true);
+      // Thinking on DashScope: the first request offers only the tool it needs first.
+      assert.deepEqual(thinking.requests[0].tools.map((tool) => tool.function.name), ['survey_get_draft']);
+      assert.deepEqual(thinking.requests[1].tools.map((tool) => tool.function.name), ['survey_get_draft', 'survey_preview_urls', 'sp_scheme_write_page']);
+      const plain = await run('assistant-no-thinking-zh', script);
+      assert.equal(plain.saved.effort, 'none');
+      assert.equal(plain.requests[0].enable_thinking, false);
+      assert.equal(plain.saved.passed, true);
+    });
+
+    it('a model that is not offered the write tool: the platform writes the page', async () => {
+      const { saved, requests } = await run('assistant-hidden-tool-zh', [
+        () => calls('survey_get_draft', { view: 'catalog' }),
+        () => says('我没有写页面的工具。'),
+        () => says('我没有写页面的工具。'),
+        () => says('页面已写好。'),
       ]);
-      assert.equal(saved.status, 'done');
-      assert.equal(saved.passed, false);
-      assert.equal(saved.writeToolCalledBy, 'nobody');
-      assert.match(saved.error, /DRAFT_NOT_CHANGED/);
-      assert.equal(saved.writeToolDescriptionChars, 1842);
-      assert.equal(requests[1].tools.find((tool) => tool.function.name === 'sp_scheme_write_page').function.description.length, 1842);
+      for (const request of requests) {
+        assert.equal(request.tools.some((tool) => tool.function.name === 'sp_scheme_write_page'), false);
+      }
+      assert.deepEqual(saved.toolsOfferedToModel, ['survey_get_draft', 'survey_preview_urls']);
+      assert.equal(saved.passed, true);
+      assert.equal(saved.writeToolCalledBy, 'platform');
+      assert.equal(saved.html, GOOD);
+      assert.equal(saved.reply, '页面已写好。');
     });
   });
 });

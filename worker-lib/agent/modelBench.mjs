@@ -63,9 +63,6 @@ export const SLIPPED_FILES = Object.freeze(['street05-before.jpg', 'street05-aft
 
 const ASSISTANT_REQUEST = '做一个单页调查：两道街景两两比较题，一道选哪条街看起来更安全，一道选哪条街更漂亮，每道 5 组。';
 
-/** The write tool's description as it was until 2026-11-30 (1,842 characters), for 'assistant-long-tool-zh' only. */
-const LONG_TOOL_DESCRIPTION = 'Write or change the study\'s SP-Scheme page (the whole participant page). Pass request: what the page should be (for a new study) or exactly what to change, with every detail the researcher gave (topic, tasks, number of trials, questions, wording, language). The page writer already sees the study\'s media library (folders, file names, counts), so to fit the page to the uploaded images just say so; never ask the researcher to list files. The platform writes the page, checks it and saves it only when it passes. Returns saved, a short note on what changed, any problems, mediaNotes (folders or files the page asks for that the media library does not hold: tell the researcher) and imagePlan (how the saved page gets its images, read from the page by the platform). When it returns unusedMedia (files in the media library the page will never show, because their names do not fit the way the page finds its images), name those files to the researcher and say they can rename and upload them again or ask for the page to be changed. When it returns awaitsUpload (the folders the page takes images from hold no file yet), end your reply by telling the researcher what to upload, following imageNote: the folder (uploadInto), at least how many files, and the names the page looks for now (exampleFiles), offered as one way: they may also upload files under their own names and ask you to fit the page to them; say too that the preview shows the platform\'s sample pictures until they upload. Tell the researcher in one or two plain sentences how images are drawn, following imagePlan, and ask them to confirm it in the "How images are drawn" box on the study page. If imagePlan is not what the researcher asked for (for example they want fixed pairs and it says images are drawn independently), call this tool again and say exactly what to change.';
-
 /** The same descriptions for every model: typical requests in both languages. */
 export const BENCH_PROMPTS = Object.freeze([
   {
@@ -107,24 +104,42 @@ export const BENCH_PROMPTS = Object.freeze([
     mediaLibrary: BEFORE_AFTER_WITH_SLIPS,
   },
   {
-    // The whole Assistant run in SP-Scheme mode, as a new study gets it.
+    // The whole Assistant run in SP-Scheme mode, as a new study gets it: with the thinking level the
+    // Assistant picks for the model when the researcher chooses it (uiDefaultEffort).
     id: 'assistant-zh',
     assistant: true,
     text: ASSISTANT_REQUEST,
   },
   {
-    // The same run with the write tool described at length, as it was until 2026-11-30, and without
-    // the platform's own call: tells whether a model loses a tool whose description is long.
-    id: 'assistant-long-tool-zh',
+    // The same run with thinking off, whatever the model's default is.
+    id: 'assistant-no-thinking-zh',
     assistant: true,
-    longTool: true,
-    onRequest: true,
+    noThinking: true,
+    text: ASSISTANT_REQUEST,
+  },
+  {
+    // The model is not shown the write tool at all, as in the run of 2026-11-30 where a model said it
+    // had no such tool: the platform's own call has to write the page.
+    id: 'assistant-hidden-tool-zh',
+    assistant: true,
+    hiddenTool: true,
     text: ASSISTANT_REQUEST,
   },
 ]);
 
-/** The descriptions a bench runs when none are named. */
-const defaultPromptIds = () => BENCH_PROMPTS.filter((p) => !p.onRequest).map((p) => p.id);
+const defaultPromptIds = () => BENCH_PROMPTS.map((p) => p.id);
+
+/**
+ * The thinking level the Assistant sends when the researcher picks this model
+ * and touches nothing else: the model's default level, else the first one it
+ * lists (src/hooks/useSurveyAssistant.js, handleAssistantRouteChange).
+ */
+export function uiDefaultEffort(modelRecord) {
+  const efforts = modelRecord?.reasoningEfforts;
+  return modelRecord?.defaultEffort
+    || (efforts && typeof efforts === 'object' ? Object.keys(efforts)[0] : '')
+    || null;
+}
 
 function fail(message, status = 400, code = 'BAD_REQUEST') {
   return Object.assign(new Error(message), { status, code });
@@ -141,7 +156,7 @@ export async function listBenchRoutes(env, userId) {
   return {
     ownProviders: own.map((row) => ({ provider: row.provider, models: Array.isArray(row.models) ? row.models : undefined })),
     freeModelRoutes: subsidy ? normalizeSubsidyRoutes(subsidy.allowed_routes) : [],
-    prompts: BENCH_PROMPTS.map((p) => ({ id: p.id, text: p.text, ...(p.assistant ? { assistantRun: true } : {}), ...(p.onRequest ? { onlyWhenNamed: true } : {}) })),
+    prompts: BENCH_PROMPTS.map((p) => ({ id: p.id, text: p.text, ...(p.assistant ? { assistantRun: true } : {}) })),
     note: 'Any model of an own provider can be benched (catalog ids). Free-model routes run on the free-model key.',
   };
 }
@@ -316,11 +331,14 @@ async function runAssistantBench(env, job, prompt, route, pageChat) {
       loadSampleLibrary: async () => [],
     },
   });
-  const writeTool = prompt.longTool
-    ? { ...write, description: LONG_TOOL_DESCRIPTION, parameters: { ...write.parameters, additionalProperties: false } }
-    : write;
   const intent = classifyUserIntent(prompt.text, 'spscheme');
   const policy = getAssistantModePolicy('spscheme', { goalRequiresDraftChange: intent.draftWrite, denyPublish: true });
+  const fullRegistry = createToolRegistry(applyAssistantModeToTools([...reads, write], policy));
+  // hiddenTool: the tool exists on the platform but is left out of what the model is offered.
+  const registry = prompt.hiddenTool
+    ? { ...fullRegistry, list: () => fullRegistry.list().filter((tool) => tool.name !== SP_SCHEME_WRITE_TOOL) }
+    : fullRegistry;
+  const effort = prompt.noThinking ? null : uiDefaultEffort(route.modelRecord);
   const events = [];
   let result = null;
   let error = '';
@@ -335,7 +353,7 @@ async function runAssistantBench(env, job, prompt, route, pageChat) {
       compat: route.compat,
       extra: route.extra,
       retryPolicy: route.retryPolicy,
-      effort: null,
+      effort,
       efforts: route.modelRecord?.reasoningEfforts || false,
       temperature: 0.4,
       maxTokens: Math.min(Number(route.modelRecord?.maxTokens) || 8192, 8192),
@@ -343,13 +361,13 @@ async function runAssistantBench(env, job, prompt, route, pageChat) {
         { role: 'system', content: `${SP_SCHEME_DESIGNER_SYSTEM}\n\n${policy.systemPrompt}\n\n${studyStateText(row())}` },
         { role: 'user', content: currentTaskMessage(prompt.text, intent) },
       ],
-      registry: createToolRegistry(applyAssistantModeToTools([...reads, writeTool], policy)),
+      registry,
       ctx: { permission: 'edit_draft', userId: job.userId, projectId, assistantMode: 'spscheme' },
       onEvent: async (event) => { events.push(event); },
       requireDraftChange: policy.requireDraftChange,
       requireCapabilities: false,
       writeTools: [SP_SCHEME_WRITE_TOOL],
-      platformWrite: prompt.longTool ? null : () => platformWriteCall(prompt.text),
+      platformWrite: () => platformWriteCall(prompt.text),
     });
   } catch (caught) {
     error = `${caught?.code || ''} ${String(caught?.message || caught)}`.trim().slice(0, 500);
@@ -372,7 +390,9 @@ async function runAssistantBench(env, job, prompt, route, pageChat) {
     reply: String(result?.content || '').slice(0, 1500),
     ...(error ? { error } : {}),
     intent: intent.goals,
-    writeToolDescriptionChars: writeTool.description.length,
+    effort: effort || 'none',
+    writeToolDescriptionChars: write.description.length,
+    toolsOfferedToModel: registry.list().map((tool) => tool.name),
     steps: result?.steps ?? null,
     htmlChars: page.length,
     html: page,

@@ -4,12 +4,10 @@ import { buildExampleSite } from '../../../src/lib/spScheme.js';
 import { applyAssistantModeToTools, getAssistantModePolicy, normalizeAssistantMode } from './modes.mjs';
 import { nextRequiredTool, runToolLoop } from './loop.mjs';
 import { createDesignerTools } from './designerTools.mjs';
-import { createPlatformTools } from './platformTools.mjs';
 import { resolveModelRoute } from './registry.mjs';
 import { createToolRegistry } from './tools.mjs';
 import {
   createSpSchemePageTool,
-  MAX_TOOL_DESCRIPTION,
   platformWriteCall,
   SP_SCHEME_WRITE_TOOL,
 } from './spSchemePageTool.mjs';
@@ -203,17 +201,12 @@ const toolNames = (request) => (request.tools || []).map((item) => item.function
 const said = (request) => request.messages.map((item) => (typeof item.content === 'string' ? item.content : JSON.stringify(item.content))).join('\n');
 
 describe('SP-Scheme write tool as the model sees it', () => {
-  it('keeps every tool description short, and the advice on the result in the mode prompt', () => {
-    const tools = [
-      ...createDesignerTools({ env: {}, projectId: 'p', getProjectId: () => 'p' }),
-      ...createPlatformTools({ env: {}, userId: 'u', projectId: 'p' }),
-      setup({ answers: ['x'] }).tool,
-    ];
-    const long = tools.filter((tool) => tool.description.length > MAX_TOOL_DESCRIPTION).map((tool) => `${tool.name} (${tool.description.length})`);
-    assert.deepEqual(long, []);
+  it('carries the advice on its result in the tool description and in the mode prompt', () => {
+    const { tool } = setup({ answers: ['x'] });
     const prompt = getAssistantModePolicy('spscheme').systemPrompt;
     for (const word of ['mediaNotes', 'unusedMedia', 'awaitsUpload', 'uploadInto', 'exampleFiles', 'imageNote', 'imagePlan', 'sample pictures', 'How images are drawn']) {
-      assert.match(prompt, new RegExp(word), word);
+      assert.match(tool.description, new RegExp(word), `description: ${word}`);
+      assert.match(prompt, new RegExp(word), `mode prompt: ${word}`);
     }
   });
 
