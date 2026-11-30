@@ -18,6 +18,7 @@ import {
 import { Check, EditOutlined, PhoneIphone, SettingsOutlined, SwapHoriz, ViewListOutlined, DesktopWindowsOutlined } from '@mui/icons-material';
 import { Link as RouterLink, useNavigate } from 'react-router-dom';
 import SurveyPreview from '../admin/SurveyPreview';
+import StudioWalkCheck from './StudioWalkCheck';
 import { useOptionalAuth } from '../../contexts/AuthContext';
 import { useToast } from '../layout/ToastProvider';
 import { buildSpSchemeText } from '../../lib/spScheme';
@@ -452,6 +453,13 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
                   </Button>
                 )}
               </Box>
+              {kind === 'page' && (
+                <StudioWalkCheck
+                  project={project}
+                  config={config}
+                  onAskAi={aiChat ? (text) => setAssistantAsk({ id: Date.now(), text }) : null}
+                />
+              )}
               <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
                 {L('Try it yourself. Nothing you enter here is saved as a response.', '自己填一遍试试。在这里填的内容不会算作回答。')}
               </Typography>

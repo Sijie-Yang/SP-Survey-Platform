@@ -152,6 +152,16 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
     return parts.join('|').replace(/[0-9]+/g, '') + '#' + counters();
   }
 
+  // What makes a screen this screen: its pictures, fields, headings and trial counter. A message that comes up
+  // ("please answer every row") or a choice that lights up leaves it as it is.
+  function scene() {
+    var parts = [];
+    all('img,video,audio,canvas').forEach(function (el) { parts.push(el.tagName + ':' + (el.currentSrc || el.src || el.width)); });
+    all('input,select,textarea').forEach(function (el) { parts.push((el.name || el.id || el.type) + ':' + el.type); });
+    all('h1,h2,h3,h4,legend').forEach(function (el) { parts.push(label(el)); });
+    return parts.join('|') + '#' + counters();
+  }
+
   var BACK_RE = /\b(back|previous|prev|undo|again|over|restart|reset|close|pause|cancel|clear|remove|delete|replay)\b|上一|返回|重新|撤销|清除|删除|关闭|暂停|✕|×|‹|&lsaquo;/i;
   var FORWARD_RE = /\b(next|continue|start|begin|submit|finish|finished|done|proceed|go|ok|okay|i agree|agree|enter|confirm|save|send|complete|play|show|ready)\b|下一|继续|开始|提交|完成|确定|确认|进入|同意|保存|›|→|»|▶/i;
 
@@ -164,7 +174,10 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
     var buttons = clickables().filter(function (b) { var t = label(b); return t && !BACK_RE.test(t); });
     var forward = buttons.filter(function (b) { return FORWARD_RE.test(label(b)); });
     if (forward.length) return forward[forward.length - 1];
-    return buttons.length === 1 ? buttons[0] : null;
+    // The only button on screen is the way forward, unless it is a picture to choose
+    // or the page's real forward button is there, switched off.
+    if (buttons.length !== 1 || buttons[0].querySelector('img,picture,video') || lockedForward()) return null;
+    return buttons[0];
   }
 
   // A forward button that is there but switched off: the page wants every
@@ -258,7 +271,7 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
   }
 
   // Clickable choices the page drew itself: rating buttons, images to pick.
-  function optionGroups() {
+  function optionItems() {
     var forward = forwardButton();
     var cands = all('button,[role=button],[role=radio],[role=option],[role=slider],[data-v],[data-value],img,figure,.opt,.option,.choice,.card,div,span,li,td').filter(function (el) {
       if (el === forward || el.disabled || BACK_RE.test(label(el))) return false;
@@ -268,7 +281,10 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
       return el.tagName === 'BUTTON' || el.getAttribute('role') || s.cursor === 'pointer';
     });
     // Keep the outermost clickable element of each nested pair.
-    cands = cands.filter(function (el) { return !cands.some(function (o) { return o !== el && o.contains(el); }); });
+    return cands.filter(function (el) { return !cands.some(function (o) { return o !== el && o.contains(el); }); });
+  }
+  function optionGroups() {
+    var cands = optionItems();
     var groups = [];
     cands.forEach(function (el) {
       var g = groups.filter(function (x) { return x.parent === el.parentElement; })[0];
@@ -281,8 +297,12 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
         || el.getAttribute('aria-pressed') === 'true' || el.getAttribute('aria-checked') === 'true' || el.getAttribute('aria-selected') === 'true';
     }
     // Only what is not chosen yet.
-    return groups.map(function (g) { return { parent: g.parent, items: g.items.filter(function (el) { return !isOn(el); }) }; })
-      .filter(function (g) { return g.items.length; });
+    return groups.map(function (g) {
+      return { parent: g.parent, answered: g.items.some(isOn), items: g.items.filter(function (el) { return !isOn(el); }) };
+    }).filter(function (g) { return g.items.length; });
+  }
+  function emptyGroups() {
+    return optionGroups().some(function (g) { return !g.answered; });
   }
 
   // Sliders, dividers and pictures the page lets you drag; drawing canvases.
@@ -408,40 +428,80 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
   // Try what a participant would do on this screen. Returns how it moved on, or ''.
   async function act(base, tapAll) {
     var b = forwardButton();
-    if (b) { press(b); if (await settle(base)) return 'button'; }
+    // The forward button only brought up a message ("please answer every row"):
+    // same screen, same button, rows still without a choice. Answer the rows and press it again.
+    var told = false;
+    var here = scene();
+    if (b) {
+      press(b);
+      if (await settle(base)) {
+        if (!(document.contains(b) && visible(b) && scene() === here && emptyGroups())) return 'button';
+        told = true;
+        base = signature();
+      }
+    }
     // Clickable choices. First one per group (a rating row, a pair of
     // pictures); the page often moves on at once, or unlocks its forward
     // button when every row has an answer.
     var groups = optionGroups();
-    var rest = [];
     // With a locked forward button the rows are answered in one go; without
     // one each press may itself be the step forward, so wait after each.
     var quick = !b && lockedForward();
+    // Where each tapped choice sits among the choices: a page that draws the screen anew after every tap
+    // has new elements in the same places.
+    var places = optionItems();
+    var tapped = {};
+    function untapped() {
+      var fresh = optionItems();
+      for (var n = 0; n < fresh.length; n += 1) if (!tapped[n] && !fresh[n].disabled) { tapped[n] = true; return fresh[n]; }
+      return null;
+    }
     for (var g = 0; g < groups.length; g += 1) {
       var items = groups[g].items.filter(function (el) { return visible(el) && !el.disabled; });
       if (!items.length) continue;
       // Start in the middle, one further along for each row, so rows like
       // "most" and "least" do not get the same answer.
       var from = (Math.floor(items.length / 2) + g) % items.length;
+      tapped[places.indexOf(items[from])] = true;
       press(items[from]);
-      if (quick) {
+      if (told) {
+        // The message may go away at the first choice; that is not the next screen.
         await wait(0);
-        if (signature() !== base) { await wait(30); return 'option'; }
+        if (scene() !== here || !document.contains(b)) { await wait(30); return 'option'; }
+      } else if (quick) {
+        await wait(0);
+        if (scene() !== here) { await wait(30); return 'option'; }
         if (forwardButton()) break;
       } else if (await settle(base)) return 'option';
-      rest = rest.concat(items.slice(from + 1), items.slice(0, from));
+    }
+    // Still locked after one choice per row: a tap-to-rank screen wants every item tapped.
+    for (var q = 0; quick && !forwardButton() && q < 60; q += 1) {
+      var more = untapped();
+      if (!more) break;
+      press(more);
+      await wait(0);
+      if (scene() !== here) { await wait(30); return 'option'; }
     }
     if (quick && !forwardButton() && await settle(base)) return 'option';
     b = forwardButton();
     if (b) { press(b); if (await settle(base)) return 'button'; }
-    // Still here with nothing to press, and waiting did not help either:
-    // a tap-to-rank page wants every item tapped.
-    for (var k = 0; tapAll && !b && k < rest.length && k < 60; k += 1) {
-      if (!document.contains(rest[k]) || !visible(rest[k]) || rest[k].disabled) continue;
-      press(rest[k]);
-      if (await settle(base)) return 'option';
-      if (forwardButton()) break;
+    // Still here, and waiting did not help either: a tap-to-rank page wants
+    // every item tapped, and then its button pressed. Taps that change nothing
+    // on the page are not choices: three of them and this is given up.
+    var dead = 0;
+    for (var k = 0; tapAll && k < 40 && dead < 3; k += 1) {
+      var item = untapped();
+      if (!item) break;
+      var html = document.body.innerHTML;
+      press(item);
+      await wait(0);
+      if (scene() !== here) { await wait(30); return 'option'; }
+      if (document.body.innerHTML === html) { dead += 1; continue; }
+      dead = 0;
+      var after = forwardButton();
+      if (after) { press(after); if (await settle(base)) return 'button'; }
     }
+    if (tapAll && k > 0 && await settle(base)) return 'option';
     if (await dragAll(base)) return 'drag';
     fillInputs();
     b = forwardButton();
@@ -492,7 +552,31 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
     skip().then(function (r) {
       return r.moved ? pastShortPause().then(function () { return r; }) : r;
     }).then(function (r) {
-      window.parent.postMessage(Object.assign({ source: 'sp-site', type: 'preview-skip-done', requestId: d.requestId }, r), '*');
+      // Where the page stands now: its first heading and its forward button (for the walk-through check).
+      var heads = all('h1,h2,h3,h4,legend');
+      var fwd = forwardButton();
+      // What is on screen, digits and pictures included: the same value twice means the very same screen again.
+      var parts = [];
+      var pics = [];
+      var note = function (src) {
+        parts.push(src);
+        var m = /spw-([0-9]+)/.exec(String(src || ''));
+        if (m && pics.indexOf(Number(m[1])) < 0) pics.push(Number(m[1]));
+      };
+      all('img,video,audio').forEach(function (el) { note(el.currentSrc || el.src || ''); });
+      all('[style*="background"]').forEach(function (el) { note(el.getAttribute('style')); });
+      all('h1,h2,h3,h4,legend,button,[role=button]').forEach(function (el) { parts.push(label(el)); });
+      parts.push(document.body ? String(document.body.innerText || '').slice(0, 3000) : '');
+      var text = parts.join('|');
+      var hash = 5381;
+      for (var i = 0; i < text.length; i += 1) hash = ((hash * 33) ^ text.charCodeAt(i)) >>> 0;
+      window.parent.postMessage(Object.assign({
+        source: 'sp-site', type: 'preview-skip-done', requestId: d.requestId,
+        screen: heads.length ? label(heads[0]).slice(0, 80) : '',
+        button: fwd ? label(fwd).slice(0, 60) : '',
+        state: hash.toString(36),
+        pics: pics,
+      }, r), '*');
     });
   });
 })();

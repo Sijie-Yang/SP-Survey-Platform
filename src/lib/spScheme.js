@@ -537,6 +537,7 @@ ${EXAMPLE_SITE_HTML.trim()}
 6. Questions the platform cannot analyse are declared as \`custom\`, not squeezed into a native type.
 7. No network calls, external scripts outside the allowed hosts, or credentials.
 8. After a refresh the page continues at the first screen without an answer (it reads \`ctx.answers\`), not at the welcome screen.
+9. Every screen leads to the next one once it is answered: go through the page as a participant, button by button, from the first screen to \`SPSite.complete()\`. A task that repeats (one image after another) runs a fixed number of rounds and then goes on. The platform presses through the page the same way after the import and reports the screen it cannot get past.
 `;
 }
 
