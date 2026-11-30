@@ -17,10 +17,9 @@ describe('model bench', () => {
       write: async (key, body) => writes.push({ key, body }),
     });
     assert.equal(out.benchId, 'bench-0001');
-    // Every description except the ones that only run when named.
-    assert.equal(jobs.length, BENCH_PROMPTS.filter((p) => !p.onRequest).length);
+    assert.equal(jobs.length, BENCH_PROMPTS.length);
     assert.equal(jobs.some((job) => job.promptId === 'assistant-zh'), true);
-    assert.equal(jobs.some((job) => job.promptId === 'assistant-long-tool-zh'), false);
+    assert.equal(jobs.some((job) => job.promptId === 'assistant-hidden-tool-zh'), true);
     assert.equal(jobs[0].kind, 'model-bench');
     assert.match(writes[0].key, /^_admin-model-bench\/bench-0001\/openrouter__a-b-free__/);
     await assert.rejects(startModelBench({}, 'u1', { provider: 'p', model: 'm', prompts: ['nope'] }, { dispatch: async () => {}, resolveRoute: route }), /Unknown prompt/);
@@ -108,7 +107,6 @@ describe('model bench', () => {
       assert.deepEqual(saved.toolCalls.map((call) => call.name), ['survey_get_draft', 'sp_scheme_write_page']);
       assert.equal(saved.reply, '写好了。');
       assert.equal(saved.html, GOOD);
-      assert.ok(saved.writeToolDescriptionChars < 600);
       // The model is told the study as the Assistant is: the system prompt of SP-Scheme mode and the study state.
       assert.match(requests[0].messages[0].content, /SP-Scheme mode/);
       assert.match(requests[0].messages[0].content, /Study: "Bench study"/);
@@ -127,17 +125,21 @@ describe('model bench', () => {
       assert.equal(saved.reply, '页面已写好。');
     });
 
-    it('with the long description and no platform call, the same model leaves the study without a page', async () => {
-      const { saved, requests } = await run('assistant-long-tool-zh', [
+    it('a model that is not offered the write tool: the platform writes the page', async () => {
+      const { saved, requests } = await run('assistant-hidden-tool-zh', [
         () => calls('survey_get_draft', { view: 'catalog' }),
-        () => says('这个工具不在我的工具列表里。'),
+        () => says('我没有写页面的工具。'),
+        () => says('我没有写页面的工具。'),
+        () => says('页面已写好。'),
       ]);
-      assert.equal(saved.status, 'done');
-      assert.equal(saved.passed, false);
-      assert.equal(saved.writeToolCalledBy, 'nobody');
-      assert.match(saved.error, /DRAFT_NOT_CHANGED/);
-      assert.equal(saved.writeToolDescriptionChars, 1842);
-      assert.equal(requests[1].tools.find((tool) => tool.function.name === 'sp_scheme_write_page').function.description.length, 1842);
+      for (const request of requests) {
+        assert.deepEqual(request.tools.map((tool) => tool.function.name), ['survey_get_draft', 'survey_preview_urls']);
+      }
+      assert.deepEqual(saved.toolsOfferedToModel, ['survey_get_draft', 'survey_preview_urls']);
+      assert.equal(saved.passed, true);
+      assert.equal(saved.writeToolCalledBy, 'platform');
+      assert.equal(saved.html, GOOD);
+      assert.equal(saved.reply, '页面已写好。');
     });
   });
 });
