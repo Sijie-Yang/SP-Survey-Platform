@@ -1,11 +1,11 @@
 import React, { lazy, Suspense, useState, useEffect } from 'react';
 import {
   Box, Typography, Button, Card, CardContent, Chip, CircularProgress,
-  Stack, Dialog, DialogTitle, DialogContent, DialogActions, Skeleton, IconButton, Tooltip,
+  Stack, Dialog, DialogTitle, DialogContent, DialogActions, Skeleton, IconButton, Tooltip, useMediaQuery,
 } from '@mui/material';
 import { alpha } from '@mui/material/styles';
 import {
-  Article, Dataset, Preview, MenuBook, EditNote, Download,
+  Article, Dataset, Preview, MenuBook, EditNote, Download, Close,
 } from '@mui/icons-material';
 import TemplateChangeRequestDialog from './TemplateChangeRequestDialog';
 import TemplateDownloadDialog from './TemplateDownloadDialog';
@@ -294,13 +294,27 @@ export function TemplatePreviewDialog({ templateId, templateName, open, onClose 
     fetchConfig();
   }, [open, templateId]);
 
+  // Phones: the preview takes the whole screen, with a one-line title and a close button.
+  const phone = useMediaQuery('(max-width: 599.95px)');
+
   return (
-    <Dialog open={open} onClose={onClose} maxWidth="lg" fullWidth
-      PaperProps={{ sx: { height: '90vh' } }}>
-      <DialogTitle>
-        {tf(t.landPreviewTitle, { name: templateName })}
-        <Typography variant="caption" color="text.secondary" sx={{ ml: 1 }}>{t.landReadOnly}</Typography>
-      </DialogTitle>
+    <Dialog open={open} onClose={onClose} maxWidth="lg" fullWidth fullScreen={phone}
+      PaperProps={{ sx: phone ? {} : { height: '90vh' } }}>
+      {phone ? (
+        <DialogTitle sx={{ display: 'flex', alignItems: 'center', gap: 1, py: 1, pl: 2, pr: 1, borderBottom: 1, borderColor: 'divider' }}>
+          <Typography variant="subtitle1" fontWeight={700} noWrap sx={{ flex: 1, minWidth: 0 }}>
+            {tf(t.landPreviewTitle, { name: templateName })}
+          </Typography>
+          <IconButton onClick={onClose} aria-label={t.landClose} edge="end">
+            <Close />
+          </IconButton>
+        </DialogTitle>
+      ) : (
+        <DialogTitle>
+          {tf(t.landPreviewTitle, { name: templateName })}
+          <Typography variant="caption" color="text.secondary" sx={{ ml: 1 }}>{t.landReadOnly}</Typography>
+        </DialogTitle>
+      )}
       <DialogContent sx={{ p: 0, overflow: 'auto', display: 'flex', flexDirection: 'column' }}>
         {loading && (
           <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', flex: 1, py: 6 }}>
@@ -322,13 +336,16 @@ export function TemplatePreviewDialog({ templateId, templateName, open, onClose 
               preloadedImages,
             }}
             showMediaAssignment={false}
+            hideSiteImportNotice={phone}
           />
           </Suspense>
         )}
       </DialogContent>
-      <DialogActions>
-        <Button onClick={onClose}>{t.landClose}</Button>
-      </DialogActions>
+      {!phone && (
+        <DialogActions>
+          <Button onClick={onClose}>{t.landClose}</Button>
+        </DialogActions>
+      )}
     </Dialog>
   );
 }
