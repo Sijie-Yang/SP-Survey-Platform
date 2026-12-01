@@ -25,6 +25,8 @@ const MODEL_CACHE_URL = 'https://health.sp-survey.internal/api/health/model';
 
 const memory = { result: null, model: null };
 
+const PARTS = { database: 'database', storage: 'storage', queue: 'queue', model: 'freeModel' };
+
 function timeout(ms, label) {
   let timer;
   const promise = new Promise((_, reject) => {
@@ -155,8 +157,24 @@ export async function handleHealth(request, deps, { now = Date.now() } = {}) {
     await cachePut(CACHE_URL, result, RESULT_TTL_MS);
   }
   const { at, ...body } = result;
+  // ?part=database|storage|queue|model: answer for that one part, so the
+  // status page can show one row per part.
+  const part = new URL(request.url).searchParams.get('part');
+  let ok = body.status === 'ok';
+  if (part) {
+    const key = PARTS[part];
+    if (!key) {
+      return new Response(JSON.stringify({ error: 'unknown part', parts: Object.keys(PARTS) }), {
+        status: 400,
+        headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+      });
+    }
+    const status = body.components[key]?.status;
+    ok = status === 'ok' || status === 'not_configured';
+    body.part = { name: part, status };
+  }
   return new Response(JSON.stringify(body, null, 2), {
-    status: body.status === 'ok' ? 200 : 503,
+    status: ok ? 200 : 503,
     headers: {
       'content-type': 'application/json; charset=utf-8',
       'cache-control': 'no-store',
