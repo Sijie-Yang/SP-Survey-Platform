@@ -177,7 +177,7 @@ test('the new-study screen offers the AI page and the classic editor as equal ch
   expect(screen.getByRole('heading', { name: 'What are we researching today?' })).toBeInTheDocument();
   expect(screen.getByRole('heading', { name: 'Let AI make the survey' })).toBeInTheDocument();
   expect(screen.getByRole('heading', { name: 'Build it question by question' })).toBeInTheDocument();
-  expect(screen.getByText('Drop the SP-Scheme survey your AI built here')).toBeInTheDocument();
+  expect(screen.getByText('Drop your SP-Scheme survey here')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Copy SP-Scheme instructions' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Start from the example' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Create and open the classic editor' })).toBeInTheDocument();
@@ -491,7 +491,7 @@ test('a page with a broken SP-Scheme block is not imported, and lists what the A
   expect(within(hosts).getByRole('checkbox', { name: /cdn\.legacy-lab\.org/ })).toBeChecked();
   expect(within(hosts).getByRole('checkbox', { name: /api\.legacy-lab\.org/ })).not.toBeChecked();
   fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-  expect(screen.getByText('Drop the SP-Scheme survey your AI built here')).toBeInTheDocument();
+  expect(screen.getByText('Drop your SP-Scheme survey here')).toBeInTheDocument();
 });
 
 test('the classic choice creates a study and opens it in the classic editor', async () => {
@@ -531,7 +531,7 @@ test('an empty study is a draft: no link yet, and the drop zone is in the previe
   expect(screen.getByRole('button', { name: 'Publish and get the link' })).toBeEnabled();
   expect(screen.getByTestId('studio-link')).toHaveTextContent('After you publish, the participant link and QR code appear here.');
   await waitFor(() => expect(screen.getByTestId('studio-response-count')).toHaveTextContent('0'));
-  expect(within(preview).getByText('Drop the SP-Scheme survey your AI built here')).toBeInTheDocument();
+  expect(within(preview).getByText('Drop your SP-Scheme survey here')).toBeInTheDocument();
   expect(within(preview).getByRole('button', { name: 'open the classic editor' })).toBeInTheDocument();
 });
 
@@ -757,9 +757,9 @@ test('inside a study with a page, step 1 copies the instructions with the curren
   openAt('/studio/p1');
   fireEvent.click(await screen.findByRole('button', { name: 'Use another page' }));
   const dialog = await screen.findByRole('dialog');
-  expect(within(dialog).getByTestId('studio-own-ai-steps')).toHaveTextContent('Step 1: Copy the SP-Scheme instructions and the page, paste them to your AI');
-  expect(within(dialog).getByTestId('studio-drop-scheme-note')).toHaveTextContent('It must follow SP-Scheme');
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Copy SP-Scheme instructions + page' }));
+  expect(within(dialog).getByTestId('studio-own-ai-steps')).toHaveTextContent('Copy the SP-Scheme instructions and your current page, and paste them to your AI');
+  expect(within(dialog).getByTestId('studio-drop-scheme-note')).toHaveTextContent('Pages that do not follow SP-Scheme still upload');
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Copy instructions + page' }));
   await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
   const text = writeText.mock.calls[0][0];
   expect(text).toContain('SPSite.answer');

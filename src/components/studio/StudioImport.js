@@ -6,10 +6,12 @@ import {
   Checkbox,
   FormControlLabel,
   LinearProgress,
+  Link,
   TextField,
   Typography,
 } from '@mui/material';
-import { AddPhotoAlternateOutlined, AutoAwesome, ContentCopy, FileUploadOutlined, PlayCircleOutline } from '@mui/icons-material';
+import { alpha } from '@mui/material/styles';
+import { AddPhotoAlternateOutlined, AutoAwesome, Check, ContentCopy, FileUploadOutlined } from '@mui/icons-material';
 import { useOptionalAuth } from '../../contexts/AuthContext';
 import { SP_SCHEME_VERSION, buildSpSchemeText } from '../../lib/spScheme';
 import { spSchemeProblems, spSchemeProblemsText, summarizeSpSchemeImport } from '../../lib/spSchemeImport';
@@ -41,14 +43,14 @@ export function CopySpecButton({ text = null, label, filename = `sp-scheme-${SP_
     timer.current = setTimeout(() => setDone(''), 3000);
   };
   return (
-    <Button variant={variant} size={size} startIcon={<ContentCopy />} onClick={copy} sx={sx}>
+    <Button variant={variant} size={size} startIcon={done ? <Check /> : <ContentCopy />} onClick={copy} sx={sx}>
       {done === 'copied' ? L('Copied', '已复制') : done === 'downloaded' ? L('Downloaded as a file', '已下载为文件') : label}
     </Button>
   );
 }
 
 /** Dashed area to drop the page (or click to choose it). */
-export function StudioDropZone({ onFiles, disabled = false, dense = false }) {
+export function StudioDropZone({ onFiles, disabled = false, dense = false, dragging = false }) {
   const L = useL();
   const inputRef = useRef(null);
   const open = () => { if (!disabled) inputRef.current?.click(); };
@@ -61,33 +63,34 @@ export function StudioDropZone({ onFiles, disabled = false, dense = false }) {
       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } }}
       sx={{
         border: '2px dashed',
-        borderColor: 'primary.light',
+        borderColor: dragging ? 'primary.main' : 'primary.light',
         borderRadius: '14px',
-        bgcolor: (theme) => (theme.palette.mode === 'dark' ? 'action.hover' : '#f7fafe'),
+        bgcolor: (theme) => (dragging ? alpha(theme.palette.primary.main, 0.1) : theme.palette.mode === 'dark' ? theme.palette.action.hover : '#f7fafe'),
         px: 2,
-        py: dense ? 2.5 : { xs: 3, sm: 3.5 },
+        py: dense ? 2 : { xs: 2.5, sm: 3 },
         textAlign: 'center',
         cursor: disabled ? 'default' : 'pointer',
         transition: 'border-color .15s, background-color .15s',
         '&:hover, &:focus-visible': disabled ? {} : { borderColor: 'primary.main', bgcolor: 'action.hover', outline: 'none' },
       }}
     >
-      <FileUploadOutlined color="primary" sx={{ fontSize: dense ? 28 : 34, mb: 0.5 }} />
-      <Typography sx={{ fontWeight: 700, fontSize: dense ? 16 : 18, mb: 0.75 }}>
-        {L('Drop the SP-Scheme survey your AI built here', '把 AI 按 SP-Scheme 做好的问卷拖到这里')}
-      </Typography>
-      <Typography
-        variant="body2"
-        data-testid="studio-drop-scheme-note"
-        sx={{ fontWeight: 600, color: 'warning.dark', mb: 0.5 }}
-      >
-        {L(
-          'It must follow SP-Scheme for the platform to analyse it. Other pages can be uploaded, but answers are only recorded as they are, with no analysis.',
-          '必须符合 SP-Scheme，平台才能分析。不符合的也能上传，但只原样记录作答，不做分析。',
-        )}
+      <FileUploadOutlined color="primary" sx={{ fontSize: dense ? 26 : 30, mb: 0.25 }} />
+      <Typography sx={{ fontWeight: 700, fontSize: dense ? 16 : 17, lineHeight: 1.4, mb: 0.5 }}>
+        {dragging
+          ? L('Release to upload', '松手即可上传')
+          : L('Drop your SP-Scheme survey here', '把符合 SP-Scheme 的问卷拖到这里')}
       </Typography>
       <Typography variant="body2" color="text.secondary">
-        {L('One .html or .zip (it may hold images). Images go into the image library. You can also click to choose.', '一个 .html 或 .zip（里面可以带图片），图片会自动放进图片库。也可以点这里选择文件。')}
+        {L('One .html or .zip (images can be inside), or click to choose', '一个 .html 或 .zip，可带图片；也可以点击选择文件')}
+      </Typography>
+      <Typography
+        data-testid="studio-drop-scheme-note"
+        sx={{ fontSize: 13, lineHeight: 1.5, fontWeight: 600, color: 'warning.dark', mt: 0.5 }}
+      >
+        {L(
+          'Pages that do not follow SP-Scheme still upload, but answers are only recorded as they are, with no analysis',
+          '不符合 SP-Scheme 的也能上传，但只原样记录作答，不做分析',
+        )}
       </Typography>
       <input
         ref={inputRef}
@@ -460,8 +463,28 @@ export function StudioImportResult({ importer, replacing = false, onImport, onCa
   );
 }
 
+/** One numbered step: what to do, with its button beside it. */
+function StepRow({ n, text, children = null }) {
+  return (
+    <Box component="li" sx={{ display: 'flex', gap: 1, alignItems: 'flex-start', minWidth: 0 }}>
+      <Box sx={{
+        width: 22, height: 22, mt: '1px', borderRadius: '50%', flexShrink: 0, display: 'grid', placeItems: 'center',
+        bgcolor: 'primary.main', color: 'primary.contrastText', fontSize: 12, fontWeight: 700,
+      }}
+      >
+        {n}
+      </Box>
+      <Box sx={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', columnGap: 1.5, rowGap: 0.75, flexWrap: 'wrap' }}>
+        <Typography variant="body2" sx={{ fontWeight: 700, lineHeight: '24px' }}>{text}</Typography>
+        {children}
+      </Box>
+    </Box>
+  );
+}
+
 /**
- * Drop zone, "copy instructions" and "start from the example"; after a drop,
+ * The three steps for your own AI (copy instructions, tell it, drop the file)
+ * with the drop zone and "start from the example"; after a drop,
  * the result in plain words and the import. `project` null creates a project.
  * `runImport(task)` runs the import (the project screen queues it behind its
  * other writes); it resolves to the task's result.
@@ -479,6 +502,8 @@ export default function StudioImportFlow({ project = null, onImported, runImport
   const readFiles = (files) => importer.readFiles(files);
   const spSite = project?._surveyConfig?.spSite;
   const hasPage = Boolean(spSite?.html);
+  // One filled button per card: beside the built-in AI's button the copy button is outlined.
+  const primaryCopy = !canUseAi;
 
   const doImport = async () => {
     const result = await runImport(() => importer.runImport({ project, userId, fallbackName: L('New study', '新研究') }));
@@ -510,7 +535,7 @@ export default function StudioImportFlow({ project = null, onImported, runImport
     <Box
       {...dropProps}
       data-testid="studio-import"
-      sx={{ borderRadius: '14px', outline: dragging ? '3px solid' : 'none', outlineColor: 'primary.light', outlineOffset: 4 }}
+      sx={{ borderRadius: '14px', outline: dragging && active ? '3px solid' : 'none', outlineColor: 'primary.light', outlineOffset: 4 }}
     >
       {active ? (
         <StudioImportResult
@@ -524,40 +549,44 @@ export default function StudioImportFlow({ project = null, onImported, runImport
           {canUseAi && (
             <>
               <StudioAiWriter dense={dense} onStarted={(result) => onImported?.(result)} />
-              <Typography variant="subtitle2" sx={{ mt: 2, mb: 1 }}>
+              <Typography
+                variant="subtitle2"
+                sx={{ mt: 2.5, pt: 2, mb: 1.25, borderTop: '1px solid', borderColor: 'divider', fontWeight: 700 }}
+              >
                 {L('Or use your own AI (ChatGPT, Claude, …)', '或者用你自己的 AI（ChatGPT、Claude 等）')}
               </Typography>
             </>
           )}
-          <StudioDropZone onFiles={readFiles} dense={dense || canUseAi} />
-          <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mt: 1.5 }}>
-            {hasPage ? (
-              <CopySpecButton
-                variant="contained"
-                text={() => pageForAiText(buildSpSchemeText(), pageHtmlForAi(spSite))}
-                filename="sp-scheme-and-page.md"
-                label={L('Copy SP-Scheme instructions + page', '复制 SP-Scheme 说明和页面')}
-              />
-            ) : (
-              <CopySpecButton variant={canUseAi ? 'outlined' : 'contained'} label={L('Copy SP-Scheme instructions', '复制 SP-Scheme 说明')} />
-            )}
-            <Button variant="outlined" startIcon={<PlayCircleOutline />} onClick={importer.startExample}>
+          <Box component="ol" data-testid="studio-own-ai-steps" sx={{ listStyle: 'none', p: 0, m: 0, mb: 1.25, display: 'grid', gap: 1 }}>
+            <StepRow n={1} text={hasPage
+              ? L('Copy the SP-Scheme instructions and your current page, and paste them to your AI', '复制 SP-Scheme 说明和当前页面，粘贴给你的 AI')
+              : L('Copy the SP-Scheme instructions and paste them to your AI', '复制 SP-Scheme 说明，粘贴给你的 AI')}
+            >
+              {hasPage ? (
+                <CopySpecButton
+                  size="small"
+                  variant={primaryCopy ? 'contained' : 'outlined'}
+                  text={() => pageForAiText(buildSpSchemeText(), pageHtmlForAi(spSite))}
+                  filename="sp-scheme-and-page.md"
+                  label={L('Copy instructions + page', '复制说明和页面')}
+                />
+              ) : (
+                <CopySpecButton size="small" variant={primaryCopy ? 'contained' : 'outlined'} label={L('Copy SP-Scheme instructions', '复制 SP-Scheme 说明')} />
+              )}
+            </StepRow>
+            <StepRow n={2} text={hasPage
+              ? L('Tell your AI what to change', '告诉 AI 要怎么改')
+              : L('Tell your AI the survey you want, or paste one you already have', '告诉 AI 想做的问卷，或贴上已有问卷')}
+            />
+            <StepRow n={3} text={L('Drop the file your AI makes below', '把 AI 生成的文件拖到下面')} />
+          </Box>
+          <StudioDropZone onFiles={readFiles} dense={dense || canUseAi} dragging={dragging} />
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+            {L('No file yet? ', '还没有文件？')}
+            <Link component="button" type="button" onClick={importer.startExample} sx={{ verticalAlign: 'baseline', fontWeight: 600 }}>
               {L('Start from the example', '从示例开始')}
-            </Button>
-          </Box>
-          <Box component="ol" data-testid="studio-own-ai-steps" sx={{ listStyle: 'none', p: 0, m: 0, mt: 2, display: 'grid', gap: 0.5 }}>
-            {[
-              hasPage
-                ? L('Step 1: Copy the SP-Scheme instructions and the page, paste them to your AI', '第 1 步：复制 SP-Scheme 说明和页面，粘贴给你的 AI')
-                : L('Step 1: Copy the SP-Scheme instructions, paste them to your AI', '第 1 步：复制 SP-Scheme 说明，粘贴给你的 AI'),
-              hasPage
-                ? L('Step 2: Tell your AI what to change', '第 2 步：告诉 AI 要怎么改')
-                : L('Step 2: Tell your AI the survey you want, or paste a survey you already have', '第 2 步：告诉 AI 你想做的问卷，或贴上已经做好的问卷'),
-              L('Step 3: Drop the file your AI makes into the box above', '第 3 步：把 AI 生成的文件拖到上面的框里'),
-            ].map((step) => (
-              <Typography component="li" key={step} variant="body2" sx={{ fontWeight: 700, lineHeight: 1.5 }}>{step}</Typography>
-            ))}
-          </Box>
+            </Link>
+          </Typography>
         </>
       )}
     </Box>
