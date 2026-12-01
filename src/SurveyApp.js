@@ -1134,6 +1134,10 @@ export default function SurveyApp() {
         }
       }
 
+      // The browser tab and WeChat's forward card show the page title: use the survey's own.
+      const surveyTitleText = String(model.title || '').replace(/\s+/g, ' ').trim();
+      if (surveyTitleText && typeof document !== 'undefined') document.title = surveyTitleText.slice(0, 80);
+
       const chooseAnswerLanguage = (requested) => (
         participantMayUseLanguage(finalSurveyJson, requested)
           ? resolveParticipantLanguage(finalSurveyJson, requested)
