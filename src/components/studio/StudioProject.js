@@ -15,7 +15,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import { Check, EditOutlined, PhoneIphone, SettingsOutlined, SwapHoriz, ViewListOutlined, DesktopWindowsOutlined } from '@mui/icons-material';
+import { Check, EditOutlined, History, PhoneIphone, SettingsOutlined, SwapHoriz, ViewListOutlined, DesktopWindowsOutlined } from '@mui/icons-material';
 import { Link as RouterLink, useNavigate } from 'react-router-dom';
 import SurveyPreview from '../admin/SurveyPreview';
 import StudioWalkCheck from './StudioWalkCheck';
@@ -30,6 +30,7 @@ import {
   loadStudioRelease,
   publishStudioProject,
   removeStudioProject,
+  restoreStudioVersion,
   writeStudioProject,
 } from '../../lib/studioData';
 import {
@@ -51,6 +52,7 @@ import { imageDrawPlan } from '../../lib/imageDrawPlan';
 import StudioResultsCard from './StudioResultsCard';
 import StudioEthicsCard from './StudioEthicsCard';
 import StudioSettingsDialog from './StudioSettingsDialog';
+import StudioVersionsDialog from './StudioVersionsDialog';
 import { StatusChip, StudioCard, useL, useWriteQueue } from './studioUi';
 
 function timeAgo(value, L) {
@@ -292,6 +294,22 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
     }
   });
 
+  // Publish an earlier version again; it also replaces the draft, page and media list.
+  const restoreVersion = (version) => queue(async () => {
+    const result = await restoreStudioVersion(projectId, version);
+    if (!result.success) {
+      const error = {
+        old: L('This version is too old to restore.', '这个版本太旧，不能恢复。'),
+        conflict: L('The study changed just now. Close this window and try again.', '研究刚刚被改过。请关掉窗口再试一次。'),
+      }[result.code] || L(`Restoring failed: ${result.error}`, `恢复失败：${result.error}`);
+      return { success: false, error };
+    }
+    const next = await refresh();
+    if (next) savedRef.current(next);
+    toastSuccess(L(`Restored v${version}. Participants now see it as v${result.publishedVersion}.`, `已恢复 v${version}，参与者现在看到的是 v${result.publishedVersion}。`));
+    return { success: true };
+  });
+
   const remove = () => queue(async () => {
     const result = await removeStudioProject(project.id, { userId: project.userId || auth?.user?.id || null });
     if (!result.success) return result;
@@ -379,6 +397,18 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
           >
             {L('Settings', '设置')}
           </Button>
+          {!localMode && project.releaseManaged && status.version > 0 && (
+            <Button
+              variant="outlined"
+              startIcon={<History />}
+              onClick={() => setDialog('versions')}
+              disabled={busy}
+              data-testid="studio-versions-button"
+              sx={{ color: 'text.primary', borderColor: 'divider' }}
+            >
+              {L('Versions', '历史版本')}
+            </Button>
+          )}
           {publishButton}
         </Box>
       </Box>
@@ -569,6 +599,15 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
         onSaveProject={(fields) => saveFields(fields, { quiet: true })}
         onSaveConfig={(patch) => saveConfigPatch(patch, { quiet: true })}
         onDelete={remove}
+      />
+
+      <StudioVersionsDialog
+        open={dialog === 'versions'}
+        projectId={project.id}
+        liveVersion={status.version}
+        hasChanges={status.state === 'pending'}
+        onClose={() => setDialog('')}
+        onRestore={restoreVersion}
       />
 
       <Dialog open={dialog === 'replace'} onClose={() => { if (!busy) setDialog(''); }} maxWidth="sm" fullWidth>

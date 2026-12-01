@@ -4,6 +4,7 @@ import {
   loadStudioRelease,
   publishStudioProject,
   removeStudioProject,
+  restoreStudioVersion,
   writeStudioProject,
 } from './studioData';
 import { isSupabaseConfigured } from './supabase';
@@ -12,6 +13,7 @@ import {
   getProjectById,
   getProjectReleaseState,
   publishProjectConfig,
+  releaseProjectVersion,
   saveProjectDraftOptimistic,
   saveProjectFull,
 } from './projectManager';
@@ -27,6 +29,7 @@ jest.mock('./projectManager', () => ({
   getProjectReleaseState: jest.fn(),
   getUserProjects: jest.fn(),
   publishProjectConfig: jest.fn(),
+  releaseProjectVersion: jest.fn(),
   saveProjectDraftOptimistic: jest.fn(),
   saveProjectFull: jest.fn(),
 }));
@@ -152,4 +155,15 @@ test('a page-only draft the database refuses gets the SQL hint for admins only',
   expect(await publishStudioProject('p1')).toMatchObject({ code: 'site-pages-unsupported' });
   publishProjectConfig.mockResolvedValue({ success: false, error: 'network' });
   expect(await publishStudioProject('p1')).toMatchObject({ code: 'failed', error: 'network' });
+});
+
+test('restoring a version publishes it again from the current draft stamp', async () => {
+  getProjectById.mockResolvedValue(stored());
+  releaseProjectVersion.mockResolvedValue({ publishedVersion: 4, restoredFrom: 2 });
+  expect(await restoreStudioVersion('p1', 2)).toMatchObject({ success: true, publishedVersion: 4 });
+  expect(releaseProjectVersion).toHaveBeenCalledWith('p1', '2026-01-01T00:00:00Z', { restoreVersion: 2 });
+  releaseProjectVersion.mockRejectedValue(new Error('This historical snapshot has no media manifest and cannot be restored as a complete release.'));
+  expect(await restoreStudioVersion('p1', 1)).toMatchObject({ success: false, code: 'old' });
+  releaseProjectVersion.mockRejectedValue(new Error('conflict: refresh the draft before releasing'));
+  expect(await restoreStudioVersion('p1', 1)).toMatchObject({ success: false, code: 'conflict' });
 });
