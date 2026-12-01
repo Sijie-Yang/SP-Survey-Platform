@@ -206,6 +206,7 @@ export default function LandingPage() {
               maxWidth: 560,
               mx: 'auto',
               lineHeight: 1.55,
+              textWrap: 'balance',
               textShadow: '0 1px 16px rgba(0,0,0,0.4)',
             }}
           >
