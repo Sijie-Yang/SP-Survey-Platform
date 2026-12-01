@@ -10,7 +10,7 @@
  * every save is live; there is no publishing.
  */
 
-import { isSupabaseConfigured } from './supabase';
+import { isSupabaseConfigured, supabase } from './supabase';
 import {
   createProject,
   deleteProject,
@@ -18,6 +18,7 @@ import {
   getProjectReleaseState,
   getUserProjects,
   publishProjectConfig,
+  releaseProjectVersion,
   saveProjectDraftOptimistic,
   saveProjectFull,
 } from './projectManager';
@@ -285,4 +286,45 @@ export async function publishStudioProject(projectId) {
   if (!/draft has no pages/i.test(message)) return { ...result, code: 'failed' };
   const admin = await checkIsAdmin().catch(() => false);
   return { ...result, code: admin ? 'site-pages-sql' : 'site-pages-unsupported' };
+}
+
+/**
+ * The published versions, newest first: `{ version, publishedAt, restorable }`.
+ * Only published versions are kept; drafts are not. A version from before
+ * media snapshots were kept cannot be restored (`restorable: false`).
+ * Reads no page or media list, so it stays small for large studies.
+ */
+export async function listStudioVersions(projectId) {
+  if (isStudioLocalMode() || !projectId) return [];
+  const { data, error } = await supabase.from('project_config_versions')
+    .select('version,published_at,snap:media_snapshot->imageDatasetConfig')
+    .eq('project_id', projectId)
+    .order('version', { ascending: false })
+    .limit(50);
+  if (error) throw error;
+  return (data || []).map((row) => ({
+    version: row.version,
+    publishedAt: row.published_at,
+    restorable: row.snap !== null && row.snap !== undefined,
+  }));
+}
+
+/**
+ * Restore a published version: it is published again as a new version (what
+ * participants get from now on) and it replaces the draft, page and media
+ * list. Earlier versions and responses are kept.
+ */
+export async function restoreStudioVersion(projectId, version) {
+  try {
+    const project = await getProjectById(projectId);
+    if (!project) return { success: false, error: 'not found' };
+    const data = await releaseProjectVersion(projectId, project.draftUpdatedAt || null, { restoreVersion: version });
+    forgetClassicEditingState(projectId);
+    return { success: true, ...(data || {}) };
+  } catch (err) {
+    const message = String(err?.message || err);
+    if (/media manifest/i.test(message)) return { success: false, code: 'old', error: message };
+    if (/conflict/i.test(message)) return { success: false, code: 'conflict', error: message };
+    return { success: false, error: message };
+  }
 }
