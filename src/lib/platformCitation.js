@@ -229,20 +229,3 @@ export const ACCEPTED_PLATFORM_PAPER = Object.freeze({
   ].join('\n'),
 });
 
-/** The earlier paper whose methods SP-Survey grew out of; cite it too when using those methods. */
-export const RECOMMENDED_PAPER = Object.freeze({
-  shortTitle: 'Thermal comfort in sight',
-  url: 'https://doi.org/10.1016/j.buildenv.2025.112569',
-  apa: 'Yang, S., Chong, A., Liu, P., & Biljecki, F. (2025). Thermal comfort in sight: Thermal affordance and its visual assessment for sustainable streetscape design. Building and Environment, 271, 112569. https://doi.org/10.1016/j.buildenv.2025.112569',
-  bibtex: [
-    '@article{yang2025thermal,',
-    '  title   = {Thermal comfort in sight: Thermal affordance and its visual assessment for sustainable streetscape design},',
-    '  author  = {Yang, Sijie and Chong, Adrian and Liu, Pengyuan and Biljecki, Filip},',
-    '  journal = {Building and Environment},',
-    '  volume  = {271},',
-    '  pages   = {112569},',
-    '  year    = {2025},',
-    '  doi     = {10.1016/j.buildenv.2025.112569}',
-    '}',
-  ].join('\n'),
-});

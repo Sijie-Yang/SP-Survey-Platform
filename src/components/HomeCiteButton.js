@@ -1,14 +1,14 @@
 import React, { useState } from 'react';
 import {
-  Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Link, Tab, Tabs, Typography,
+  Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Tab, Tabs, Typography,
 } from '@mui/material';
 import { FormatQuote } from '@mui/icons-material';
 import { uiPair } from '../lib/uiLanguages';
-import { ACCEPTED_PLATFORM_PAPER, PLATFORM_PAPER, RECOMMENDED_PAPER } from '../lib/platformCitation';
+import { ACCEPTED_PLATFORM_PAPER, PLATFORM_PAPER } from '../lib/platformCitation';
 
 /**
- * Homepage "Cite" button: the platform paper (accepted, in press) first, then
- * Thermal comfort in sight for its methods, each with APA / BibTeX to copy.
+ * Homepage "Cite" button: the platform paper (accepted, in press), with
+ * APA / BibTeX to copy.
  */
 export default function HomeCiteButton({ language, sx }) {
   const L = (en, zh) => uiPair(language, en, zh);
@@ -73,14 +73,6 @@ export default function HomeCiteButton({ language, sx }) {
             {L(' (in press):', ' 接收（in press）：')}
           </Typography>
           {block('platform', ACCEPTED_PLATFORM_PAPER)}
-          <Typography variant="body2" sx={{ mt: 2.5, mb: 1 }}>
-            {L('If you use its related methods, please also cite ', '如果用到相关方法，也请引用 ')}
-            <Link href={RECOMMENDED_PAPER.url} target="_blank" rel="noopener noreferrer">
-              <i>{RECOMMENDED_PAPER.shortTitle}</i>
-            </Link>
-            {L(':', '：')}
-          </Typography>
-          {block('methods', RECOMMENDED_PAPER)}
           <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
             {L(
               'Volume, pages and DOI of the platform paper will be added here once it is out.',
