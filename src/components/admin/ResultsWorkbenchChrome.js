@@ -32,7 +32,13 @@ import AutoAwesome from '@mui/icons-material/AutoAwesome';
 import Download from '@mui/icons-material/Download';
 import ExpandMore from '@mui/icons-material/ExpandMore';
 
-export function ResultsScopeChips({ scope, counts, t, tf }) {
+// A revision's name for people: the published versions that used it (v1, v2…), else the short id.
+function revisionName(id, labels, t) {
+  if (id === 'historical_unknown') return t.resultsHistoricalRevision;
+  return labels?.[id] || String(id).slice(-12);
+}
+
+export function ResultsScopeChips({ scope, counts, t, tf, revisionLabels = {} }) {
   const sourceLabel = scope.dataSource === 'silicon'
     ? t.resultsSourceSilicon
     : scope.dataSource === 'practice'
@@ -41,7 +47,7 @@ export function ResultsScopeChips({ scope, counts, t, tf }) {
   return (
     <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ alignItems: 'center' }}>
       <Chip size="small" label={`${t.resultsScopeNow}: ${sourceLabel}`} />
-      {scope.surveyRevision && <Chip size="small" variant="outlined" label={`${t.resultsRevision}: ${scope.surveyRevision === 'historical_unknown' ? t.resultsHistoricalRevision : String(scope.surveyRevision).slice(-12)}`} />}
+      {scope.surveyRevision && <Chip size="small" variant="outlined" label={`${t.resultsRevision}: ${revisionName(scope.surveyRevision, revisionLabels, t)}`} />}
       {(scope.dateFrom || scope.dateTo) && (
         <Chip size="small" variant="outlined" label={`${scope.dateFrom || '…'} – ${scope.dateTo || '…'}`} />
       )}
@@ -66,6 +72,7 @@ export function ResultsFilterForm({
   sessionOptions,
   revisionFilter,
   revisionOptions,
+  revisionLabels = {},
   includePractice,
   excludeFlagged,
   practiceCount,
@@ -107,9 +114,9 @@ export function ResultsFilterForm({
         </TextField>
       )}
       {revisionOptions.some((id) => id !== 'historical_unknown') && (
-        <TextField select size="small" label={t.resultsRevision} value={revisionFilter} onChange={(e) => onChange({ revisionFilter: e.target.value })} SelectProps={{ native: true }}>
+        <TextField select size="small" label={t.resultsRevision} InputLabelProps={{ shrink: true }} value={revisionFilter} onChange={(e) => onChange({ revisionFilter: e.target.value })} SelectProps={{ native: true }}>
           {revisionOptions.length <= 1 && <option value="">{t.resultsAllRevisions}</option>}
-          {revisionOptions.map((id) => <option key={id} value={id}>{id === 'historical_unknown' ? t.resultsHistoricalRevision : id.slice(-12)}</option>)}
+          {revisionOptions.map((id) => <option key={id} value={id}>{revisionName(id, revisionLabels, t)}</option>)}
         </TextField>
       )}
       <FormControlLabel
