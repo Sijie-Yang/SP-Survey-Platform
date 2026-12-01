@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
-import { getUserProjects } from '../lib/projectManager';
+import { getCollectingSurveyRows } from '../lib/projectManager';
 import { countCollectingSurveys } from '../lib/collectingSurveys';
 
 /**
  * Published surveys this account owns that are still open for responses.
- * Uses getUserProjects (owned rows plus invited rows) and then drops
- * anything that is not this user's.
+ * Reads only this account's own rows with their release stamps
+ * (getCollectingSurveyRows), never the full project list.
  */
 export function useCollectingSurveyCount({ userId = null, refreshKey = '', pollMs = 60000 } = {}) {
   const [count, setCount] = useState(0);
@@ -13,7 +13,7 @@ export function useCollectingSurveyCount({ userId = null, refreshKey = '', pollM
   useEffect(() => {
     let cancelled = false;
     const load = () => {
-      getUserProjects()
+      getCollectingSurveyRows()
         .then((projects) => {
           if (!cancelled) setCount(countCollectingSurveys(projects, { userId }));
         })

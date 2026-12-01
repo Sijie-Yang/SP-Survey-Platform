@@ -511,6 +511,34 @@ export const getUserProjects = async () => {
 };
 
 /**
+ * The rows the "surveys collecting" count needs: this account's own projects
+ * with their owner and release stamps only. The full list (getUserProjects)
+ * also carries every project's pages, megabytes for a big account, and the
+ * count re-reads it every minute and on every project switch.
+ */
+export const getCollectingSurveyRows = async () => {
+  if (!isPlatformMode()) return getUserProjects();
+  try {
+    const userId = await getCurrentUserId();
+    if (!userId) return [];
+    const { data, error } = await supabase
+      .from('projects')
+      .select('id,user_id,published_version,published_at')
+      .eq('user_id', userId);
+    if (error) throw error;
+    return (data || []).map((row) => ({
+      id: row.id,
+      userId: row.user_id,
+      publishedVersion: row.published_version || 0,
+      publishedAt: row.published_at || null,
+    }));
+  } catch (error) {
+    console.error('getCollectingSurveyRows:', error);
+    return [];
+  }
+};
+
+/**
  * A list row (`_summary`) holds no configs or media lists; anything that copies
  * or saves a project needs the whole row. Returns null when it cannot be read.
  */
