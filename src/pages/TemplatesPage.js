@@ -241,13 +241,7 @@ export default function TemplatesPage() {
       <PublicHeader />
 
       <Container maxWidth="md" sx={{ py: { xs: 4, md: 6 }, flex: 1 }} data-testid="templates-page">
-        <Stack
-          direction={{ xs: 'column', md: 'row' }}
-          spacing={2}
-          alignItems={{ xs: 'flex-start', md: 'flex-end' }}
-          justifyContent="space-between"
-          sx={{ mb: 3 }}
-        >
+        <Stack spacing={2} alignItems="flex-start" sx={{ mb: 3 }}>
           <Box>
             <Typography variant="h4" component="h1" fontWeight={700} sx={{ mb: 0.5 }}>
               {t.landTemplatesTitle}
@@ -256,7 +250,7 @@ export default function TemplatesPage() {
               {t.landTemplatesSubtitle}
             </Typography>
           </Box>
-          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ flexShrink: 0 }}>
+          <Stack direction="row" useFlexGap flexWrap="wrap" spacing={1}>
             <Button variant="outlined" size="small" startIcon={<Article />} onClick={() => navigate('/add-template')}>
               {t.landRequestTemplate}
             </Button>
