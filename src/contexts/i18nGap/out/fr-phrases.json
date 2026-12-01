@@ -1529,5 +1529,17 @@
   "status:running": "course",
   "status:done": "Fait",
   "status:partial": "partiellement fait",
-  "status:cancelled": "annulé"
+  "status:cancelled": "annulé",
+  "Copy SP-Scheme instructions": "Copier les instructions SP-Scheme",
+  "Drop your SP-Scheme survey here": "Déposez ici votre enquête SP-Scheme",
+  "Release to upload": "Relâchez pour importer",
+  "One .html or .zip (images can be inside), or click to choose": "Un .html ou un .zip (images incluses possibles), ou cliquez pour choisir",
+  "Pages that do not follow SP-Scheme still upload, but answers are only recorded as they are, with no analysis": "Les pages qui ne suivent pas SP-Scheme sont aussi importées, mais les réponses sont seulement enregistrées telles quelles, sans analyse",
+  "Copy the SP-Scheme instructions and paste them to your AI": "Copiez les instructions SP-Scheme et collez-les dans votre IA",
+  "Copy the SP-Scheme instructions and your current page, and paste them to your AI": "Copiez les instructions SP-Scheme et votre page actuelle, puis collez-les dans votre IA",
+  "Tell your AI the survey you want, or paste one you already have": "Décrivez à votre IA l'enquête voulue, ou collez-en une existante",
+  "Tell your AI what to change": "Dites à votre IA ce qu'il faut changer",
+  "Drop the file your AI makes below": "Déposez ci-dessous le fichier créé par votre IA",
+  "Copy instructions + page": "Copier instructions + page",
+  "No file yet? ": "Pas encore de fichier ? "
 }

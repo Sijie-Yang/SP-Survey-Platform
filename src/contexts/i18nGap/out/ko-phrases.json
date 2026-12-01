@@ -1529,5 +1529,17 @@
   "⚠️ The draft changed after this review, so the revision was not applied. Run the review again.": "⚠️ 검토 후 초안이 변경되어 개정이 적용되지 않았습니다. 검토를 다시 실행하세요.",
   " (Free)": " (무료)",
   "Media failed to load. Retry": "미디어 로드 실패. 재시도",
-  "Review the current survey.": "현재 설문을 검토하세요."
+  "Review the current survey.": "현재 설문을 검토하세요.",
+  "Copy SP-Scheme instructions": "SP-Scheme 설명 복사",
+  "Drop your SP-Scheme survey here": "SP-Scheme에 맞는 설문을 여기에 끌어다 놓으세요",
+  "Release to upload": "놓으면 업로드됩니다",
+  "One .html or .zip (images can be inside), or click to choose": ".html 또는 .zip 하나(이미지 포함 가능), 클릭해서 선택할 수도 있습니다",
+  "Pages that do not follow SP-Scheme still upload, but answers are only recorded as they are, with no analysis": "SP-Scheme을 따르지 않는 페이지도 업로드되지만 응답은 그대로 기록만 되고 분석되지 않습니다",
+  "Copy the SP-Scheme instructions and paste them to your AI": "SP-Scheme 설명을 복사해 AI에 붙여넣기",
+  "Copy the SP-Scheme instructions and your current page, and paste them to your AI": "SP-Scheme 설명과 현재 페이지를 복사해 AI에 붙여넣기",
+  "Tell your AI the survey you want, or paste one you already have": "만들고 싶은 설문을 AI에 설명하거나, 이미 만든 설문을 붙여넣기",
+  "Tell your AI what to change": "무엇을 고칠지 AI에 말하기",
+  "Drop the file your AI makes below": "AI가 만든 파일을 아래에 끌어다 놓기",
+  "Copy instructions + page": "설명 + 페이지 복사",
+  "No file yet? ": "아직 파일이 없나요? "
 }

@@ -1529,5 +1529,17 @@
   "status:running": "Laufen",
   "status:done": "fertig",
   "status:partial": "teilweise",
-  "status:cancelled": "storniert"
+  "status:cancelled": "storniert",
+  "Copy SP-Scheme instructions": "SP-Scheme-Anleitung kopieren",
+  "Drop your SP-Scheme survey here": "SP-Scheme-Umfrage hier ablegen",
+  "Release to upload": "Loslassen zum Hochladen",
+  "One .html or .zip (images can be inside), or click to choose": "Eine .html oder .zip (Bilder können enthalten sein), oder klicken zum Auswählen",
+  "Pages that do not follow SP-Scheme still upload, but answers are only recorded as they are, with no analysis": "Seiten, die SP-Scheme nicht folgen, lassen sich auch hochladen, die Antworten werden aber nur unverändert gespeichert und nicht ausgewertet",
+  "Copy the SP-Scheme instructions and paste them to your AI": "SP-Scheme-Anleitung kopieren und in Ihre KI einfügen",
+  "Copy the SP-Scheme instructions and your current page, and paste them to your AI": "SP-Scheme-Anleitung und aktuelle Seite kopieren und in Ihre KI einfügen",
+  "Tell your AI the survey you want, or paste one you already have": "Beschreiben Sie Ihrer KI die gewünschte Umfrage oder fügen Sie eine fertige ein",
+  "Tell your AI what to change": "Sagen Sie Ihrer KI, was geändert werden soll",
+  "Drop the file your AI makes below": "Die von Ihrer KI erstellte Datei unten ablegen",
+  "Copy instructions + page": "Anleitung + Seite kopieren",
+  "No file yet? ": "Noch keine Datei? "
 }

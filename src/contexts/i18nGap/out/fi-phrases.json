@@ -1529,5 +1529,17 @@
   "status:running": "käynnissä",
   "status:done": "Valmis",
   "status:partial": "osittain tehty",
-  "status:cancelled": "peruttu"
+  "status:cancelled": "peruttu",
+  "Copy SP-Scheme instructions": "Kopioi SP-Scheme-ohjeet",
+  "Drop your SP-Scheme survey here": "Pudota SP-Scheme-kyselysi tähän",
+  "Release to upload": "Päästä irti ladataksesi",
+  "One .html or .zip (images can be inside), or click to choose": "Yksi .html tai .zip (voi sisältää kuvia), tai valitse napsauttamalla",
+  "Pages that do not follow SP-Scheme still upload, but answers are only recorded as they are, with no analysis": "Myös sivut, jotka eivät noudata SP-Schemeä, voi ladata, mutta vastaukset vain tallennetaan sellaisinaan ilman analyysia",
+  "Copy the SP-Scheme instructions and paste them to your AI": "Kopioi SP-Scheme-ohjeet ja liitä ne tekoälylle",
+  "Copy the SP-Scheme instructions and your current page, and paste them to your AI": "Kopioi SP-Scheme-ohjeet ja nykyinen sivu ja liitä ne tekoälylle",
+  "Tell your AI the survey you want, or paste one you already have": "Kerro tekoälylle, millaisen kyselyn haluat, tai liitä valmis kysely",
+  "Tell your AI what to change": "Kerro tekoälylle, mitä muutetaan",
+  "Drop the file your AI makes below": "Pudota tekoälyn tekemä tiedosto alle",
+  "Copy instructions + page": "Kopioi ohjeet + sivu",
+  "No file yet? ": "Ei vielä tiedostoa? "
 }
