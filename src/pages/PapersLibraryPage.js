@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState, memo } from '
 import { useVirtualizer } from '@tanstack/react-virtual';
 import {
   Alert, Box, Button, Chip, CircularProgress, Container, IconButton,
-  Paper, Stack, TextField, Tooltip, Typography,
+  Paper, Stack, TextField, Tooltip, Typography, useMediaQuery,
 } from '@mui/material';
 import { Clear, OpenInNew, Search } from '@mui/icons-material';
 import { Link as RouterLink, useNavigate } from 'react-router-dom';
@@ -21,6 +21,9 @@ import { tf } from '../contexts/adminI18n';
 import { paperTemplateDoc } from './paperTemplateDocs';
 
 const ROW_H = 56;
+// Phones: one card per paper (full title, then year · authors, then template + link).
+const CARD_H = 110;
+const PHONE_QUERY = '(max-width: 599.95px)';
 const COLS = '52px minmax(0, 1fr) 64px 120px 56px';
 
 function sourceLabel(s) {
@@ -95,8 +98,101 @@ async function loadShortlistFallback() {
   return (payload.papers || []).map((p, i) => normalizePaper(p, i));
 }
 
+function TemplateChip({ templateId }) {
+  if (!templateId) return <Typography variant="caption" color="text.disabled">—</Typography>;
+  const hasDoc = !!paperTemplateDoc(templateId);
+  return (
+    <Chip
+      size="small"
+      color="success"
+      variant="outlined"
+      label={templateId}
+      title={`Linked survey template: ${templateId}`}
+      component={hasDoc ? 'a' : 'div'}
+      href={hasDoc ? `/docs/${templateId}` : undefined}
+      clickable={hasDoc}
+      sx={{ maxWidth: '100%', '& .MuiChip-label': { overflow: 'hidden', textOverflow: 'ellipsis' } }}
+    />
+  );
+}
+
+/** Phone layout: the whole title is shown; heights vary, so rows are measured. */
+function PapersCardList({ rows }) {
+  const { t } = useRegion();
+  const parentRef = useRef(null);
+  const virtualizer = useVirtualizer({
+    count: rows.length,
+    getScrollElement: () => parentRef.current,
+    estimateSize: () => CARD_H,
+    overscan: 8,
+  });
+  return (
+    <Paper variant="outlined" sx={{ overflow: 'hidden' }}>
+      <Box ref={parentRef} sx={{ height: '75vh', overflow: 'auto', position: 'relative' }}>
+        <Box sx={{ height: virtualizer.getTotalSize(), width: '100%', position: 'relative' }}>
+          {virtualizer.getVirtualItems().map((vRow) => {
+            const paper = rows[vRow.index];
+            const href = paper.paper_url || (paper.doi ? `https://doi.org/${paper.doi}` : null);
+            const authors = (paper.authors || []).slice(0, 2).join(', ');
+            return (
+              <Box
+                key={paper.id || `${paper.doi}-${vRow.index}`}
+                data-index={vRow.index}
+                ref={virtualizer.measureElement}
+                sx={{
+                  position: 'absolute',
+                  top: 0,
+                  left: 0,
+                  width: '100%',
+                  transform: `translateY(${vRow.start}px)`,
+                  px: 1.5,
+                  pt: 1.25,
+                  pb: 0.75,
+                  borderBottom: 1,
+                  borderColor: 'divider',
+                }}
+              >
+                <Typography variant="body2" fontWeight={600} sx={{ lineHeight: 1.4, wordBreak: 'break-word' }}>
+                  {paper.title}
+                </Typography>
+                <PaperByline paper={paper}>
+                  {[paper.year, authors, paper.venue].filter(Boolean).join(' · ') || '—'}
+                </PaperByline>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 0.25 }}>
+                  <Box sx={{ minWidth: 0, flex: 1 }}>
+                    {paper.template_id && <TemplateChip templateId={paper.template_id} />}
+                  </Box>
+                  {href && (
+                    <Button
+                      size="small"
+                      component="a"
+                      href={href}
+                      target="_blank"
+                      rel="noreferrer"
+                      endIcon={<OpenInNew fontSize="small" />}
+                      sx={{ flexShrink: 0, py: 0 }}
+                    >
+                      {t.papersOpen}
+                    </Button>
+                  )}
+                </Box>
+              </Box>
+            );
+          })}
+        </Box>
+      </Box>
+    </Paper>
+  );
+}
+
 const PapersList = memo(function PapersList({ rows }) {
-  const { t, language } = useRegion();
+  const phone = useMediaQuery(PHONE_QUERY);
+  if (phone && rows.length) return <PapersCardList rows={rows} />;
+  return <PapersTable rows={rows} />;
+});
+
+function PapersTable({ rows }) {
+  const { t } = useRegion();
   const parentRef = useRef(null);
   const virtualizer = useVirtualizer({
     count: rows.length,
@@ -180,21 +276,7 @@ const PapersList = memo(function PapersList({ rows }) {
                 </Box>
                 <Typography variant="body2" textAlign="center">{paper.year || '—'}</Typography>
                 <Box sx={{ minWidth: 0 }}>
-                  {paper.template_id ? (
-                    <Chip
-                      size="small"
-                      color="success"
-                      variant="outlined"
-                      label={paper.template_id}
-                      title={`Linked survey template: ${paper.template_id}`}
-                      component={paperTemplateDoc(paper.template_id) ? 'a' : 'div'}
-                      href={paperTemplateDoc(paper.template_id) ? `/docs/${paper.template_id}` : undefined}
-                      clickable={!!paperTemplateDoc(paper.template_id)}
-                      sx={{ maxWidth: '100%', '& .MuiChip-label': { overflow: 'hidden', textOverflow: 'ellipsis' } }}
-                    />
-                  ) : (
-                    <Typography variant="caption" color="text.disabled">—</Typography>
-                  )}
+                  <TemplateChip templateId={paper.template_id} />
                 </Box>
                 <Box display="flex" justifyContent="flex-end">
                   {href ? (
@@ -220,7 +302,7 @@ const PapersList = memo(function PapersList({ rows }) {
       </Box>
     </Paper>
   );
-});
+}
 
 /** Public browse of the urban-perception paper library. */
 export default function PapersLibraryPage() {
