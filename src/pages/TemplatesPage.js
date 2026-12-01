@@ -67,8 +67,8 @@ function FilterPill({ label, value, valueLabel, options, groups, allLabel, onCha
         aria-expanded={Boolean(anchor)}
         onClick={(e) => setAnchor(e.currentTarget)}
         sx={(theme) => ({
-          display: 'inline-flex', alignItems: 'center', gap: 0.5, height: 32, pl: 1.5, pr: active ? 0.5 : 1,
-          borderRadius: 999, cursor: 'pointer', font: 'inherit', fontSize: 13.5, whiteSpace: 'nowrap',
+          display: 'inline-flex', alignItems: 'center', gap: 0.25, height: 32, pl: 1.25, pr: active ? 0.5 : 0.75,
+          borderRadius: 999, cursor: 'pointer', font: 'inherit', fontSize: 13, whiteSpace: 'nowrap',
           border: '1px solid',
           borderColor: active ? alpha(theme.palette.primary.main, 0.5) : theme.palette.divider,
           bgcolor: active ? alpha(theme.palette.primary.main, 0.08) : theme.palette.background.paper,
@@ -95,7 +95,7 @@ function FilterPill({ label, value, valueLabel, options, groups, allLabel, onCha
         ) : (
           <>
             {label}
-            <KeyboardArrowDown sx={{ fontSize: 18, color: 'text.secondary' }} />
+            <KeyboardArrowDown sx={{ fontSize: 17, color: 'text.secondary' }} />
           </>
         )}
       </Box>
@@ -310,9 +310,14 @@ export default function TemplatesPage() {
               </Box>
             );
           })}
+          {!loading && (
+            <Typography variant="body2" color="text.secondary" sx={{ ml: 'auto', alignSelf: 'center', pb: 0.75, whiteSpace: 'nowrap', display: { xs: 'none', md: 'block' } }}>
+              {tf(t.tplCount || '{n} templates', { n: shown.length })}
+            </Typography>
+          )}
         </Box>
 
-        <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center" sx={{ mb: 2.5 }}>
+        <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" alignItems="center" sx={{ mb: 2.5 }}>
           {FILTER_DIMENSIONS.map((key) => {
             const options = facetCounts(inSource, key);
             if (!options.length && !filters[key]) return null;
@@ -342,7 +347,7 @@ export default function TemplatesPage() {
             </Button>
           )}
           {!loading && (
-            <Typography variant="body2" color="text.secondary" sx={{ ml: 'auto' }}>
+            <Typography variant="body2" color="text.secondary" sx={{ ml: 'auto', display: { xs: 'block', md: 'none' } }}>
               {tf(t.tplCount || '{n} templates', { n: shown.length })}
             </Typography>
           )}
