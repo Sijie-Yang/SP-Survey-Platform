@@ -6,6 +6,7 @@ import { useRegion } from '../../contexts/RegionContext';
 import {
   buildTemplatePackage, formatBytes, prepareTemplatePackage, saveBlob,
 } from '../../lib/templatePackage';
+import { recordLibraryEvent } from '../../lib/libraryUsage';
 
 /**
  * Download on a template row. Shows what the ZIP holds and how big it is,
@@ -51,6 +52,7 @@ export default function TemplateDownloadDialog({ template, title, open, onClose 
         onProgress: (done, total) => setProgress([done, total]),
       });
       saveBlob(result.blob, result.filename);
+      recordLibraryEvent('template', template.id, 'download');
       setFailed(result.failed.length);
       setState('done');
     } catch (err) {

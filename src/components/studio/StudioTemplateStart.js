@@ -16,6 +16,7 @@ import { ArticleOutlined } from '@mui/icons-material';
 import { Link as RouterLink } from 'react-router-dom';
 import { useOptionalAuth } from '../../contexts/AuthContext';
 import { getTemplateById } from '../../lib/templateManager';
+import { recordLibraryEvent } from '../../lib/libraryUsage';
 import { createStudioProjectFromTemplate, importStudioTemplateMedia, isStudioLocalMode } from '../../lib/studioData';
 import { TEMPLATE_LIBRARY_PATH } from '../../lib/researcherEntry';
 import { StudioFirstRun } from './StudioAssistant';
@@ -56,7 +57,11 @@ export default function StudioTemplateStart({ templateId, onStarted = () => {}, 
   useEffect(() => {
     let live = true;
     setTemplate(undefined);
-    getTemplateById(templateId).then((found) => { if (live) setTemplate(found || null); });
+    getTemplateById(templateId).then((found) => {
+      if (!live) return;
+      setTemplate(found || null);
+      if (found) recordLibraryEvent('template', found.id, 'use');
+    });
     return () => { live = false; };
   }, [templateId]);
 

@@ -76,6 +76,7 @@ import { SP_SCHEME_KIND_LABELS, diagnoseSpSchemeProject, spSchemeOverviewSummary
 import { toAdminPreviewProject } from '../lib/adminPreviewProject';
 import { setActiveProject } from '../lib/projectManager';
 import SiteGrowthSection from '../components/SiteGrowthSection';
+import LibraryUsage from '../components/admin/LibraryUsage';
 import SiteFeedbackManagement from '../components/admin/SiteFeedbackManagement';
 import {
   coverSourceDetail,
@@ -2635,6 +2636,7 @@ export default function AdminDashboard() {
           scrollButtons="auto"
         >
           <Tab label="平台增长" />
+          <Tab label="模板与论文" />
           <Tab label="用户建议" />
           <Tab label="模板管理" />
           <Tab label="项目概览" />
@@ -2649,19 +2651,20 @@ export default function AdminDashboard() {
           <Tab label="Doc / News 审核" />
         </Tabs>
       </Box>
-      {tab === 0 && <SiteGrowthSection onOpenFreeModel={() => setTab(11)} onOpenFeedback={() => setTab(1)} />}
-      {tab === 1 && <SiteFeedbackManagement />}
-      {tab === 2 && <TemplateManagement />}
-      {tab === 3 && <ProjectOverview />}
-      {tab === 4 && <PreviewMediaLibraryManagement />}
-      {tab === 5 && <SkillManagement />}
-      {tab === 6 && <LiveSurveyManagement />}
-      {tab === 7 && <ResearchDeepSearch />}
-      {tab === 8 && <SurveyDesignRequestManagement />}
-      {tab === 9 && <SpBenchManagement />}
-      {tab === 10 && <NewsManagement />}
-      {tab === 11 && <SharedAssistantSubsidy />}
-      {tab === 12 && <ContentSubmissionManagement />}
+      {tab === 0 && <SiteGrowthSection onOpenFreeModel={() => setTab(12)} onOpenFeedback={() => setTab(2)} />}
+      {tab === 1 && <LibraryUsage />}
+      {tab === 2 && <SiteFeedbackManagement />}
+      {tab === 3 && <TemplateManagement />}
+      {tab === 4 && <ProjectOverview />}
+      {tab === 5 && <PreviewMediaLibraryManagement />}
+      {tab === 6 && <SkillManagement />}
+      {tab === 7 && <LiveSurveyManagement />}
+      {tab === 8 && <ResearchDeepSearch />}
+      {tab === 9 && <SurveyDesignRequestManagement />}
+      {tab === 10 && <SpBenchManagement />}
+      {tab === 11 && <NewsManagement />}
+      {tab === 12 && <SharedAssistantSubsidy />}
+      {tab === 13 && <ContentSubmissionManagement />}
     </AdminShell>
   );
 }
