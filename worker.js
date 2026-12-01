@@ -38,6 +38,7 @@ import { suggestPaper } from './worker-lib/research/paperSuggest.mjs';
 import { handleAdminResultsRoutes } from './worker-lib/adminResults.mjs';
 import { handleAssistantSubsidyRoutes } from './worker-lib/admin/subsidyHandlers.mjs';
 import { handleStreetLevelRoutes } from './worker-lib/streetLevel.mjs';
+import { handleHealth, healthDeps } from './worker-lib/health.mjs';
 import {
   handleInferenceTest,
   handleInferenceSam3,
@@ -838,6 +839,14 @@ export default {
       ) {
         const origin = previewCorsOrigin(request);
         if (origin) return withPreviewCors(request, new Response(null, { status: 204 }));
+      }
+
+      // Public health check for the outside monitor (docs/status-page.md).
+      if (pathname === '/api/health' && (request.method === 'GET' || request.method === 'HEAD')) {
+        return await handleHealth(request, healthDeps(env, {
+          supabaseRest,
+          r2Backend: () => getR2Backend(env),
+        }));
       }
 
       const adminResultsResponse = await handleAdminResultsRoutes(request, env);
