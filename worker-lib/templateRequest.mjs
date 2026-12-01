@@ -5,8 +5,14 @@
  */
 
 export const PAPER_REQUEST_TAG = 'paper-request';
-export const MAX_DATASET_IMAGES = 1000;
+export const MAX_DATASET_IMAGES = 3000;
 export const MAX_SUPPLEMENTARY_FILES = 20;
+/** Dataset images are compressed in the browser to ~300 KB; this only stops abuse. */
+export const MAX_DATASET_IMAGE_BYTES = 5 * 1024 * 1024;
+export const MAX_SUPPLEMENTARY_BYTES = 40 * 1024 * 1024;
+/** Guest uploads are accepted only this long after the request was created. */
+export const GUEST_UPLOAD_WINDOW_MS = 12 * 60 * 60 * 1000;
+const GUEST_UPLOAD_KINDS = new Set(['dataset', 'supplementary']);
 
 export function json(data, init = {}) {
   return new Response(JSON.stringify(data), {
@@ -332,3 +338,53 @@ export async function attachPaperTemplateImages(body, env) {
       ?? (row.survey_config?._paperRequest?.supplementaryFiles?.length || 0),
   };
 }
+
+/**
+ * Check one guest file upload for a paper-request template (no account needed).
+ * The editKey from the create call proves the uploader made this request.
+ * The server builds the R2 key itself, so a guest can only write into
+ * templates/{templateId}/dataset/ or templates/{templateId}/supplementary/
+ * of their own pending request, within GUEST_UPLOAD_WINDOW_MS of creating it.
+ *
+ * Returns { success: true, key } or { success: false, error, status }.
+ */
+export async function prepareGuestTemplateUpload({
+  templateId: rawId, editKey: rawKey, kind: rawKind, name: rawName, index, size,
+}, env) {
+  const rest = getSupabaseRest(env);
+  if (!rest) {
+    return { success: false, error: 'Supabase is not configured on the server', status: 503 };
+  }
+  const templateId = String(rawId || '').trim();
+  const editKey = String(rawKey || '').trim();
+  const kind = String(rawKind || '').trim();
+  if (!templateId || !editKey) {
+    return { success: false, error: 'templateId and editKey are required', status: 400 };
+  }
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(templateId)) {
+    return { success: false, error: 'Invalid templateId', status: 400 };
+  }
+  if (!GUEST_UPLOAD_KINDS.has(kind)) {
+    return { success: false, error: 'kind must be dataset or supplementary', status: 400 };
+  }
+  const bytes = Number(size) || 0;
+  if (bytes <= 0) return { success: false, error: 'Empty file', status: 400 };
+  const cap = kind === 'dataset' ? MAX_DATASET_IMAGE_BYTES : MAX_SUPPLEMENTARY_BYTES;
+  if (bytes > cap) {
+    return { success: false, error: `File is too large (max ${Math.round(cap / (1024 * 1024))} MB)`, status: 413 };
+  }
+
+  const loaded = await loadGuestRequestRow(rest, templateId, editKey);
+  if (loaded.error) return loaded.error;
+  const createdAt = Date.parse(loaded.row.survey_config?._paperRequest?.createdAt || '');
+  if (!Number.isFinite(createdAt) || Date.now() - createdAt > GUEST_UPLOAD_WINDOW_MS) {
+    return { success: false, error: 'Upload window for this request has closed', status: 403 };
+  }
+
+  const safeName = String(rawName || 'file').split(/[\\/]/).pop()
+    .replace(/[^a-zA-Z0-9._-]/g, '_').slice(-120) || 'file';
+  const n = Number.isInteger(Number(index)) ? Number(index) : 0;
+  const key = `templates/${templateId}/${kind}/${Date.now()}_${n}_${safeName}`;
+  return { success: true, key };
+}
+

@@ -2,12 +2,11 @@
  * Client helpers for public "Add a Template for Your Paper".
  */
 
-import { isR2Configured, uploadImageToR2, getR2ServerUrl } from './r2';
-import { templateImagePrefix } from './templateManager';
+import { getR2ServerUrl } from './r2';
 
-export const MAX_DATASET_IMAGES = 1000;
+export const MAX_DATASET_IMAGES = 3000;
 export const MAX_SUPPLEMENTARY_FILES = 20;
-/** Soft per-file cap (Express JSON body is 100mb; base64 expands ~33%). */
+/** Per-file cap for supplementary files (the server refuses larger ones too). */
 export const MAX_SUPPLEMENTARY_BYTES = 40 * 1024 * 1024;
 
 const SERVER_URL = getR2ServerUrl();
@@ -68,71 +67,116 @@ async function api(method, body) {
   return data;
 }
 
+/** Parallel uploads; one slow file does not hold up the rest. */
+const UPLOAD_CONCURRENCY = 4;
+const UPLOAD_RETRIES = 2;
+const RETRY_DELAY_MS = process.env.NODE_ENV === 'test' ? 0 : 800;
+
+/**
+ * Upload one file for a guest request (no account). The server checks the editKey
+ * and builds the R2 key under templates/{id}/{kind}/.
+ */
+async function uploadGuestFile(templateId, editKey, kind, file, index) {
+  const params = new URLSearchParams({
+    templateId, kind, name: file.name || 'file', index: String(index),
+  });
+  const res = await fetch(`${SERVER_URL}/api/template-request/upload?${params}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': file.type || 'application/octet-stream',
+      'X-Edit-Key': editKey,
+    },
+    body: file,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.success) {
+    const err = new Error(data.error || `Upload failed (HTTP ${res.status})`);
+    err.status = res.status;
+    throw err;
+  }
+  return data;
+}
+
+async function uploadWithRetry(templateId, editKey, kind, file, index) {
+  let lastError;
+  for (let attempt = 0; attempt <= UPLOAD_RETRIES; attempt++) {
+    try {
+      return await uploadGuestFile(templateId, editKey, kind, file, index);
+    } catch (err) {
+      lastError = err;
+      // 4xx (bad key, too large, window closed) will not get better on retry.
+      if (err.status && err.status >= 400 && err.status < 500 && err.status !== 429) break;
+      await new Promise((r) => setTimeout(r, RETRY_DELAY_MS * (attempt + 1)));
+    }
+  }
+  throw lastError;
+}
+
+/**
+ * Run uploads with a small worker pool. Returns { uploaded, failed } in input order;
+ * a file that still fails after retries is skipped and named in `failed`.
+ */
+async function uploadAll(list, uploadOne, onProgress) {
+  const results = new Array(list.length);
+  const failed = [];
+  let next = 0;
+  let done = 0;
+  const worker = async () => {
+    while (next < list.length) {
+      const i = next++;
+      try {
+        results[i] = await uploadOne(list[i], i);
+      } catch (err) {
+        failed.push({ name: list[i].name, error: err.message || String(err) });
+      }
+      done += 1;
+      onProgress?.({ current: done, total: list.length, name: list[i].name });
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(UPLOAD_CONCURRENCY, list.length) }, worker));
+  return { uploaded: results.filter(Boolean), failed };
+}
+
 /**
  * Upload survey dataset images to R2 under templates/{id}/dataset/.
  */
-export async function uploadDatasetImages(templateId, files, onProgress) {
-  if (!files?.length) return [];
-  if (!isR2Configured()) {
-    throw new Error('Image storage is not configured (REACT_APP_R2_PUBLIC_URL).');
-  }
-  const prefix = `${templateImagePrefix(templateId)}dataset/`;
-  const uploaded = [];
+export async function uploadDatasetImages(templateId, editKey, files, onProgress) {
+  if (!files?.length) return { uploaded: [], failed: [] };
   const list = Array.from(files).slice(0, MAX_DATASET_IMAGES);
-  for (let i = 0; i < list.length; i++) {
-    const raw = list[i];
-    onProgress?.({ current: i + 1, total: list.length, name: raw.name });
+  return uploadAll(list, async (raw, i) => {
     const file = await compressImage(raw);
-    const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-    const key = `${prefix}${Date.now()}_${i}_${safeName}`;
-    const result = await uploadImageToR2(file, key);
-    if (!result.success) {
-      throw new Error(result.error || `Failed to upload ${raw.name}`);
-    }
-    uploaded.push({
+    const result = await uploadWithRetry(templateId, editKey, 'dataset', file, i);
+    return {
       url: result.url,
       name: raw.name,
-      key: result.key || key,
+      key: result.key,
       type: 'image',
-      media_id: result.key || key,
+      media_id: result.key,
       folder: 'dataset',
-    });
-  }
-  return uploaded;
+    };
+  }, onProgress);
 }
 
 /**
  * Upload supplementary docs (PDF, etc.) to R2 under templates/{id}/supplementary/.
  */
-export async function uploadSupplementaryFiles(templateId, files, onProgress) {
-  if (!files?.length) return [];
-  if (!isR2Configured()) {
-    throw new Error('File storage is not configured (REACT_APP_R2_PUBLIC_URL).');
-  }
-  const prefix = `${templateImagePrefix(templateId)}supplementary/`;
-  const uploaded = [];
+export async function uploadSupplementaryFiles(templateId, editKey, files, onProgress) {
+  if (!files?.length) return { uploaded: [], failed: [] };
   const list = Array.from(files).slice(0, MAX_SUPPLEMENTARY_FILES);
-  for (let i = 0; i < list.length; i++) {
-    const file = list[i];
-    if (file.size > MAX_SUPPLEMENTARY_BYTES) {
-      throw new Error(`"${file.name}" is too large (max ${Math.round(MAX_SUPPLEMENTARY_BYTES / (1024 * 1024))} MB).`);
-    }
-    onProgress?.({ current: i + 1, total: list.length, name: file.name });
-    const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-    const key = `${prefix}${Date.now()}_${i}_${safeName}`;
-    const result = await uploadImageToR2(file, key);
-    if (!result.success) {
-      throw new Error(result.error || `Failed to upload ${file.name}`);
-    }
-    uploaded.push({
+  const tooLarge = list.find((f) => f.size > MAX_SUPPLEMENTARY_BYTES);
+  if (tooLarge) {
+    throw new Error(`"${tooLarge.name}" is too large (max ${Math.round(MAX_SUPPLEMENTARY_BYTES / (1024 * 1024))} MB).`);
+  }
+  return uploadAll(list, async (file, i) => {
+    const result = await uploadWithRetry(templateId, editKey, 'supplementary', file, i);
+    return {
       url: result.url,
       name: file.name,
-      key: result.key || key,
+      key: result.key,
       contentType: file.type || 'application/octet-stream',
       size: file.size,
-    });
-  }
-  return uploaded;
+    };
+  }, onProgress);
 }
 
 /**
@@ -171,12 +215,15 @@ export async function submitPaperTemplateRequest({
 
   let images = [];
   let supplements = [];
+  const failed = [];
 
   if (files?.length) {
     onProgress?.({ phase: 'upload', message: 'Uploading survey dataset images…', current: 0, total: files.length });
-    images = await uploadDatasetImages(templateId, files, (p) => {
+    const r = await uploadDatasetImages(templateId, editKey, files, (p) => {
       onProgress?.({ phase: 'upload', message: `Uploading ${p.name}…`, current: p.current, total: p.total });
     });
+    images = r.uploaded;
+    failed.push(...r.failed);
   }
 
   if (supplementaryFiles?.length) {
@@ -186,9 +233,11 @@ export async function submitPaperTemplateRequest({
       current: 0,
       total: supplementaryFiles.length,
     });
-    supplements = await uploadSupplementaryFiles(templateId, supplementaryFiles, (p) => {
+    const r = await uploadSupplementaryFiles(templateId, editKey, supplementaryFiles, (p) => {
       onProgress?.({ phase: 'upload', message: `Uploading ${p.name}…`, current: p.current, total: p.total });
     });
+    supplements = r.uploaded;
+    failed.push(...r.failed);
   }
 
   if (images.length || supplements.length) {
@@ -204,5 +253,5 @@ export async function submitPaperTemplateRequest({
   }
 
   onProgress?.({ phase: 'done', message: 'Done' });
-  return { templateId, editKey, imageCount, supplementaryCount };
+  return { templateId, editKey, imageCount, supplementaryCount, failed };
 }

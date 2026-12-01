@@ -3151,6 +3151,37 @@ app.post('/api/template-request', async (req, res) => {
   }
 });
 
+app.post('/api/template-request/upload', express.raw({ type: () => true, limit: '45mb' }), async (req, res) => {
+  try {
+    if (!isR2Configured()) {
+      return res.status(503).json({ success: false, error: 'Cloudflare R2 is not configured on the server.' });
+    }
+    const kind = String(req.query.kind || '');
+    const contentType = String(req.headers['content-type'] || 'application/octet-stream').split(';')[0].trim();
+    if (kind === 'dataset' && !contentType.startsWith('image/')) {
+      return res.status(400).json({ success: false, error: 'Dataset files must be images' });
+    }
+    const body = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+    const { prepareGuestTemplateUpload } = await import('./worker-lib/templateRequest.mjs');
+    const check = await prepareGuestTemplateUpload({
+      templateId: req.query.templateId,
+      editKey: req.headers['x-edit-key'],
+      kind,
+      name: req.query.name,
+      index: req.query.index,
+      size: body.byteLength,
+    }, templateRequestEnv());
+    if (!check.success) return res.status(check.status || 400).json(check);
+    await createR2Client().send(new PutObjectCommand({
+      Bucket: r2BucketName, Key: check.key, Body: body, ContentType: contentType,
+    }));
+    return res.json({ success: true, url: `${r2PublicUrl}/${check.key}`, key: check.key });
+  } catch (error) {
+    console.error('template-request upload:', error);
+    return res.status(500).json({ success: false, error: error.message || String(error) });
+  }
+});
+
 app.patch('/api/template-request', async (req, res) => {
   try {
     const { attachPaperTemplateImages } = await import('./worker-lib/templateRequest.mjs');

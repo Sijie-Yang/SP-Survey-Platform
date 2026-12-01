@@ -48,10 +48,19 @@ export default function RequestTemplatePage() {
 
   const [previews, setPreviews] = useState([]);
   useEffect(() => {
-    const next = files.map((f) => ({ name: f.name, url: URL.createObjectURL(f) }));
+    // Only the first 24 are shown; up to MAX_DATASET_IMAGES files may be picked.
+    const next = files.slice(0, 24).map((f) => ({ name: f.name, url: URL.createObjectURL(f) }));
     setPreviews(next);
     return () => next.forEach((p) => URL.revokeObjectURL(p.url));
   }, [files]);
+
+  // A large upload takes many minutes; warn before the tab is closed mid-way.
+  useEffect(() => {
+    if (!submitting) return undefined;
+    const warn = (e) => { e.preventDefault(); e.returnValue = ''; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [submitting]);
 
   const onPickImages = (e) => {
     const picked = Array.from(e.target.files || []).filter((f) => f.type.startsWith('image/'));
@@ -203,6 +212,14 @@ export default function RequestTemplatePage() {
                   ].filter(Boolean).join(' · ') + t.reqUploaded}
                 </Typography>
               )}
+              {result.failed?.length > 0 && (
+                <Alert severity="warning" sx={{ mt: 1.5 }}>
+                  {tf(t.reqTplSomeFailed, { n: result.failed.length })}
+                  {' '}
+                  {result.failed.slice(0, 5).map((f) => f.name).join(', ')}
+                  {result.failed.length > 5 ? ' …' : ''}
+                </Alert>
+              )}
               <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
                 {t.reqTplStatus}
               </Typography>
@@ -343,9 +360,9 @@ export default function RequestTemplatePage() {
                         }}
                       />
                     ))}
-                    {previews.length > 24 && (
+                    {files.length > 24 && (
                       <Typography variant="caption" color="text.secondary" sx={{ alignSelf: 'center' }}>
-                        {tf(t.reqMore, { n: previews.length - 24 })}
+                        {tf(t.reqMore, { n: files.length - 24 })}
                       </Typography>
                     )}
                   </Box>
