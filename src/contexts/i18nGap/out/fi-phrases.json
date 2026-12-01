@@ -1529,5 +1529,12 @@
   "status:running": "käynnissä",
   "status:done": "Valmis",
   "status:partial": "osittain tehty",
-  "status:cancelled": "peruttu"
+  "status:cancelled": "peruttu",
+  "Drop the SP-Scheme survey your AI built here": "Pudota tähän tekoälysi SP-Scheme-muodossa tekemä kysely",
+  "It must follow SP-Scheme for the platform to analyse it. Other pages can be uploaded, but answers are only recorded as they are, with no analysis.": "Kyselyn on noudatettava SP-Schemeä, jotta alusta voi analysoida sen. Muitakin sivuja voi ladata, mutta vastaukset vain tallennetaan sellaisinaan ilman analyysia.",
+  "Step 1: Copy the SP-Scheme instructions, paste them to your AI": "Vaihe 1: Kopioi SP-Scheme-ohjeet ja liitä ne tekoälylle",
+  "Step 1: Copy the SP-Scheme instructions and your current page, paste them to your AI": "Vaihe 1: Kopioi SP-Scheme-ohjeet ja nykyinen sivu ja liitä ne tekoälylle",
+  "Step 2: Drop the file your AI gives back": "Vaihe 2: Pudota tekoälyn palauttama tiedosto tähän",
+  "Copy SP-Scheme instructions": "Kopioi SP-Scheme-ohjeet",
+  "Copy instructions + page": "Kopioi ohjeet + sivu"
 }

@@ -1529,5 +1529,12 @@
   "status:running": "執行中",
   "status:done": "已完成",
   "status:partial": "部分完成",
-  "status:cancelled": "已取消"
+  "status:cancelled": "已取消",
+  "Drop the SP-Scheme survey your AI built here": "把 AI 按 SP-Scheme 做好的問卷拖到這裡",
+  "It must follow SP-Scheme for the platform to analyse it. Other pages can be uploaded, but answers are only recorded as they are, with no analysis.": "必須符合 SP-Scheme，平台才能分析。不符合的也能上傳，但只原樣記錄作答，不做分析。",
+  "Step 1: Copy the SP-Scheme instructions, paste them to your AI": "第 1 步：複製 SP-Scheme 說明，貼給你的 AI",
+  "Step 1: Copy the SP-Scheme instructions and your current page, paste them to your AI": "第 1 步：複製 SP-Scheme 說明和目前頁面，貼給你的 AI",
+  "Step 2: Drop the file your AI gives back": "第 2 步：把 AI 給你的檔案拖進來",
+  "Copy SP-Scheme instructions": "複製 SP-Scheme 說明",
+  "Copy instructions + page": "複製說明和頁面"
 }

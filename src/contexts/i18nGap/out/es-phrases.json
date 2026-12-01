@@ -1529,5 +1529,12 @@
   "status:running": "corriendo",
   "status:done": "hecho",
   "status:partial": "parcialmente hecho",
-  "status:cancelled": "cancelada"
+  "status:cancelled": "cancelada",
+  "Drop the SP-Scheme survey your AI built here": "Suelta aquí la encuesta SP-Scheme que hizo tu IA",
+  "It must follow SP-Scheme for the platform to analyse it. Other pages can be uploaded, but answers are only recorded as they are, with no analysis.": "Debe seguir SP-Scheme para que la plataforma la analice. Otras páginas se pueden subir, pero las respuestas solo se guardan tal cual, sin análisis.",
+  "Step 1: Copy the SP-Scheme instructions, paste them to your AI": "Paso 1: copia las instrucciones de SP-Scheme y pégalas en tu IA",
+  "Step 1: Copy the SP-Scheme instructions and your current page, paste them to your AI": "Paso 1: copia las instrucciones de SP-Scheme y tu página actual y pégalas en tu IA",
+  "Step 2: Drop the file your AI gives back": "Paso 2: suelta aquí el archivo que te devuelva tu IA",
+  "Copy SP-Scheme instructions": "Copiar instrucciones de SP-Scheme",
+  "Copy instructions + page": "Copiar instrucciones + página"
 }

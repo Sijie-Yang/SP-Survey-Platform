@@ -118,7 +118,7 @@ export default function StudioNewStudy({ onProjectsChanged = () => {} }) {
                 <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
                   {L('Design a new survey, or bring one you already have (Qualtrics, Google Forms, a lab website, a past study): the AI fits it to SP-Scheme.', '可以做新调查，也可以把已有的调查（Qualtrics、Google 表单、实验室网站、以前的研究）交给 AI 改成 SP-Scheme。')}
                 </Typography>
-                <StudioImportFlow showSteps onImported={onImported} />
+                <StudioImportFlow onImported={onImported} />
               </>
             )}
           </Box>

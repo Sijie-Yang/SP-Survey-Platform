@@ -1529,5 +1529,12 @@
   "⚠️ The draft changed after this review, so the revision was not applied. Run the review again.": "⚠️ 评审后ドラフト已被修改，未应用修订。重新运行评审。",
   " (Free)": "(免费)",
   "Media failed to load. Retry": "メディア読み込み失敗，点击重试",
-  "Review the current survey.": "Review the current survey."
+  "Review the current survey.": "Review the current survey.",
+  "Drop the SP-Scheme survey your AI built here": "AI が SP-Scheme で作った調査をここにドロップ",
+  "It must follow SP-Scheme for the platform to analyse it. Other pages can be uploaded, but answers are only recorded as they are, with no analysis.": "プラットフォームで分析するには SP-Scheme に従う必要があります。それ以外のページもアップロードできますが、回答はそのまま記録されるだけで分析されません。",
+  "Step 1: Copy the SP-Scheme instructions, paste them to your AI": "ステップ 1：SP-Scheme の説明をコピーして AI に貼り付ける",
+  "Step 1: Copy the SP-Scheme instructions and your current page, paste them to your AI": "ステップ 1：SP-Scheme の説明と現在のページをコピーして AI に貼り付ける",
+  "Step 2: Drop the file your AI gives back": "ステップ 2：AI から返ってきたファイルをここにドロップ",
+  "Copy SP-Scheme instructions": "SP-Scheme の説明をコピー",
+  "Copy instructions + page": "説明とページをコピー"
 }

@@ -18,6 +18,7 @@ import { MEDIA_ACCEPT } from '../../lib/mediaUtils';
 import { pickUploadMedia } from '../../lib/mediaUploadBatch';
 import { uploadIntoNewStudy } from '../../lib/studioUpload';
 import { copyOrDownload, useL } from './studioUi';
+import { pageForAiText, pageHtmlForAi } from '../../lib/studioProject';
 import useStudioImport from './useStudioImport';
 import { StudioFirstRun } from './StudioAssistant';
 
@@ -72,8 +73,18 @@ export function StudioDropZone({ onFiles, disabled = false, dense = false }) {
       }}
     >
       <FileUploadOutlined color="primary" sx={{ fontSize: dense ? 28 : 34, mb: 0.5 }} />
-      <Typography sx={{ fontWeight: 700, fontSize: dense ? 16 : 18, mb: 0.5 }}>
-        {L('Drop the survey your AI built here', '把 AI 做好的问卷拖到这里')}
+      <Typography sx={{ fontWeight: 700, fontSize: dense ? 16 : 18, mb: 0.75 }}>
+        {L('Drop the SP-Scheme survey your AI built here', '把 AI 按 SP-Scheme 做好的问卷拖到这里')}
+      </Typography>
+      <Typography
+        variant="body2"
+        data-testid="studio-drop-scheme-note"
+        sx={{ fontWeight: 600, color: 'warning.dark', mb: 0.5 }}
+      >
+        {L(
+          'It must follow SP-Scheme for the platform to analyse it. Other pages can be uploaded, but answers are only recorded as they are, with no analysis.',
+          '必须符合 SP-Scheme，平台才能分析。不符合的也能上传，但只原样记录作答，不做分析。',
+        )}
       </Typography>
       <Typography variant="body2" color="text.secondary">
         {L('One .html or .zip (it may hold images). Images go into the image library. You can also click to choose.', '一个 .html 或 .zip（里面可以带图片），图片会自动放进图片库。也可以点这里选择文件。')}
@@ -449,13 +460,25 @@ export function StudioImportResult({ importer, replacing = false, onImport, onCa
   );
 }
 
+/** A bold step line, with its action beside it. */
+function StepLine({ text, children = null }) {
+  return (
+    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', mb: 1 }}>
+      <Typography sx={{ fontWeight: 700, fontSize: 15, flex: '1 1 260px', minWidth: 0 }}>
+        {text}
+      </Typography>
+      {children}
+    </Box>
+  );
+}
+
 /**
  * Drop zone, "copy instructions" and "start from the example"; after a drop,
  * the result in plain words and the import. `project` null creates a project.
  * `runImport(task)` runs the import (the project screen queues it behind its
  * other writes); it resolves to the task's result.
  */
-export default function StudioImportFlow({ project = null, onImported, runImport = (task) => task(), showSteps = false, dense = false }) {
+export default function StudioImportFlow({ project = null, onImported, runImport = (task) => task(), dense = false }) {
   const L = useL();
   const importer = useStudioImport();
   const auth = useOptionalAuth();
@@ -466,6 +489,8 @@ export default function StudioImportFlow({ project = null, onImported, runImport
   // Inside a study the AI assistant card does this, so the box is only on the new-study screen.
   const canUseAi = Boolean(auth?.user?.id) && !isStudioLocalMode() && !project;
   const readFiles = (files) => importer.readFiles(files);
+  const spSite = project?._surveyConfig?.spSite;
+  const hasPage = Boolean(spSite?.html);
 
   const doImport = async () => {
     const result = await runImport(() => importer.runImport({ project, userId, fallbackName: L('New study', '新研究') }));
@@ -516,39 +541,29 @@ export default function StudioImportFlow({ project = null, onImported, runImport
               </Typography>
             </>
           )}
+          <StepLine text={hasPage
+            ? L('Step 1: Copy the SP-Scheme instructions and your current page, paste them to your AI', '第 1 步：复制 SP-Scheme 说明和当前页面，粘贴给你的 AI')
+            : L('Step 1: Copy the SP-Scheme instructions, paste them to your AI', '第 1 步：复制 SP-Scheme 说明，粘贴给你的 AI')}
+          >
+            {hasPage ? (
+              <CopySpecButton
+                size="small"
+                variant="contained"
+                text={() => pageForAiText(buildSpSchemeText(), pageHtmlForAi(spSite))}
+                filename="sp-scheme-and-page.md"
+                label={L('Copy instructions + page', '复制说明和页面')}
+              />
+            ) : (
+              <CopySpecButton size="small" variant="contained" label={L('Copy SP-Scheme instructions', '复制 SP-Scheme 说明')} />
+            )}
+          </StepLine>
+          <StepLine text={L('Step 2: Drop the file your AI gives back', '第 2 步：把 AI 给你的文件拖进来')} />
           <StudioDropZone onFiles={readFiles} dense={dense || canUseAi} />
-          <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mt: 1.5 }}>
-            <CopySpecButton variant={canUseAi ? 'outlined' : 'contained'} label={L('Copy the instructions for your AI', '复制给 AI 的说明')} />
-            <Button variant="outlined" startIcon={<PlayCircleOutline />} onClick={importer.startExample}>
+          <Box sx={{ mt: 1 }}>
+            <Button size="small" startIcon={<PlayCircleOutline />} onClick={importer.startExample}>
               {L('Start from the example', '从示例开始')}
             </Button>
           </Box>
-          {showSteps && !canUseAi && (
-            <Box
-              component="ol"
-              sx={{ listStyle: 'none', p: 0, m: 0, mt: 2, display: 'grid', gap: 0.75 }}
-            >
-              {[
-                [L('Copy the instructions to your AI', '复制说明给 AI'), L('Add your idea or existing survey.', '再给它你的想法或已有调查。')],
-                [L('Drop the page it built here', '把它做好的页面拖进来'), L('Try it yourself in the preview.', '在预览里自己填一遍。')],
-                [L('Publish and get the link', '发布，拿链接'), L('Answers are saved for you.', '回答自动保存。')],
-              ].map(([title, hint], i) => (
-                <Box component="li" key={title} sx={{ display: 'flex', gap: 1, alignItems: 'center', minWidth: 0 }}>
-                  <Box sx={{
-                    width: 22, height: 22, borderRadius: '50%', flexShrink: 0, display: 'grid', placeItems: 'center',
-                    bgcolor: 'primary.main', color: 'primary.contrastText', fontSize: 12, fontWeight: 700,
-                  }}
-                  >
-                    {i + 1}
-                  </Box>
-                  <Typography variant="body2" sx={{ minWidth: 0, lineHeight: 1.45 }}>
-                    <Box component="span" sx={{ fontWeight: 700 }}>{title}</Box>
-                    <Box component="span" sx={{ color: 'text.secondary' }}>{` · ${hint}`}</Box>
-                  </Typography>
-                </Box>
-              ))}
-            </Box>
-          )}
         </>
       )}
     </Box>
