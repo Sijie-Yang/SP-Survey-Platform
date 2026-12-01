@@ -20,6 +20,7 @@ import {
 import {
   createPaperTemplateRequest,
   attachPaperTemplateImages,
+  prepareGuestTemplateUpload,
 } from './worker-lib/templateRequest.mjs';
 import {
   createSurveyDesignRequest,
@@ -987,6 +988,37 @@ export default {
         const body = await request.json();
         const result = await createPaperTemplateRequest(body, env);
         return json(result, { status: result.success ? 200 : (result.status || 400) });
+      }
+      if (pathname === '/api/template-request/upload' && request.method === 'POST') {
+        // Guest upload for "Add a template for your paper" (no account): raw file body,
+        // metadata in the query string, editKey in a header. The key is built server-side.
+        const backend = getR2Backend(env);
+        if (!backend || !env.R2_PUBLIC_URL) {
+          return json({ success: false, error: r2NotConfiguredError(env) }, { status: 503 });
+        }
+        const kind = url.searchParams.get('kind') || '';
+        const contentType = (request.headers.get('content-type') || 'application/octet-stream').split(';')[0].trim();
+        if (kind === 'dataset' && !contentType.startsWith('image/')) {
+          return json({ success: false, error: 'Dataset files must be images' }, { status: 400 });
+        }
+        const declared = Number(request.headers.get('content-length') || 0);
+        const meta = {
+          templateId: url.searchParams.get('templateId'),
+          editKey: request.headers.get('x-edit-key'),
+          kind,
+          name: url.searchParams.get('name'),
+          index: url.searchParams.get('index'),
+        };
+        // Check with the declared size first so an oversized body is refused before it is read.
+        let check = await prepareGuestTemplateUpload({ ...meta, size: declared || 1 }, env);
+        if (!check.success) return json(check, { status: check.status || 400 });
+        const bytes = await request.arrayBuffer();
+        if (bytes.byteLength !== declared) {
+          check = await prepareGuestTemplateUpload({ ...meta, size: bytes.byteLength }, env);
+          if (!check.success) return json(check, { status: check.status || 400 });
+        }
+        await backend.put(check.key, bytes, contentType);
+        return json({ success: true, url: `${publicBaseUrl(env)}/${check.key}`, key: check.key });
       }
       if (pathname === '/api/template-request' && request.method === 'PATCH') {
         const body = await request.json();
