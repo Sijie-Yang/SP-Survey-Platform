@@ -103,14 +103,14 @@ export default function StatusPage({ fetchImpl }) {
             <Dot color={stateOf(overall).color} size={16} />
             <Typography variant="h6" component="p" fontWeight={700} data-testid="status-headline">{text(headline)}</Typography>
           </Stack>
-          <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 1, flexWrap: 'wrap' }}>
+          <Box sx={{ mt: 1, display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 1 }}>
             <Typography variant="body2" color="text.secondary">
               {checked ? (zh ? `检查时间：${checked}，每分钟自动刷新` : `Checked ${checked}, refreshes every minute`) : ''}
             </Typography>
-            <Button size="small" startIcon={<RefreshIcon />} onClick={refresh} disabled={loading}>
+            <Button size="small" startIcon={<RefreshIcon />} onClick={refresh} disabled={loading} sx={{ ml: -0.5 }}>
               {zh ? '刷新' : 'Refresh'}
             </Button>
-          </Stack>
+          </Box>
         </Paper>
 
         <Paper variant="outlined">
