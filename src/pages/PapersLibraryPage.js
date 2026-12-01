@@ -15,6 +15,7 @@ import { cardTitle } from '../components/papers/paperLibraryLabels';
 import { isChineseLanguage } from '../lib/uiLanguages';
 import PaperLibraryAnalytics from '../components/papers/PaperLibraryAnalytics';
 import { useRegion } from '../contexts/RegionContext';
+import HomeCiteButton from '../components/HomeCiteButton';
 import { tf } from '../contexts/adminI18n';
 import { paperTemplateDoc } from './paperTemplateDocs';
 
@@ -365,6 +366,13 @@ export default function PapersLibraryPage() {
           >
             {t.landRequestDesign}
           </Button>
+          <HomeCiteButton
+            language={language}
+            size="small"
+            label={zh ? '引用本库' : 'Cite the library'}
+            sx={{ fontWeight: 700 }}
+            data-testid="papers-cite"
+          />
         </Stack>
 
         <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" sx={{ mb: 2 }}>
