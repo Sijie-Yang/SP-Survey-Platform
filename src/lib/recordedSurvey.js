@@ -7,8 +7,11 @@ function hasRecordedStudyArea(question) {
 export function recordedRevisionSelection(responses, requested = '') {
   const ids = [...new Set((responses || []).map((r) => r.survey_metadata?.survey_revision || 'historical_unknown'))];
   if (requested && ids.includes(requested)) return requested;
-  // Avoid interpreting several incompatible designs using today's settings.
-  return ids.length > 1 ? ids.find((id) => id !== 'historical_unknown') || ids[0] : '';
+  // Avoid interpreting several incompatible designs using today's settings:
+  // start on the one the newest published version used.
+  if (ids.length <= 1) return '';
+  const newest = [...ids].sort((a, b) => revisionNewestVersion(responses, b) - revisionNewestVersion(responses, a))[0];
+  return revisionNewestVersion(responses, newest) > 0 ? newest : ids.find((id) => id !== 'historical_unknown') || ids[0];
 }
 
 export function recordedSurveyConfig(responses = [], currentConfig, revision = '') {
@@ -35,4 +38,48 @@ export function recordedSurveyConfig(responses = [], currentConfig, revision = '
   });
   return { ...currentConfig, title: contract.title || currentConfig?.title, locale: contract.locale,
     pages: [{ name: 'recorded_revision', elements: questions }] };
+}
+
+/**
+ * A readable name for each recorded question revision: the published
+ * versions (v1, v2…) whose responses carry it, e.g. "v3" or "v1–v2". Several
+ * published versions share one revision when their questions are the same.
+ * A revision answered only before any release gets `beforeRelease`.
+ * @returns {Record<string, string>} revision id → label ('' for historical_unknown)
+ */
+export function revisionVersionLabels(responses = [], { beforeRelease = 'Before publishing' } = {}) {
+  const versions = new Map();
+  (responses || []).forEach((r) => {
+    const id = r?.survey_metadata?.survey_revision || 'historical_unknown';
+    if (!versions.has(id)) versions.set(id, new Set());
+    const v = Number(r?.survey_metadata?.published_version);
+    if (Number.isInteger(v) && v > 0) versions.get(id).add(v);
+  });
+  const labels = {};
+  versions.forEach((set, id) => {
+    if (id === 'historical_unknown') { labels[id] = ''; return; }
+    const list = [...set].sort((a, b) => a - b);
+    if (!list.length) { labels[id] = beforeRelease; return; }
+    // Consecutive versions collapse into a range: 1,2,3,5 → v1–v3, v5.
+    const parts = [];
+    let start = list[0];
+    let prev = list[0];
+    list.slice(1).concat(Infinity).forEach((v) => {
+      if (v === prev + 1) { prev = v; return; }
+      parts.push(start === prev ? `v${start}` : `v${start}–v${prev}`);
+      start = v;
+      prev = v;
+    });
+    labels[id] = parts.join(', ');
+  });
+  return labels;
+}
+
+/** Highest published version recorded for a revision (0 when none), to list the newest first. */
+export function revisionNewestVersion(responses = [], id) {
+  return (responses || []).reduce((max, r) => {
+    if ((r?.survey_metadata?.survey_revision || 'historical_unknown') !== id) return max;
+    const v = Number(r?.survey_metadata?.published_version);
+    return Number.isInteger(v) && v > max ? v : max;
+  }, 0);
 }

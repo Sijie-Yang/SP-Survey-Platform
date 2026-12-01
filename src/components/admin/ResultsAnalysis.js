@@ -1,7 +1,7 @@
 import ChoiceOutcomeSummary from './ChoiceOutcomeSummary';
 import { isChineseLanguage, uiPair } from '../../lib/uiLanguages';
 import { readAllResponsePages } from '../../lib/responsePagination';
-import { recordedRevisionSelection, recordedSurveyConfig } from '../../lib/recordedSurvey';
+import { recordedRevisionSelection, recordedSurveyConfig, revisionNewestVersion, revisionVersionLabels } from '../../lib/recordedSurvey';
 import { responseWithinDateRange } from '../../lib/responseIdentity';
 import { dimensionDisplayName, sliderScale } from '../../lib/sliderScale';
 import { allocationStatus } from '../../lib/allocationStats';
@@ -2993,7 +2993,10 @@ export default function ResultsAnalysis({
   const mapEntries = useMemo(() => mapSpec ? [{ id: 'all', rows: filteredResponses, spec: mapSpec }] : [], [filteredResponses, mapSpec]);
   const { maps: overviewMaps, progress: mapProgress } = useGeographicEvaluativeMaps(mapEntries);
   const mapSample = overviewMaps?.all || null;
-  const revisionOptions = [...new Set(responses.map(r => r.survey_metadata?.survey_revision || 'historical_unknown'))];
+  // Newest published version first, named by the versions (v1, v2…) that used it.
+  const revisionOptions = [...new Set(responses.map(r => r.survey_metadata?.survey_revision || 'historical_unknown'))]
+    .sort((a, b) => revisionNewestVersion(responses, b) - revisionNewestVersion(responses, a));
+  const revisionLabels = revisionVersionLabels(responses, { beforeRelease: uiPair(language, 'Before publishing', '发布前') });
   useEffect(() => {
     setRecordPage(0);
   }, [dateFrom, dateTo, sessionFilter, revisionFilter, includePractice, dateFilteredResponses.length]);
@@ -3355,7 +3358,7 @@ export default function ResultsAnalysis({
           }}>
             <ResultsViewTabs t={t} value={view} onChange={setView} />
           </Box>
-          <ResultsScopeChips scope={analysisScope} counts={{
+          <ResultsScopeChips revisionLabels={revisionLabels} scope={analysisScope} counts={{
             nIncluded: filteredResponses.length,
             // Test fills are named in their own line below, not as responses left out by a filter.
             nLoaded: dataSource === 'human' ? responses.length - testFillCount : responses.length
@@ -3391,7 +3394,7 @@ export default function ResultsAnalysis({
             resetFilters();
             setDemographicFilters([]);
           }}>
-        <ResultsFilterForm t={t} tf={tf} dateFrom={dateFrom} dateTo={dateTo} timezone={timezone} sessionFilter={sessionFilter} sessionOptions={sessionOptions} revisionFilter={revisionFilter} revisionOptions={revisionOptions} includePractice={includePractice} excludeFlagged={excludeFlagged} practiceCount={practiceCount} dataSource={dataSource} siliconRunId={siliconRunId} onChange={patch => {
+        <ResultsFilterForm t={t} tf={tf} dateFrom={dateFrom} dateTo={dateTo} timezone={timezone} sessionFilter={sessionFilter} sessionOptions={sessionOptions} revisionFilter={revisionFilter} revisionOptions={revisionOptions} revisionLabels={revisionLabels} includePractice={includePractice} excludeFlagged={excludeFlagged} practiceCount={practiceCount} dataSource={dataSource} siliconRunId={siliconRunId} onChange={patch => {
               if (patch.dateFrom != null) setDateFrom(patch.dateFrom);
               if (patch.dateTo != null) setDateTo(patch.dateTo);
               if (patch.sessionFilter != null) setSessionFilter(patch.sessionFilter);
