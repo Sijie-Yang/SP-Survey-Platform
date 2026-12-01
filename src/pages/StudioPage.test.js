@@ -757,9 +757,9 @@ test('inside a study with a page, step 1 copies the instructions with the curren
   openAt('/studio/p1');
   fireEvent.click(await screen.findByRole('button', { name: 'Use another page' }));
   const dialog = await screen.findByRole('dialog');
-  expect(within(dialog).getByText('Step 1: Copy the SP-Scheme instructions and your current page, paste them to your AI')).toBeInTheDocument();
+  expect(within(dialog).getByTestId('studio-own-ai-steps')).toHaveTextContent('Step 1: Copy the SP-Scheme instructions and the page, paste them to your AI');
   expect(within(dialog).getByTestId('studio-drop-scheme-note')).toHaveTextContent('It must follow SP-Scheme');
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Copy instructions + page' }));
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Copy SP-Scheme instructions + page' }));
   await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
   const text = writeText.mock.calls[0][0];
   expect(text).toContain('SPSite.answer');

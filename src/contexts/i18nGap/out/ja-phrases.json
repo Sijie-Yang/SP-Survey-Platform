@@ -1532,9 +1532,11 @@
   "Review the current survey.": "Review the current survey.",
   "Drop the SP-Scheme survey your AI built here": "AI が SP-Scheme で作った調査をここにドロップ",
   "It must follow SP-Scheme for the platform to analyse it. Other pages can be uploaded, but answers are only recorded as they are, with no analysis.": "プラットフォームで分析するには SP-Scheme に従う必要があります。それ以外のページもアップロードできますが、回答はそのまま記録されるだけで分析されません。",
-  "Step 1: Copy the SP-Scheme instructions, paste them to your AI": "ステップ 1：SP-Scheme の説明をコピーして AI に貼り付ける",
-  "Step 1: Copy the SP-Scheme instructions and your current page, paste them to your AI": "ステップ 1：SP-Scheme の説明と現在のページをコピーして AI に貼り付ける",
-  "Step 2: Drop the file your AI gives back": "ステップ 2：AI から返ってきたファイルをここにドロップ",
   "Copy SP-Scheme instructions": "SP-Scheme の説明をコピー",
-  "Copy instructions + page": "説明とページをコピー"
+  "Copy SP-Scheme instructions + page": "SP-Scheme の説明とページをコピー",
+  "Step 1: Copy the SP-Scheme instructions, paste them to your AI": "ステップ 1：SP-Scheme の説明をコピーして AI に貼り付ける",
+  "Step 1: Copy the SP-Scheme instructions and the page, paste them to your AI": "ステップ 1：SP-Scheme の説明とページをコピーして AI に貼り付ける",
+  "Step 2: Tell your AI the survey you want, or paste a survey you already have": "ステップ 2：作りたい調査を AI に伝えるか、作成済みの調査を貼り付ける",
+  "Step 2: Tell your AI what to change": "ステップ 2：どう直すかを AI に伝える",
+  "Step 3: Drop the file your AI makes into the box above": "ステップ 3：AI が作ったファイルを上の枠にドロップ"
 }

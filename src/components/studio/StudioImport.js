@@ -460,18 +460,6 @@ export function StudioImportResult({ importer, replacing = false, onImport, onCa
   );
 }
 
-/** A bold step line, with its action beside it. */
-function StepLine({ text, children = null }) {
-  return (
-    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', mb: 1 }}>
-      <Typography sx={{ fontWeight: 700, fontSize: 15, flex: '1 1 260px', minWidth: 0 }}>
-        {text}
-      </Typography>
-      {children}
-    </Box>
-  );
-}
-
 /**
  * Drop zone, "copy instructions" and "start from the example"; after a drop,
  * the result in plain words and the import. `project` null creates a project.
@@ -541,28 +529,34 @@ export default function StudioImportFlow({ project = null, onImported, runImport
               </Typography>
             </>
           )}
-          <StepLine text={hasPage
-            ? L('Step 1: Copy the SP-Scheme instructions and your current page, paste them to your AI', '第 1 步：复制 SP-Scheme 说明和当前页面，粘贴给你的 AI')
-            : L('Step 1: Copy the SP-Scheme instructions, paste them to your AI', '第 1 步：复制 SP-Scheme 说明，粘贴给你的 AI')}
-          >
+          <StudioDropZone onFiles={readFiles} dense={dense || canUseAi} />
+          <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mt: 1.5 }}>
             {hasPage ? (
               <CopySpecButton
-                size="small"
                 variant="contained"
                 text={() => pageForAiText(buildSpSchemeText(), pageHtmlForAi(spSite))}
                 filename="sp-scheme-and-page.md"
-                label={L('Copy instructions + page', '复制说明和页面')}
+                label={L('Copy SP-Scheme instructions + page', '复制 SP-Scheme 说明和页面')}
               />
             ) : (
-              <CopySpecButton size="small" variant="contained" label={L('Copy SP-Scheme instructions', '复制 SP-Scheme 说明')} />
+              <CopySpecButton variant={canUseAi ? 'outlined' : 'contained'} label={L('Copy SP-Scheme instructions', '复制 SP-Scheme 说明')} />
             )}
-          </StepLine>
-          <StepLine text={L('Step 2: Drop the file your AI gives back', '第 2 步：把 AI 给你的文件拖进来')} />
-          <StudioDropZone onFiles={readFiles} dense={dense || canUseAi} />
-          <Box sx={{ mt: 1 }}>
-            <Button size="small" startIcon={<PlayCircleOutline />} onClick={importer.startExample}>
+            <Button variant="outlined" startIcon={<PlayCircleOutline />} onClick={importer.startExample}>
               {L('Start from the example', '从示例开始')}
             </Button>
+          </Box>
+          <Box component="ol" data-testid="studio-own-ai-steps" sx={{ listStyle: 'none', p: 0, m: 0, mt: 2, display: 'grid', gap: 0.5 }}>
+            {[
+              hasPage
+                ? L('Step 1: Copy the SP-Scheme instructions and the page, paste them to your AI', '第 1 步：复制 SP-Scheme 说明和页面，粘贴给你的 AI')
+                : L('Step 1: Copy the SP-Scheme instructions, paste them to your AI', '第 1 步：复制 SP-Scheme 说明，粘贴给你的 AI'),
+              hasPage
+                ? L('Step 2: Tell your AI what to change', '第 2 步：告诉 AI 要怎么改')
+                : L('Step 2: Tell your AI the survey you want, or paste a survey you already have', '第 2 步：告诉 AI 你想做的问卷，或贴上已经做好的问卷'),
+              L('Step 3: Drop the file your AI makes into the box above', '第 3 步：把 AI 生成的文件拖到上面的框里'),
+            ].map((step) => (
+              <Typography component="li" key={step} variant="body2" sx={{ fontWeight: 700, lineHeight: 1.5 }}>{step}</Typography>
+            ))}
           </Box>
         </>
       )}

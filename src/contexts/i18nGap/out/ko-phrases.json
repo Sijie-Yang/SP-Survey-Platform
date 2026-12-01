@@ -1532,9 +1532,11 @@
   "Review the current survey.": "현재 설문을 검토하세요.",
   "Drop the SP-Scheme survey your AI built here": "AI가 SP-Scheme으로 만든 설문을 여기에 끌어다 놓으세요",
   "It must follow SP-Scheme for the platform to analyse it. Other pages can be uploaded, but answers are only recorded as they are, with no analysis.": "플랫폼이 분석하려면 SP-Scheme을 따라야 합니다. 다른 페이지도 업로드할 수 있지만 응답은 그대로 기록만 되고 분석되지 않습니다.",
-  "Step 1: Copy the SP-Scheme instructions, paste them to your AI": "1단계: SP-Scheme 설명을 복사해 AI에 붙여넣기",
-  "Step 1: Copy the SP-Scheme instructions and your current page, paste them to your AI": "1단계: SP-Scheme 설명과 현재 페이지를 복사해 AI에 붙여넣기",
-  "Step 2: Drop the file your AI gives back": "2단계: AI가 돌려준 파일을 끌어다 놓기",
   "Copy SP-Scheme instructions": "SP-Scheme 설명 복사",
-  "Copy instructions + page": "설명 + 페이지 복사"
+  "Copy SP-Scheme instructions + page": "SP-Scheme 설명 + 페이지 복사",
+  "Step 1: Copy the SP-Scheme instructions, paste them to your AI": "1단계: SP-Scheme 설명을 복사해 AI에 붙여넣기",
+  "Step 1: Copy the SP-Scheme instructions and the page, paste them to your AI": "1단계: SP-Scheme 설명과 페이지를 복사해 AI에 붙여넣기",
+  "Step 2: Tell your AI the survey you want, or paste a survey you already have": "2단계: 만들고 싶은 설문을 AI에 설명하거나, 이미 만든 설문을 붙여넣기",
+  "Step 2: Tell your AI what to change": "2단계: 무엇을 고칠지 AI에 말하기",
+  "Step 3: Drop the file your AI makes into the box above": "3단계: AI가 만든 파일을 위 상자에 끌어다 놓기"
 }
