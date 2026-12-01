@@ -204,7 +204,7 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
     setProject(next);
     setLoading(false);
     setRelease(undefined);
-    if (next?.releaseManaged && !localMode) setRelease(await loadStudioRelease(projectId));
+    if (next?.releaseManaged && !localMode) setRelease(await loadStudioRelease(projectId, next));
     return next;
   }, [projectId, localMode]);
 

@@ -1,4 +1,4 @@
-import React, { lazy, Suspense } from 'react';
+import React, { lazy, Suspense, useEffect } from 'react';
 import { createBrowserRouter, createRoutesFromElements, RouterProvider, Route, Navigate, useLocation } from 'react-router-dom';
 import { ThemeProvider } from '@mui/material/styles';
 import CssBaseline from '@mui/material/CssBaseline';
@@ -36,6 +36,36 @@ const PrivacyPage = lazy(() => import('./pages/PrivacyPage'));
 const StatusPage = lazy(() => import('./pages/StatusPage'));
 
 const theme = createCustomTheme(DEFAULT_THEME_KEY);
+
+// Participant pages never fetch code they do not need (phones, slow networks).
+const PARTICIPANT_PATH = /^\/(survey|s\/|question-preview|oauth)/;
+
+/**
+ * Once the first page is drawn and the browser is idle, fetch the code of the
+ * pages people go to next, so a click on Templates, Papers, Studio or the
+ * editor does not wait for it. Researcher pages only when signed in.
+ */
+function PrefetchNextPages() {
+  const { isAuthenticated, loading } = useAuth();
+  useEffect(() => {
+    if (loading || PARTICIPANT_PATH.test(window.location.pathname)) return undefined;
+    if (navigator.connection?.saveData) return undefined;
+    const run = () => {
+      const pages = [
+        () => import('./pages/LandingPage'),
+        () => import('./pages/TemplatesPage'),
+        () => import('./pages/PapersLibraryPage'),
+      ];
+      if (isAuthenticated) pages.push(() => import('./pages/StudioPage'), () => import('./AdminApp'));
+      pages.reduce((chain, load) => chain.then(() => load().catch(() => {})), Promise.resolve());
+    };
+    const idle = window.requestIdleCallback || ((cb) => setTimeout(cb, 1500));
+    const cancel = window.cancelIdleCallback || clearTimeout;
+    const handle = idle(run, { timeout: 4000 });
+    return () => cancel(handle);
+  }, [isAuthenticated, loading]);
+  return null;
+}
 
 function ProtectedAdmin() {
   const { isAuthenticated, loading } = useAuth();
@@ -199,7 +229,7 @@ export default function App() {
       <ToastProvider>
         <AuthProvider>
           <RegionProvider>
-
+              <PrefetchNextPages />
               <Suspense fallback={<Box role="status" sx={{ display: 'flex', justifyContent: 'center', py: 8 }}><CircularProgress aria-label="Loading" /></Box>}>
               <RouterProvider router={router} />
 

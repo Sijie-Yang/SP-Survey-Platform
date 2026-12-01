@@ -16,7 +16,16 @@ jest.mock('./lib/projectManager', () => ({
   getProjectById: jest.fn(),
   getProjectDraftStamp: jest.fn(),
 }));
-jest.mock('./lib/surveyStorage', () => ({ loadSurveyConfig: jest.fn() }));
+jest.mock('./lib/surveyStorage', () => {
+  const loadSurveyConfig = jest.fn();
+  return {
+    loadSurveyConfig,
+    // As the real one: the config the project row already holds, else a read.
+    loadSurveyConfigFrom: (project) => (project?._surveyConfig && !project._summary
+      ? Promise.resolve(project._surveyConfig)
+      : loadSurveyConfig(project?.id)),
+  };
+});
 jest.mock('./lib/supabase', () => ({ supabase: null, isSupabaseConfigured: jest.fn(() => false) }));
 jest.mock('./lib/templateManager', () => ({ checkIsAdmin: () => Promise.resolve(false) }));
 jest.mock('./lib/featureFlags', () => ({
@@ -113,7 +122,8 @@ test('a clean cached copy does not replace the stored draft on startup', async (
   });
   openAdmin('/admin');
   expect(await screen.findByTestId('intro-config')).toHaveTextContent('Stored draft');
-  expect(mockLoadSurveyConfig).toHaveBeenCalledWith('proj_1');
+  // The draft comes from the project row already read, not a second read.
+  expect(mockLoadSurveyConfig).not.toHaveBeenCalled();
 });
 
 test('a cached copy with unsaved edits is still restored on startup', async () => {

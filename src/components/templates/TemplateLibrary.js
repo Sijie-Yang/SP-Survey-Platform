@@ -1,4 +1,5 @@
 import React, { lazy, Suspense, useState, useEffect } from 'react';
+import { isStale, loadPageData, peekPageData } from '../../lib/pageDataCache';
 import {
   Box, Typography, Button, Card, CardContent, Chip, CircularProgress,
   Stack, Dialog, DialogTitle, DialogContent, DialogActions, Skeleton, IconButton, Tooltip, useMediaQuery,
@@ -176,6 +177,12 @@ async function loadCoverLibraries() {
   return libraryById;
 }
 
+// The built-in list shown when the database cannot be read is never kept.
+function markOffline(list) {
+  Object.defineProperty(list, 'offline', { value: true });
+  return list;
+}
+
 async function loadTemplates() {
   const papersPromise = loadTemplatePapers();
   const previewPoolPromise = listPreviewMedia().catch(() => []);
@@ -195,7 +202,8 @@ async function loadTemplates() {
           .filter(Boolean);
         const normalized = await Promise.all(data.map(async (tpl) => {
           const withLibrary = { ...tpl, preloaded_images: libraryById[tpl.id] || [] };
-          const coverCandidates = await coverCandidatesForTemplate(withLibrary, previewUrls, coverIndex, { ownFirst: true });
+          // A few fallbacks are plenty (the list is also kept in the browser).
+          const coverCandidates = (await coverCandidatesForTemplate(withLibrary, previewUrls, coverIndex, { ownFirst: true })).slice(0, 4);
           return {
             id: tpl.id,
             name: tpl.name,
@@ -221,27 +229,34 @@ async function loadTemplates() {
     }
     const [previewPool, coverIndex] = await Promise.all([previewPoolPromise, coverIndexPromise]);
     const previewUrls = filterMediaByType(previewPool, 'image').map((img) => img.url).filter(Boolean);
-    return sortNewestFirst(await Promise.all(getStaticTemplates().map(async (tpl) => {
+    return markOffline(sortNewestFirst(await Promise.all(getStaticTemplates().map(async (tpl) => {
       const coverCandidates = await coverCandidatesForTemplate(tpl, previewUrls, coverIndex);
       return { ...tpl, thumbnail_url: coverCandidates[0], coverCandidates };
-    })));
+    }))));
   } catch {
     const coverIndex = await loadCoverIndex().catch(() => ({}));
-    return sortNewestFirst(await Promise.all(getStaticTemplates().map(async (tpl) => {
+    return markOffline(sortNewestFirst(await Promise.all(getStaticTemplates().map(async (tpl) => {
       const coverCandidates = await coverCandidatesForTemplate(tpl, [], coverIndex);
       return { ...tpl, thumbnail_url: coverCandidates[0], coverCandidates };
-    })));
+    }))));
   }
 }
 
 /** All approved templates, newest first. */
+// Kept between pages (and, for a returning visitor, between visits): the list
+// shows at once and is refreshed in the background when older than a minute.
+const TEMPLATE_LIST_CACHE = 'templates-v1';
+const TEMPLATE_LIST_FRESH_MS = 60 * 1000;
+
 export function useTemplateLibrary() {
-  const [templates, setTemplates] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [templates, setTemplates] = useState(() => peekPageData(TEMPLATE_LIST_CACHE, { persist: true })?.value || []);
+  const [loading, setLoading] = useState(() => !peekPageData(TEMPLATE_LIST_CACHE, { persist: true }));
   useEffect(() => {
     let cancelled = false;
-    loadTemplates()
-      .then((list) => { if (!cancelled) setTemplates(list); })
+    const held = peekPageData(TEMPLATE_LIST_CACHE, { persist: true });
+    if (held && !isStale(held, TEMPLATE_LIST_FRESH_MS)) return undefined;
+    loadPageData(TEMPLATE_LIST_CACHE, loadTemplates, { persist: true, keep: (list) => list?.length > 0 && !list.offline })
+      .then((list) => { if (!cancelled && list?.length) setTemplates(list); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, []);

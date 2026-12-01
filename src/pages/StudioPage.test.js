@@ -598,7 +598,7 @@ test('a published study shows its link; the clocks alone never make it look chan
   expect(screen.getByRole('button', { name: 'View analysis' })).toBeInTheDocument();
   expect(screen.queryByTestId('studio-link-pending')).toBeNull();
   expect(screen.queryByText(/After you publish/)).toBeNull();
-  expect(loadStudioRelease).toHaveBeenCalledWith('p1');
+  expect(loadStudioRelease).toHaveBeenCalledWith('p1', expect.objectContaining({ id: 'p1' }));
 });
 
 test('test fills on sample images are shown beside the response count, never in it, with the rule on what counts', async () => {

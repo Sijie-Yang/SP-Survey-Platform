@@ -20,6 +20,22 @@ export const saveSurveyConfig = async (name, config, options = {}) => {
   }
 };
 
+/**
+ * The draft config of a project that was just read in full (getProjectById),
+ * as loadSurveyConfig would return it, without reading the whole project row
+ * a second time. A list row (`_summary`) or a missing config falls back to
+ * loadSurveyConfig.
+ */
+export const loadSurveyConfigFrom = async (project) => {
+  const held = project && !project._summary ? project._surveyConfig : null;
+  if (held && typeof held === 'object' && Object.keys(held).length) {
+    const config = JSON.parse(JSON.stringify(held));
+    fixBooleanFields(config);
+    return config;
+  }
+  return project?.id ? loadSurveyConfig(project.id) : null;
+};
+
 export const loadSurveyConfig = async (projectId) => {
   try {
     // Platform mode: load from Supabase via projectManager

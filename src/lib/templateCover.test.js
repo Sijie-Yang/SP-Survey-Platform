@@ -104,9 +104,14 @@ test('bundled template images are used when the database library is empty', asyn
     }
     return { ok: false, json: async () => ({}) };
   });
-  const status = await resolveTemplateCoverStatus({ id: 'bundled-cover-study' }, ['/preset.jpg'], {});
+  const status = await resolveTemplateCoverStatus({ id: '2014-naik-streetscore' }, ['/preset.jpg'], {});
   expect(status.source).toBe('bundled');
-  expect(status.url).toBe('/project_templates/bundled-cover-study/scene.jpg');
+  expect(status.url).toBe('/project_templates/2014-naik-streetscore/scene.jpg');
+  // A template without bundled files asks for nothing.
+  fetchMock.mockClear();
+  const plain = await resolveTemplateCoverStatus({ id: 'db-only-study' }, ['/preset.jpg'], {});
+  expect(plain.source).toBe('preset');
+  expect(fetchMock).not.toHaveBeenCalled();
   fetchMock.mockRestore();
 });
 
@@ -161,7 +166,7 @@ test('list pages skip the bundled lookup when the template has its own image', a
   }, ['/preset.jpg'], {}, { ownFirst: true });
   expect(own.source).toBe('library');
   expect(fetchMock).not.toHaveBeenCalled();
-  const none = await resolveTemplateCoverStatus({ id: 'no-image-study' }, ['/preset.jpg'], {}, { ownFirst: true });
+  const none = await resolveTemplateCoverStatus({ id: '2016-dubey-place' }, ['/preset.jpg'], {}, { ownFirst: true });
   expect(none.source).toBe('preset');
   expect(fetchMock).toHaveBeenCalledTimes(1);
   fetchMock.mockRestore();

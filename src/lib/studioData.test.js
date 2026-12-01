@@ -74,6 +74,19 @@ test('the release participants get is read for release-managed projects only', a
   expect(await loadStudioRelease('p1')).toBeNull();
 });
 
+test('a project read in full gives its live version without another read', async () => {
+  getProjectReleaseState.mockClear();
+  const project = { id: 'p1' };
+  Object.defineProperty(project, '_releaseState', {
+    value: { release_managed: true, survey_config_published: { title: 'v2' }, published_media: {} },
+  });
+  expect(await loadStudioRelease('p1', project)).toEqual({ config: { title: 'v2' }, media: {} });
+  expect(getProjectReleaseState).not.toHaveBeenCalled();
+  // Another project's row is never used.
+  getProjectReleaseState.mockResolvedValue({ release_managed: true, survey_config_published: { title: 'v9' }, published_media: {} });
+  expect(await loadStudioRelease('p2', project)).toEqual({ config: { title: 'v9' }, media: {} });
+});
+
 test('a config change is a patch on the fresh draft, saved with its draft stamp', async () => {
   const result = await writeStudioProject('p1', (fresh, config) => ({ config: { ...config, responseQuota: 50 } }));
   expect(saveProjectDraftOptimistic).toHaveBeenCalledWith('p1', { pages: [], title: 'A', responseQuota: 50 }, { expectedDraftUpdatedAt: '2026-01-01T00:00:00Z' });

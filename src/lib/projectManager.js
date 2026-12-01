@@ -72,6 +72,15 @@ const createDefaultSurveyConfig = (title) => ({
 
 async function getCurrentUserId() {
   if (!supabase) return null;
+  // The signed-in session is kept in the browser: reading it costs no request.
+  // (getUser() asks the auth server every time, one more wait before every
+  // list and save.) The database checks the token on each query anyway.
+  try {
+    const { data } = await supabase.auth.getSession();
+    if (data?.session?.user?.id) return data.session.user.id;
+  } catch {
+    // fall through to the server check
+  }
   const { data: { user } } = await supabase.auth.getUser();
   return user?.id || null;
 }
@@ -148,7 +157,23 @@ async function sbLoadProject(projectId) {
     .select('*')
     .eq('id', projectId)
     .maybeSingle();
-  if (!error && data) return rowToProject(data);
+  if (!error && data) {
+    const project = rowToProject(data);
+    // The live version rides along with the full row, so Studio need not read
+    // the same columns again (getProjectReleaseState). Not enumerable: copies
+    // and saves of the project never carry it.
+    if ('survey_config_published' in data) {
+      Object.defineProperty(project, '_releaseState', {
+        value: {
+          release_managed: data.release_managed,
+          survey_config_published: data.survey_config_published,
+          published_media: data.published_media,
+        },
+        enumerable: false,
+      });
+    }
+    return project;
+  }
 
   // Fallback: anonymous (survey participant) or authenticated-but-not-owner
   // users get the project through a SECURITY DEFINER RPC that only exposes
@@ -227,21 +252,18 @@ async function sbListProjects() {
   // dedicated AdminDashboard → Project Overview tab (listAllProjects()).
   const userId = await getCurrentUserId();
   if (!userId) return [];
+  // Admins can select every project. Keep the owner filter, then add only the
+  // rows this user was invited to. Both lists are asked for at the same time.
+  const sharedPromise = listCollaboratorProjectIds(userId)
+    .then((ids) => (ids.length ? sbListProjectRows(userId, ids) : []))
+    .catch(() => []);
   let owned;
   try {
     owned = await sbListProjectRows(userId);
   } catch {
     return [];
   }
-  // Admins can select every project. Keep the owner filter above, then add
-  // only the rows this user was invited to.
-  let shared = [];
-  try {
-    const ids = await listCollaboratorProjectIds(userId);
-    if (ids.length) shared = await sbListProjectRows(userId, ids);
-  } catch {
-    shared = [];
-  }
+  const shared = await sharedPromise;
   return mergeAccessibleProjects(owned, shared);
 }
 
