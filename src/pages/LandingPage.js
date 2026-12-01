@@ -211,21 +211,6 @@ export default function LandingPage() {
           >
             {t.landHeroLine2}
           </Typography>
-          <Typography
-            className="sp-landing-hero-note"
-            sx={{
-              opacity: 0.72,
-              mt: -2.25,
-              mb: 3.5,
-              fontSize: { xs: '0.82rem', md: '0.88rem' },
-              maxWidth: 680,
-              mx: 'auto',
-              lineHeight: 1.5,
-              textShadow: '0 1px 12px rgba(0,0,0,0.4)',
-            }}
-          >
-            {t.landHeroLine1}
-          </Typography>
 
           <Stack
             className="sp-landing-hero-cta"
