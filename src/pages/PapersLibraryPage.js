@@ -16,6 +16,7 @@ import { isChineseLanguage } from '../lib/uiLanguages';
 import PaperLibraryAnalytics from '../components/papers/PaperLibraryAnalytics';
 import { useRegion } from '../contexts/RegionContext';
 import HomeCiteButton from '../components/HomeCiteButton';
+import AddPaperButton from '../components/papers/AddPaperButton';
 import { tf } from '../contexts/adminI18n';
 import { paperTemplateDoc } from './paperTemplateDocs';
 
@@ -25,6 +26,7 @@ const COLS = '52px minmax(0, 1fr) 64px 120px 56px';
 function sourceLabel(s) {
   if (s === 'semantic_scholar') return 'S2';
   if (s === 'scopus') return 'Scopus';
+  if (s === 'user_submitted') return 'community';
   return s;
 }
 
@@ -349,6 +351,7 @@ export default function PapersLibraryPage() {
           {sourceNote ? ` (${sourceNote})` : ''}
         </Typography>
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ mb: 2 }}>
+          <AddPaperButton language={language} sx={{ fontWeight: 700 }} />
           <Button
             variant="outlined"
             size="small"

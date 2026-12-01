@@ -157,37 +157,55 @@ async function searchCrossref({ query, limit = 20, yearFrom, yearTo, mailto }) {
 
   const data = await fetchJson(`${CROSSREF_BASE}/works?${params}`, { headers });
   const items = data?.message?.items || [];
-  return items.map((item) => {
-    const doi = normalizeDoi(item.DOI);
-    const title = Array.isArray(item.title) ? (item.title[0] || 'Untitled') : (item.title || 'Untitled');
-    // Crossref abstracts often contain JATS XML tags
-    const abstract = String(item.abstract || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
-    const venue = Array.isArray(item['container-title'])
-      ? (item['container-title'][0] || '')
-      : (item['container-title'] || '');
-    const yearParts = item['published-print']?.['date-parts']?.[0]
-      || item['published-online']?.['date-parts']?.[0]
-      || [];
-    const year = yearParts[0] || null;
-    const keywords = Array.isArray(item.subject) ? item.subject : [];
-    const relevance_score = scoreRelevance({ title, abstract, venue, keywords });
-    return {
-      doi,
-      title,
-      authors: authorsFromCrossref(item.author),
-      year,
-      abstract,
-      venue,
-      paper_url: item.URL || (doi ? `https://doi.org/${doi}` : null),
-      s2_paper_id: null,
-      crossref_doi: doi,
-      keywords,
-      relevance_score,
-      template_fit: inferTemplateFit({ title, abstract, relevance_score }),
-      sources: ['crossref'],
-      raw_meta: { type: item.type },
-    };
-  });
+  return items.map(crossrefItemToPaper);
+}
+
+function crossrefItemToPaper(item) {
+  const doi = normalizeDoi(item.DOI);
+  const title = Array.isArray(item.title) ? (item.title[0] || 'Untitled') : (item.title || 'Untitled');
+  // Crossref abstracts often contain JATS XML tags
+  const abstract = String(item.abstract || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  const venue = Array.isArray(item['container-title'])
+    ? (item['container-title'][0] || '')
+    : (item['container-title'] || '');
+  const yearParts = item['published-print']?.['date-parts']?.[0]
+    || item['published-online']?.['date-parts']?.[0]
+    || [];
+  const year = yearParts[0] || null;
+  const keywords = Array.isArray(item.subject) ? item.subject : [];
+  const relevance_score = scoreRelevance({ title, abstract, venue, keywords });
+  return {
+    doi,
+    title,
+    authors: authorsFromCrossref(item.author),
+    year,
+    abstract,
+    venue,
+    paper_url: item.URL || (doi ? `https://doi.org/${doi}` : null),
+    s2_paper_id: null,
+    crossref_doi: doi,
+    keywords,
+    relevance_score,
+    template_fit: inferTemplateFit({ title, abstract, relevance_score }),
+    sources: ['crossref'],
+    raw_meta: { type: item.type },
+  };
+}
+
+/** One work by DOI from Crossref (null when Crossref does not know it). */
+async function lookupCrossrefDoi(doi, { mailto } = {}) {
+  const clean = normalizeDoi(doi);
+  if (!clean) return null;
+  const headers = {
+    Accept: 'application/json',
+    'User-Agent': `SP-Survey-Platform/1.0 (mailto:${mailto || 'research@sp-survey.org'})`,
+  };
+  try {
+    const data = await fetchJson(`${CROSSREF_BASE}/works/${encodeURIComponent(clean)}`, { headers });
+    return data?.message ? crossrefItemToPaper(data.message) : null;
+  } catch {
+    return null;
+  }
 }
 
 function mergeCandidates(lists) {
@@ -298,6 +316,7 @@ async function searchBothProviders(opts = {}) {
 
 export {
   PRESET_QUERIES,
+  lookupCrossrefDoi,
   URBAN_PERCEPTION_TERMS,
   normalizeDoi,
   scoreRelevance,

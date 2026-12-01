@@ -33,6 +33,7 @@ import { runWeeklyPaperScan } from './worker-lib/research/paperLibrary.mjs';
 import { handleBenchRoutes, handleBenchQueueBatch } from './worker-lib/bench/handlers.mjs';
 import { supabaseRest } from './worker-lib/supabaseUserClient.mjs';
 import { publicTemplates } from './worker-lib/publicTemplates.mjs';
+import { suggestPaper } from './worker-lib/research/paperSuggest.mjs';
 import { handleAdminResultsRoutes } from './worker-lib/adminResults.mjs';
 import { handleAssistantSubsidyRoutes } from './worker-lib/admin/subsidyHandlers.mjs';
 import { handleStreetLevelRoutes } from './worker-lib/streetLevel.mjs';
@@ -968,6 +969,19 @@ export default {
       if (pathname === '/api/public/templates' && request.method === 'GET') {
         const result = await publicTemplates(url, env);
         return json(result.body, { status: result.status, headers: { 'cache-control': 'public, max-age=300' } });
+      }
+      if (pathname === '/api/paper-suggest' && request.method === 'POST') {
+        // Public "Add a paper" on /papers → a candidate in Admin → 论文库.
+        const body = await request.json().catch(() => ({}));
+        const result = await suggestPaper(env, body, {
+          putPdf: async (key, bytes) => {
+            const backend = getR2Backend(env);
+            if (!backend || !env.R2_PUBLIC_URL) throw new Error('File storage is not configured.');
+            await backend.put(key, bytes, 'application/pdf');
+            return `${publicBaseUrl(env)}/${key}`;
+          },
+        });
+        return json(result, { status: result.success ? 200 : (result.status || 400) });
       }
       if (pathname === '/api/template-request' && request.method === 'POST') {
         const body = await request.json();
