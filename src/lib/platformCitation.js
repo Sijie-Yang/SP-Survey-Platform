@@ -209,9 +209,27 @@ export function resultsCitationCff({ project, releaseDate, version = PLATFORM_VE
 }
 
 /**
- * The paper to cite for SP-Survey today. The platform paper above is still a
- * manuscript under review, so the homepage asks readers to cite this one.
+ * The platform paper as accepted (in press, no DOI yet). The homepage cites
+ * it first. Once the DOI is known, set it here and in REACT_APP_PLATFORM_PAPER_DOI
+ * and add volume / pages; never call it "published" before that.
  */
+export const ACCEPTED_PLATFORM_PAPER = Object.freeze({
+  shortTitle: 'SP-Survey',
+  status: 'accepted',
+  apa: `${apaAuthors(PLATFORM_PAPER.authors)} (in press). ${PLATFORM_PAPER.title}. ${PLATFORM_PAPER.journal}.`,
+  bibtex: [
+    '@article{yang2026spsurvey,',
+    `  title   = {${PLATFORM_PAPER.title}},`,
+    `  author  = {${bibAuthors(PLATFORM_PAPER.authors)}},`,
+    `  journal = {${PLATFORM_PAPER.journal}},`,
+    `  year    = {${PLATFORM_PAPER.year}},`,
+    '  note    = {Accepted for publication, in press},',
+    `  url     = {${PLATFORM_URL}}`,
+    '}',
+  ].join('\n'),
+});
+
+/** The earlier paper whose methods SP-Survey grew out of; cite it too when using those methods. */
 export const RECOMMENDED_PAPER = Object.freeze({
   shortTitle: 'Thermal comfort in sight',
   url: 'https://doi.org/10.1016/j.buildenv.2025.112569',
