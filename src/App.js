@@ -33,6 +33,7 @@ const DocsPage = lazy(() => import('./pages/DocsPage'));
 const PublicationsPage = lazy(() => import('./pages/PublicationsPage'));
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage'));
 const PrivacyPage = lazy(() => import('./pages/PrivacyPage'));
+const StatusPage = lazy(() => import('./pages/StatusPage'));
 
 const theme = createCustomTheme(DEFAULT_THEME_KEY);
 
@@ -170,6 +171,7 @@ const router = createBrowserRouter(createRoutesFromElements(
                 <Route path="/survey" element={<SurveyApp />} />
                 <Route path="/s/:slug" element={<SurveyApp />} />
                 <Route path="/privacy" element={<PrivacyPage />} />
+                <Route path="/status" element={<StatusPage />} />
                 <Route path="/login" element={<LoginPage />} />
                 <Route path="/oauth/mcp" element={<McpOAuthPage />} />
                 <Route path="/studio" element={<ProtectedStudio />} />
