@@ -237,6 +237,14 @@ export function PublicFooter() {
         }}>
             {t.footerPrivacy || 'Privacy'}
           </Box>
+          {' · '}
+          <Box component={RouterLink} to="/status" sx={{
+          color: 'primary.main',
+          textDecoration: 'none',
+          fontWeight: 600
+        }}>
+            {t.footerStatus || 'Status'}
+          </Box>
         </Typography>
       </Container>
     </Box>;
