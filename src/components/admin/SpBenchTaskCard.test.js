@@ -5,6 +5,10 @@ import SpBenchTaskCard from './SpBenchTaskCard';
 import { syntheticResponses, syntheticSurveyConfig } from '../../lib/__fixtures__/syntheticResults';
 import { flattenQuestions } from '../../lib/quality';
 import { saveBenchTasks } from '../../lib/benchTaskStore';
+import { getBenchPublicStatus } from '../../lib/spBenchApi';
+
+jest.mock('../../lib/spBenchApi', () => ({ getBenchPublicStatus: jest.fn() }));
+beforeEach(() => { getBenchPublicStatus.mockResolvedValue({ enabled: true }); });
 
 jest.mock('../../lib/benchTaskStore', () => ({
   ...jest.requireActual('../../lib/benchTaskStore'),
@@ -20,7 +24,7 @@ test('publishes an image question as a frozen task', async () => {
   saveBenchTasks.mockImplementation(async (_id, changes) => ({ spBenchTasks: changes }));
   const onProjectUpdated = jest.fn();
   render(<SpBenchTaskCard project={project} questions={questions} humanRows={human} language="en" onProjectUpdated={onProjectUpdated} />);
-  fireEvent.click(screen.getByRole('button', { name: /Choose questions/ }));
+  fireEvent.click(await screen.findByRole('button', { name: /Choose questions/ }));
   const row = await screen.findByTestId('bench-candidate-abcd1234-safe');
   expect(row).toHaveTextContent('6 images · 25 responses');
   expect(screen.getByTestId('bench-candidate-abcd1234-feel-calm')).toHaveTextContent('Calm');
@@ -49,4 +53,14 @@ test('renders nothing without image questions', () => {
   const plain = questions.filter((q) => ['gender', 'age', 'comment'].includes(q.name));
   const { container } = render(<SpBenchTaskCard project={project} questions={plain} humanRows={human} language="en" />);
   expect(container).toBeEmptyDOMElement();
+});
+
+test('hidden while the public SP-Bench page is off, unless the project already published', async () => {
+  getBenchPublicStatus.mockResolvedValue({ enabled: false });
+  const { container } = render(<SpBenchTaskCard project={project} questions={questions} humanRows={human} language="en" />);
+  await waitFor(() => expect(getBenchPublicStatus).toHaveBeenCalled());
+  expect(container).toBeEmptyDOMElement();
+  const published = { ...project, metadata: { spBenchTasks: { 'abcd1234-safe': { version: '2026-10-20' } } } };
+  render(<SpBenchTaskCard project={published} questions={questions} humanRows={human} language="en" />);
+  expect(screen.getByTestId('sp-bench-task-card')).toBeInTheDocument();
 });

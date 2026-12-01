@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Alert, Box, Button, Card, CardContent, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle,
   Link, Stack, Typography,
@@ -9,6 +9,7 @@ import {
   MIN_HUMAN_RESPONSES, MIN_ITEMS, buildHumanTask, candidateTasks, isBenchableQuestion,
 } from '../../lib/benchHumanTrack';
 import { readBenchTasks, saveBenchTasks } from '../../lib/benchTaskStore';
+import { getBenchPublicStatus } from '../../lib/spBenchApi';
 
 function comparisonLabel(c, L) {
   return c === 'item_scores'
@@ -26,6 +27,16 @@ export default function SpBenchTaskCard({ project, questions, humanRows, languag
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
+  // Only offered while the public SP-Bench page is switched on: before that a
+  // published task has nowhere to appear, so the card would only confuse.
+  const [benchOpen, setBenchOpen] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    getBenchPublicStatus()
+      .then((res) => { if (!cancelled) setBenchOpen(Boolean(res?.enabled)); })
+      .catch(() => { if (!cancelled) setBenchOpen(false); });
+    return () => { cancelled = true; };
+  }, []);
   const published = readBenchTasks(project);
   const publishedCount = Object.keys(published).length;
   const benchable = useMemo(() => (questions || []).filter(isBenchableQuestion), [questions]);
@@ -35,6 +46,8 @@ export default function SpBenchTaskCard({ project, questions, humanRows, languag
   );
 
   if (!project?.id || !benchable.length) return null;
+  // A project that already published keeps the card so the owner can take tasks down.
+  if (!benchOpen && !publishedCount) return null;
 
   const qLabel = (name) => (numberByName?.get(name) ? `Q${numberByName.get(name)}` : name);
 
