@@ -80,3 +80,25 @@ test('slow and timed-out checks', async () => {
   assert.equal(late.code, 'timeout');
   assert.equal(overallStatus({ a: { status: 'ok' }, b: { status: 'slow' } }), 'slow');
 });
+
+test('?part= answers for one part only', async () => {
+  resetHealthMemoryForTests();
+  const deps = okDeps({ storage: async () => { throw new Error('x'); } });
+  const now = 50_000_000;
+  const all = await handleHealth(new Request('https://x/api/health'), deps, { now });
+  assert.equal(all.status, 503);
+  const db = await handleHealth(new Request('https://x/api/health?part=database'), deps, { now });
+  assert.equal(db.status, 200);
+  const st = await handleHealth(new Request('https://x/api/health?part=storage'), deps, { now });
+  assert.equal(st.status, 503);
+  assert.equal((await st.json()).part.status, 'down');
+  const bad = await handleHealth(new Request('https://x/api/health?part=nope'), deps, { now });
+  assert.equal(bad.status, 400);
+});
+
+test('?part=model is ok when no free model is set', async () => {
+  resetHealthMemoryForTests();
+  const res = await handleHealth(new Request('https://x/api/health?part=model'),
+    okDeps({ model: async () => ({ status: 'not_configured' }) }), { now: 60_000_000 });
+  assert.equal(res.status, 200);
+});

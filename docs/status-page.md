@@ -25,3 +25,10 @@ every 3 minutes and emails the admin when it does not answer 200 (alert type
 "URL becomes unavailable"). Its public status page can live at
 `status.sp-survey.org` (Cloudflare DNS: CNAME `status` → `statuspage.betteruptime.com`,
 proxy off / DNS only).
+
+## One row per part
+
+`/api/health?part=database|storage|queue|model` answers 200/503 for that part
+only (same cached check). Make one Better Stack monitor per part plus the
+whole-site one, and add them all to the status page: each shows its own
+green/red history row. A `model` with no free model configured counts as ok.
