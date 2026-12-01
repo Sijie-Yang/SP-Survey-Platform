@@ -10,10 +10,10 @@ import {
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { templateUsePath } from '../lib/researcherEntry';
-import HomeCiteButton from '../components/HomeCiteButton';
 import PublicHeader, { PublicFooter } from '../components/layout/PublicHeader';
 import { useRegion } from '../contexts/RegionContext';
 import { tf } from '../contexts/adminI18n';
+import HomeCiteButton from '../components/HomeCiteButton';
 import {
   matchesTemplateSearch, TemplatePreviewDialog, TemplateRow, templateDisplayName, useTemplateLibrary,
 } from '../components/templates/TemplateLibrary';
@@ -257,13 +257,18 @@ export default function TemplatesPage() {
             </Typography>
           </Box>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ flexShrink: 0 }}>
-            <HomeCiteButton language={language} size="small" />
             <Button variant="outlined" size="small" startIcon={<Article />} onClick={() => navigate('/add-template')}>
               {t.landRequestTemplate}
             </Button>
             <Button variant="outlined" size="small" color="secondary" startIcon={<DesignServices />} onClick={() => navigate('/request-survey-design')}>
               {t.landRequestDesign}
             </Button>
+            <HomeCiteButton
+              language={language}
+              size="small"
+              label={zh ? '引用本库' : 'Cite the library'}
+              data-testid="templates-cite"
+            />
           </Stack>
         </Stack>
 

@@ -7,8 +7,6 @@ import {
 import { Clear, OpenInNew, Search } from '@mui/icons-material';
 import { Link as RouterLink, useNavigate } from 'react-router-dom';
 import { uiPair } from '../lib/uiLanguages';
-import HomeCiteButton from '../components/HomeCiteButton';
-import AddPaperButton from '../components/papers/AddPaperButton';
 import PublicHeader, { PublicFooter } from '../components/layout/PublicHeader';
 import { getPublicPaperAbstract, listPublicResearchPapers } from '../lib/researchPaperStore';
 import { ensureAnalysisMeta } from '../lib/researchPaperMeta.mjs';
@@ -17,6 +15,8 @@ import { cardTitle } from '../components/papers/paperLibraryLabels';
 import { isChineseLanguage } from '../lib/uiLanguages';
 import PaperLibraryAnalytics from '../components/papers/PaperLibraryAnalytics';
 import { useRegion } from '../contexts/RegionContext';
+import HomeCiteButton from '../components/HomeCiteButton';
+import AddPaperButton from '../components/papers/AddPaperButton';
 import { tf } from '../contexts/adminI18n';
 import { paperTemplateDoc } from './paperTemplateDocs';
 
@@ -341,7 +341,7 @@ export default function PapersLibraryPage() {
             {t.papersTitle}
           </Typography>
           <Chip size="small" component={RouterLink} to="/publications" clickable variant="outlined"
-            label={uiPair(language, 'Research using SP-Survey', '用 SP-Survey 完成的研究')} />
+            label={uiPair(language, 'Research using SP-Survey · how to cite', '用 SP-Survey 完成的研究 · 如何引用')} />
           {!loading && (
             <Chip size="small" label={tf(t.papersCount, { n: papers.length })} color="primary" variant="outlined" />
           )}
@@ -351,7 +351,6 @@ export default function PapersLibraryPage() {
           {sourceNote ? ` (${sourceNote})` : ''}
         </Typography>
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ mb: 2 }}>
-          <HomeCiteButton language={language} size="small" sx={{ fontWeight: 700 }} />
           <AddPaperButton language={language} sx={{ fontWeight: 700 }} />
           <Button
             variant="outlined"
@@ -370,6 +369,13 @@ export default function PapersLibraryPage() {
           >
             {t.landRequestDesign}
           </Button>
+          <HomeCiteButton
+            language={language}
+            size="small"
+            label={zh ? '引用本库' : 'Cite the library'}
+            sx={{ fontWeight: 700 }}
+            data-testid="papers-cite"
+          />
         </Stack>
 
         <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" sx={{ mb: 2 }}>

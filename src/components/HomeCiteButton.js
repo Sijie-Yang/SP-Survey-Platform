@@ -8,10 +8,12 @@ import { ACCEPTED_PLATFORM_PAPER, PLATFORM_PAPER } from '../lib/platformCitation
 
 /**
  * "Cite" button: the platform paper (accepted, in press), with APA / BibTeX
- * to copy. Used on the homepage hero and on the /templates and /papers
- * headers (one citation everywhere).
+ * to copy. Used on the homepage hero and, as "Cite the library", on the
+ * /templates and /papers pages (same dialog, same citation).
  */
-export default function HomeCiteButton({ language, sx, size = 'large' }) {
+export default function HomeCiteButton({
+  language, sx, label, size = 'large', variant = 'outlined', 'data-testid': testId,
+}) {
   const L = (en, zh) => uiPair(language, en, zh);
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState('apa');
@@ -52,13 +54,14 @@ export default function HomeCiteButton({ language, sx, size = 'large' }) {
   return (
     <>
       <Button
-        variant="outlined"
+        variant={variant}
         size={size}
         startIcon={<FormatQuote />}
         onClick={() => { setOpen(true); setCopied(''); }}
         sx={sx}
+        data-testid={testId}
       >
-        {L('Cite', '引用')}
+        {label || L('Cite', '引用')}
       </Button>
       <Dialog open={open} onClose={() => setOpen(false)} maxWidth="sm" fullWidth>
         <DialogTitle>{L('How to cite', '如何引用')}</DialogTitle>
