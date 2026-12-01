@@ -7,10 +7,11 @@ import { uiPair } from '../lib/uiLanguages';
 import { ACCEPTED_PLATFORM_PAPER, PLATFORM_PAPER } from '../lib/platformCitation';
 
 /**
- * Homepage "Cite" button: the platform paper (accepted, in press), with
- * APA / BibTeX to copy.
+ * "Cite" button: the platform paper (accepted, in press), with APA / BibTeX
+ * to copy. Used on the homepage hero and on the /templates and /papers
+ * headers (one citation everywhere).
  */
-export default function HomeCiteButton({ language, sx }) {
+export default function HomeCiteButton({ language, sx, size = 'large' }) {
   const L = (en, zh) => uiPair(language, en, zh);
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState('apa');
@@ -52,7 +53,7 @@ export default function HomeCiteButton({ language, sx }) {
     <>
       <Button
         variant="outlined"
-        size="large"
+        size={size}
         startIcon={<FormatQuote />}
         onClick={() => { setOpen(true); setCopied(''); }}
         sx={sx}

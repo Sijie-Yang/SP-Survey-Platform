@@ -37,7 +37,7 @@ export function CandidatePapers({ rows, busyIds, onDecide }) {
         待审核候选 {rows.length} 篇
       </Typography>
       <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1 }}>
-        每周一自动检索加入（也可能来自 MCP）。通过后显示在 /papers；拒绝后不再出现。
+        每周一自动检索加入（也可能来自 MCP 或 /papers 的“添加论文”）。通过后显示在 /papers；拒绝后不再出现。
         {rows.length > shown.length ? ` 这里显示最新 ${shown.length} 篇。` : ''}
       </Typography>
       <Table size="small">
@@ -54,6 +54,12 @@ export function CandidatePapers({ rows, busyIds, onDecide }) {
                   <Typography variant="caption" color="text.secondary">
                     {[paper.year, paper.venue, (paper.sources || []).map(sourceLabel).join(' · ')].filter(Boolean).join(' · ')}
                   </Typography>
+                  {(paper.raw_meta?.submissions || []).map((sub, i) => (
+                    <Typography key={i} variant="caption" display="block" sx={{ color: 'text.secondary' }} data-testid="candidate-submission">
+                      {['用户提交', sub.at ? sub.at.slice(0, 10) : '', sub.title && sub.title !== paper.title ? `标题：${sub.title}` : '', sub.note ? `备注：${sub.note}` : '', sub.email || ''].filter(Boolean).join(' · ')}
+                      {sub.pdf_url ? <> · <a href={sub.pdf_url} target="_blank" rel="noopener noreferrer">PDF</a></> : null}
+                    </Typography>
+                  ))}
                 </TableCell>
                 <TableCell align="right" sx={{ whiteSpace: 'nowrap', pr: 0, width: 168 }}>
                   <Button size="small" color="success" startIcon={<ThumbUp fontSize="small" />} disabled={busy} onClick={() => onDecide(paper, 'approved')}>
@@ -90,6 +96,7 @@ const CONF_LABEL = {
 
 function sourceLabel(s) {
   if (s === 'semantic_scholar') return 'S2';
+  if (s === 'user_submitted') return '用户提交';
   if (s === 'scopus') return 'Scopus';
   return s;
 }

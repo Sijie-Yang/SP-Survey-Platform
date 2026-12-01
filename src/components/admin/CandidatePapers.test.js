@@ -22,4 +22,11 @@ describe('CandidatePapers', () => {
     fireEvent.click(screen.getByRole('button', { name: '拒绝' }));
     expect(onDecide.mock.calls.map((c) => c[1])).toEqual(['approved', 'rejected']);
   });
+
+  it('shows what a user sent with a suggestion', () => {
+    const paper = { id: 'p2', title: 'T', sources: ['user_submitted'], raw_meta: { submissions: [{ at: '2026-12-01T02:00:00Z', note: 'on topic', pdf_url: 'https://media.example/x.pdf' }] } };
+    render(<CandidatePapers rows={[paper]} busyIds={new Set()} onDecide={() => {}} />);
+    expect(screen.getByTestId('candidate-submission').textContent).toContain('备注：on topic');
+    expect(screen.getByRole('link', { name: 'PDF' }).getAttribute('href')).toBe('https://media.example/x.pdf');
+  });
 });

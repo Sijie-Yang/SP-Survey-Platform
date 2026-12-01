@@ -77,6 +77,11 @@ function matches(row, params) {
         return '.*';
       });
       if (field == null || !new RegExp(`^${escaped}$`, 'i').test(String(field))) return false;
+    } else if (value.startsWith('cs.{')) {
+      const want = value.slice(4, -1).split(',');
+      if (!Array.isArray(field) || !want.every((w) => field.includes(w))) return false;
+    } else if (value.startsWith('gte.')) {
+      if (field == null || String(field) < value.slice(4)) return false;
     } else if (value.startsWith('in.(')) {
       const list = value.slice(4, -1).split(',');
       if (!list.includes(String(field))) return false;
