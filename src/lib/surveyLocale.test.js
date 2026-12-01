@@ -51,7 +51,7 @@ describe('surveyLocale', () => {
     expect(finnish.pageNextText).toBe('Seuraava');
     expect(finnish.completeText).toBe('Valmis');
     expect(surveyUiStrings({ locale: 'ja' }).trialNextRound).toBe('次の回');
-    expect(surveyUiStrings({ locale: 'fi' }).landHeroTitle).toBe('Katunäkymien havaintokysely');
+    expect(surveyUiStrings({ locale: 'fi' }).landHeroTitle).toBe('Tilan havaintokysely');
     expect(surveyUiStrings({ locale: 'zh-TW' }).trialNextRound).toBe('下一輪');
     expect(surveyUiStrings({ locale: 'zh' }).trialNextRound).toBe('下一轮');
   });
