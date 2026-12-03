@@ -14,6 +14,8 @@ import PublicHeader, { PublicFooter } from '../components/layout/PublicHeader';
 import { useRegion } from '../contexts/RegionContext';
 import { tf } from '../contexts/adminI18n';
 import HomeCiteButton from '../components/HomeCiteButton';
+import DownloadListButton from '../components/library/DownloadListButton';
+import { downloadCsv, templatesListCsv } from '../lib/libraryListCsv';
 import {
   matchesTemplateSearch, TemplatePreviewDialog, TemplateRow, templateDisplayName, useTemplateLibrary,
 } from '../components/templates/TemplateLibrary';
@@ -254,6 +256,13 @@ export default function TemplatesPage() {
             <Button variant="outlined" size="small" startIcon={<Article />} onClick={() => navigate('/add-template')}>
               {t.landRequestTemplate}
             </Button>
+            <DownloadListButton
+              zh={zh}
+              count={templates.length}
+              disabled={loading || templates.length === 0}
+              data-testid="templates-download-list"
+              onDownload={() => downloadCsv(templatesListCsv(templates, { zh, origin: window.location.origin }), 'sp-survey-templates')}
+            />
             <Button variant="outlined" size="small" color="secondary" startIcon={<DesignServices />} onClick={() => navigate('/request-survey-design')}>
               {t.landRequestDesign}
             </Button>

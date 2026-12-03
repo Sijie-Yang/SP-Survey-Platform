@@ -4,7 +4,7 @@ import {
   Chip, CircularProgress, Divider, Avatar, Stack,
 } from '@mui/material';
 import {
-  Article, MenuBook,
+  Article, MenuBook, Collections, LibraryBooks,
   AutoAwesome, BarChart, CloudUpload, Share, Public, GitHub, EmojiEvents,
 } from '@mui/icons-material';
 import { listPublicLiveSurveys, computeLiveStatus } from '../lib/liveSurveyManager';
@@ -295,6 +295,41 @@ export default function LandingPage() {
             >
               {githubStars !== null ? `GitHub · ★ ${githubStars}` : 'GitHub'}
             </Button>
+          </Stack>
+
+          {/* One tap to the two libraries, right under the main buttons. */}
+          <Stack
+            className="sp-landing-hero-cta sp-landing-hero-libraries"
+            direction="row"
+            spacing={1.75}
+            justifyContent="center"
+            sx={{ mt: 1.75 }}
+          >
+            {[
+              ['/templates', <Collections key="i" />, String(language || '').startsWith('en') ? 'Template library' : t.navTemplates],
+              ['/papers', <LibraryBooks key="i" />, String(language || '').startsWith('en') ? 'Paper library' : t.navPaperLibrary],
+            ].map(([to, icon, label]) => (
+              <Button
+                key={to}
+                variant="outlined"
+                size="large"
+                href={to}
+                onClick={(e) => { e.preventDefault(); navigate(to); }}
+                startIcon={icon}
+                data-testid={`hero-link-${to.slice(1)}`}
+                sx={{
+                  color: 'white',
+                  fontWeight: 700,
+                  borderColor: 'rgba(255,255,255,0.75)',
+                  bgcolor: 'rgba(255,255,255,0.12)',
+                  backdropFilter: 'blur(8px)',
+                  whiteSpace: 'nowrap',
+                  '&:hover': { borderColor: 'white', bgcolor: 'rgba(255,255,255,0.2)' },
+                }}
+              >
+                {label}
+              </Button>
+            ))}
           </Stack>
         </Container>
       </Box>

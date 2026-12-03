@@ -18,6 +18,8 @@ import PaperLibraryAnalytics from '../components/papers/PaperLibraryAnalytics';
 import { useRegion } from '../contexts/RegionContext';
 import HomeCiteButton from '../components/HomeCiteButton';
 import AddPaperButton from '../components/papers/AddPaperButton';
+import DownloadListButton from '../components/library/DownloadListButton';
+import { downloadCsv, papersListCsv } from '../lib/libraryListCsv';
 import { tf } from '../contexts/adminI18n';
 import { paperTemplateDoc } from './paperTemplateDocs';
 import { recordPaperEvent } from '../lib/libraryUsage';
@@ -456,6 +458,14 @@ export default function PapersLibraryPage() {
         </Typography>
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ mb: 2 }}>
           <AddPaperButton language={language} sx={{ fontWeight: 700 }} />
+          <DownloadListButton
+            zh={zh}
+            count={papers.length}
+            disabled={loading || papers.length === 0}
+            sx={{ fontWeight: 700, width: { xs: '100%', sm: 'auto' } }}
+            data-testid="papers-download-list"
+            onDownload={() => downloadCsv(papersListCsv(papers, { zh, origin: window.location.origin }), 'sp-survey-papers')}
+          />
           <Button
             variant="outlined"
             size="small"
