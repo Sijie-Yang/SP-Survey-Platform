@@ -135,8 +135,22 @@ export function loadCoverIndex() {
 
 const manifestCache = new Map();
 
+/**
+ * Templates that ship image files in public/project_templates/<id>/ (with an
+ * images.json). Every other id would fetch a missing file, which the site
+ * answers with its HTML page: one wasted request per template on list pages.
+ * templateCover.bundled.test.js keeps this list equal to the folders.
+ */
+export const BUNDLED_MEDIA_TEMPLATE_IDS = new Set([
+  '2013-salesses-collaborative', '2014-naik-streetscore', '2014-quercia-aesthetic',
+  '2016-dubey-place', '2017-liu-machine', '2017-seresinhe-scenic', '2019-yao-human',
+  '2021-kruse-places', '2021-ramirez-measuring', '2022-qiu-subjective',
+  '2023-kang-assessing', '2025-danish-citizen', '2026-demo-cat-choice',
+  '2026-kang-decoding', '2026-lopes-street-gsv', '2027-wang-hotel-hue',
+]);
+
 export async function loadBundledMediaEntries(id) {
-  if (!id) return [];
+  if (!id || !BUNDLED_MEDIA_TEMPLATE_IDS.has(id)) return [];
   if (!manifestCache.has(id)) {
     manifestCache.set(id, (async () => {
       try {

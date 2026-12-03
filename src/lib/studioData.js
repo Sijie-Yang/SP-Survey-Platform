@@ -80,10 +80,12 @@ export async function loadStudioProject(projectId) {
  * not be read.
  * @returns {Promise<{ config: object, media: object } | null | undefined>}
  */
-export async function loadStudioRelease(projectId) {
+export async function loadStudioRelease(projectId, loadedProject = null) {
   if (isStudioLocalMode() || !projectId) return undefined;
   try {
-    const state = await getProjectReleaseState(projectId);
+    // A project just read in full already holds the live version.
+    const held = loadedProject?.id === projectId ? loadedProject._releaseState : null;
+    const state = held || await getProjectReleaseState(projectId);
     if (!state?.release_managed) return undefined;
     return { config: state.survey_config_published || {}, media: state.published_media || {} };
   } catch {

@@ -57,7 +57,7 @@ import BackendStatus from './components/admin/BackendStatus';
 import { AdminEmptyState, AdminLoadingState } from './components/admin/AdminPageLayout';
 import OpenProjectHeader from './components/admin/ProjectSurveyAge';
 import { isSupabaseConfigured } from './lib/supabase';
-import { loadSurveyConfig } from './lib/surveyStorage';
+import { loadSurveyConfig, loadSurveyConfigFrom } from './lib/surveyStorage';
 import { demoSurveyConfig } from './lib/demoConfig';
 import {
   migrateExistingConfig,
@@ -704,8 +704,8 @@ export default function AdminApp() {
           openTab = startupTab(activeProject.id, deepLink);
           
           if (!stateRestored) {
-            // No unsaved edits: load the stored draft
-            const config = await loadSurveyConfig(activeProject.id);
+            // No unsaved edits: the stored draft, from the row just read
+            const config = await loadSurveyConfigFrom(activeProject);
             setSurveyConfig(config || demoSurveyConfig);
           }
         } else {

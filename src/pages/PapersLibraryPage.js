@@ -9,6 +9,7 @@ import { Link as RouterLink, useNavigate } from 'react-router-dom';
 import { uiPair } from '../lib/uiLanguages';
 import PublicHeader, { PublicFooter } from '../components/layout/PublicHeader';
 import { getPublicPaperAbstract, listPublicResearchPapers } from '../lib/researchPaperStore';
+import { isStale, peekPageData, putPageData } from '../lib/pageDataCache';
 import { ensureAnalysisMeta } from '../lib/researchPaperMeta.mjs';
 import { filterLabel, normalizeMetaFilters, paperMatchesMetaFilters } from '../lib/researchPaperAnalytics';
 import { cardTitle } from '../components/papers/paperLibraryLabels';
@@ -304,6 +305,10 @@ function PapersTable({ rows }) {
   );
 }
 
+// Kept between page changes in the site; refreshed in the background after a minute.
+const PAPER_LIST_CACHE = 'papers-page-v1';
+const PAPER_LIST_FRESH_MS = 60 * 1000;
+
 /** Public browse of the urban-perception paper library. */
 export default function PapersLibraryPage() {
   const { t, language } = useRegion();
@@ -321,8 +326,16 @@ export default function PapersLibraryPage() {
 
   useEffect(() => {
     let cancelled = false;
+    // Back on this page within the site: show the list we already have at once.
+    const held = peekPageData(PAPER_LIST_CACHE);
+    if (held) {
+      setPapers(held.value.papers);
+      setSourceNote(held.value.note);
+      setLoading(false);
+      if (!isStale(held, PAPER_LIST_FRESH_MS)) return undefined;
+    }
     (async () => {
-      setLoading(true);
+      if (!held) setLoading(true);
       setError('');
       try {
         let rows = [];
@@ -346,8 +359,13 @@ export default function PapersLibraryPage() {
         } else {
           rows = rows.map((p, i) => normalizePaper(p, i));
         }
+        const sorted = sortPapersStable(rows);
+        // Only the live library is kept; the shortlist fallback is asked again next time.
+        if (!liveError && sorted.length && !note.startsWith('From published')) {
+          putPageData(PAPER_LIST_CACHE, { papers: sorted, note });
+        }
         if (!cancelled) {
-          setPapers(sortPapersStable(rows));
+          setPapers(sorted);
           setSourceNote(note);
         }
       } catch (err) {
