@@ -14,6 +14,8 @@ import PublicHeader, { PublicFooter } from '../components/layout/PublicHeader';
 import { useRegion } from '../contexts/RegionContext';
 import { tf } from '../contexts/adminI18n';
 import HomeCiteButton from '../components/HomeCiteButton';
+import DownloadListButton from '../components/library/DownloadListButton';
+import { downloadCsv, templatesListCsv } from '../lib/libraryListCsv';
 import {
   matchesTemplateSearch, TemplatePreviewDialog, TemplateRow, templateDisplayName, useTemplateLibrary,
 } from '../components/templates/TemplateLibrary';
@@ -240,7 +242,7 @@ export default function TemplatesPage() {
     <Box sx={{ minHeight: '100vh', bgcolor: 'background.default', display: 'flex', flexDirection: 'column' }}>
       <PublicHeader />
 
-      <Container maxWidth="md" sx={{ py: { xs: 4, md: 6 }, flex: 1 }} data-testid="templates-page">
+      <Container maxWidth="lg" sx={{ py: { xs: 4, md: 6 }, flex: 1 }} data-testid="templates-page">
         <Stack spacing={2} alignItems="flex-start" sx={{ mb: 3 }}>
           <Box>
             <Typography variant="h4" component="h1" fontWeight={700} sx={{ mb: 0.5 }}>
@@ -254,6 +256,13 @@ export default function TemplatesPage() {
             <Button variant="outlined" size="small" startIcon={<Article />} onClick={() => navigate('/add-template')}>
               {t.landRequestTemplate}
             </Button>
+            <DownloadListButton
+              zh={zh}
+              count={templates.length}
+              disabled={loading || templates.length === 0}
+              data-testid="templates-download-list"
+              onDownload={() => downloadCsv(templatesListCsv(templates, { zh, origin: window.location.origin }), 'sp-survey-templates')}
+            />
             <Button variant="outlined" size="small" color="secondary" startIcon={<DesignServices />} onClick={() => navigate('/request-survey-design')}>
               {t.landRequestDesign}
             </Button>
@@ -274,7 +283,7 @@ export default function TemplatesPage() {
           inputRef={searchRef}
           InputProps={{ startAdornment: <InputAdornment position="start"><Search /></InputAdornment> }}
           inputProps={{ 'aria-label': t.landSearchTemplates }}
-          sx={{ mb: 2, maxWidth: 560 }}
+          sx={{ mb: 2, maxWidth: 720 }}
           size="small"
         />
 

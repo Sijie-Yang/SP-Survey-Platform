@@ -520,10 +520,10 @@ export function TemplateCard({ template, onUse }) {
                 {t.landDataset}
               </Button>
             )}
-            <Button size="small" startIcon={<Preview />} onClick={() => setPreviewOpen(true)} sx={{ fontSize: '0.75rem', minWidth: 0, px: 1 }}>
+            <Button size="small" variant="outlined" startIcon={<Preview />} onClick={() => setPreviewOpen(true)} sx={{ ml: 'auto', fontSize: '0.75rem', whiteSpace: 'nowrap' }}>
               {t.landPreview}
             </Button>
-            <Button size="small" variant="contained" onClick={onUse} sx={{ ml: 'auto', fontSize: '0.75rem' }}>
+            <Button size="small" variant="contained" onClick={onUse} sx={{ fontSize: '0.75rem' }}>
               {t.landUse}
             </Button>
           </Box>
@@ -614,6 +614,7 @@ export function TemplateRow({ template, onUse, onFacet, activeConcept, highlight
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <Typography
             component="h2"
+            title={title}
             onClick={() => setPreviewOpen(true)}
             sx={{ fontWeight: 600, fontSize: '0.95rem', lineHeight: 1.35, cursor: 'pointer', ...CLAMP(2), '&:hover': { color: 'primary.main' } }}
           >
@@ -665,16 +666,17 @@ export function TemplateRow({ template, onUse, onFacet, activeConcept, highlight
               <IconButton size="small" href={`https://huggingface.co/datasets/${template.dataset}`} target="_blank" rel="noopener noreferrer" aria-label={t.landDataset} sx={iconSx}><Dataset fontSize="small" /></IconButton>
             </Tooltip>
           )}
-          <Tooltip title={t.landPreview}>
-            <IconButton size="small" onClick={() => setPreviewOpen(true)} aria-label={t.landPreview} sx={iconSx}><Preview fontSize="small" /></IconButton>
-          </Tooltip>
           <Tooltip title={zh ? '下载模板和媒体库（ZIP）' : 'Download template + media (ZIP)'}>
             <IconButton size="small" onClick={() => setDownloadOpen(true)} aria-label={zh ? '下载模板' : 'Download template'} sx={iconSx}><Download fontSize="small" /></IconButton>
           </Tooltip>
           <Tooltip title={t.tplRequestChange || 'Request a change'}>
             <IconButton size="small" onClick={() => setRequestOpen(true)} aria-label={t.tplRequestChange || 'Request a change'} sx={iconSx}><EditNote fontSize="small" /></IconButton>
           </Tooltip>
-          <Button size="small" variant="contained" onClick={onUse} sx={{ ml: 1, minWidth: 56, fontSize: '0.75rem' }}>
+          {/* Preview sits next to Use at the same size, so people see they can try it first. */}
+          <Button size="small" variant="outlined" startIcon={<Preview fontSize="small" />} onClick={() => setPreviewOpen(true)} sx={{ '&&': { ml: 1 }, minWidth: 56, fontSize: '0.75rem', whiteSpace: 'nowrap' }}>
+            {t.landPreview}
+          </Button>
+          <Button size="small" variant="contained" onClick={onUse} sx={{ '&&': { ml: 1 }, minWidth: 56, fontSize: '0.75rem', whiteSpace: 'nowrap' }}>
             {t.landUse}
           </Button>
         </Stack>
