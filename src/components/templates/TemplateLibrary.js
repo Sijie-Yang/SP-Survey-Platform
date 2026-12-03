@@ -614,6 +614,7 @@ export function TemplateRow({ template, onUse, onFacet, activeConcept, highlight
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <Typography
             component="h2"
+            title={title}
             onClick={() => setPreviewOpen(true)}
             sx={{ fontWeight: 600, fontSize: '0.95rem', lineHeight: 1.35, cursor: 'pointer', ...CLAMP(2), '&:hover': { color: 'primary.main' } }}
           >

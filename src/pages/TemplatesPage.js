@@ -242,7 +242,7 @@ export default function TemplatesPage() {
     <Box sx={{ minHeight: '100vh', bgcolor: 'background.default', display: 'flex', flexDirection: 'column' }}>
       <PublicHeader />
 
-      <Container maxWidth="md" sx={{ py: { xs: 4, md: 6 }, flex: 1 }} data-testid="templates-page">
+      <Container maxWidth="lg" sx={{ py: { xs: 4, md: 6 }, flex: 1 }} data-testid="templates-page">
         <Stack spacing={2} alignItems="flex-start" sx={{ mb: 3 }}>
           <Box>
             <Typography variant="h4" component="h1" fontWeight={700} sx={{ mb: 0.5 }}>
@@ -283,7 +283,7 @@ export default function TemplatesPage() {
           inputRef={searchRef}
           InputProps={{ startAdornment: <InputAdornment position="start"><Search /></InputAdornment> }}
           inputProps={{ 'aria-label': t.landSearchTemplates }}
-          sx={{ mb: 2, maxWidth: 560 }}
+          sx={{ mb: 2, maxWidth: 720 }}
           size="small"
         />
 
