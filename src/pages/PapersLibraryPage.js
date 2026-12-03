@@ -20,6 +20,7 @@ import HomeCiteButton from '../components/HomeCiteButton';
 import AddPaperButton from '../components/papers/AddPaperButton';
 import { tf } from '../contexts/adminI18n';
 import { paperTemplateDoc } from './paperTemplateDocs';
+import { recordPaperEvent } from '../lib/libraryUsage';
 
 const ROW_H = 56;
 // Phones: one card per paper (full title, then year · authors, then template + link).
@@ -99,7 +100,7 @@ async function loadShortlistFallback() {
   return (payload.papers || []).map((p, i) => normalizePaper(p, i));
 }
 
-function TemplateChip({ templateId }) {
+function TemplateChip({ templateId, paper }) {
   if (!templateId) return <Typography variant="caption" color="text.disabled">—</Typography>;
   const hasDoc = !!paperTemplateDoc(templateId);
   return (
@@ -112,6 +113,7 @@ function TemplateChip({ templateId }) {
       component={hasDoc ? 'a' : 'div'}
       href={hasDoc ? `/docs/${templateId}` : undefined}
       clickable={hasDoc}
+      onClick={hasDoc ? () => recordPaperEvent(paper, 'template') : undefined}
       sx={{ maxWidth: '100%', '& .MuiChip-label': { overflow: 'hidden', textOverflow: 'ellipsis' } }}
     />
   );
@@ -161,7 +163,7 @@ function PapersCardList({ rows }) {
                 </PaperByline>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 0.25 }}>
                   <Box sx={{ minWidth: 0, flex: 1 }}>
-                    {paper.template_id && <TemplateChip templateId={paper.template_id} />}
+                    {paper.template_id && <TemplateChip templateId={paper.template_id} paper={paper} />}
                   </Box>
                   {href && (
                     <Button
@@ -170,6 +172,7 @@ function PapersCardList({ rows }) {
                       href={href}
                       target="_blank"
                       rel="noreferrer"
+                      onClick={() => recordPaperEvent(paper, 'open')}
                       endIcon={<OpenInNew fontSize="small" />}
                       sx={{ flexShrink: 0, py: 0 }}
                     >
@@ -277,7 +280,7 @@ function PapersTable({ rows }) {
                 </Box>
                 <Typography variant="body2" textAlign="center">{paper.year || '—'}</Typography>
                 <Box sx={{ minWidth: 0 }}>
-                  <TemplateChip templateId={paper.template_id} />
+                  <TemplateChip templateId={paper.template_id} paper={paper} />
                 </Box>
                 <Box display="flex" justifyContent="flex-end">
                   {href ? (
@@ -288,6 +291,7 @@ function PapersTable({ rows }) {
                         href={href}
                         target="_blank"
                         rel="noreferrer"
+                        onClick={() => recordPaperEvent(paper, 'open')}
                       >
                         <OpenInNew fontSize="small" />
                       </IconButton>

@@ -10,6 +10,7 @@ import {
 } from '@mui/icons-material';
 import TemplateChangeRequestDialog from './TemplateChangeRequestDialog';
 import TemplateDownloadDialog from './TemplateDownloadDialog';
+import { recordLibraryEvent, recordPaperEvent } from '../../lib/libraryUsage';
 import { facetLabel, parseFacets, templateSource } from '../../lib/templateFacets';
 import { supabase } from '../../lib/supabase';
 import { stripOwnResponseSupabase } from '../../lib/ownResponseSupabase';
@@ -126,7 +127,7 @@ async function loadTemplatePapers() {
   try {
     const { data, error } = await supabase
       .from('research_papers')
-      .select('template_id, title, venue, year, doi, paper_url, authors')
+      .select('id, template_id, title, venue, year, doi, paper_url, authors')
       .eq('status', 'approved')
       .not('template_id', 'is', null);
     if (error) return {};
@@ -272,6 +273,7 @@ export function TemplatePreviewDialog({ templateId, templateName, open, onClose 
 
   useEffect(() => {
     if (!open || !templateId) return;
+    recordLibraryEvent('template', templateId, 'preview');
     setConfig(null);
     setPreloadedImages([]);
     setError('');
@@ -655,7 +657,7 @@ export function TemplateRow({ template, onUse, onFacet, activeConcept, highlight
           )}
           {paperHref && (
             <Tooltip title={t.landPaper}>
-              <IconButton size="small" href={paperHref} target="_blank" rel="noopener noreferrer" aria-label={t.landPaper} sx={iconSx}><Article fontSize="small" /></IconButton>
+              <IconButton size="small" href={paperHref} target="_blank" rel="noopener noreferrer" onClick={() => recordPaperEvent(paper, 'open')} aria-label={t.landPaper} sx={iconSx}><Article fontSize="small" /></IconButton>
             </Tooltip>
           )}
           {template.dataset && (
