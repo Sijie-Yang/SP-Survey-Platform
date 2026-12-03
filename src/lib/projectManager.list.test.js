@@ -26,15 +26,19 @@ function mockResult(call) {
     return { data: [{ id: 'p1', user_id: 'u1', name: 'Full', survey_config_draft: { pages: [], spSite: { html: '<p>x</p>' } } }], error: null };
   }
   if (mockFailLight) return { data: null, error: { message: 'column projects.public_slug does not exist' } };
-  if (call.select === 'id') return { data: [{ id: 'p1' }], error: null };
+  if (call.select === 'id') {
+    const filter = (call.filters.find((f) => f[0] === 'or') || [])[1] || '';
+    // Rows with a question vs rows with an SP-Scheme page.
+    return { data: [{ id: filter.includes('->elements->>0') ? 'p3' : 'p1' }], error: null };
+  }
   return {
     data: [
       {
         id: 'p1', user_id: 'u1', name: 'Page study', updated_at: '2026-11-27T00:00:00Z',
         published_version: 2, release_managed: true, meta_author: 'Zhao et al.', meta_tags: ['a'],
-        draft_pages: [{ name: 'start', elements: [{ name: 'q' }] }], live_pages: null,
       },
-      { id: 'p2', user_id: 'u1', name: 'Empty', draft_pages: null, live_pages: null },
+      { id: 'p2', user_id: 'u1', name: 'Empty' },
+      { id: 'p3', user_id: 'u1', name: 'Classic' },
     ],
     error: null,
   };
@@ -61,7 +65,14 @@ test('lists projects without reading configs, page HTML or media lists', async (
   expect(light.select).not.toMatch(/(^|,)(survey_config|survey_config_draft|survey_config_published|preloaded_images|metadata|image_dataset_config)(,|$)/);
   expect(light.filters).toContainEqual(['eq', 'user_id', 'u1']);
 
-  const [page, empty] = projects;
+  // No project's questions are downloaded for the list.
+  expect(light.select).not.toMatch(/pages/);
+  const questionCall = projectCalls.find((c) => c.select === 'id' && c.filters.some((f) => f[0] === 'or' && f[1].includes('->elements->>0')));
+  expect(questionCall.filters).toContainEqual(['eq', 'user_id', 'u1']);
+  expect(questionCall.filters.find((f) => f[0] === 'or')[1]).toContain('and(survey_config_draft.is.null,or(survey_config->pages->0->elements->>0.not.is.null');
+
+  const [page, empty, classic] = projects;
+  expect(projectKind(classic)).toBe('classic');
   expect(page._summary).toBe(true);
   expect(page._surveyConfig.spSite.html).toBe(SUMMARY_PAGE_HTML);
   expect(projectKind(page)).toBe('page');

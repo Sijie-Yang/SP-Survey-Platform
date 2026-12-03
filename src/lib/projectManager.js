@@ -200,9 +200,23 @@ const PROJECT_LIST_COLUMNS = [
   'meta_author:metadata->>author', 'meta_year:metadata->>year', 'meta_category:metadata->>category',
   'meta_tags:metadata->tags', 'meta_website:metadata->>website',
   'meta_dataset:metadata->>huggingfaceDataset',
-  // Pages only (no page HTML): enough to tell an empty study from one with questions.
-  'draft_pages:survey_config_draft->pages', 'live_pages:survey_config->pages',
 ].join(',');
+
+// Rows whose current config holds at least one question; asked in the
+// database (as HAS_PAGE_FILTER below), so the questions are never sent. The
+// list only shows whether a study is empty; sending every project's pages
+// made the list of a 420-project account 3.4 MB instead of 0.3 MB.
+// Looks at the first HAS_QUESTIONS_PAGE_SPAN pages for one with a question.
+const HAS_QUESTIONS_PAGE_SPAN = 12;
+const pagesWithQuestion = (column) => Array.from(
+  { length: HAS_QUESTIONS_PAGE_SPAN },
+  (_, i) => `${column}->pages->${i}->elements->>0.not.is.null`,
+).join(',');
+const HAS_QUESTIONS_FILTER = `${pagesWithQuestion('survey_config_draft')},`
+  + `and(survey_config_draft.is.null,or(${pagesWithQuestion('survey_config')}))`;
+
+/** Stands for a list row's questions, which the project list does not carry. */
+const SUMMARY_QUESTION = { name: '(not loaded in the project list)' };
 
 // Rows whose current config holds an SP-Scheme page; the filter runs in the
 // database, so the page HTML itself is never sent.
@@ -212,16 +226,14 @@ const HAS_PAGE_FILTER = 'survey_config_draft->spSite->>html.not.is.null,'
 /** Marks a list row's config as having an SP-Scheme page without carrying it. */
 export const SUMMARY_PAGE_HTML = '(not loaded in the project list)';
 
-export function summaryRowToProject(row, hasPage = false) {
+export function summaryRowToProject(row, hasPage = false, hasQuestions = false) {
   const tags = Array.isArray(row.meta_tags) ? row.meta_tags : [];
   const metadata = {};
   [['author', row.meta_author], ['year', row.meta_year], ['category', row.meta_category],
     ['website', row.meta_website], ['huggingfaceDataset', row.meta_dataset]]
     .forEach(([key, value]) => { if (value != null && value !== '') metadata[key] = value; });
   if (tags.length) metadata.tags = tags;
-  const pages = Array.isArray(row.draft_pages) ? row.draft_pages
-    : (Array.isArray(row.live_pages) ? row.live_pages : []);
-  const config = { pages };
+  const config = { pages: hasQuestions ? [{ elements: [SUMMARY_QUESTION] }] : [] };
   if (hasPage) config.spSite = { html: SUMMARY_PAGE_HTML };
   return {
     ...rowToProject({ ...row, metadata, survey_config_draft: config, survey_config: null }),
@@ -231,16 +243,18 @@ export function summaryRowToProject(row, hasPage = false) {
 
 async function sbListProjectRows(userId, ids = null) {
   const scope = (query) => (ids ? query.in('id', ids) : query.eq('user_id', userId));
-  const [rows, pages] = await Promise.all([
+  const [rows, pages, questions] = await Promise.all([
     scope(supabase.from('projects').select(PROJECT_LIST_COLUMNS)).order('updated_at', { ascending: false }),
     scope(supabase.from('projects').select('id')).or(HAS_PAGE_FILTER),
+    scope(supabase.from('projects').select('id')).or(HAS_QUESTIONS_FILTER),
   ]);
-  if (!rows.error && !pages.error) {
+  if (!rows.error && !pages.error && !questions.error) {
     const withPage = new Set((pages.data || []).map((r) => r.id));
-    return (rows.data || []).map((row) => summaryRowToProject(row, withPage.has(row.id)));
+    const withQuestions = new Set((questions.data || []).map((r) => r.id));
+    return (rows.data || []).map((row) => summaryRowToProject(row, withPage.has(row.id), withQuestions.has(row.id)));
   }
   // A database without one of these columns still lists projects the old way.
-  console.warn('Project list: light query failed, reading full rows.', rows.error || pages.error);
+  console.warn('Project list: light query failed, reading full rows.', rows.error || pages.error || questions.error);
   const full = await scope(supabase.from('projects').select('*')).order('updated_at', { ascending: false });
   if (full.error) throw full.error;
   return (full.data || []).map(rowToProject);
