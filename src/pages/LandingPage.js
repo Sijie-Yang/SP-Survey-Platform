@@ -19,6 +19,7 @@ import { getBenchPublic } from '../lib/spBenchApi';
 import StreetscapeAtmosphere from '../components/StreetscapeAtmosphere';
 import SiteFeedbackButton from '../components/SiteFeedbackButton';
 import HomeCiteButton from '../components/HomeCiteButton';
+import { PLATFORM_PAPER } from '../lib/platformCitation';
 import {
   isSpSchemeTemplate, SchemeExampleCard, TemplateCard, useTemplateLibrary,
 } from '../components/templates/TemplateLibrary';
@@ -254,7 +255,7 @@ export default function LandingPage() {
             <Button
               variant="outlined"
               size="large"
-              href="https://www.sciencedirect.com/science/article/pii/S0360132325000514"
+              href={`https://doi.org/${PLATFORM_PAPER.doi}`}
               target="_blank"
               rel="noopener noreferrer"
               startIcon={<Article />}
