@@ -129,14 +129,18 @@ For the multi-user platform's version management and reliable submission upgrade
 
 ## Cite
 
+If SP-Survey helps your research, please cite the platform paper:
+
+> Yang, S., Liang, X., Gu, Y., Quintana, M., Ito, K., Li, J., Torkko, J., Fan, Z., & Biljecki, F. (2026). SP-Survey: An open-source platform and template library for visual assessment of urban environments. *Environment and Planning B: Urban Analytics and City Science*. https://doi.org/10.1177/23998083261516170
+
 ```bibtex
-@article{yang2025thermal,
-  title={Thermal comfort in sight: Thermal affordance and its visual assessment for sustainable streetscape design},
-  author={Yang, Sijie and Chong, Adrian and Liu, Pengyuan and Biljecki, Filip},
-  journal={Building and Environment},
-  pages={112569},
-  year={2025},
-  publisher={Elsevier}
+@article{yang2026spsurvey,
+  title   = {{SP-Survey}: An open-source platform and template library for visual assessment of urban environments},
+  author  = {Yang, Sijie and Liang, Xiucheng and Gu, Youlong and Quintana, Matias and Ito, Koichi and Li, Jiatong and Torkko, Jussi and Fan, Zicheng and Biljecki, Filip},
+  journal = {Environment and Planning B: Urban Analytics and City Science},
+  year    = {2026},
+  doi     = {10.1177/23998083261516170},
+  url     = {https://doi.org/10.1177/23998083261516170}
 }
 ```
 
