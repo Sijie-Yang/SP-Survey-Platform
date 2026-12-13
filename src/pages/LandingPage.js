@@ -218,8 +218,11 @@ export default function LandingPage() {
             className="sp-landing-hero-cta"
             direction={{ xs: 'column', sm: 'row' }}
             spacing={1.75}
+            useFlexGap
+            flexWrap="wrap"
             justifyContent="center"
             alignItems="center"
+            sx={{ '& .MuiButton-root': { whiteSpace: 'nowrap' } }}
           >
             <Button
               variant="contained"
@@ -269,6 +272,24 @@ export default function LandingPage() {
             >
               {t.landReadPaper}
             </Button>
+            <Button
+              variant="outlined"
+              size="large"
+              href={PLATFORM_PAPER.researchGate}
+              target="_blank"
+              rel="noopener noreferrer"
+              startIcon={<Article />}
+              data-testid="hero-researchgate"
+              sx={{
+                color: 'white',
+                borderColor: 'rgba(255,255,255,0.55)',
+                bgcolor: 'rgba(255,255,255,0.06)',
+                backdropFilter: 'blur(8px)',
+                '&:hover': { borderColor: 'white', bgcolor: 'rgba(255,255,255,0.14)' },
+              }}
+            >
+              ResearchGate
+            </Button>
             <HomeCiteButton
               language={language}
               sx={{
@@ -279,23 +300,6 @@ export default function LandingPage() {
                 '&:hover': { borderColor: 'white', bgcolor: 'rgba(255,255,255,0.14)' },
               }}
             />
-            <Button
-              variant="outlined"
-              size="large"
-              href={GITHUB_REPO_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              startIcon={<GitHub />}
-              sx={{
-                color: 'white',
-                borderColor: 'rgba(255,255,255,0.55)',
-                bgcolor: 'rgba(255,255,255,0.06)',
-                backdropFilter: 'blur(8px)',
-                '&:hover': { borderColor: 'white', bgcolor: 'rgba(255,255,255,0.14)' },
-              }}
-            >
-              {githubStars !== null ? `GitHub · ★ ${githubStars}` : 'GitHub'}
-            </Button>
           </Stack>
 
           {/* One tap to the two libraries, right under the main buttons. */}
@@ -303,6 +307,8 @@ export default function LandingPage() {
             className="sp-landing-hero-cta sp-landing-hero-libraries"
             direction="row"
             spacing={1.75}
+            useFlexGap
+            flexWrap="wrap"
             justifyContent="center"
             sx={{ mt: 1.75 }}
           >
@@ -331,6 +337,23 @@ export default function LandingPage() {
                 {label}
               </Button>
             ))}
+            <Button
+              variant="outlined"
+              size="large"
+              href={GITHUB_REPO_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              startIcon={<GitHub />}
+              sx={{
+                color: 'white',
+                borderColor: 'rgba(255,255,255,0.55)',
+                bgcolor: 'rgba(255,255,255,0.06)',
+                backdropFilter: 'blur(8px)',
+                '&:hover': { borderColor: 'white', bgcolor: 'rgba(255,255,255,0.14)' },
+              }}
+            >
+              {githubStars !== null ? `GitHub · ★ ${githubStars}` : 'GitHub'}
+            </Button>
           </Stack>
         </Container>
       </Box>

@@ -38,6 +38,8 @@ export const PLATFORM_PAPER = Object.freeze({
   journal: 'Environment and Planning B: Urban Analytics and City Science',
   year: '2026',
   doi: '10.1177/23998083261516170',
+  // Free full text (author upload), linked next to the DOI on the homepage.
+  researchGate: 'https://www.researchgate.net/publication/419226513_SP-Survey_An_open-source_platform_and_template_library_for_visual_assessment_of_urban_environments',
   volume: '',
   issue: '',
 });
