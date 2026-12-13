@@ -228,6 +228,23 @@ describe('news_save and wiki_submit', () => {
     assert.equal(db.tables.news_posts[0].slug, 'city-talk');
   });
 
+  it('publishes a news post at once with publish:true and keeps the given date', async () => {
+    db = fakeSupabase({ admins: ADMIN, extraTables: extraTables() });
+    const badCover = await callTool(baseEnv(), 'news_save', { titleEn: 'Paper out', bodyEn: BODY, coverUrl: '//evil.example/x.jpg', confirm: true });
+    assert.equal(badCover.isError, true);
+    const out = await callTool(baseEnv(), 'news_save', { titleEn: 'Paper out', bodyEn: BODY, coverUrl: '/og-cover.jpg', publish: true, publishedAt: '2026-12-12T09:00:00+08:00', confirm: true });
+    assert.equal(out.isError, false, JSON.stringify(out.body));
+    assert.equal(out.body.status, 'published');
+    assert.equal(out.body.url, 'https://sp-survey.org/news/paper-out');
+    const row = db.tables.news_posts.find((p) => p.slug === 'paper-out');
+    assert.equal(row.status, 'published');
+    assert.equal(row.published_at, '2026-12-12T01:00:00.000Z');
+    assert.equal(row.cover_url, '/og-cover.jpg');
+    const draft = await callTool(baseEnv(), 'news_save', { titleEn: 'Later', bodyEn: BODY, confirm: true });
+    assert.equal(draft.body.status, 'draft');
+    assert.equal(draft.body.url, null);
+  });
+
   it('saves wiki pages and edits as pending submissions, and revises a waiting one', async () => {
     db = fakeSupabase({ admins: ADMIN, extraTables: extraTables() });
     const reason = 'New template published this week.';
