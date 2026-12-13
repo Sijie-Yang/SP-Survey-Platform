@@ -57,7 +57,9 @@ export async function saveNewsDraft(env, ctx, input = {}) {
   if (!slug) throw fail('slug must contain letters or digits.');
   const coverUrl = text(input.coverUrl, 500);
   if (coverUrl && !/^(https:\/\/|\/(?!\/))/i.test(coverUrl)) throw fail('coverUrl must start with https:// or be a site path such as /og-cover.jpg');
-  const publish = input.publish === true;
+  // Some MCP clients send a boolean they have no schema for as the text "true".
+  const yes = (v) => v === true || v === 'true';
+  const publish = yes(input.publish);
   let publishedAt = null;
   if (input.publishedAt) {
     const when = new Date(text(input.publishedAt, 40));
@@ -84,7 +86,7 @@ export async function saveNewsDraft(env, ctx, input = {}) {
   if (existing && input.id && !input.slug) row.slug = existing.slug;
   if (input.id && !existing) throw fail(`No news post with id "${text(input.id, 64)}".`, 404, 'NOT_FOUND');
   const live = existing && existing.status !== 'draft';
-  if (live && input.confirmLive !== true) {
+  if (live && !yes(input.confirmLive)) {
     throw fail(`The post "${existing.slug}" is ${existing.status}. Change it only when Peter asked for this edit, with confirmLive:true; it stays ${existing.status}. Otherwise use another slug for a new draft.`, 409, 'NOT_A_DRAFT');
   }
   if (live) row.status = existing.status;

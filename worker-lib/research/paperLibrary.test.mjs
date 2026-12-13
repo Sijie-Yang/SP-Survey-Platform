@@ -243,6 +243,8 @@ describe('news_save and wiki_submit', () => {
     const draft = await callTool(baseEnv(), 'news_save', { titleEn: 'Later', bodyEn: BODY, confirm: true });
     assert.equal(draft.body.status, 'draft');
     assert.equal(draft.body.url, null);
+    const asText = await callTool(baseEnv(), 'news_save', { slug: 'later', titleEn: 'Later', bodyEn: BODY, publish: 'true', confirm: true });
+    assert.equal(asText.body.status, 'published');
   });
 
   it('saves wiki pages and edits as pending submissions, and revises a waiting one', async () => {
