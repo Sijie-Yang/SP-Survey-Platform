@@ -363,7 +363,8 @@ const TOOLS = [
   {
     name: 'news_save',
     description:
-      'PLATFORM ADMINS ONLY. Save a news post (English required, Chinese optional, Markdown body) as a DRAFT; an admin publishes it in 平台管理 → News. '
+      'PLATFORM ADMINS ONLY. Save a news post (English required, Chinese optional, Markdown body). It is a DRAFT unless publish:true, which puts it live at /news/<slug> at once '
+      + '(use publish only when Peter asked for the post to go live; publishedAt sets the date shown, default now). '
       + 'With id or an existing slug the same post is updated. A published post is changed only with confirmLive:true, when Peter asked for that edit in the chat; it stays published. '
       + 'Never state facts you have not checked (e.g. say a paper is under review unless it is published). Needs surveys:publish and confirm:true.',
     inputSchema: {
@@ -377,7 +378,9 @@ const TOOLS = [
         summaryZh: { type: 'string' },
         bodyEn: { type: 'string', description: 'Markdown.' },
         bodyZh: { type: 'string', description: 'Markdown.' },
-        coverUrl: { type: 'string', description: 'https image URL, e.g. a template image on media.sp-survey.org.' },
+        coverUrl: { type: 'string', description: 'https image URL (e.g. a template image on media.sp-survey.org) or a site path such as /og-cover.jpg.' },
+        publish: { type: 'boolean', description: 'true: publish now (live at /news/<slug>). Default: save as a draft.' },
+        publishedAt: { type: 'string', description: 'Date shown on the post, ISO 8601, e.g. 2026-12-12. Default: now when publishing.' },
         confirmLive: { type: 'boolean' },
         confirm: { type: 'boolean' },
       },
@@ -1018,7 +1021,7 @@ const TOOL_ANNOTATIONS = {
   model_bench_result: ['Read model bench results (admin)', READ],
   paper_save: ['Save papers to the paper library (admin)', CHANGE],
   news_list: ['List news posts (admin)', READ],
-  news_save: ['Save a news draft (admin)', CHANGE],
+  news_save: ['Save or publish a news post (admin)', CHANGE],
   wiki_list: ['List SP-Wiki pages (admin)', READ],
   wiki_submit: ['Submit an SP-Wiki page for review (admin)', ADD],
   survey_list_projects: ['List my projects', READ],

@@ -1,9 +1,10 @@
 /**
  * News drafts and SP-Wiki submissions for platform admins over MCP.
  *
- * Nothing here goes live by itself: news is saved as a draft (published in
- * 平台管理 → News), and a wiki page is saved as a pending submission (approved in
- * 平台管理 → Doc / News 审核, which writes the page and its revision).
+ * News is saved as a draft unless the admin asks for publish:true (then it is
+ * live at /news/<slug> at once, like template_publish); a wiki page is saved as
+ * a pending submission (approved in 平台管理 → Doc / News 审核, which writes the
+ * page and its revision).
  */
 
 import { supabaseRest } from '../supabaseUserClient.mjs';
@@ -43,9 +44,10 @@ export async function listNews(env, args = {}) {
 }
 
 /**
- * Save a news post as a draft (both languages in one post). With id or an
- * existing slug, that post is updated; a published or archived post only with
- * confirmLive:true (Peter asked for the edit), and it keeps its status.
+ * Save a news post (both languages in one post), as a draft, or live with
+ * publish:true. With id or an existing slug, that post is updated; a published
+ * or archived post only with confirmLive:true (Peter asked for the edit), and it
+ * keeps its status unless publish:true.
  */
 export async function saveNewsDraft(env, ctx, input = {}) {
   const titleEn = text(input.titleEn, 300);
@@ -54,7 +56,14 @@ export async function saveNewsDraft(env, ctx, input = {}) {
   const slug = slugifyNews(input.slug || titleEn);
   if (!slug) throw fail('slug must contain letters or digits.');
   const coverUrl = text(input.coverUrl, 500);
-  if (coverUrl && !/^https:\/\//i.test(coverUrl)) throw fail('coverUrl must start with https://');
+  if (coverUrl && !/^(https:\/\/|\/(?!\/))/i.test(coverUrl)) throw fail('coverUrl must start with https:// or be a site path such as /og-cover.jpg');
+  const publish = input.publish === true;
+  let publishedAt = null;
+  if (input.publishedAt) {
+    const when = new Date(text(input.publishedAt, 40));
+    if (Number.isNaN(when.getTime())) throw fail('publishedAt must be a date such as 2026-12-12 or 2026-12-12T09:00:00+08:00.');
+    publishedAt = when.toISOString();
+  }
   const row = {
     slug,
     title_en: titleEn,
@@ -69,8 +78,8 @@ export async function saveNewsDraft(env, ctx, input = {}) {
   };
 
   const existingLookup = input.id
-    ? (await rows(env, '/rest/v1/news_posts', `?id=eq.${encodeURIComponent(text(input.id, 64))}&select=id,slug,status`))[0]
-    : (await rows(env, '/rest/v1/news_posts', `?slug=eq.${encodeURIComponent(slug)}&select=id,slug,status`))[0];
+    ? (await rows(env, '/rest/v1/news_posts', `?id=eq.${encodeURIComponent(text(input.id, 64))}&select=id,slug,status,published_at`))[0]
+    : (await rows(env, '/rest/v1/news_posts', `?slug=eq.${encodeURIComponent(slug)}&select=id,slug,status,published_at`))[0];
   const existing = existingLookup;
   if (existing && input.id && !input.slug) row.slug = existing.slug;
   if (input.id && !existing) throw fail(`No news post with id "${text(input.id, 64)}".`, 404, 'NOT_FOUND');
@@ -79,6 +88,12 @@ export async function saveNewsDraft(env, ctx, input = {}) {
     throw fail(`The post "${existing.slug}" is ${existing.status}. Change it only when Peter asked for this edit, with confirmLive:true; it stays ${existing.status}. Otherwise use another slug for a new draft.`, 409, 'NOT_A_DRAFT');
   }
   if (live) row.status = existing.status;
+  if (publish) {
+    row.status = 'published';
+    row.published_at = publishedAt || existing?.published_at || new Date().toISOString();
+  } else if (publishedAt) {
+    row.published_at = publishedAt;
+  }
 
   const write = async (withFormat) => {
     const body = withFormat ? { ...row, content_format: 'markdown' } : row;
@@ -116,7 +131,11 @@ export async function saveNewsDraft(env, ctx, input = {}) {
     id: post?.id || existing?.id || null,
     slug: row.slug,
     status: row.status,
-    next: live ? `Changed in place; it is still ${row.status} at /news/${row.slug}` : `Draft only. An admin publishes it in 平台管理 → News; then it is at /news/${row.slug}`,
+    publishedAt: row.published_at || existing?.published_at || null,
+    url: row.status === 'published' ? `https://sp-survey.org/news/${row.slug}` : null,
+    next: row.status === 'published'
+      ? `Live at /news/${row.slug}`
+      : live ? `Changed in place; it is still ${row.status} at /news/${row.slug}` : `Draft only. Publish it with publish:true (when Peter asked for it) or in 平台管理 → News; then it is at /news/${row.slug}`,
   };
 }
 
