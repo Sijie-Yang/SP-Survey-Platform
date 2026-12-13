@@ -4,10 +4,10 @@ import {
 } from '@mui/material';
 import { FormatQuote } from '@mui/icons-material';
 import { uiPair } from '../lib/uiLanguages';
-import { ACCEPTED_PLATFORM_PAPER, PLATFORM_PAPER } from '../lib/platformCitation';
+import { PUBLISHED_PLATFORM_PAPER, PLATFORM_PAPER } from '../lib/platformCitation';
 
 /**
- * "Cite" button: the platform paper (accepted, in press), with APA / BibTeX
+ * "Cite" button: the platform paper (EPB 2026), with APA / BibTeX
  * to copy. Used on the homepage hero and, as "Cite the library", on the
  * /templates and /papers pages (same dialog, same citation).
  */
@@ -71,18 +71,11 @@ export default function HomeCiteButton({
             <Tab value="bibtex" label="BibTeX" sx={{ minHeight: 40 }} />
           </Tabs>
           <Typography variant="body2" sx={{ mb: 1 }}>
-            {L('If SP-Survey helps your research, please cite the platform paper, ', '如果 SP-Survey 对你的研究有帮助，请引用平台论文，')}
-            {L('accepted for publication in ', '已被 ')}
+            {L('If SP-Survey helps your research, please cite the platform paper, published in ', '如果 SP-Survey 对你的研究有帮助，请引用平台论文，发表于 ')}
             <i>{PLATFORM_PAPER.journal}</i>
-            {L(' (in press):', ' 接收（in press）：')}
+            {L(':', '：')}
           </Typography>
-          {block('platform', ACCEPTED_PLATFORM_PAPER)}
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
-            {L(
-              'Volume, pages and DOI of the platform paper will be added here once it is out.',
-              '平台论文正式出版后，会在这里补上卷期、页码和 DOI。',
-            )}
-          </Typography>
+          {block('platform', PUBLISHED_PLATFORM_PAPER)}
         </DialogContent>
         <DialogActions>
           {copied === 'fail' && (

@@ -2,12 +2,22 @@
   "note": "Papers that used SP-Survey. Add yours by pull request (one object per paper). Fields: title, authors, venue, year, doi (without https://doi.org/), url, status (published | under review | preprint), kind (method | study | dataset).",
   "publications": [
     {
+      "title": "SP-Survey: An open-source platform and template library for visual assessment of urban environments",
+      "authors": "Sijie Yang, Xiucheng Liang, Youlong Gu, Matias Quintana, Koichi Ito, Jiatong Li, Jussi Torkko, Zicheng Fan, Filip Biljecki",
+      "venue": "Environment and Planning B: Urban Analytics and City Science",
+      "year": 2026,
+      "doi": "10.1177/23998083261516170",
+      "url": "https://doi.org/10.1177/23998083261516170",
+      "status": "published",
+      "kind": "method"
+    },
+    {
       "title": "Thermal comfort in sight: Thermal affordance and its visual assessment for sustainable streetscape design",
       "authors": "Sijie Yang, Adrian Chong, Pengyuan Liu, Filip Biljecki",
       "venue": "Building and Environment",
       "year": 2025,
-      "doi": "",
-      "url": "",
+      "doi": "10.1016/j.buildenv.2025.112569",
+      "url": "https://doi.org/10.1016/j.buildenv.2025.112569",
       "status": "published",
       "kind": "study"
     }
