@@ -1,0 +1,98 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { buildExampleSite } from '../../src/lib/spScheme.js';
+import {
+  claimGuestTry,
+  guestRoute,
+  handleGuestGenerate,
+  GUEST_MAX_REQUEST_CHARS,
+  visitorHash,
+} from './guestGenerate.mjs';
+import { usageRow } from './usageLog.mjs';
+
+const GOOD = buildExampleSite().trim();
+const ROUTE = { apiKey: 'sk', provider: 'deepseek', baseUrl: 'https://x', model: 'deepseek-flash', modelRecord: { maxTokens: 8000 } };
+const req = (ip = '1.2.3.4') => new Request('https://sp-survey.org/api/agent/sp-scheme/guest-generate', { method: 'POST', headers: { 'cf-connecting-ip': ip } });
+
+function deps({ answers = [`Done.\n\`\`\`html\n${GOOD}\n\`\`\``, 'OK'], used = 1, claimError = null } = {}) {
+  const calls = { chat: 0, claim: [] };
+  return {
+    calls,
+    deps: {
+      guestRoute: async () => ROUTE,
+      claim: async (_env, hash) => {
+        calls.claim.push(hash);
+        if (claimError) throw claimError;
+        return { allowed: true, used };
+      },
+      chat: async () => ({ content: answers[Math.min(calls.chat++, answers.length - 1)] }),
+      loadSampleLibrary: async () => [],
+    },
+  };
+}
+
+describe('guest generate', () => {
+  it('writes a page for a visitor and says how many tries are left', async () => {
+    const { deps: d, calls } = deps();
+    const out = await handleGuestGenerate({}, req(), { request: 'Compare two street photos for safety' }, d);
+    assert.equal(out.success, true);
+    assert.match(out.html, /<html/i);
+    assert.equal(out.triesLeft, 1);
+    assert.equal(calls.claim.length, 1);
+    assert.match(calls.claim[0], /^[0-9a-f]{32}$/);
+  });
+
+  it('counts nothing and calls no model for an empty or too long description', async () => {
+    const { deps: d, calls } = deps();
+    await assert.rejects(handleGuestGenerate({}, req(), { request: '  ' }, d), { status: 400 });
+    await assert.rejects(handleGuestGenerate({}, req(), { request: 'x'.repeat(GUEST_MAX_REQUEST_CHARS + 1) }, d), { status: 400 });
+    assert.equal(calls.claim.length, 0);
+    assert.equal(calls.chat, 0);
+  });
+
+  it('stops before the model when the limit is reached', async () => {
+    const limit = Object.assign(new Error('used up'), { status: 429, code: 'GUEST_VISITOR_LIMIT' });
+    const { deps: d, calls } = deps({ claimError: limit });
+    await assert.rejects(handleGuestGenerate({}, req(), { request: 'a study' }, d), { status: 429 });
+    assert.equal(calls.chat, 0);
+  });
+
+  it('returns no page when the AI never writes one that passes', async () => {
+    const { deps: d } = deps({ answers: ['no page here'] });
+    await assert.rejects(handleGuestGenerate({}, req(), { request: 'a study' }, d), { status: 422, code: 'GUEST_PAGE_FAILED' });
+  });
+
+  it('the counter: refuses when the database says so, and fails closed without it', async () => {
+    await assert.rejects(claimGuestTry({}, 'h', { rest: async () => ({ allowed: false, reason: 'visitor' }) }), { status: 429, code: 'GUEST_VISITOR_LIMIT' });
+    await assert.rejects(claimGuestTry({}, 'h', { rest: async () => ({ allowed: false, reason: 'day' }) }), { status: 429, code: 'GUEST_DAY_LIMIT' });
+    await assert.rejects(claimGuestTry({}, 'h', { rest: async () => { throw new Error('PGRST202'); } }), { status: 503 });
+    assert.deepEqual(await claimGuestTry({}, 'h', { rest: async () => ({ allowed: true, used: 1 }) }), { allowed: true, used: 1 });
+  });
+
+  it('uses the first free-model route on the sharing admin\'s key, and none when nothing is shared', async () => {
+    const seen = [];
+    const route = await guestRoute({}, {
+      loadSubsidy: async () => ({ donor_user_id: 'admin', allowed_routes: [{ provider: 'deepseek', model: 'deepseek-flash' }, { provider: 'qwen', model: 'q' }] }),
+      resolveRoute: async (_env, user, provider, model) => { seen.push([user, provider, model]); return { ...ROUTE }; },
+    });
+    assert.deepEqual(seen, [['admin', 'deepseek', 'deepseek-flash']]);
+    assert.equal(route.meter.guest, true);
+    assert.equal(route.meter.feature, 'guest-page');
+    await assert.rejects(guestRoute({}, { loadSubsidy: async () => null }), { status: 503 });
+  });
+
+  it('hashes the visitor per day and never keeps the address', async () => {
+    const a = await visitorHash('1.2.3.4', '2026-12-14', 's');
+    assert.equal(a, await visitorHash('1.2.3.4', '2026-12-14', 's'));
+    assert.notEqual(a, await visitorHash('1.2.3.4', '2026-12-15', 's'));
+    assert.ok(!a.includes('1.2.3.4'));
+  });
+
+  it('logs the free model cost of a guest try with no user', () => {
+    const row = usageRow({ guest: true, source: 'subsidy', keyOwnerId: 'admin', feature: 'guest-page', projectId: 'guest' }, { provider: 'deepseek', model: 'm' }, { prompt_tokens: 10, completion_tokens: 5 });
+    assert.equal(row.user_id, null);
+    assert.equal(row.key_owner_id, 'admin');
+    assert.equal(row.feature, 'guest-page');
+    assert.equal(usageRow({}, {}, { prompt_tokens: 10 }), null);
+  });
+});

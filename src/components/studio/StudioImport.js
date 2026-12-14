@@ -130,11 +130,11 @@ export function uploadedFirstNote(count, L) {
  * then the study opens with the same conversation. Without images the AI
  * writes the page first and says what to upload.
  */
-export function StudioAiWriter({ dense = false, onStarted = () => {} }) {
+export function StudioAiWriter({ dense = false, onStarted = () => {}, initialText = '', autoStart = false }) {
   const L = useL();
   const auth = useOptionalAuth();
   const inputRef = useRef(null);
-  const [text, setText] = useState('');
+  const [text, setText] = useState(initialText || '');
   const [files, setFiles] = useState([]);
   const [skipped, setSkipped] = useState(0);
   const [starting, setStarting] = useState(false);
@@ -187,6 +187,13 @@ export function StudioAiWriter({ dense = false, onStarted = () => {} }) {
       failed,
     });
   };
+  // Described on the homepage before signing in: write it straight away, once.
+  const autoStarted = useRef(false);
+  useEffect(() => {
+    if (!autoStart || autoStarted.current || !text.trim()) return;
+    autoStarted.current = true;
+    start();
+  });
   if (created) {
     return (
       <>
@@ -489,7 +496,7 @@ function StepRow({ n, text, children = null }) {
  * `runImport(task)` runs the import (the project screen queues it behind its
  * other writes); it resolves to the task's result.
  */
-export default function StudioImportFlow({ project = null, onImported, runImport = (task) => task(), dense = false }) {
+export default function StudioImportFlow({ project = null, onImported, runImport = (task) => task(), dense = false, initialPrompt = '', autoStart = false }) {
   const L = useL();
   const importer = useStudioImport();
   const auth = useOptionalAuth();
@@ -548,7 +555,7 @@ export default function StudioImportFlow({ project = null, onImported, runImport
         <>
           {canUseAi && (
             <>
-              <StudioAiWriter dense={dense} onStarted={(result) => onImported?.(result)} />
+              <StudioAiWriter dense={dense} onStarted={(result) => onImported?.(result)} initialText={initialPrompt} autoStart={autoStart} />
               <Typography
                 variant="subtitle2"
                 sx={{ mt: 2.5, pt: 2, mb: 1.25, borderTop: '1px solid', borderColor: 'divider', fontWeight: 700 }}
