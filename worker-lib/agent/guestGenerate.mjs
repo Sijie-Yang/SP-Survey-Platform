@@ -37,9 +37,27 @@ export async function visitorHash(ip, day, salt = '') {
 }
 
 export function requestIp(request) {
-  return request.headers.get('cf-connecting-ip')
+  const ip = request.headers.get('cf-connecting-ip')
     || (request.headers.get('x-forwarded-for') || '').split(',')[0].trim()
     || 'unknown';
+  return visitorAddress(ip);
+}
+
+/**
+ * The part of the address that stays the same for one visitor: an IPv6
+ * device changes the last 64 bits often (privacy addresses), so only the
+ * first 64 bits (its network) are kept. IPv4 addresses are kept as they are.
+ */
+export function visitorAddress(ip) {
+  const text = String(ip || '').trim().toLowerCase();
+  if (!text.includes(':')) return text || 'unknown';
+  const [head, tail = ''] = text.split('::');
+  const left = head ? head.split(':') : [];
+  const right = tail ? tail.split(':') : [];
+  const full = text.includes('::')
+    ? [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill('0'), ...right]
+    : left;
+  return `${full.slice(0, 4).map((part) => part.replace(/^0+(?=.)/, '')).join(':')}::/64`;
 }
 
 /** Count one try; throws 429 when the visitor or the day has none left, 503 when the counter is missing. */
