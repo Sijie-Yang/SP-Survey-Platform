@@ -13,7 +13,7 @@ import {
   Link,
 } from '@mui/material';
 import { Link as RouterLink, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
-import { safeInAppPath } from '../lib/researcherEntry';
+import { afterSignInPath } from '../lib/researcherEntry';
 import { useAuth } from '../contexts/AuthContext';
 import { useRegion } from '../contexts/RegionContext';
 import PublicHeader, { PublicFooter } from '../components/layout/PublicHeader';
@@ -82,7 +82,7 @@ export default function LoginPage() {
     e.preventDefault();
     run(async () => {
       await setNewPassword(newPassword);
-      navigate(safeInAppPath(searchParams.get('next')), { replace: true });
+      navigate(afterSignInPath(searchParams.get('next')), { replace: true });
     });
   };
 
@@ -94,7 +94,7 @@ export default function LoginPage() {
     try {
       if (tab === 0) {
         await login(email, password);
-        navigate(safeInAppPath(searchParams.get('next')));
+        navigate(afterSignInPath(searchParams.get('next')));
       } else {
         await register(email, password);
         setInfo(t.loginRegisterSuccess);
@@ -118,7 +118,7 @@ export default function LoginPage() {
   // A reset link signs the person in first; they choose a new password here.
   const settingNewPassword = resetLink && isAuthenticated && !linkError;
   if (isAuthenticated && !settingNewPassword) {
-    return <Navigate to={safeInAppPath(searchParams.get('next'))} replace />;
+    return <Navigate to={afterSignInPath(searchParams.get('next'))} replace />;
   }
 
   return (
