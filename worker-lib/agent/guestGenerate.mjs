@@ -1,6 +1,7 @@
 /**
  * Homepage "try without an account": a visitor who is not signed in describes
- * a study and the built-in AI writes the first version of its SP-Scheme page.
+ * a study and the built-in AI writes the first version of its SP-Scheme page,
+ * then they can ask it for changes (`currentHtml` = the page they see).
  *
  * Same page writer as the Assistant (writeSpSchemePage: Studio's import check
  * plus repair rounds), on the shared free model (the first route of 平台管理 →
@@ -19,8 +20,9 @@ import { benchRoute } from './modelBench.mjs';
 import { loadSampleLibrary } from './sampleLibrary.mjs';
 import { supabaseRest } from '../supabaseUserClient.mjs';
 
-export const GUEST_TRIES_PER_VISITOR = 2;
-export const GUEST_TRIES_PER_DAY = 100;
+export const GUEST_TRIES_PER_VISITOR = 5;
+export const GUEST_TRIES_PER_DAY = 200;
+export const GUEST_MAX_PAGE_CHARS = 200000;
 export const GUEST_MAX_REQUEST_CHARS = 4000;
 
 function fail(message, status, code) {
@@ -83,7 +85,8 @@ export async function guestRoute(env, { loadSubsidy = loadActiveSubsidy, resolve
 }
 
 /**
- * POST /api/agent/sp-scheme/guest-generate { request } → { html, reply, check }.
+ * POST /api/agent/sp-scheme/guest-generate { request, currentHtml? } → { html, reply, check }.
+ * With currentHtml the request is a change to that page; every call counts as one try.
  * deps let tests replace the counter, the route, the model and the sample library.
  */
 export async function handleGuestGenerate(env, request, body, deps = {}) {
@@ -92,6 +95,8 @@ export async function handleGuestGenerate(env, request, body, deps = {}) {
   if (text.length > GUEST_MAX_REQUEST_CHARS) {
     throw fail(`The description is too long for a try without an account (over ${GUEST_MAX_REQUEST_CHARS} characters). Sign up to paste a longer survey.`, 400, 'BAD_REQUEST');
   }
+  const currentHtml = typeof body?.currentHtml === 'string' ? body.currentHtml : '';
+  if (currentHtml.length > GUEST_MAX_PAGE_CHARS) throw fail('The page is too large to change here. Sign up to keep changing it.', 400, 'BAD_REQUEST');
   // The model must be there before a try is counted.
   const route = await (deps.guestRoute || guestRoute)(env);
   const day = new Date().toISOString().slice(0, 10);
@@ -103,6 +108,7 @@ export async function handleGuestGenerate(env, request, body, deps = {}) {
     chat,
     route,
     request: text,
+    currentHtml,
     mediaLibrary: [],
     sampleLibrary: await (deps.loadSampleLibrary || loadSampleLibrary)(env),
   });

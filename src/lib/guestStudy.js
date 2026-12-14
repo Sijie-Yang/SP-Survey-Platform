@@ -19,13 +19,13 @@ function storage() {
   }
 }
 
-/** @param {{ prompt: string, html?: string, reply?: string }} study */
+/** @param {{ prompt: string, html?: string, reply?: string, turns?: { role: 'user'|'ai', text: string }[] }} study */
 export function saveGuestStudy(study, now = Date.now()) {
   const store = storage();
   const prompt = String(study?.prompt || '').trim();
   if (!store || !prompt) return;
   try {
-    store.setItem(KEY, JSON.stringify({ prompt, html: study.html || '', reply: study.reply || '', at: now }));
+    store.setItem(KEY, JSON.stringify({ prompt, html: study.html || '', reply: study.reply || '', turns: Array.isArray(study.turns) ? study.turns.slice(-40) : [], at: now }));
   } catch {
     // Full or blocked storage: the visitor just has to describe it again after signing in.
   }
@@ -37,7 +37,12 @@ export function peekGuestStudy(now = Date.now()) {
   try {
     const saved = JSON.parse(store.getItem(KEY) || 'null');
     if (!saved?.prompt || !(now - Number(saved.at) < KEEP_MS)) return null;
-    return { prompt: String(saved.prompt), html: String(saved.html || ''), reply: String(saved.reply || '') };
+    return {
+      prompt: String(saved.prompt),
+      html: String(saved.html || ''),
+      reply: String(saved.reply || ''),
+      turns: Array.isArray(saved.turns) ? saved.turns.filter((t) => t && typeof t.text === 'string') : [],
+    };
   } catch {
     return null;
   }

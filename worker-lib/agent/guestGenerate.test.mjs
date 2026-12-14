@@ -37,9 +37,20 @@ describe('guest generate', () => {
     const out = await handleGuestGenerate({}, req(), { request: 'Compare two street photos for safety' }, d);
     assert.equal(out.success, true);
     assert.match(out.html, /<html/i);
-    assert.equal(out.triesLeft, 1);
+    assert.equal(out.triesLeft, 4);
     assert.equal(calls.claim.length, 1);
     assert.match(calls.claim[0], /^[0-9a-f]{32}$/);
+  });
+
+  it('changes the page the visitor sees', async () => {
+    const seen = [];
+    const { deps: d } = deps();
+    const chat = d.chat;
+    d.chat = async (options) => { seen.push(options.messages[1].content); return chat(options); };
+    await handleGuestGenerate({}, req(), { request: 'Make it 10 pairs', currentHtml: GOOD }, d);
+    assert.ok(seen[0].includes('Make it 10 pairs'));
+    assert.ok(seen[0].includes(GOOD.slice(0, 200)));
+    await assert.rejects(handleGuestGenerate({}, req(), { request: 'x', currentHtml: 'x'.repeat(200001) }, d), { status: 400 });
   });
 
   it('counts nothing and calls no model for an empty or too long description', async () => {

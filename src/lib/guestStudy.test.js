@@ -7,8 +7,8 @@ describe('guest study kept in the browser', () => {
 
   it('keeps the description and page until Studio takes them once', () => {
     saveGuestStudy({ prompt: '  street safety  ', html: '<html></html>', reply: 'ok' });
-    expect(peekGuestStudy()).toEqual({ prompt: 'street safety', html: '<html></html>', reply: 'ok' });
-    expect(takeGuestStudy()).toEqual({ prompt: 'street safety', html: '<html></html>', reply: 'ok' });
+    expect(peekGuestStudy()).toEqual({ prompt: 'street safety', html: '<html></html>', reply: 'ok', turns: [] });
+    expect(takeGuestStudy()).toEqual({ prompt: 'street safety', html: '<html></html>', reply: 'ok', turns: [] });
     expect(takeGuestStudy()).toBeNull();
   });
 
