@@ -5,7 +5,7 @@ import { catalogModel } from './runtime/catalog.mjs';
 // so the admin dashboard can show what the shared free model costs.
 // Logging never breaks a model call: any failure is swallowed.
 
-const FEATURES = new Set(['assistant', 'assistant-spscheme', 'sp-scheme-page', 'review', 'results-analysis', 'translate']);
+const FEATURES = new Set(['assistant', 'assistant-spscheme', 'sp-scheme-page', 'review', 'results-analysis', 'translate', 'guest-page']);
 
 function count(value) {
   const n = Math.round(Number(value) || 0);
@@ -36,15 +36,16 @@ export function estimateCostUsd(usage = {}, price = null) {
 
 /** The row to store for one call, or null when there is nothing to record. */
 export function usageRow(meter = {}, call = {}, usage = {}) {
-  if (!meter?.userId) return null;
+  // A visitor trying the AI on the homepage has no account: the row has no user.
+  if (!meter?.userId && !meter?.guest) return null;
   const prompt = count(usage.prompt_tokens);
   const completion = count(usage.completion_tokens);
   if (!prompt && !completion) return null;
   const price = call.modelRecord?.cost || catalogModel(call.provider, call.model)?.cost || null;
   const source = meter.source === 'subsidy' ? 'subsidy' : 'user';
   return {
-    user_id: meter.userId,
-    key_owner_id: source === 'subsidy' ? (meter.keyOwnerId || null) : meter.userId,
+    user_id: meter.userId || null,
+    key_owner_id: source === 'subsidy' ? (meter.keyOwnerId || null) : (meter.userId || null),
     source,
     feature: FEATURES.has(meter.feature) ? meter.feature : 'assistant',
     project_id: meter.projectId ? String(meter.projectId).slice(0, 200) : null,

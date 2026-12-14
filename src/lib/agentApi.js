@@ -558,3 +558,19 @@ export async function switchSpSchemeEditor(projectId, direction) {
     body: JSON.stringify({ projectId, direction }),
   });
 }
+
+/**
+ * Homepage try without an account: the built-in AI writes a first SP-Scheme
+ * page, or changes `currentHtml` (nothing is saved; a few tries per visitor and day).
+ * @returns {Promise<{ success: boolean, html?: string, reply?: string, triesLeft?: number, check?: object, error?: string, code?: string, status?: number }>}
+ */
+export async function guestGenerateSpScheme(request, currentHtml = '') {
+  try {
+    return await agentFetch('/api/agent/sp-scheme/guest-generate', {
+      method: 'POST',
+      body: JSON.stringify(currentHtml ? { request, currentHtml } : { request }),
+    });
+  } catch (err) {
+    return { success: false, error: err?.message || String(err), code: 'NETWORK' };
+  }
+}

@@ -19,6 +19,7 @@ import { getBenchPublic } from '../lib/spBenchApi';
 import StreetscapeAtmosphere from '../components/StreetscapeAtmosphere';
 import SiteFeedbackButton from '../components/SiteFeedbackButton';
 import HomeCiteButton from '../components/HomeCiteButton';
+import HomePromptBox from '../components/HomePromptBox';
 import { PLATFORM_PAPER } from '../lib/platformCitation';
 import {
   isSpSchemeTemplate, SchemeExampleCard, TemplateCard, useTemplateLibrary,
@@ -214,6 +215,8 @@ export default function LandingPage() {
             {t.landHeroLine2}
           </Typography>
 
+          <HomePromptBox language={language} signedIn={signedIn} />
+
           <Stack
             className="sp-landing-hero-cta"
             direction={{ xs: 'column', sm: 'row' }}
@@ -225,17 +228,16 @@ export default function LandingPage() {
             sx={{ '& .MuiButton-root': { whiteSpace: 'nowrap' } }}
           >
             <Button
-              variant="contained"
+              variant="outlined"
               size="large"
               onClick={() => navigate(workspacePath)}
               sx={{
-                bgcolor: 'rgba(255,255,255,0.96)',
-                color: '#0f2a22',
+                color: 'white',
                 fontWeight: 700,
-                px: 4,
-                py: 1.5,
-                boxShadow: '0 10px 30px rgba(0,0,0,0.25)',
-                '&:hover': { bgcolor: '#fff' },
+                borderColor: 'rgba(255,255,255,0.55)',
+                bgcolor: 'rgba(255,255,255,0.06)',
+                backdropFilter: 'blur(8px)',
+                '&:hover': { borderColor: 'white', bgcolor: 'rgba(255,255,255,0.14)' },
               }}
             >
               {workspacePath === WORKSPACE_PATH ? t.navOpenWorkspace : t.landStartFree}
