@@ -25,6 +25,7 @@ import { handleSurveyTranslate } from './translate.mjs';
 import { handleResultsAiAnalysis } from './resultsAiAnalysis.mjs';
 import { handleSpSchemeFetchPage } from './spSchemeFetchPage.mjs';
 import { switchSpSchemeEditor } from './spSchemeSwitch.mjs';
+import { handleGuestGenerate } from './guestGenerate.mjs';
 import { useAgentRuntime } from './runtime/flags.mjs';
 import { startDesignerRun } from './runtime/designerChat.mjs';
 import {
@@ -279,6 +280,16 @@ export async function handleAgentAndMcpRoutes(request, env, ctx = null) {
         supabaseHint: error.details?.hint || null,
         supabaseStatus: error.status || null,
       }, { status: 503 });
+    }
+  }
+
+  // Homepage try without an account: the built-in AI writes a first page (limited per visitor and day).
+  if (pathname === '/api/agent/sp-scheme/guest-generate' && request.method === 'POST') {
+    try {
+      const body = await request.json().catch(() => ({}));
+      return jsonResponse(await handleGuestGenerate(env, request, body));
+    } catch (error) {
+      return errorResponse(error, 500);
     }
   }
 

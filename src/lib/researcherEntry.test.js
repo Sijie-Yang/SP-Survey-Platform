@@ -1,4 +1,4 @@
-import { WORKSPACE_PATH, loginRedirectPath, researcherEntryPath, safeInAppPath, studioTemplatePath, templateUsePath } from './researcherEntry';
+import { WORKSPACE_PATH, afterSignInPath, loginRedirectPath, researcherEntryPath, safeInAppPath, studioTemplatePath, templateUsePath } from './researcherEntry';
 
 test('a signed-in researcher opens Studio instead of the login form', () => {
   expect(WORKSPACE_PATH).toBe('/studio');
@@ -30,4 +30,17 @@ test('signing in comes back to the address that asked for it', () => {
     .toBe(`/login?next=${encodeURIComponent('/admin?project=proj_1&tab=media')}`);
   expect(loginRedirectPath({ pathname: '//evil.example', search: '' })).toBe('/login');
   expect(loginRedirectPath(null)).toBe('/login');
+});
+
+test('after signing in, a new researcher lands in Studio, also from old /admin links', () => {
+  expect(afterSignInPath(null)).toBe('/studio');
+  expect(afterSignInPath('')).toBe('/studio');
+  expect(afterSignInPath('/admin')).toBe('/studio');
+  expect(afterSignInPath('/admin/')).toBe('/studio');
+  expect(afterSignInPath('https://evil.example')).toBe('/studio');
+  // A link into one study, or another page, is kept.
+  expect(afterSignInPath('/admin?project=proj_1&tab=media')).toBe('/admin?project=proj_1&tab=media');
+  expect(afterSignInPath('/studio?template=x')).toBe('/studio?template=x');
+  expect(afterSignInPath('/oauth/mcp')).toBe('/oauth/mcp');
+  expect(afterSignInPath('/forum')).toBe('/forum');
 });

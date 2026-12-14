@@ -75,6 +75,7 @@ import { deleteImagesFromR2, uploadImageToR2 } from '../lib/r2';
 import { compressImage } from '../lib/templateRequest';
 import { __mock as assistantMock } from '../hooks/useSurveyAssistant';
 import { getTemplateById } from '../lib/templateManager';
+import { peekGuestStudy, saveGuestStudy } from '../lib/guestStudy';
 import {
   countStudioResponses,
   countStudioTestFills,
@@ -900,4 +901,23 @@ test('a page written after the last change of the library asks for no check', as
   openAt('/studio/p1');
   expect(await screen.findByTestId('studio-media-fit')).toBeInTheDocument();
   expect(screen.queryByTestId('studio-media-unchecked')).not.toBeInTheDocument();
+});
+
+test('a survey made on the homepage before signing in becomes a new study of the account', async () => {
+  saveGuestStudy({ prompt: 'Street safety for cycling, 20 pairs', html: buildExampleSite(), reply: 'Done' });
+  const router = openAt('/studio');
+  await waitFor(() => expect(router.state.location.pathname).toBe('/studio/p1'));
+  expect(createStudioProject).toHaveBeenCalledTimes(1);
+  const [, savedConfig] = saveStudioProject.mock.calls[0];
+  expect(savedConfig.spSite.html).toContain('SPSite');
+  // Taken once: Studio does not import it again.
+  expect(peekGuestStudy()).toBeNull();
+});
+
+test('a description typed on the homepage is written by the AI right after signing in', async () => {
+  saveGuestStudy({ prompt: 'Rate 10 park photos for restorativeness' });
+  openAt('/studio');
+  await waitFor(() => expect(createStudioProject).toHaveBeenCalledWith('Rate 10 park photos for restorativeness'));
+  await waitFor(() => expect(assistantMock.send).toHaveBeenCalledWith(expect.objectContaining({ message: 'Rate 10 park photos for restorativeness', assistantMode: 'spscheme' })));
+  expect(peekGuestStudy()).toBeNull();
 });

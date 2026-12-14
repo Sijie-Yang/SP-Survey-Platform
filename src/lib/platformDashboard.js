@@ -13,6 +13,7 @@ export const FEATURE_LABELS = {
   review: '审阅',
   'results-analysis': '结果「生成分析」',
   translate: '翻译',
+  'guest-page': '首页免登录试用（写页面）',
 };
 
 export async function getPlatformDashboard() {

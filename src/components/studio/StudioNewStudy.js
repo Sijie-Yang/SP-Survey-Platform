@@ -1,12 +1,15 @@
-import React, { useState } from 'react';
-import { Alert, Box, Button, Link, Paper, Typography } from '@mui/material';
+import React, { useEffect, useRef, useState } from 'react';
+import { Alert, Box, Button, LinearProgress, Link, Paper, Typography } from '@mui/material';
 import { ArticleOutlined, AutoAwesome, ViewListOutlined } from '@mui/icons-material';
 import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-dom';
 import StreetscapeAtmosphere from '../StreetscapeAtmosphere';
 import { setActiveProject } from '../../lib/projectManager';
 import { createStudioProject } from '../../lib/studioData';
 import { adminProjectPath, studioPathForProject } from '../../lib/adminDeepLink';
-import StudioImportFlow from './StudioImport';
+import StudioImportFlow, { studyNameFromPrompt } from './StudioImport';
+import { takeGuestStudy } from '../../lib/guestStudy';
+import { importGuestPage } from '../../lib/guestStudyImport';
+import { useOptionalAuth } from '../../contexts/AuthContext';
 import StudioTemplateStart from './StudioTemplateStart';
 import { TEMPLATE_LIBRARY_PATH } from '../../lib/researcherEntry';
 import { useL } from './studioUi';
@@ -26,6 +29,26 @@ export default function StudioNewStudy({ onProjectsChanged = () => {} }) {
   const templateId = searchParams.get('template') || '';
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState('');
+  const auth = useOptionalAuth();
+  const userId = auth?.user?.id || null;
+  // What a visitor made or described on the homepage before signing in, taken once.
+  const [guest] = useState(() => (userId && !templateId ? takeGuestStudy() : null));
+  const [claiming, setClaiming] = useState(Boolean(guest?.html));
+  const [claimError, setClaimError] = useState('');
+  const claimed = useRef(false);
+  useEffect(() => {
+    if (!guest?.html || claimed.current) return;
+    claimed.current = true;
+    importGuestPage({ html: guest.html, userId, name: studyNameFromPrompt(guest.prompt, L('New study', '新研究')) })
+      .then((result) => {
+        onProjectsChanged();
+        navigate(studioPathForProject(result.projectId), { replace: true });
+      })
+      .catch((err) => {
+        setClaiming(false);
+        setClaimError(err?.message || String(err));
+      });
+  }, [guest, userId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const openClassic = async () => {
     setCreating(true);
@@ -118,7 +141,21 @@ export default function StudioNewStudy({ onProjectsChanged = () => {} }) {
                 <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
                   {L('Design a new survey, or bring one you already have (Qualtrics, Google Forms, a lab website, a past study): the AI fits it to SP-Scheme.', '可以做新调查，也可以把已有的调查（Qualtrics、Google 表单、实验室网站、以前的研究）交给 AI 改成 SP-Scheme。')}
                 </Typography>
-                <StudioImportFlow showSteps onImported={onImported} />
+                {claiming ? (
+                  <Box data-testid="studio-guest-claim" sx={{ display: 'flex', flexDirection: 'column', gap: 1.25, py: 1 }}>
+                    <Typography sx={{ fontWeight: 700 }}>{L('Saving the survey you made to your account…', '正在把你刚才生成的调查存进账号…')}</Typography>
+                    <LinearProgress />
+                  </Box>
+                ) : (
+                  <>
+                    {claimError && (
+                      <Alert severity="warning" sx={{ mb: 1.5 }} data-testid="studio-guest-claim-error">
+                        {L(`The survey you made could not be saved (${claimError}). Your description is below: press "Make it with AI" to write it again.`, `没能保存你刚才生成的调查（${claimError}）。你的描述在下面，点“让 AI 生成”重新写一版。`)}
+                      </Alert>
+                    )}
+                    <StudioImportFlow showSteps onImported={onImported} initialPrompt={guest?.prompt || ''} autoStart={Boolean(guest?.prompt) && !guest?.html} />
+                  </>
+                )}
               </>
             )}
           </Box>

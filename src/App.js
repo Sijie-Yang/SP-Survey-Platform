@@ -13,6 +13,7 @@ const SurveyApp = lazy(() => import('./SurveyApp'));
 const AdminApp = lazy(() => import('./AdminApp'));
 const StudioPage = lazy(() => import('./pages/StudioPage'));
 const LoginPage = lazy(() => import('./pages/LoginPage'));
+const GuestTryPage = lazy(() => import('./pages/GuestTryPage'));
 const LandingPage = lazy(() => import('./pages/LandingPage'));
 const LiveSurveysPage = lazy(() => import('./pages/LiveSurveysPage'));
 const PapersLibraryPage = lazy(() => import('./pages/PapersLibraryPage'));
@@ -203,6 +204,7 @@ const router = createBrowserRouter(createRoutesFromElements(
                 <Route path="/privacy" element={<PrivacyPage />} />
                 <Route path="/status" element={<StatusPage />} />
                 <Route path="/login" element={<LoginPage />} />
+                <Route path="/try" element={<GuestTryPage />} />
                 <Route path="/oauth/mcp" element={<McpOAuthPage />} />
                 <Route path="/studio" element={<ProtectedStudio />} />
                 <Route path="/studio/:projectId" element={<ProtectedStudio />} />

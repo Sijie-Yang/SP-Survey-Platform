@@ -12,6 +12,18 @@ export function safeInAppPath(next, fallback = WORKSPACE_PATH) {
   return next;
 }
 
+/**
+ * Where the login form sends someone after sign-in, sign-up or a new password.
+ * Studio by default. A bare /admin (old links: README, slides, bookmarks) also
+ * opens Studio, so new researchers start there; /admin with a project or tab
+ * (a deep link into one study) is kept.
+ */
+export function afterSignInPath(next) {
+  const target = safeInAppPath(next);
+  if (/^\/admin\/?(#.*)?$/.test(target)) return WORKSPACE_PATH;
+  return target;
+}
+
 /** The classic editor, whose sidebar lists the paper templates. */
 export const TEMPLATES_PATH = '/admin';
 

@@ -13,7 +13,9 @@ import {
   Link,
 } from '@mui/material';
 import { Link as RouterLink, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
-import { safeInAppPath } from '../lib/researcherEntry';
+import { afterSignInPath } from '../lib/researcherEntry';
+import { peekGuestStudy } from '../lib/guestStudy';
+import { uiPair } from '../lib/uiLanguages';
 import { useAuth } from '../contexts/AuthContext';
 import { useRegion } from '../contexts/RegionContext';
 import PublicHeader, { PublicFooter } from '../components/layout/PublicHeader';
@@ -30,10 +32,12 @@ export default function LoginPage() {
     login, register, isAuthenticated, loading: authLoading,
     sendPasswordReset, resendConfirmation, setNewPassword,
   } = useAuth();
-  const { t } = useRegion();
+  const { t, language } = useRegion();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const [tab, setTab] = useState(0); // 0 = login, 1 = register
+  const [tab, setTab] = useState(() => (searchParams.get('signup') === '1' ? 1 : 0)); // 0 = login, 1 = register
+  // A study made on the homepage without an account moves into the account after sign-in.
+  const [guestStudy] = useState(() => peekGuestStudy());
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -82,7 +86,7 @@ export default function LoginPage() {
     e.preventDefault();
     run(async () => {
       await setNewPassword(newPassword);
-      navigate(safeInAppPath(searchParams.get('next')), { replace: true });
+      navigate(afterSignInPath(searchParams.get('next')), { replace: true });
     });
   };
 
@@ -94,7 +98,7 @@ export default function LoginPage() {
     try {
       if (tab === 0) {
         await login(email, password);
-        navigate(safeInAppPath(searchParams.get('next')));
+        navigate(afterSignInPath(searchParams.get('next')));
       } else {
         await register(email, password);
         setInfo(t.loginRegisterSuccess);
@@ -118,7 +122,7 @@ export default function LoginPage() {
   // A reset link signs the person in first; they choose a new password here.
   const settingNewPassword = resetLink && isAuthenticated && !linkError;
   if (isAuthenticated && !settingNewPassword) {
-    return <Navigate to={safeInAppPath(searchParams.get('next'))} replace />;
+    return <Navigate to={afterSignInPath(searchParams.get('next'))} replace />;
   }
 
   return (
@@ -173,6 +177,13 @@ export default function LoginPage() {
 
           <Divider sx={{ mb: 3 }} />
 
+          {guestStudy && !settingNewPassword && (
+            <Alert severity="info" sx={{ mb: 2 }} data-testid="login-guest-study">
+              {guestStudy.html
+                ? uiPair(language, 'Sign up or sign in: the survey you just made is saved to your account and opens in Studio.', '注册或登录后，你刚才生成的调查会存进你的账号，并在 Studio 里打开。')
+                : uiPair(language, 'Sign up or sign in: the AI then writes the survey you described, in Studio.', '注册或登录后，AI 会在 Studio 里接着写你刚才描述的调查。')}
+            </Alert>
+          )}
           {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
           {info && <Alert severity="success" sx={{ mb: 2 }}>{info}</Alert>}
 
