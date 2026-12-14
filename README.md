@@ -41,8 +41,8 @@ Design image-based questionnaires in a drag-and-drop admin panel, share a link w
 
 Design and run a study from **ChatGPT (Codex)**, **Claude Code**, or **Cursor** through the platform’s remote MCP:
 
-1. Sign in at **[sp-survey.org/admin](https://sp-survey.org/admin)**
-2. Open toolbar **AI** → **AI & Integrations**
+1. Sign in at **[sp-survey.org/login](https://sp-survey.org/login)** (you land in Studio)
+2. Open the classic editor, then toolbar **AI** → **AI & Integrations**
 3. Follow the setup for your client (Codex / Claude Code / Cursor), then approve OAuth in your browser
 4. Start a **new** agent chat and ask it to use `sp_survey`. By default the agent builds the whole study as one SP-Scheme page (`sp_scheme_spec`), imports it with its images (`sp_scheme_import`; a zip of up to 25 MB goes up with `sp_scheme_upload_url` and `curl`) and shows you the check
 5. It publishes with `survey_publish` and gives you `links.participant`, the link to share (`links.studio` opens the project in Studio)
