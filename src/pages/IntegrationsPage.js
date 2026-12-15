@@ -15,7 +15,7 @@ import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   getCredentialStatus,
   getMcpEndpoint,
@@ -24,6 +24,7 @@ import {
   revokeMcpConnection,
 } from '../lib/agentApi';
 import { useRegion } from '../contexts/RegionContext';
+import { uiPair } from '../lib/uiLanguages';
 import ModelsSettings from '../components/admin/ModelsSettings';
 
 function SetupStep({ number, title, children }) {
@@ -86,8 +87,12 @@ function CopyBox({ value, onCopy }) {
 }
 
 export default function IntegrationsPage() {
-  const { t } = useRegion();
+  const { t, language } = useRegion();
+  const backToStudio = uiPair(language, 'Back to Studio', '返回工作台');
   const navigate = useNavigate();
+  // Opened from Studio (the account menu): the way back leads there, not to the classic editor.
+  const cameFrom = useLocation().state?.from;
+  const studioPath = typeof cameFrom === 'string' && cameFrom.startsWith('/studio') ? cameFrom : '';
   const [credential, setCredential] = useState(null);
   const [connections, setConnections] = useState([]);
   const [busy, setBusy] = useState(false);
@@ -179,8 +184,8 @@ MEDIA RULES (must follow):
 
   return (
     <Box sx={{ maxWidth: 820, mx: 'auto', p: { xs: 2, md: 4 } }}>
-      <Button startIcon={<ArrowBackIcon />} onClick={() => navigate('/admin')} sx={{ mb: 2 }}>
-        {t.integBackAdmin}
+      <Button startIcon={<ArrowBackIcon />} onClick={() => navigate(studioPath || '/admin')} sx={{ mb: 2 }} data-testid="integrations-back">
+        {studioPath ? backToStudio : t.integBackAdmin}
       </Button>
 
       <Typography variant="h4" gutterBottom>{t.integTitle}</Typography>
@@ -212,8 +217,8 @@ MEDIA RULES (must follow):
                 setCredential(status?.openai || { configured: false });
               }}
             />
-            <Button variant="outlined" onClick={() => navigate('/admin')} sx={{ mt: 2 }}>
-              {t.openSurveyBuilder}
+            <Button variant="outlined" onClick={() => navigate(studioPath || '/admin')} sx={{ mt: 2 }}>
+              {studioPath ? backToStudio : t.openSurveyBuilder}
             </Button>
           </CardContent>
         </Card>

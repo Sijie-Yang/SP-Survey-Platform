@@ -193,10 +193,13 @@ export default function useSurveyAssistant({
           getCredentialStatus
         } = await import('../lib/agentApi');
         const status = await getCredentialStatus();
-        if (cancelled || !enabledRef.current || !status) return;
+        if (cancelled || !enabledRef.current) return;
+        // No answer is an answer too: the panel stops waiting and says what to do.
+        if (!status) { setCredentialsChecked(true); return; }
         applyCredentialStatus(status);
       } catch (err) {
         console.warn('Credential status check failed:', err);
+        if (!cancelled) setCredentialsChecked(true);
       }
     })();
     return () => {
@@ -1408,6 +1411,7 @@ export function chatPropsFromAssistant(assistant) {
     loadingStatus: assistant.loadingStatus,
     pendingApproval: assistant.pendingApproval,
     apiKeyValid: assistant.apiKeyValid,
+    credentialsChecked: assistant.credentialsChecked,
     openaiApiKey: assistant.openaiApiKey,
     credentialHint: assistant.credentialHint,
     isPlatformMode: assistant.isPlatformMode,

@@ -130,6 +130,20 @@ describe('AiAssistantSidebar', () => {
     expect(setAssistantMode).toHaveBeenCalledWith('spscheme');
   });
 
+  test('says nothing about setting up a model while the models are still being read', () => {
+    const noModelYet = { isPlatformMode: true, apiKeyValid: false, modelOptions: [], selectedRoute: '' };
+    const { unmount } = renderSidebar({ assistant: assistantFixture({ ...noModelYet, credentialsChecked: false }) });
+    expect(screen.queryByTestId('ai-configure-model')).not.toBeInTheDocument();
+    expect(screen.queryByText(/connect an API key/)).not.toBeInTheDocument();
+    expect(screen.getByPlaceholderText(/Tell the AI what to make or change/)).toBeInTheDocument();
+    unmount();
+
+    // Read, and this account really has none: now the panel says what to do.
+    renderSidebar({ assistant: assistantFixture({ ...noModelYet, credentialsChecked: true }) });
+    expect(screen.getByTestId('ai-configure-model')).toBeInTheDocument();
+    expect(screen.getByText(/connect an API key/)).toBeInTheDocument();
+  });
+
   test('disables sending when no project is selected', () => {
     renderSidebar({
       assistant: assistantFixture({
