@@ -18,7 +18,10 @@ export async function loadPreviewMediaLibrary(env) {
       query: '?id=eq.shared&select=revision,preloaded_images,image_dataset_config',
     });
     const row = Array.isArray(rows) ? rows[0] : rows;
-    const images = Array.isArray(row?.preloaded_images) ? row.preloaded_images.filter((img) => img?.url) : [];
+    const all = Array.isArray(row?.preloaded_images) ? row.preloaded_images.filter((img) => img?.url) : [];
+    // General samples only (root); themed sets in folders are for SP-Scheme page previews.
+    const root = all.filter((img) => !String(img.folder || '').replace(/^\/+|\/+$/g, ''));
+    const images = root.length ? root : all;
     if (Number(row?.revision) > 0 && images.length) {
       return {
         images,

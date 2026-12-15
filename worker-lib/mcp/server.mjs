@@ -388,6 +388,22 @@ const TOOLS = [
     },
   },
   {
+    name: 'preview_library',
+    description: 'PLATFORM ADMINS ONLY. The shared preview library: the sample files a study shows while its own media library is empty. General samples sit at the root; themed sets (night, window, park, nature, water, plaza, residential, commercial, interior, facade, rural…) sit in folders, and an SP-Scheme page preview fills each folder it reads from the set its words point to (folder name, example file names, page title). action list (sets, counts, first files; withFiles:true for all), add (set + sources: keys or media.sp-survey.org URLs of files already on the platform under templates/ or skill-preview/, copied into skill-preview/<set>/, at most 100 per call) or remove (set, or set + keys; the root samples are never removed here). Writes need surveys:publish and confirm:true.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['list', 'add', 'remove'] },
+        set: { type: 'string', description: 'Lowercase English set name, e.g. night.' },
+        sources: { type: 'array', items: { type: 'string' } },
+        keys: { type: 'array', items: { type: 'string' } },
+        withFiles: { type: 'boolean' },
+        confirm: { type: 'boolean' },
+      },
+      required: ['action'],
+    },
+  },
+  {
     name: 'model_bench_routes',
     description: 'PLATFORM ADMINS ONLY. Which providers and models the admin can bench for the built-in Assistant\'s SP-Scheme page writer (own keys and free-model routes), and the fixed study descriptions every model gets. Needs surveys:read.',
     inputSchema: { type: 'object', properties: {} },
@@ -999,7 +1015,7 @@ const TOOLS = [
 ];
 
 /** Tools only platform admins can use: hidden from everyone else in tools/list (the server checks again on every call). */
-export const ADMIN_ONLY_TOOLS = new Set(['template_publish', 'template_delete', 'template_tags', 'paper_list', 'paper_save', 'news_list', 'news_save', 'wiki_list', 'wiki_submit', 'model_bench_routes', 'model_bench_start', 'model_bench_result']);
+export const ADMIN_ONLY_TOOLS = new Set(['template_publish', 'template_delete', 'template_tags', 'paper_list', 'paper_save', 'news_list', 'news_save', 'wiki_list', 'wiki_submit', 'model_bench_routes', 'model_bench_start', 'model_bench_result', 'preview_library']);
 
 // title + hints for every tool (MCP tool annotations; the Claude connector directory requires them).
 // read: only reads. destructive: may overwrite or delete what is already there. All tools act on SP-Survey only (openWorldHint false).
@@ -1016,6 +1032,7 @@ const TOOL_ANNOTATIONS = {
   template_delete: ['Delete a template (admin)', CHANGE],
   template_tags: ['Read or set template classification tags (admin)', CHANGE],
   paper_list: ['List papers in the paper library (admin)', READ],
+  preview_library: ['Read or change the shared preview library (admin)', CHANGE],
   model_bench_routes: ['List models an admin can bench (admin)', READ],
   model_bench_start: ['Bench a model on SP-Scheme pages (admin)', ADD],
   model_bench_result: ['Read model bench results (admin)', READ],
@@ -1173,6 +1190,14 @@ async function callTool(env, auth, request, name, args = {}) {
       if (name === 'news_save') return toolResult(await saveNewsDraft(env, mcpCtx(auth), args));
       if (name === 'wiki_list') return toolResult(await listWiki(env));
       return toolResult(await submitWiki(env, mcpCtx(auth), args));
+    }
+    case 'preview_library': {
+      const writes = args.action === 'add' || args.action === 'remove';
+      requireScope(auth, writes ? 'surveys:publish' : 'surveys:read');
+      if (!(await isPlatformAdmin(env, auth.userId))) return toolResult({ error: 'Only platform admins can manage the preview library.', code: 'ADMIN_ONLY' }, true);
+      const { previewLibraryTool } = await import('../admin/previewLibrary.mjs');
+      const out = await previewLibraryTool(env, args);
+      return toolResult(out, Boolean(out?.error));
     }
     case 'model_bench_routes':
     case 'model_bench_start':

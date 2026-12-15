@@ -38,10 +38,28 @@ async function listPreviewMediaFromR2() {
     .filter(Boolean);
 }
 
-/** List all media in the shared preview library. Returns [] on any failure. */
+/**
+ * The shared library holds general samples at its root and themed sets in
+ * folders (night, window, park…, see previewSampleSets). Surveys built
+ * question by question draw from the general samples only, as before the
+ * sets existed; SP-Scheme pages get everything and pick a set per folder.
+ */
+export function generalPreviewMedia(images = []) {
+  const list = Array.isArray(images) ? images : [];
+  const root = list.filter((item) => !String(item?.folder || '').replace(/^\/+|\/+$/g, ''));
+  return root.length ? root : list;
+}
+
+/** General media of the shared preview library. Returns [] on any failure. */
 export async function listPreviewMedia() {
   const context = await resolvePreviewMediaContext({});
   return context.images;
+}
+
+/** Everything in the shared preview library, themed sets included (for SP-Scheme pages). */
+export async function listPreviewMediaAll() {
+  const context = await resolvePreviewMediaContext({});
+  return context.allImages || context.images;
 }
 
 /**
@@ -100,8 +118,10 @@ async function fetchSharedPreviewContext() {
   try {
     const saved = await loadPreviewMediaLibrary();
     if (saved.revision > 0) {
+      const all = normalizePreviewEntries(saved.preloadedImages);
       return {
-        images: normalizePreviewEntries(saved.preloadedImages),
+        images: generalPreviewMedia(all),
+        allImages: all,
         imageDatasetConfig: saved.imageDatasetConfig || {},
         fromPreviewLibrary: true,
       };
@@ -109,11 +129,12 @@ async function fetchSharedPreviewContext() {
   } catch {
     // Read-only previews remain available before the cloud manifest is initialized.
   }
-  const images = await listPreviewMediaFromR2();
+  const all = await listPreviewMediaFromR2();
   return {
-    images,
+    images: generalPreviewMedia(all),
+    allImages: all,
     imageDatasetConfig: {},
-    fromPreviewLibrary: images.length > 0,
+    fromPreviewLibrary: all.length > 0,
   };
 }
 

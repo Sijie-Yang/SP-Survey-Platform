@@ -479,8 +479,8 @@ export default function SurveyApp() {
       previewLibraryRef.current = false;
       if (adminConfig?.spSite?.html && !siteMediaPoolRef.current.length && !adminConfig._spPublishedVersion) {
         try {
-          const { listPreviewMedia } = await import('./lib/previewMediaLibrary');
-          const preview = await withTimeout(listPreviewMedia(), 15000, []);
+          const { listPreviewMediaAll } = await import('./lib/previewMediaLibrary');
+          const preview = await withTimeout(listPreviewMediaAll(), 15000, []);
           if (Array.isArray(preview) && preview.length) {
             siteMediaPoolRef.current = preview;
             sitePreviewLibraryRef.current = true;

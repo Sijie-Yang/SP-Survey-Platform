@@ -14,6 +14,7 @@ import { sliderScale } from './sliderScale';
 import { normalizeMediaEntry } from './mediaUtils';
 import { isTrialsAnswer, mediaSetToShownIds, mediaSetToShownImages } from './trialNavigation';
 import { NO_PREFERENCE } from './choiceTie';
+import { sampleSetFor, sampleSets } from './previewSampleSets';
 import { SP_SITE_SCREEN_TOP_SOURCE } from './spSiteScreenTop';
 import {
   ANSWER_SHAPES,
@@ -483,13 +484,16 @@ export function sitePreviewMediaFolders(pool = [], config = {}) {
     .map((item) => {
       const name = siteMediaName(item.name || String(item.url).split('?')[0].split('/').pop());
       const kind = kindOfItem({ ...item, name });
-      return { url: item.url, name, type: kind === 'image' ? (item.type && !/video|audio/i.test(item.type) ? item.type : 'image') : kind, folder: '', kind };
+      return { url: item.url, name, type: kind === 'image' ? (item.type && !/video|audio/i.test(item.type) ? item.type : 'image') : kind, folder: String(item.folder || ''), kind };
     });
   const byKind = { image: [], audio: [], video: [] };
   all.forEach(({ kind, ...item }) => byKind[kind].push(item));
-  const items = byKind.image;
+  // The general samples (library root) and the themed sets in folders (night, window…).
+  const isRoot = (item) => !String(item.folder || '').replace(/^\/+|\/+$/g, '');
+  const general = (kind) => (byKind[kind].some(isRoot) ? byKind[kind].filter(isRoot) : byKind[kind]);
+  const items = general('image');
   if (!all.length) return {};
-  if (!pageReadsMedia(html)) return items.length ? { '': items } : {};
+  if (!pageReadsMedia(html)) return items.length ? { '': items.map((item) => ({ ...item, folder: '' })) } : {};
   // A page that finds its files by name declares names its rule accepts: the
   // samples carry them, so the page can be clicked through before any upload.
   const examples = Array.isArray(config?.spSite?.exampleFiles) ? config.spSite.exampleFiles.filter((name) => typeof name === 'string' && name) : [];
@@ -499,12 +503,15 @@ export function sitePreviewMediaFolders(pool = [], config = {}) {
   names.forEach((name) => {
     const own = examples.length ? exampleNamesFor(examples, name, 0) : [];
     const kind = folderMediaKind(html, name, own);
-    const samples = byKind[kind].length ? byKind[kind] : items;
+    const sets = sampleSets(byKind[kind]);
+    // The page's title only speaks for its folder when it reads one folder (a day/night page names both).
+    const set = sampleSetFor({ folder: name, examples: own, html: names.size === 1 ? html : '', available: Object.keys(sets) });
+    const samples = (set && sets[set]) || (general(kind).length ? general(kind) : items);
     if (!samples.length) return;
     const files = own.length
       ? exampleNamesFor(own, name, SITE_PREVIEW_FOLDER_ITEMS)
       : standInNames(samples.map((item) => item.name), SITE_PREVIEW_FOLDER_ITEMS);
-    out[name] = files.map((file, i) => ({ ...samples[i % samples.length], name: file }));
+    out[name] = files.map((file, i) => ({ ...samples[i % samples.length], name: file, folder: '' }));
   });
   return out;
 }
