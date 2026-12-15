@@ -5,7 +5,9 @@
 import { afterEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { baseEnv, callTool, fakeSupabase } from '../mcp/fakePlatform.testkit.mjs';
-import { BACKFILL_FIRST_YEAR, cleanPaperInput, nextBackfillYear, normalizeDoi, runWeeklyPaperScan } from './paperLibrary.mjs';
+import {
+  BACKFILL_FIRST_YEAR, cleanPaperInput, journalScanFrom, nextBackfillYear, normalizeDoi, runWeeklyPaperScan,
+} from './paperLibrary.mjs';
 
 let db = null;
 afterEach(() => { db?.restore(); db = null; });
@@ -158,7 +160,8 @@ describe('weekly paper scan', () => {
         ],
       };
     };
-    const result = await runWeeklyPaperScan(baseEnv(), { now: new Date('2026-11-30T01:00:00Z'), search });
+    const listJournals = async () => [];
+    const result = await runWeeklyPaperScan(baseEnv(), { now: new Date('2026-11-30T01:00:00Z'), search, listJournals });
     assert.equal(queries.length > 1, true);
     const recent = queries.filter((q) => q.yearTo === null);
     assert.equal(recent.length > 1, true);
@@ -176,9 +179,59 @@ describe('weekly paper scan', () => {
     assert.deepEqual(added.sources, ['weekly_scan', 'crossref']);
     assert.equal(added.scan_id, result.scanId);
     assert.equal(db.tables.research_papers.find((p) => p.id === 'p1').status, 'approved');
-    assert.equal(db.tables.research_paper_scans[0].preset, 'weekly');
-    assert.equal(db.tables.research_paper_scans[1].preset, 'backfill');
-    assert.equal(db.tables.research_paper_scans[1].year_from, 2024);
+    const presets = db.tables.research_paper_scans.map((s) => s.preset);
+    assert.deepEqual(presets, ['journals', 'weekly', 'backfill']);
+    assert.equal(db.tables.research_paper_scans[2].year_from, 2024);
+  });
+
+  it('lists every new article in the core journals and keeps perception titles, however they rank', async () => {
+    db = fakeSupabase({ papers: [known({ doi: '10.1016/j.old.1' })] });
+    const calls = [];
+    const listJournals = async (args) => {
+      calls.push(args);
+      return [
+        { doi: '10.1016/j.compenvurbsys.2026.102569', title: 'Modeling perceived cycling safety with identified situational risks and self-collected cyclist-perspective images', year: 2027, sources: ['crossref'] },
+        { doi: '10.1016/j.cities.2026.1', title: 'Municipal bond pricing and fiscal stress', year: 2027 },
+        { doi: '10.1016/j.old.1', title: 'Street view perception, already in the library', year: 2027 },
+        { title: 'Visual quality without a DOI', year: 2027 },
+      ];
+    };
+    const search = async () => ({ sourcesUsed: [], errors: [], papers: [] });
+    const now = new Date('2026-12-13T01:00:00Z');
+    const result = await runWeeklyPaperScan(baseEnv(), { now, search, listJournals });
+    assert.equal(calls.length, 1);
+    assert.ok(calls[0].issns.includes('0198-9715'));
+    assert.equal(calls[0].fromDate, '2026-11-29');
+    assert.equal(calls[0].untilDate, '2026-12-13');
+    assert.deepEqual(result.journals, { from: '2026-11-29', until: '2026-12-13', listed: 4, found: 2, added: 1, known: 1 });
+    const added = db.tables.research_papers.find((p) => p.doi === '10.1016/j.compenvurbsys.2026.102569');
+    assert.equal(added.status, 'candidate');
+    assert.deepEqual(added.sources, ['journal_scan', 'crossref']);
+    assert.equal(db.tables.research_papers.some((p) => p.doi === '10.1016/j.cities.2026.1'), false);
+  });
+
+  it('starts the journal pass a week before the last one that worked, at most 60 days back', async () => {
+    const now = new Date('2026-12-13T01:00:00Z');
+    db = fakeSupabase({ papers: [], extraTables: { research_paper_scans: [
+      { id: 'j1', preset: 'journals', created_at: '2026-11-29T01:00:00Z', hit_count: 4 },
+      { id: 'j2', preset: 'journals', created_at: '2026-12-06T01:00:00Z', hit_count: 0, error_summary: 'journals: 429' },
+      { id: 'w1', preset: 'weekly', created_at: '2026-12-06T01:00:00Z', hit_count: 9 },
+    ] } });
+    // The failed 12-06 run does not count, so 11-29 minus a week.
+    assert.equal(await journalScanFrom(baseEnv(), now), '2026-11-22');
+    db.tables.research_paper_scans = [{ id: 'j0', preset: 'journals', created_at: '2026-01-01T00:00:00Z', hit_count: 3 }];
+    assert.equal(await journalScanFrom(baseEnv(), now), '2026-10-14');
+  });
+
+  it('keeps going with the keyword search when the journal listing fails', async () => {
+    db = fakeSupabase({ papers: [] });
+    const listJournals = async () => { throw new Error('429 Too Many Requests'); };
+    const search = async () => ({ sourcesUsed: ['crossref'], errors: [], papers: [{ doi: '10.5555/kw.1', title: 'Streetscape perception survey', year: 2026 }] });
+    const result = await runWeeklyPaperScan(baseEnv(), { now: new Date('2026-12-13T01:00:00Z'), search, listJournals });
+    assert.equal(result.journals.found, 0);
+    assert.match(result.warnings.join(' '), /429/);
+    assert.ok(db.tables.research_papers.some((p) => p.doi === '10.5555/kw.1'));
+    assert.match(db.tables.research_paper_scans[0].error_summary, /429/);
   });
 
   it('walks the backfill back one year per run and stops at the first year', async () => {

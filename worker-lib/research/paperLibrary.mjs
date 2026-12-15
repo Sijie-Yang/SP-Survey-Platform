@@ -10,7 +10,9 @@
 import { supabaseRest } from '../supabaseUserClient.mjs';
 import { ensureAnalysisMeta } from '../../src/lib/researchPaperMeta.mjs';
 import { cleanPaperFacets, paperFacets } from '../../src/lib/paperFacets.js';
-import { PRESET_QUERIES, searchBothProviders } from '../researchProviders.mjs';
+import {
+  CORE_JOURNALS, PRESET_QUERIES, listNewJournalArticles, looksLikePerceptionStudy, searchBothProviders,
+} from '../researchProviders.mjs';
 
 export const PAPER_STATUSES = ['candidate', 'approved', 'rejected', 'archived'];
 export const SAVE_MAX = 50;
@@ -312,14 +314,31 @@ export async function nextBackfillYear(env, now = new Date()) {
 }
 
 /**
- * Weekly job (Worker cron, see docs/scheduled-jobs.md). Two searches with the
- * same preset queries, both adding only new papers with a DOI as "candidate":
- *  1. recent: last year and this year;
- *  2. backfill: one older year, walking back a year each week to 2000.
- * Existing papers are never changed; each search is logged in
- * research_paper_scans (preset "weekly" or "backfill").
+ * Weekly job (Worker cron, see docs/scheduled-jobs.md). Three passes, all
+ * adding only new papers with a DOI as "candidate":
+ *  1. journals: every article the core journals published since the last
+ *     journal pass (by the date Crossref registered it, with a week of
+ *     overlap), kept when its title sounds like a perception study. This is
+ *     what makes sure new papers are not missed;
+ *  2. recent: the preset keyword searches over last year and this year
+ *     (the most relevant hits, any journal);
+ *  3. backfill: the same searches for one older year, a year further back
+ *     each week, down to 2000.
+ * Existing papers are never changed; each pass is logged in
+ * research_paper_scans (preset "journals", "weekly" or "backfill").
  */
-export async function runWeeklyPaperScan(env, { now = new Date(), search = searchBothProviders, limit = 20 } = {}) {
+export async function runWeeklyPaperScan(env, {
+  now = new Date(),
+  search = searchBothProviders,
+  listJournals = listNewJournalArticles,
+  limit = 20,
+} = {}) {
+  let journals = null;
+  try {
+    journals = await scanJournals(env, { now, listJournals });
+  } catch (err) {
+    journals = { warnings: [`journals: ${err?.message || err}`] };
+  }
   const yearFrom = now.getUTCFullYear() - 1;
   const recent = await scanYears(env, { now, search, limit, yearFrom, yearTo: null, preset: 'weekly', mode: 'latest', sourceTag: 'weekly_scan' });
   let backfill = null;
@@ -331,43 +350,68 @@ export async function runWeeklyPaperScan(env, { now = new Date(), search = searc
   }
   return {
     ...recent,
+    journals: journals?.fromDate ? {
+      from: journals.fromDate, until: journals.untilDate, listed: journals.listed, found: journals.found, added: journals.added, known: journals.known,
+    } : null,
     backfill: backfill ? { year: backfill.yearFrom ?? null, found: backfill.found ?? 0, added: backfill.added ?? 0, known: backfill.known ?? 0 } : null,
-    warnings: [...recent.warnings, ...(backfill?.warnings || [])],
+    warnings: [...(journals?.warnings || []), ...recent.warnings, ...(backfill?.warnings || [])],
   };
 }
 
-async function scanYears(env, { now, search, limit, yearFrom, yearTo, preset, mode, sourceTag }) {
-  const queries = Object.values(PRESET_QUERIES);
-  const found = [];
-  const sourcesUsed = new Set();
+const DAY_MS = 24 * 60 * 60 * 1000;
+const isoDay = (date) => date.toISOString().slice(0, 10);
+
+/**
+ * First day the journal pass lists: a week before the last journal pass that
+ * worked (so nothing registered around a run is lost; known DOIs are skipped
+ * anyway), two weeks back on the first run, and never more than 60 days back.
+ */
+export async function journalScanFrom(env, now = new Date()) {
+  const scans = await rows(env, '/rest/v1/research_paper_scans', '?preset=eq.journals&select=created_at,hit_count,error_summary&limit=1000');
+  const last = scans
+    .filter((s) => s.created_at && (s.hit_count > 0 || !s.error_summary))
+    .map((s) => Date.parse(s.created_at))
+    .filter(Number.isFinite)
+    .reduce((a, b) => Math.max(a, b), 0);
+  const from = last ? last - 7 * DAY_MS : now.getTime() - 14 * DAY_MS;
+  return isoDay(new Date(Math.max(from, now.getTime() - 60 * DAY_MS)));
+}
+
+async function scanJournals(env, { now, listJournals }) {
+  const fromDate = await journalScanFrom(env, now);
+  const untilDate = isoDay(now);
   const warnings = [];
-  for (const query of queries) {
-    try {
-      const result = await search({
-        query,
-        limit,
-        yearFrom,
-        yearTo,
-        semanticScholarApiKey: env.SEMANTIC_SCHOLAR_API_KEY || '',
-        crossrefMailto: env.CROSSREF_MAILTO || '',
-      });
-      found.push(...(result.papers || []));
-      (result.sourcesUsed || []).forEach((s) => sourcesUsed.add(s));
-      warnings.push(...(result.errors || []));
-    } catch (err) {
-      warnings.push(`${query}: ${err?.message || err}`);
-    }
+  let listed = [];
+  try {
+    listed = await listJournals({
+      issns: CORE_JOURNALS.map((j) => j.issn),
+      fromDate,
+      untilDate,
+      mailto: env.CROSSREF_MAILTO || '',
+    });
+  } catch (err) {
+    warnings.push(`journals: ${err?.message || err}`);
   }
-
-  // One entry per DOI; papers without a DOI are skipped (they cannot be
-  // de-duplicated reliably week after week).
   const byDoi = new Map();
-  found.forEach((paper) => {
+  listed.forEach((paper) => {
     const doi = normalizeDoi(paper?.doi);
-    if (doi && paper?.title && !byDoi.has(doi)) byDoi.set(doi, { ...paper, doi });
+    if (doi && paper?.title && looksLikePerceptionStudy(paper.title) && !byDoi.has(doi)) byDoi.set(doi, { ...paper, doi });
   });
+  const scanId = await logScan(env, {
+    query: `new articles in ${CORE_JOURNALS.length} journals, ${fromDate}..${untilDate}, title filter`,
+    preset: 'journals',
+    yearFrom: null,
+    yearTo: null,
+    mode: 'latest',
+    hitCount: byDoi.size,
+    sourcesUsed: warnings.length ? [] : ['crossref'],
+    warnings,
+  });
+  const { added, known } = await addCandidates(env, byDoi, { now, scanId, sourceTag: 'journal_scan', warnings });
+  return { fromDate, untilDate, listed: listed.length, found: byDoi.size, added, known, scanId, warnings };
+}
 
-  let scanId = null;
+async function logScan(env, { query, preset, yearFrom, yearTo, mode, hitCount, sourcesUsed, warnings }) {
   try {
     const scan = await supabaseRest(env, {
       path: '/rest/v1/research_paper_scans',
@@ -375,21 +419,25 @@ async function scanYears(env, { now, search, limit, yearFrom, yearTo, preset, mo
       serviceRole: true,
       prefer: 'return=representation',
       body: {
-        query: queries.join(' | ').slice(0, 2000),
+        query: query.slice(0, 2000),
         preset,
         year_from: yearFrom,
         year_to: yearTo,
         mode,
-        hit_count: byDoi.size,
-        sources_used: [...sourcesUsed],
+        hit_count: hitCount,
+        sources_used: sourcesUsed,
         error_summary: warnings.length ? warnings.join('; ').slice(0, 2000) : null,
       },
     });
-    scanId = (Array.isArray(scan) ? scan[0]?.id : scan?.id) || null;
+    return (Array.isArray(scan) ? scan[0]?.id : scan?.id) || null;
   } catch (err) {
     warnings.push(`scan log: ${err?.message || err}`);
+    return null;
   }
+}
 
+/** Insert the papers not in the library yet as candidates. */
+async function addCandidates(env, byDoi, { now, scanId, sourceTag, warnings }) {
   let added = 0;
   let known = 0;
   for (const paper of byDoi.values()) {
@@ -430,5 +478,50 @@ async function scanYears(env, { now, search, limit, yearFrom, yearTo, preset, mo
       warnings.push(`${paper.doi}: ${err?.message || err}`);
     }
   }
+  return { added, known };
+}
+
+async function scanYears(env, { now, search, limit, yearFrom, yearTo, preset, mode, sourceTag }) {
+  const queries = Object.values(PRESET_QUERIES);
+  const found = [];
+  const sourcesUsed = new Set();
+  const warnings = [];
+  for (const query of queries) {
+    try {
+      const result = await search({
+        query,
+        limit,
+        yearFrom,
+        yearTo,
+        semanticScholarApiKey: env.SEMANTIC_SCHOLAR_API_KEY || '',
+        crossrefMailto: env.CROSSREF_MAILTO || '',
+      });
+      found.push(...(result.papers || []));
+      (result.sourcesUsed || []).forEach((s) => sourcesUsed.add(s));
+      warnings.push(...(result.errors || []));
+    } catch (err) {
+      warnings.push(`${query}: ${err?.message || err}`);
+    }
+  }
+
+  // One entry per DOI; papers without a DOI are skipped (they cannot be
+  // de-duplicated reliably week after week).
+  const byDoi = new Map();
+  found.forEach((paper) => {
+    const doi = normalizeDoi(paper?.doi);
+    if (doi && paper?.title && !byDoi.has(doi)) byDoi.set(doi, { ...paper, doi });
+  });
+
+  const scanId = await logScan(env, {
+    query: queries.join(' | '),
+    preset,
+    yearFrom,
+    yearTo,
+    mode,
+    hitCount: byDoi.size,
+    sourcesUsed: [...sourcesUsed],
+    warnings,
+  });
+  const { added, known } = await addCandidates(env, byDoi, { now, scanId, sourceTag, warnings });
   return { yearFrom, found: byDoi.size, added, known, scanId, warnings };
 }

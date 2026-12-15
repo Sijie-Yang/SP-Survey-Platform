@@ -25,6 +25,7 @@ import {
 import { listPreviewMedia } from '../../lib/previewMediaLibrary';
 import { paperTemplateDoc } from '../../pages/paperTemplateDocs';
 import SchemePageCover from '../SchemePageCover';
+import { fadeInOnLoad } from '../../lib/motion';
 
 /*
  * The public template library: loading, ordering and the cards. Used by the
@@ -383,8 +384,6 @@ export function SchemeExampleCard({ template, onUse }) {
         borderRadius: 2,
         overflow: 'hidden',
         boxShadow: '0 2px 10px rgba(0,0,0,0.07)',
-        '&:hover': { boxShadow: '0 6px 20px rgba(0,0,0,0.12)' },
-        transition: 'box-shadow 0.2s',
         display: 'flex',
         flexDirection: 'column',
       }}>
@@ -396,7 +395,7 @@ export function SchemeExampleCard({ template, onUse }) {
           sx={{ display: 'block', width: '100%', p: 0, border: 0, cursor: 'pointer', bgcolor: 'grey.100', borderBottom: '1px solid', borderColor: 'divider' }}
         >
           {template.own_thumbnail ? (
-            <Box component="img" src={template.own_thumbnail} alt="" sx={{ display: 'block', width: '100%', height: 190, objectFit: 'cover', objectPosition: 'top' }} />
+            <Box component="img" className="sp-img-fade" src={template.own_thumbnail} alt="" onLoad={fadeInOnLoad} sx={{ display: 'block', width: '100%', height: 190, objectFit: 'cover', objectPosition: 'top' }} />
           ) : (
             <SchemePageCover templateId={template.id} height={190} fallback={<Skeleton variant="rectangular" animation="wave" sx={{ width: '100%', height: '100%' }} />} />
           )}
@@ -451,8 +450,6 @@ export function TemplateCard({ template, onUse }) {
         borderRadius: 2,
         overflow: 'hidden',
         boxShadow: '0 2px 8px rgba(0,0,0,0.06)',
-        '&:hover': { boxShadow: '0 4px 16px rgba(0,0,0,0.12)' },
-        transition: 'box-shadow 0.2s',
         display: 'flex',
         flexDirection: 'column',
       }}>
@@ -609,7 +606,7 @@ export function TemplateRow({ template, onUse, onFacet, activeConcept, highlight
           aria-label={`${t.landPreview}: ${title}`}
           sx={{ flexShrink: 0, width: 56, height: 40, mt: 0.25, p: 0, border: 0, borderRadius: 0.75, overflow: 'hidden', cursor: 'pointer', bgcolor: 'grey.100' }}
         >
-          <Box component="img" src={thumb} alt="" onError={onThumbError} loading="lazy" sx={{ display: 'block', width: '100%', height: '100%', objectFit: 'cover' }} />
+          <Box component="img" className="sp-img-fade" src={thumb} alt="" onError={onThumbError} onLoad={fadeInOnLoad} loading="lazy" sx={{ display: 'block', width: '100%', height: '100%', objectFit: 'cover' }} />
         </Box>
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <Typography

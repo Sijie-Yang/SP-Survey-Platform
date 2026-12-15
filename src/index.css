@@ -552,11 +552,20 @@ iframe[title="skill-question"] {
   }
 }
 
-/* Landing hero — video atmosphere + staged entrance */
+/* Motion — one set of rules for the whole site.
+   Only transform and opacity move (they run on the GPU, no layout work).
+   UI motion stays short; entrances use a strong ease-out; "reduce motion"
+   switches movement off (see the block at the end of this section). */
+:root {
+  --sp-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --sp-ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+}
+
+/* Landing hero — video atmosphere + staged entrance (one line per beat). */
 @keyframes sp-hero-fade-up {
   from {
     opacity: 0;
-    transform: translateY(18px);
+    transform: translateY(10px);
   }
   to {
     opacity: 1;
@@ -574,13 +583,74 @@ iframe[title="skill-question"] {
 .sp-landing-hero-sub,
 .sp-landing-hero-cta {
   opacity: 0;
-  animation: sp-hero-fade-up 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: sp-hero-fade-up 0.6s var(--sp-ease-out) forwards;
 }
 
-.sp-landing-hero-brand { animation-delay: 0.08s; }
-.sp-landing-hero-title { animation-delay: 0.22s; }
-.sp-landing-hero-sub { animation-delay: 0.36s; }
-.sp-landing-hero-cta { animation-delay: 0.5s; }
+.sp-landing-hero-brand { animation-delay: 0s; }
+.sp-landing-hero-title { animation-delay: 0.06s; }
+.sp-landing-hero-sub { animation-delay: 0.12s; }
+.sp-landing-hero-cta { animation-delay: 0.18s; }
+
+/* Enter once: a block rises 8px and fades in. Used for things that appear
+   after a user action (a study opening, a new chat message). Stagger with
+   style="--sp-i: n" (n = 0, 1, 2 ... ; 50 ms apart). */
+@keyframes sp-enter {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+.sp-enter {
+  animation: sp-enter 0.32s var(--sp-ease-out) both;
+  animation-delay: calc(min(var(--sp-i, 0), 6) * 50ms);
+}
+
+/* Scroll reveal (homepage sections below the first screen). Content is
+   visible by default; useReveal only arms blocks that start off screen, and
+   each one plays once. */
+.sp-reveal-armed {
+  opacity: 0;
+  transform: translateY(14px);
+}
+.sp-reveal-armed.sp-reveal-in {
+  opacity: 1;
+  transform: none;
+  transition: opacity 0.5s var(--sp-ease-out), transform 0.5s var(--sp-ease-out);
+  transition-delay: calc(min(var(--sp-i, 0), 6) * 50ms);
+}
+
+/* Cards you can click: lift 2px on hover (mouse only, never on touch). The
+   bigger shadow sits on a pseudo-element and only its opacity changes. */
+.sp-lift {
+  position: relative;
+  transition: transform 0.2s var(--sp-ease-out);
+}
+.sp-lift::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+  opacity: 0;
+  transition: opacity 0.2s var(--sp-ease-out);
+  pointer-events: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .sp-lift:hover { transform: translateY(-2px); }
+  .sp-lift:hover::after { opacity: 1; }
+}
+
+/* Images fade in when they arrive instead of popping in (slow networks). */
+.sp-img-fade {
+  opacity: 0;
+  transition: opacity 0.3s var(--sp-ease-out);
+}
+.sp-img-fade.sp-img-in { opacity: 1; }
+
+/* "Working…" status line: a gentle opacity pulse, no gradient text. */
+@keyframes sp-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+.sp-pulse { animation: sp-pulse 1.6s ease-in-out infinite; }
 
 .sp-landing-hero-title {
   font-family: 'Fraunces', 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif;
@@ -609,12 +679,26 @@ iframe[title="skill-question"] {
   .sp-landing-hero-brand,
   .sp-landing-hero-title,
   .sp-landing-hero-sub,
-  .sp-landing-hero-cta {
+  .sp-landing-hero-cta,
+  .sp-enter {
     opacity: 1;
     animation: none;
   }
-  .sp-landing-hero-video {
+  .sp-landing-hero-video,
+  .sp-pulse {
     animation: none;
+  }
+  .sp-reveal-armed,
+  .sp-img-fade {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+  .sp-lift,
+  .sp-lift::after,
+  .sp-lift:hover {
+    transform: none;
+    transition: none;
   }
 }
 

@@ -348,6 +348,19 @@ export default function ChatAssistant({
   const [diffOpen, setDiffOpen] = React.useState({});
   const [hasNewMessages, setHasNewMessages] = React.useState(false);
   const stickToBottomRef = React.useRef(true);
+  // A message that arrives while the chat is open rises in once; history
+  // loaded in a batch (or a switched conversation) just appears.
+  const seenMessageIdsRef = React.useRef(new Set());
+  const enterMessageIdsRef = React.useRef(new Set());
+  {
+    const fresh = messages.filter((m) => m?.id && !seenMessageIdsRef.current.has(m.id));
+    if (fresh.length) {
+      if (seenMessageIdsRef.current.size > 0 && fresh.length <= 2) {
+        fresh.forEach((m) => enterMessageIdsRef.current.add(m.id));
+      }
+      fresh.forEach((m) => seenMessageIdsRef.current.add(m.id));
+    }
+  }
   const scrollBoxRef = React.useRef(null);
   
   // Flag to prevent saving during project switch
@@ -696,6 +709,7 @@ export default function ChatAssistant({
               return (
                 <Box
                   key={msg.id}
+                  className={enterMessageIdsRef.current.has(msg.id) ? 'sp-enter' : undefined}
                   sx={{
                     display: 'flex',
                     justifyContent: isUser ? 'flex-end' : 'flex-start',
@@ -968,6 +982,7 @@ export default function ChatAssistant({
                 <Box>
                   <Typography
                     variant="body2"
+                    className="sp-pulse"
                     sx={{ fontWeight: 500, color: 'text.secondary' }}
                   >
                     {localizeLoadingStatus(loadingStatus, t) || t.aiSidebarStatusThinking || loadingStatus}
