@@ -6,6 +6,7 @@ import {
   guestRoute,
   handleGuestGenerate,
   GUEST_MAX_REQUEST_CHARS,
+  visitorAddress,
   visitorHash,
 } from './guestGenerate.mjs';
 import { usageRow } from './usageLog.mjs';
@@ -97,6 +98,14 @@ describe('guest generate', () => {
     assert.equal(a, await visitorHash('1.2.3.4', '2026-12-14', 's'));
     assert.notEqual(a, await visitorHash('1.2.3.4', '2026-12-15', 's'));
     assert.ok(!a.includes('1.2.3.4'));
+  });
+
+  it('counts an IPv6 visitor by their network, since devices change the rest often', () => {
+    assert.equal(visitorAddress('2001:db8:85a3:12:aaaa:bbbb:cccc:1'), '2001:db8:85a3:12::/64');
+    assert.equal(visitorAddress('2001:DB8:85A3:0012:1111:2222:3333:4444'), '2001:db8:85a3:12::/64');
+    assert.equal(visitorAddress('2001:db8::1'), '2001:db8:0:0::/64');
+    assert.equal(visitorAddress('203.0.113.7'), '203.0.113.7');
+    assert.equal(visitorAddress(''), 'unknown');
   });
 
   it('logs the free model cost of a guest try with no user', () => {
