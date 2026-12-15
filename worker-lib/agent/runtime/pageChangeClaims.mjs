@@ -1,0 +1,36 @@
+/**
+ * SP-Scheme mode: the model must not say the page changed when it did not.
+ *
+ * A weak model, given an error message, may answer "The range is now set to
+ * 1–7" without calling the write tool. These checks let the platform notice
+ * that from the words alone: a reply that claims a change while no page was
+ * saved gets a plain note that the page is unchanged (loop.mjs). A message
+ * that reports a problem is a request to change the page, so the platform
+ * writes it itself when the model does not (designerChat.mjs).
+ */
+
+// "is now set to", "has been updated", "I've changed", "已修改", "改好了" …
+const CLAIM_EN = /\b(?:(?:is|are) now (?:correctly |properly )?(?:set|configured|fixed|updated|changed|switched|recorded)\b|(?:has|have) been (?:updated|changed|fixed|set|switched|replaced|added|removed|corrected|adjusted|converted|made)\b|I(?:'ve| have)? (?:updated|changed|fixed|set|switched|replaced|added|removed|corrected|adjusted|converted|made|rewrote|rebuilt)\b|(?:updated|changed|fixed|corrected|adjusted) (?:the|it|your|all|each|both)\b)/i;
+const CLAIM_ZH = /(?:已(?:经)?(?:把|将)?[^。！？\n]{0,20}?(?:更新|修改|改为|改成|改好|修复|修正|设置|设为|调整|替换|换成|添加|加上|删除|去掉|转换)|改好了|修好了)/;
+
+/** The reply says the page was changed. */
+export function claimsPageChange(text) {
+  const t = String(text || '');
+  return CLAIM_EN.test(t) || CLAIM_ZH.test(t);
+}
+
+// An error the platform or page showed, or words that the page does not work.
+const PROBLEM = /(?:\bExpected (?:a|an|one|true)\b|\btrial \d+:|\berror\b|\bdoesn['’]?t work|\bdoes not work|\bnot working|\bcan(?:not|['’]t) (?:continue|go on|proceed|move|finish|submit|select|choose|drag|click)|\bstuck\b|\bbroken\b|\bwon['’]?t (?:let|go|move|continue|load|show)|\bbug\b|\bfix (?:it|this|the)\b|报错|错误|出错|卡住|卡在|无法(?:继续|提交|选择|下一|进入|显示|加载)|不能(?:继续|提交|选|下一|进入|显示)|没法|点不了|走不下去|显示不出|修一下|修好|修复)/i;
+
+/** The researcher reports a problem with the page (pasted error text, "it doesn't work"). */
+export function reportsPageProblem(message) {
+  return PROBLEM.test(String(message || ''));
+}
+
+/** The note added to a reply that claims a change when the page was not saved. */
+export function unchangedPageNote(text) {
+  const zh = /[一-鿿]/.test(String(text || ''));
+  return zh
+    ? '（平台核对：这次回复没有保存任何改动，页面和之前一样。请再说一次要改什么，或换个说法。）'
+    : '(Platform check: nothing was saved in this reply, so the page is the same as before. Please say again what to change.)';
+}

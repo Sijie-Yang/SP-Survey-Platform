@@ -254,12 +254,14 @@ export async function countStudioResponses(projectId, config = {}) {
       return null;
     }
   }
-  const total = await countOwnerResponses(projectId);
+  // `version`: only responses to that published version.
+  const only = config?.version > 0 ? { 'survey_metadata->>published_version': `eq.${config.version}` } : {};
+  const total = await countOwnerResponses(projectId, { filters: Object.keys(only).length ? only : null });
   if (!total) return total;
   // Test fills are practice rows too, so "all practice" covers them when practice is left out.
   const left = config?.includeResearcherPractice === true
-    ? await countOwnerResponses(projectId, { filters: TEST_FILL_FILTER })
-    : await countOwnerResponses(projectId, { filters: { 'survey_metadata->>practice_mode': 'eq.true' } });
+    ? await countOwnerResponses(projectId, { filters: { ...TEST_FILL_FILTER, ...only } })
+    : await countOwnerResponses(projectId, { filters: { 'survey_metadata->>practice_mode': 'eq.true', ...only } });
   return left === null ? null : Math.max(0, total - left);
 }
 

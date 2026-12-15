@@ -71,6 +71,35 @@ import { adaptResponsesForSkillField, adaptSkillAnswerEntries, skillFieldNativeQ
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
 const RATING_COLORS = ['#f44336', '#ff9800', '#ffc107', '#8bc34a', '#4caf50'];
+
+/** One colour per scale point, spread over the red→green stops, for scales of any length. */
+export function ratingColors(count) {
+  const n = Math.max(1, Math.floor(count) || 1);
+  if (n === 1) return [RATING_COLORS[RATING_COLORS.length - 1]];
+  const hex = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
+  return Array.from({ length: n }, (_, i) => {
+    const pos = (i / (n - 1)) * (RATING_COLORS.length - 1);
+    const lo = Math.floor(pos);
+    const hi = Math.min(RATING_COLORS.length - 1, lo + 1);
+    const f = pos - lo;
+    const a = hex(RATING_COLORS[lo]);
+    const b = hex(RATING_COLORS[hi]);
+    return `#${a.map((v, k) => Math.round(v + (b[k] - v) * f).toString(16).padStart(2, '0')).join('')}`;
+  });
+}
+
+function plainLabel(value) {
+  if (value == null) return '';
+  if (typeof value === 'object') return String(value.en || value.default || Object.values(value)[0] || '');
+  return String(value);
+}
+
+/** The label of one scale point: the number, with the question's own end label at the two ends. */
+export function ratingPointLabel(score, { rateMin = 1, rateMax = 5, minLabel = '', maxLabel = '' } = {}) {
+  const n = Number(score);
+  const end = n === Number(rateMin) ? plainLabel(minLabel) : n === Number(rateMax) ? plainLabel(maxLabel) : '';
+  return end ? `${score} · ${end}` : String(score);
+}
 const BAR_COLORS = ['#1976d2', '#2196f3', '#0288d1', '#0097a7', '#00838f', '#388e3c', '#689f38', '#f57c00', '#e64a19', '#7b1fa2'];
 /** High-contrast palette for matrix stacked distributions (avoid similar blues). */
 const MATRIX_DIST_COLORS = ['#1565c0', '#c62828', '#2e7d32', '#f9a825', '#6a1b9a', '#00838f', '#ef6c00', '#ad1457', '#4527a0', '#558b2f'];
@@ -267,7 +296,9 @@ function HorizontalBar({
 function RatingDistribution({
   answers,
   rateMin = 1,
-  rateMax = 5
+  rateMax = 5,
+  minLabel = '',
+  maxLabel = ''
 }) {
   const nums = answers.map(a => Number(a.answer)).filter(n => !isNaN(n));
   const avg = average(nums);
@@ -276,7 +307,7 @@ function RatingDistribution({
   nums.forEach(n => {
     if (freq[n] !== undefined) freq[n]++;
   });
-  const colorStops = RATING_COLORS.slice(0, rateMax - rateMin + 1);
+  const colorStops = ratingColors(Object.keys(freq).length);
   return <Box>
       {avg !== null && <Box sx={{
       display: 'flex',
@@ -294,7 +325,7 @@ function RatingDistribution({
         </Box>}
       <DescriptiveStatsLine nums={nums} />
       {nums.length >= 3 && <DensityHistogramChart scores={nums} domainMin={rateMin} domainMax={rateMax} title="Rating distribution" xLabel={`Rating (${rateMin}–${rateMax})`} padB={48} chartH={220} />}
-      {Object.entries(freq).map(([score, count], idx) => <HorizontalBar key={score} label={`${score} star${Number(score) !== 1 ? 's' : ''}`} count={count} total={nums.length} color={colorStops[idx]} />)}
+      {Object.entries(freq).map(([score, count], idx) => <HorizontalBar key={score} label={ratingPointLabel(score, { rateMin, rateMax, minLabel, maxLabel })} count={count} total={nums.length} color={colorStops[idx]} />)}
     </Box>;
 }
 function ChoiceDistribution({
@@ -1710,7 +1741,7 @@ function renderNativeQuestionAnalysisBody(question, answers, allResponses, surve
   const type = question?.type || 'text';
   // A plain question answered about an image (same screen as an image question) also gets a table per image.
   const byImage = <PerImageAnswers question={question} answers={answers} surveyConfig={surveyConfig} />;
-  if (type === 'rating') return <><IrrSummary responses={allResponses} question={question} /><RatingDistribution answers={answers} rateMin={question.rateMin ?? 1} rateMax={question.rateMax ?? 5} />{byImage}</>;
+  if (type === 'rating') return <><IrrSummary responses={allResponses} question={question} /><RatingDistribution answers={answers} rateMin={question.rateMin ?? 1} rateMax={question.rateMax ?? 5} minLabel={question.minRateDescription} maxLabel={question.maxRateDescription} />{byImage}</>;
   if (type === 'number') return <><NumberDistribution answers={answers} question={question} />{byImage}</>;
   if (type === 'radiogroup' || type === 'dropdown') return <><ChoiceDistribution answers={answers} choices={question.choices} />{byImage}</>;
   if (type === 'checkbox') return <><ChoiceDistribution answers={answers} choices={question.choices} isCheckbox />{byImage}</>;
@@ -3822,14 +3853,15 @@ export default function ResultsAnalysis({
               return <Box key={page.name} sx={{
                 mb: 3
               }}>
-                <Typography variant="overline" color="text.secondary" sx={{
+                {/* The recorded questions sit on one internal page ('recorded_revision'): no heading for it. */}
+                {(page.title || page.name !== 'recorded_revision') && <Typography variant="overline" color="text.secondary" sx={{
                   display: 'block',
                   mb: 1.5,
                   fontWeight: 'bold',
                   letterSpacing: 1
                 }}>
                   {page.title || page.name}
-                </Typography>
+                </Typography>}
                 {pageQuestions.map(question => <QuestionCard key={question.name} defaultExpanded={compactLayout || question.name === selectedQuestionName} onExplain={onExplainQuestion ? handleExplainQuestion : undefined} aiAnalysis={savedAnalyses[question.name] || null} onSaveAiAnalysis={handleSaveAiAnalysis} {...readyQuestionCards.get(question.name)} />)}
               </Box>;
             })}

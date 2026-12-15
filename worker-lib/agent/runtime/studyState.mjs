@@ -129,15 +129,28 @@ export function studyStateText(row, { samples = null } = {}) {
 }
 
 /** The study state of a project, '' when there is none or it cannot be read (the run goes on without it). */
-export async function loadStudyState(env, { accessToken = null, userId = null, projectId = null, load = loadOwned, loadSamples = loadSampleLibrary } = {}) {
-  if (!projectId) return '';
+export async function loadStudyState(env, options = {}) {
+  return (await loadStudyInfo(env, options)).text;
+}
+
+/**
+ * The study state text, and whether the study has a page yet (null when it
+ * could not be read). A study with no page is a new one: anything the
+ * researcher writes there is a request for the first version.
+ */
+export async function loadStudyInfo(env, { accessToken = null, userId = null, projectId = null, load = loadOwned, loadSamples = loadSampleLibrary } = {}) {
+  if (!projectId) return { text: '', hasPage: null };
   try {
     const row = await load(env, accessToken
       ? { accessToken, userId, projectId }
       : { serviceRole: true, userId, projectId });
     const empty = !(Array.isArray(row?.preloaded_images) && row.preloaded_images.length);
-    return studyStateText(row, { samples: empty ? await loadSamples(env) : null });
+    const config = row?.survey_config_draft ?? row?.survey_config ?? {};
+    return {
+      text: studyStateText(row, { samples: empty ? await loadSamples(env) : null }),
+      hasPage: Boolean(config?.spSite?.html),
+    };
   } catch {
-    return '';
+    return { text: '', hasPage: null };
   }
 }

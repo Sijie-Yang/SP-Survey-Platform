@@ -263,18 +263,19 @@ ${JSON.stringify(EXAMPLE_PACKAGE, null, 2)}
 </script>
 __SHIM__
 <style>
-  body { margin: 0; font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; }
+  body { margin: 0; font-family: system-ui, sans-serif; background: #f8fafc; color: #0f172a; }
   main { max-width: 880px; margin: 0 auto; padding: 24px 16px 64px; }
   h1, h2 { line-height: 1.25; }
   .duel { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .duel button { padding: 0; border: 4px solid transparent; border-radius: 12px; background: none; cursor: pointer; }
-  .duel button:hover, .duel button:focus-visible { border-color: #38bdf8; outline: none; }
+  .duel button:hover, .duel button:focus-visible { border-color: #0284c7; outline: none; }
   img { width: 100%; display: block; border-radius: 8px; }
-  .btn { margin-top: 16px; padding: 12px 20px; border: 0; border-radius: 999px; background: #38bdf8; color: #0f172a; font-size: 16px; font-weight: 700; cursor: pointer; }
+  .btn { margin-top: 16px; padding: 12px 20px; border: 0; border-radius: 999px; background: #0284c7; color: #fff; font-size: 16px; font-weight: 700; cursor: pointer; }
+  .btn:disabled { background: #cbd5e1; cursor: not-allowed; }
   .scale { margin: 18px 0; }
   .scale input { width: 100%; }
-  .poles { display: flex; justify-content: space-between; font-size: 13px; opacity: .8; }
-  .error { color: #fca5a5; min-height: 1.2em; }
+  .poles { display: flex; justify-content: space-between; font-size: 13px; color: #475569; }
+  .error { color: #b91c1c; min-height: 1.2em; }
 </style>
 </head>
 <body>
@@ -331,20 +332,25 @@ SPSite.onReady(function (ctx) {
 
   function scales() {
     var q = SPSite.getQuestion('scene_scales');
+    // A slider only counts once the participant has moved it: its starting point is not an answer.
     var values = {};
     app.innerHTML = '<h2>' + esc(q.title) + '</h2><img alt="Street" src="' + q.media[0].url + '"><div id="dims"></div>'
-      + '<button class="btn" id="finish">Finish</button><p class="error" id="err"></p>';
+      + '<button class="btn" id="finish" disabled>Finish</button><p class="error" id="err"></p>';
+    var finish = document.getElementById('finish');
     q.dimensions.forEach(function (d) {
       var mid = Math.round((d.min + d.max) / 2);
-      values[d.id] = mid;
       var row = document.createElement('div');
       row.className = 'scale';
-      row.innerHTML = '<strong>' + esc(d.label) + '</strong><input type="range" min="' + d.min + '" max="' + d.max + '" step="' + d.step + '" value="' + mid + '">'
+      row.innerHTML = '<strong>' + esc(d.label) + '</strong> <span class="val">–</span><input type="range" min="' + d.min + '" max="' + d.max + '" step="' + d.step + '" value="' + mid + '">'
         + '<div class="poles"><span>' + esc(d.left) + '</span><span>' + esc(d.right) + '</span></div>';
-      row.querySelector('input').oninput = function (e) { values[d.id] = Number(e.target.value); };
+      row.querySelector('input').oninput = function (e) {
+        values[d.id] = Number(e.target.value);
+        row.querySelector('.val').textContent = e.target.value;
+        finish.disabled = Object.keys(values).length < q.dimensions.length;
+      };
       document.getElementById('dims').appendChild(row);
     });
-    document.getElementById('finish').onclick = function () {
+    finish.onclick = function () {
       SPSite.answer('scene_scales', values)
         .then(function (r) { if (!r.ok) throw new Error(r.error); return SPSite.complete(); })
         .then(function (r) {
@@ -436,6 +442,8 @@ Put this block inside \`<head>\`, before the preview shim:
 \`\`\`
 
 - One element per thing you record, with a native \`type\` from section 3. The type decides the answer format and the analysis the researcher gets; your page decides how it looks. For example a two-image "tap the safer street" game is an \`imagepicker\` with \`imageCount: 2\` (analysed with TrueSkill rankings), a swipe-left/right card is an \`imageboolean\`, a drag-to-sort board is an \`imageranking\`, a set of dials is an \`imageslidergroup\`. Rating one image on a few labelled options ("clean / minor issues / vacant") is an \`imagerating\` with \`imageCount: 1\`, \`rateMin\`/\`rateMax\` and \`rateLabels\` (one label per option); an \`imagepicker\` is only for choosing between two or more images.
+- A rating scale is \`"type": "rating"\` (or \`imagerating\`) with its ends in \`rateMin\` / \`rateMax\` (never \`min\` / \`max\`), the same range your page offers. Several scales about the same picture are one rating question per scale. Use \`custom\` only when no native type fits.
+- A slider has no answer until the participant moves it: show no number at first and keep the forward button off until every slider on the screen was moved. The platform refuses an answer while a slider on screen was never touched.
 - Every element has a unique, stable \`name\` (lowercase letters, digits, underscores). Choice, row, column and dimension ids must be unique within their question.
 - \`title\` / \`description\` hold the wording, in the survey's \`locale\` language; your page may show them or its own text.
 - Pages group questions for the researcher's overview only; your page decides the real flow.
@@ -450,7 +458,7 @@ Images, videos and audio come from the researcher's project media pool; you neve
 
 **Paths.** The media library is the page's own folder: \`<img src="images/a.jpg">\` (or a CSS \`url(images/a.jpg)\`) shows the library file \`a.jpg\` in folder \`images\`. An empty image list in your code (for example \`const PHOTO_URLS = []\`) is filled with the images of the folders the researcher links in the Builder (the library root when none), in a random order for each participant; record the file names you show, not your own ids.
 
-**B. Your page draws (default when a page already has its own randomisation).** Declare the folders at the survey level by their names in the media library (the same as the folders of the researcher's zip, for example \`"mediaFolders": ["images"]\`), and read them with \`SPSite.getMedia('task_a')\` → \`[{ url, name, type }]\` (the whole folder). Keep the page's own logic for sampling, grouping, pairing and ordering, and record each answer with \`SPSite.answer(name, value, { key, shown })\`: \`shown\` lists the file names shown for that answer and \`key\` (for example the image id) makes a later answer replace an earlier one for the same item. The platform then records what was shown exactly like in A. A choice between images your page picked or paired itself (for example a before/after pair) is declared with \`"type": "custom"\`: \`imagepicker\` and the other image-choice types make the platform draw its own images and accept only \`image_0\`, \`image_1\` … as the answer.
+**B. Your page draws (default when a page already has its own randomisation).** Declare the folders at the survey level by their names in the media library (the same as the folders of the researcher's zip, for example \`"mediaFolders": ["images"]\`), and read them with \`SPSite.getMedia('task_a')\` → \`[{ url, name, type }]\` (the whole folder, returned at once, not a promise). Keep the page's own logic for sampling, grouping, pairing and ordering, and record each answer with \`SPSite.answer(name, value, { key, shown })\`: \`shown\` lists the file names shown for that answer and \`key\` (for example the image id) makes a later answer replace an earlier one for the same item. The platform then records what was shown exactly like in A. A choice between images your page picked or paired itself (for example a before/after pair) is declared with \`"type": "custom"\`: \`imagepicker\` and the other image-choice types make the platform draw its own images and accept only \`image_0\`, \`image_1\` … as the answer.
 
 Settings for A:
 - Default for every media question: \`"imageSelectionMode": "huggingface_random", "randomImageSelection": true, "excludePreviouslyUsedImages": true\` and \`"choices": []\`.
@@ -827,6 +835,36 @@ function issue(list, path, message) {
   list.push({ path, message });
 }
 
+const SCALE_ALIASES = {
+  rating: [['rateMin', ['min', 'minValue', 'scaleMin']], ['rateMax', ['max', 'maxValue', 'scaleMax']]],
+  sliders: [['scaleMin', ['min', 'rateMin', 'minValue']], ['scaleMax', ['max', 'rateMax', 'maxValue']], ['scaleStep', ['step', 'rateStep']]],
+};
+
+/**
+ * Scale ends written under another name (a rating with "min": 1, "max": 7).
+ * The platform reads only rateMin/rateMax (ratings) and scaleMin/scaleMax
+ * (slider groups), so such a question would quietly fall back to 1–5 and
+ * refuse the page's 6 and 7. The ends are moved to the platform's names here.
+ * Changes the element in place; returns a note, or '' when nothing changed.
+ */
+export function normalizeScaleAliases(element) {
+  if (!element || typeof element !== 'object') return '';
+  const kind = answerKindOf(element);
+  const pairs = SCALE_ALIASES[kind];
+  if (!pairs) return '';
+  const moved = [];
+  pairs.forEach(([target, aliases]) => {
+    const alias = aliases.find((name) => element[name] != null && element[name] !== '' && Number.isFinite(Number(element[name])));
+    if (alias && (element[target] == null || element[target] === '')) {
+      element[target] = Number(element[alias]);
+      moved.push(`${alias} → ${target}`);
+    }
+    // The alias is dropped either way, so only one value says where the scale ends.
+    aliases.forEach((name) => { if (name !== target && name in element && pairs.every(([t]) => t !== name)) delete element[name]; });
+  });
+  return moved.length ? `scale ends moved to the names the platform reads (${moved.join(', ')}); without this the scale would fall back to its default range.` : '';
+}
+
 /** Short stable id for an imported site, recorded with every response. */
 export /** Short relative folder names of letters (any language, e.g. 公园), digits, _ - and /. */
 function normalizeMediaFolders(list) {
@@ -913,6 +951,8 @@ export function validateSpSchemePackage(pkg, { siteHtml = null, allowedHosts = [
   const hasSite = Boolean(siteHtml && String(siteHtml).trim());
   allQuestions(working).forEach(({ element, path }) => {
     const label = element.name || path;
+    const scaleFix = normalizeScaleAliases(element);
+    if (scaleFix) issue(warnings, path, `${label}: ${scaleFix}`);
     if (element.skillHtml || element.sourceHtml) {
       issue(errors, `${path}.skillHtml`, `${label}: HTML belongs in index.html, not on a question.`);
     }

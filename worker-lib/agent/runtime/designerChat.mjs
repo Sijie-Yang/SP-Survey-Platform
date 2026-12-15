@@ -2,7 +2,8 @@ import { createToolRegistry } from './tools.mjs';
 import { createDesignerTools } from './designerTools.mjs';
 import { createPlatformTools } from './platformTools.mjs';
 import { createSpSchemePageTool, platformWriteCall, SP_SCHEME_WRITE_TOOL } from './spSchemePageTool.mjs';
-import { loadStudyState } from './studyState.mjs';
+import { loadStudyInfo } from './studyState.mjs';
+import { claimsPageChange, reportsPageProblem, unchangedPageNote } from './pageChangeClaims.mjs';
 import { runToolLoop } from './loop.mjs';
 import { createEvent, eventsToUiMessages, redactSecrets } from './events.mjs';
 import {
@@ -437,13 +438,18 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
     ? `\nResults analysisScope (authoritative; do not silently change it):\n${JSON.stringify(resultsScope)}\nCall survey_results_summary with this scope. Platform computes statistics including TrueSkill. Explain numbers; never invent methods, significance, or causal claims. Results tasks are read-only: do not save, publish, or delete. survey_export_responses returns a downloadable file, not CSV text to quote.`
     : '';
   // What the study and its media library hold now, read fresh for every message.
-  const studyState = assistantMode === 'review' ? '' : await loadStudyState(env, {
+  const studyInfo = assistantMode === 'review' ? { text: '', hasPage: null } : await loadStudyInfo(env, {
     accessToken: body?.accessToken || null,
     userId,
     projectId: boundProjectId,
   });
+  const studyState = studyInfo.text;
   const studyBlock = studyState ? `\n\n${studyState}` : '';
-  const draftRequested = modePolicy.requireDraftChange;
+  // SP-Scheme mode: a study with no page yet is written from whatever the
+  // researcher typed (no "Shall I proceed?"), and a message that reports a
+  // problem with the page (an error it showed, "doesn't work") is a request to fix it.
+  const draftRequested = modePolicy.requireDraftChange
+    || (spSchemeMode && (studyInfo.hasPage === false || reportsPageProblem(message)));
   const runMeter = usageMeter(env, {
     userId,
     binding,
@@ -575,6 +581,9 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
           continuesPrior: intent.continuePrior,
           earlier: history.filter((item) => item.role === 'user').map((item) => String(item.content).replace(/^\[Prior task[^\]]*\]\n/, '')),
         })
+        : null,
+      replyWithoutChange: spSchemeMode
+        ? (content) => (claimsPageChange(content) ? `${content}\n\n${unchangedPageNote(content)}` : content)
         : null,
     });
     if (result.awaitingApproval) {
