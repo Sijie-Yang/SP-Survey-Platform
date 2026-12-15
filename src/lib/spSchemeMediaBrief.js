@@ -85,11 +85,15 @@ const SAMPLE_NAMES_SHOWN = 8;
  * @param {object[]} samples the platform preview library
  */
 export function sampleLibraryLine(samples) {
-  const images = mediaLibraryFiles(samples).filter((file) => file.type === 'image');
-  if (!images.length) return '';
+  const all = mediaLibraryFiles(samples).filter((file) => file.type === 'image');
+  if (!all.length) return '';
+  // General samples at the root; themed sets (night, window…) in folders.
+  const images = all.some((file) => !file.folder) ? all.filter((file) => !file.folder) : all;
+  const sets = [...new Set(all.map((file) => String(file.folder || '').split('/')[0]).filter(Boolean))].sort();
   const names = images.map((file) => file.name).sort(byNaturalOrder);
   const shown = names.slice(0, SAMPLE_NAMES_SHOWN).join(', ');
-  return `Until the researcher uploads, the preview (and only the preview) shows ${images.length} sample picture${images.length === 1 ? '' : 's'} of the platform in place of every folder the survey reads (${shown}${names.length > SAMPLE_NAMES_SHOWN ? ', …' : ''}). They are stand-ins for looking at the page: participants of a published survey never see them, and they are not the study's images.`;
+  const themed = sets.length ? ` A folder whose name, example file names or the page title point to a theme gets that theme's sample pictures instead (themes: ${sets.join(', ')}).` : '';
+  return `Until the researcher uploads, the preview (and only the preview) shows ${images.length} sample picture${images.length === 1 ? '' : 's'} of the platform in place of every folder the survey reads (${shown}${names.length > SAMPLE_NAMES_SHOWN ? ', …' : ''}), repeated as needed.${themed} They are stand-ins for looking at the page: participants of a published survey never see them, and they are not the study's images.`;
 }
 
 /** What the page-writing model reads when the study's own library holds nothing. */

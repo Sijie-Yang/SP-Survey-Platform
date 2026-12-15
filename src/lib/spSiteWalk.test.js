@@ -99,7 +99,9 @@ describe('walkBoot: what the page is started with', () => {
     const base = { pages: [{ name: 'p', elements: [{ type: 'custom', name: 'pair' }] }] };
     const withExamples = walkBoot({ ...base, spSite: { html, id: 's1', mediaFolders: ['pairs'], exampleFiles: ['s01_before.jpg', 's01_after.jpg'] } }, [], null);
     expect(withExamples.ready).toBe(true);
-    expect(withExamples.media.pairs.map((item) => item.name)).toEqual(['s01_before.jpg', 's01_after.jpg']);
+    // The examples' pattern, counted on as in the preview.
+    expect(withExamples.media.pairs.map((item) => item.name).slice(0, 4)).toEqual(['s01_before.jpg', 's01_after.jpg', 's02_before.jpg', 's02_after.jpg']);
+    expect(withExamples.media.pairs).toHaveLength(40);
     const without = walkBoot({ ...base, spSite: { html, id: 's1', mediaFolders: ['pairs'] } }, [], null);
     expect(without.ready).toBe(false);
   });

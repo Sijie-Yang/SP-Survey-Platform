@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Box, Button, Container, IconButton, InputBase, LinearProgress, Paper, Tooltip, Typography } from '@mui/material';
-import { ArrowUpward, AutoAwesome, SaveOutlined } from '@mui/icons-material';
+import { Alert, Box, Button, Container, IconButton, InputBase, LinearProgress, Paper, ToggleButton, ToggleButtonGroup, Tooltip, Typography } from '@mui/material';
+import { ArrowUpward, AutoAwesome, DesktopWindowsOutlined, PhoneIphone, SaveOutlined } from '@mui/icons-material';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import PublicHeader from '../components/layout/PublicHeader';
 import SurveyPreview from '../components/admin/SurveyPreview';
+import StudioWalkCheck from '../components/studio/StudioWalkCheck';
 import { useL } from '../components/studio/studioUi';
 import { useAuth } from '../contexts/AuthContext';
 import { guestGenerateSpScheme } from '../lib/agentApi';
@@ -37,6 +38,8 @@ export default function GuestTryPage() {
   const [running, setRunning] = useState(false);
   const [failure, setFailure] = useState(null); // { message, signUp }
   const [triesLeft, setTriesLeft] = useState(null);
+  const [viewport, setViewport] = useState('desktop');
+  const guestProject = useMemo(() => ({ id: 'guest-try' }), []);
   const started = useRef(false);
   const chatEnd = useRef(null);
 
@@ -244,10 +247,29 @@ export default function GuestTryPage() {
           <Box sx={{ minWidth: 0, order: { xs: 2, md: 1 } }}>
             {config ? (
               <>
-                <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-                  {L('Preview only: nothing you answer here is saved.', '仅预览，在这里填的内容不会保存。')}
-                </Typography>
-                <SurveyPreview key={page.id} config={config} currentProject={{}} showMediaAssignment={false} hideSiteImportNotice />
+                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, flexWrap: 'wrap', mb: 1 }}>
+                  <Typography variant="body2" color="text.secondary">
+                    {L('Preview only: nothing you answer here is saved.', '仅预览，在这里填的内容不会保存。')}
+                  </Typography>
+                  <ToggleButtonGroup
+                    size="small"
+                    exclusive
+                    value={viewport}
+                    onChange={(_, value) => value && setViewport(value)}
+                    aria-label={L('Preview size', '预览尺寸')}
+                    data-testid="guest-try-viewport"
+                  >
+                    <ToggleButton value="desktop" sx={{ px: 1.25, py: 0.25, gap: 0.5 }}>
+                      <DesktopWindowsOutlined sx={{ fontSize: 16 }} />{L('Computer', '电脑')}
+                    </ToggleButton>
+                    <ToggleButton value="mobile" sx={{ px: 1.25, py: 0.25, gap: 0.5 }}>
+                      <PhoneIphone sx={{ fontSize: 16 }} />{L('Phone', '手机')}
+                    </ToggleButton>
+                  </ToggleButtonGroup>
+                </Box>
+                {/* The same walk-through check as in Studio; its fix button asks the AI here (one try). */}
+                <StudioWalkCheck project={guestProject} config={config} onAskAi={running ? null : (text) => send(text)} />
+                <SurveyPreview key={page.id} config={config} currentProject={{}} interactive viewport={viewport} showMediaAssignment={false} hideSiteImportNotice />
               </>
             ) : (
               <Paper elevation={0} sx={{ p: 4, borderRadius: '14px', border: '1px dashed', borderColor: 'divider', textAlign: 'center', color: 'text.secondary' }}>

@@ -13,7 +13,7 @@
  * Browser only (Studio). Images are plain coloured placeholders under the
  * library's own file names, so no file is downloaded.
  */
-import { applySiteAnswer, buildSiteQuestions, missingRequired, prepareSiteDocument, siteMediaFolderNames, siteMediaFolders, SITE_MEDIA_ROOT } from './spSite';
+import { applySiteAnswer, buildSiteQuestions, exampleNamesFor, folderMediaKind, missingRequired, prepareSiteDocument, siteMediaFolderNames, siteMediaFolders, SITE_MEDIA_ROOT } from './spSite';
 import { pagePicksFilesByName } from './spSiteCore';
 import { SP_SITE_PREVIEW_TOOLS_SOURCE } from './spSitePreviewTools';
 import { defaultMediaCount, isRandomMediaQuestion } from './surveyMediaInjection';
@@ -74,8 +74,14 @@ export function walkBoot(config, pool = [], projectPrefix = null) {
   const plain = (count) => Array.from({ length: count }, (_, i) => `stimulus_${String(i + 1).padStart(2, '0')}.jpg`);
   if (!fake.length && wanted.length) {
     if (!examples.length && byName) ready = false;
-    const stand = examples.length ? examples : plain(STAND_IN_FILES);
-    fake = wanted.flatMap((folder) => stand.map((name) => ({ name, folder: folder === SITE_MEDIA_ROOT ? '' : folder, type: 'image' })));
+    // Per folder as the preview gives it (see sitePreviewMediaFolders): names of the page's example pattern, of the kind it plays.
+    fake = wanted.flatMap((folder) => {
+      const where = folder === SITE_MEDIA_ROOT ? '' : folder;
+      const own = examples.length ? exampleNamesFor(examples, where, 0) : [];
+      const type = folderMediaKind(html, where, own);
+      const stand = own.length ? exampleNamesFor(own, where, STAND_IN_FILES) : plain(STAND_IN_FILES);
+      return stand.map((name) => ({ name, folder: where, type }));
+    });
   } else if (wanted.length && !byName && fake.length < STAND_IN_FILES) {
     // A page that takes any file: enough different pictures that a long run of rounds does not look like going in circles.
     const extra = plain(STAND_IN_FILES - fake.length);

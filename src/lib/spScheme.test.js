@@ -182,13 +182,13 @@ test('an imagepicker that shows one image is rejected with the rating type to us
 });
 
 test('a page with no questions is accepted as a raw record and keeps its folders', () => {
-  const pkg = { format: 'sp-scheme', spScheme: '2.0', survey: { pages: [], mediaFolders: ['sp/a', '../bad'], completeOn: 'finish$' } };
+  const pkg = { format: 'sp-scheme', spScheme: '2.0', survey: { pages: [], mediaFolders: ['sp/a', '../bad', '公园', '街道/夜间'], completeOn: 'finish$' } };
   const report = validateSpSchemePackage(pkg, { siteHtml: '<html><body><script>fetch("/api/save")</script></body></html>' });
   expect(report.ok).toBe(true);
   expect(report.summary.match).toBe('none');
   expect(report.warnings.map((w) => w.message).join(' ')).toMatch(/records the requests/);
   const config = applySpSchemePackage(report, {});
-  expect(config.spSite.mediaFolders).toEqual(['sp/a']);
+  expect(config.spSite.mediaFolders).toEqual(['sp/a', '公园', '街道/夜间']);
   expect(config.spSite.completeOn).toBe('finish$');
   expect(config.mediaFolders).toBeUndefined();
 });

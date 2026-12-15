@@ -231,7 +231,8 @@ export default function SurveyPreview({
           ? await resolvePreviewMediaContext(currentProject || {})
           : { images: [], fromPreviewLibrary: false };
         const mediaPool = mediaContext.images;
-        if (!cancelled) setSiteMediaPool(mediaPool);
+        // An SP-Scheme page also gets the themed sample sets (night, window…) to pick from per folder.
+        if (!cancelled) setSiteMediaPool(configCopy.spSite?.html && mediaContext.allImages ? mediaContext.allImages : mediaPool);
         const fromPreviewLibrary = mediaContext.fromPreviewLibrary;
         if (fromPreviewLibrary) configCopy = adaptSurveyForPreviewLibrary(configCopy, mediaPool);
         if (cancelled) return;

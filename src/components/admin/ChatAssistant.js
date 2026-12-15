@@ -42,7 +42,7 @@ import {
   RestartAlt,
 } from '@mui/icons-material';
 import {
-  Send,
+  ArrowUpward,
   StopCircle,
   Settings,
   SmartToy,
@@ -734,28 +734,16 @@ export default function ChatAssistant({
                       </Typography>
                     </Box>
                   ) : (
-                    <Box sx={{ maxWidth: isUser ? '88%' : '100%', minWidth: 0 }}>
-                      {!isUser && (
-                        <Stack direction="row" spacing={0.75} alignItems="center" sx={{ mb: 0.75 }}>
-                          <Typography variant="caption" sx={{ fontWeight: 600, color: 'text.secondary' }}>
-                            {t.aiSidebarAssistantName}
-                          </Typography>
-                          {msg.metadata?.actionType && (
-                            <Chip
-                              label={msg.metadata.actionType}
-                              size="small"
-                              variant="outlined"
-                              sx={{ height: 20, fontSize: '0.68rem' }}
-                            />
-                          )}
-                        </Stack>
-                      )}
+                    <Box sx={{ maxWidth: isUser ? '88%' : '94%', minWidth: 0 }}>
                       <Box
+                        data-testid={isUser ? 'ai-msg-user' : 'ai-msg-assistant'}
                         sx={{
-                          px: isUser ? 1.5 : 0,
-                          py: isUser ? 1.1 : 0,
-                          borderRadius: 3,
-                          bgcolor: isUser ? 'action.selected' : 'transparent',
+                          // Chat bubbles: the researcher's on the right in the main colour, the AI's on the left in grey.
+                          px: isUser || msg.content ? 1.5 : 0,
+                          py: isUser || msg.content ? 1 : 0,
+                          borderRadius: '12px',
+                          bgcolor: isUser ? 'primary.main' : (msg.content ? 'action.hover' : 'transparent'),
+                          color: isUser ? 'primary.contrastText' : 'text.primary',
                           border: msg.metadata?.error ? '1px solid' : 0,
                           borderColor: 'error.main',
                         }}
@@ -770,7 +758,8 @@ export default function ChatAssistant({
                             typeof window !== 'undefined' ? window.sessionStorage : null,
                             processKey,
                           );
-                          const open = processOpen[processKey] ?? storedOpen ?? running;
+                          // The steps stay folded (one line) unless the researcher opens them.
+                          const open = processOpen[processKey] ?? storedOpen ?? false;
                           const staleStage = !running && ['save', 'build_survey'].includes(msg.metadata?.stage);
                           const showDiagnostics = (tool) => shouldShowToolDiagnostics(tool.name, tool.diagnostics);
                           return (
@@ -787,22 +776,26 @@ export default function ChatAssistant({
                                       next,
                                     );
                                   }}
+                                  data-testid="ai-msg-steps"
                                   sx={{
                                     mt: 0,
-                                    mb: 1,
+                                    mb: 0.75,
                                     boxShadow: 'none',
-                                    border: '1px solid',
-                                    borderColor: failed ? 'error.light' : 'divider',
+                                    bgcolor: 'transparent',
+                                    border: 0,
                                     '&:before': { display: 'none' },
                                   }}
                                 >
-                                  <AccordionSummary expandIcon={<ExpandMore />}>
-                                    <Typography variant="caption" sx={{ fontWeight: 600 }}>
+                                  <AccordionSummary
+                                    expandIcon={<ExpandMore sx={{ fontSize: 16 }} />}
+                                    sx={{ minHeight: 24, px: 0, justifyContent: 'flex-start', '& .MuiAccordionSummary-content': { my: 0, flexGrow: 0, mr: 0.5 } }}
+                                  >
+                                    <Typography variant="caption" sx={{ fontWeight: 500, color: failed && !running ? 'error.main' : 'text.secondary' }}>
                                       {failed && !running ? '' : (running ? '' : '✓ ')}
                                       {processHeadline(tools, { running })}
                                     </Typography>
                                   </AccordionSummary>
-                                  <AccordionDetails sx={{ pt: 0, display: 'grid', gap: 0.6 }}>
+                                  <AccordionDetails sx={{ px: 0, pt: 0.5, display: 'grid', gap: 0.6 }}>
                                     {msg.metadata?.stage && !staleStage ? (
                                       <Typography variant="caption" color="text.secondary">
                                         {assistantStageLabel(msg.metadata.stage, msg.metadata)}
@@ -955,7 +948,7 @@ export default function ChatAssistant({
                               ) : null}
                               {isUser ? (
                                 msg.content ? (
-                                  <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', lineHeight: 1.7, overflowWrap: 'anywhere' }}>
+                                  <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', lineHeight: 1.6, overflowWrap: 'anywhere', color: 'inherit' }}>
                                     {msg.content}
                                   </Typography>
                                 ) : null
@@ -1256,7 +1249,7 @@ export default function ChatAssistant({
                     '&.Mui-disabled': { bgcolor: 'action.disabledBackground' },
                   }}
                 >
-                  {isLoading ? <StopCircle sx={{ fontSize: 19 }} /> : <Send sx={{ fontSize: 18 }} />}
+                  {isLoading ? <StopCircle sx={{ fontSize: 19 }} /> : <ArrowUpward sx={{ fontSize: 18 }} />}
                 </IconButton>
               </span>
             </Tooltip>

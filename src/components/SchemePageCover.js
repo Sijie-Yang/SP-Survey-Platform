@@ -25,8 +25,8 @@ export function loadSchemeTemplate(templateId) {
       if (error || !data?.survey_config?.spSite?.html) return null;
       const config = stripOwnResponseSupabase(data.survey_config);
       const preloadedImages = Array.isArray(data.preloaded_images) ? data.preloaded_images : [];
-      const { images, fromPreviewLibrary } = await resolvePreviewMediaContextCached({ preloadedImages }).catch(() => ({ images: [] }));
-      return { config, pool: images || [], previewLibrary: Boolean(fromPreviewLibrary) };
+      const { images, allImages, fromPreviewLibrary } = await resolvePreviewMediaContextCached({ preloadedImages }).catch(() => ({ images: [] }));
+      return { config, pool: (fromPreviewLibrary && allImages) || images || [], previewLibrary: Boolean(fromPreviewLibrary) };
     })().catch(() => null));
   }
   return cache.get(templateId);

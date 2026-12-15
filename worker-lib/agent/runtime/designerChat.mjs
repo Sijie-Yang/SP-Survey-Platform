@@ -115,7 +115,8 @@ The study is one web page built with SP-Scheme: the page holds the welcome, cons
 - If the researcher only asks something, answer briefly. The "Study state right now" block at the end of these instructions tells you the questions, how images are drawn and what the media library holds (folders, file names, counts): answer from it; read the draft with survey_get_draft only when you need more. Do not call the write tool for questions.
 - Never invent image URLs or upload images. The page reads images from the study's image library; the researcher uploads them.
 - After the tool returns, say in one or two plain sentences what changed. If it was not saved, list the problems it returned and suggest what to ask for instead.
-- Reply in the researcher's language.`;
+- Reply in the researcher's language.
+- Write each reply as a short chat message to a colleague: plain sentences, no headings, no tables, and never tool or field names (sp_scheme_write_page, imagePlan, mediaNotes, awaitsUpload…). A short list is fine only for file or folder names.`;
 
 export async function runDesignerChat(env, userId, body, request, ctx) {
   const projectId = body?.projectId || null;
