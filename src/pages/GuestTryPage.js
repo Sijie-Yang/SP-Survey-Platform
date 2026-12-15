@@ -4,6 +4,7 @@ import { ArrowUpward, AutoAwesome, DesktopWindowsOutlined, PhoneIphone, SaveOutl
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import PublicHeader from '../components/layout/PublicHeader';
 import SurveyPreview from '../components/admin/SurveyPreview';
+import StudioWalkCheck from '../components/studio/StudioWalkCheck';
 import { useL } from '../components/studio/studioUi';
 import { useAuth } from '../contexts/AuthContext';
 import { guestGenerateSpScheme } from '../lib/agentApi';
@@ -38,6 +39,7 @@ export default function GuestTryPage() {
   const [failure, setFailure] = useState(null); // { message, signUp }
   const [triesLeft, setTriesLeft] = useState(null);
   const [viewport, setViewport] = useState('desktop');
+  const guestProject = useMemo(() => ({ id: 'guest-try' }), []);
   const started = useRef(false);
   const chatEnd = useRef(null);
 
@@ -265,6 +267,8 @@ export default function GuestTryPage() {
                     </ToggleButton>
                   </ToggleButtonGroup>
                 </Box>
+                {/* The same walk-through check as in Studio; its fix button asks the AI here (one try). */}
+                <StudioWalkCheck project={guestProject} config={config} onAskAi={running ? null : (text) => send(text)} />
                 <SurveyPreview key={page.id} config={config} currentProject={{}} interactive viewport={viewport} showMediaAssignment={false} hideSiteImportNotice />
               </>
             ) : (

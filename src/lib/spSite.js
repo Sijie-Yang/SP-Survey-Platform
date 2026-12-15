@@ -437,8 +437,9 @@ export function pageMediaFolderNames(html) {
 /**
  * Media for a page whose project library is empty, from the platform preview
  * library (as other surveys get): every folder the page asks for, or the
- * linked ones, holds the whole preview library (under the page's
- * `exampleFiles` names when it declares them); a page without
+ * linked ones, holds the whole preview library (under names of the page's
+ * `exampleFiles` pattern for that folder when it declares them, see
+ * exampleNamesFor); a page without
  * SPSite.getMedia gets it at the root, which fills its empty image lists.
  */
 export function sitePreviewMediaFolders(pool = [], config = {}) {
@@ -452,13 +453,47 @@ export function sitePreviewMediaFolders(pool = [], config = {}) {
   // A page that finds its files by name declares names its rule accepts: the
   // samples carry them, so the page can be clicked through before any upload.
   const examples = Array.isArray(config?.spSite?.exampleFiles) ? config.spSite.exampleFiles.filter((name) => typeof name === 'string' && name) : [];
-  const named = examples.length
-    ? examples.slice(0, SITE_MEDIA_MAX_ITEMS).map((name, i) => ({ ...items[i % items.length], name }))
-    : items;
   const names = new Set([...pageMediaFolderNames(html), ...siteMediaFolderNames(config).map((f) => (f === SITE_MEDIA_ROOT ? '' : f))]);
   if (!names.size) names.add('');
   const out = {};
-  names.forEach((name) => { out[name] = named; });
+  names.forEach((name) => {
+    out[name] = examples.length
+      ? exampleNamesFor(examples, name, items.length).map((file, i) => ({ ...items[i % items.length], name: file }))
+      : items;
+  });
+  return out;
+}
+
+const nameTokens = (name) => String(name || '').toLowerCase().replace(/\.[a-z0-9]+$/, '').split(/[^a-z0-9\u4e00-\u9fff]+/).filter(Boolean);
+
+/**
+ * Stand-in file names for one folder, from a page's `exampleFiles`: the
+ * examples that name the folder (street01_night.jpg for folder "night"), else
+ * all of them; then more names of the same pattern with the numbers counted on
+ * (street03_night.jpg, …) until there are `count`. The examples only show the
+ * pattern ("enough to run the page once"), so a page that needs more files per
+ * folder than the examples list can still be clicked through in the preview.
+ */
+export function exampleNamesFor(examples = [], folder = '', count = 0) {
+  const all = [...new Set((Array.isArray(examples) ? examples : []).filter((name) => typeof name === 'string' && name))];
+  if (!all.length) return [];
+  const token = String(folder || '').replace(/\/+$/, '').split('/').pop().toLowerCase();
+  const own = token ? all.filter((name) => nameTokens(name).includes(token)) : [];
+  const base = own.length ? own : all;
+  const want = Math.min(SITE_MEDIA_MAX_ITEMS, Math.max(base.length, Math.floor(Number(count) || 0)));
+  const step = Math.max(1, ...base.map((name) => Number((/(\d+)(?!.*\d)/.exec(name) || [])[1]) || 0));
+  const out = [...base];
+  const seen = new Set(out);
+  for (let round = 1; out.length < want && round < 1000; round += 1) {
+    for (const name of base) {
+      if (out.length >= want) break;
+      const digits = /(\d+)(?!.*\d)/.exec(name);
+      const next = digits
+        ? name.slice(0, digits.index) + String(Number(digits[1]) + round * step).padStart(digits[1].length, '0') + name.slice(digits.index + digits[1].length)
+        : name.replace(/(\.[^.]+)?$/, (ext) => `_${round + 1}${ext}`);
+      if (!seen.has(next)) { seen.add(next); out.push(next); }
+    }
+  }
   return out;
 }
 

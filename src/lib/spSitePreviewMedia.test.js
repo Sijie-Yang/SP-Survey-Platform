@@ -47,3 +47,27 @@ describe('sitePreviewMediaFolders', () => {
     expect(pageMediaFolderNames("SPSite.getMedia('a'); SPSite . getMedia( `b/c` ); SPSite.getMedia(x)")).toEqual(['a', 'b/c']);
   });
 });
+
+describe('exampleNamesFor', () => {
+  const { exampleNamesFor } = require('./spSite');
+  it('gives each folder the examples that name it, counted on to the wanted number', () => {
+    const examples = ['street01_day.jpg', 'street02_day.jpg', 'street01_night.jpg', 'street02_night.jpg'];
+    expect(exampleNamesFor(examples, 'night', 6)).toEqual(['street01_night.jpg', 'street02_night.jpg', 'street03_night.jpg', 'street04_night.jpg', 'street05_night.jpg', 'street06_night.jpg']);
+    expect(exampleNamesFor(examples, 'day', 3)).toEqual(['street01_day.jpg', 'street02_day.jpg', 'street03_day.jpg']);
+  });
+  it('keeps pairs together and uses all examples when none names the folder', () => {
+    const pairs = ['s01_before.jpg', 's01_after.jpg', 's02_before.jpg', 's02_after.jpg'];
+    expect(exampleNamesFor(pairs, 'streets', 8)).toEqual([...pairs, 's03_before.jpg', 's03_after.jpg', 's04_before.jpg', 's04_after.jpg']);
+    expect(exampleNamesFor(['photo.jpg'], '', 3)).toEqual(['photo.jpg', 'photo_2.jpg', 'photo_3.jpg']);
+    expect(exampleNamesFor(pairs, 'streets', 2)).toEqual(pairs);
+  });
+});
+
+it('a night folder in the preview gets night names, as many as the sample pictures', () => {
+  const twelve = Array.from({ length: 12 }, (_, i) => ({ url: `https://media.example/preview/${i}.jpg`, name: `${i}.jpg`, type: 'image' }));
+  const config = { spSite: { html: page("SPSite.getMedia('day'); SPSite.getMedia('night')"), exampleFiles: ['street01_day.jpg', 'street02_day.jpg', 'street01_night.jpg', 'street02_night.jpg'] } };
+  const media = sitePreviewMediaFolders(twelve, config);
+  expect(media.night).toHaveLength(12);
+  expect(media.night.every((m) => /_night\.jpg$/.test(m.name))).toBe(true);
+  expect(media.day.every((m) => /_day\.jpg$/.test(m.name))).toBe(true);
+});
