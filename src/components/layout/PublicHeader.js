@@ -7,6 +7,7 @@ import { researcherEntryPath } from '../../lib/researcherEntry';
 import { useGithubStars } from '../../lib/useGithubStars';
 import { useRegion } from '../../contexts/RegionContext';
 import RegionSwitcher from '../admin/RegionSwitcher';
+import AccountMenu from './AccountMenu';
 import { UI_LANGUAGES, isChineseLanguage, uiPair } from '../../lib/uiLanguages';
 import { getBenchPublicStatus } from '../../lib/spBenchApi';
 import { recordSiteVisit } from '../../lib/siteGrowth';
@@ -160,6 +161,7 @@ export default function PublicHeader({
         }}>
             {signedIn ? t.navOpenWorkspace : t.navResearcherLogin}
           </Button>
+          {signedIn && <AccountMenu />}
           {!wideNavigation && <IconButton aria-label={uiPair(language, 'Open navigation menu', '打开导航菜单')} aria-controls={menuAnchor ? 'public-navigation-menu' : undefined} aria-haspopup="true" aria-expanded={!!menuAnchor} onClick={e => setMenuAnchor(e.currentTarget)} sx={{
           flexShrink: 0
         }}><MenuIcon /></IconButton>}
