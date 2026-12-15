@@ -170,6 +170,8 @@ export default function ChatAssistant({
   loadingStatus = '',
   pendingApproval = null,
   apiKeyValid,
+  // False while the platform is still asking which models this account has.
+  credentialsChecked = true,
   openaiApiKey,
   credentialHint = '',
   isPlatformMode = false,
@@ -300,6 +302,9 @@ export default function ChatAssistant({
   const [promptSnackbar, setPromptSnackbar] = React.useState({ open: false, message: '', severity: 'success' });
   const [confirmDialog, setConfirmDialog] = React.useState(null);
   const sendBlocked = Boolean(blockReason || !apiKeyValid || routeUnavailable || isLoading);
+  // The first second after opening: models are not known yet, so say nothing
+  // about setting one up (most accounts have one).
+  const checkingModels = Boolean(isPlatformMode && !credentialsChecked && !apiKeyValid);
   const [elapsedSeconds, setElapsedSeconds] = React.useState(0);
 
   React.useEffect(() => {
@@ -552,14 +557,14 @@ export default function ChatAssistant({
     ? (t.aiSidebarSteerPlaceholder || 'Add an instruction to the running Agent…')
     : blockReason === 'no-project'
     ? t.aiSidebarSelectProject
-    : (apiKeyValid && !routeUnavailable
+    : ((apiKeyValid && !routeUnavailable) || checkingModels
       ? (reviewActive ? (t.aiReviewPlaceholder || t.aiSidebarComposerPlaceholder) : t.aiSidebarComposerPlaceholder)
       : t.aiSidebarComposerDisabled);
 
   const emptyTitle = t.aiSidebarEmptyTitle;
   const emptyBody = blockReason === 'no-project'
     ? t.aiSidebarNoProject
-    : (apiKeyValid ? t.aiSidebarEmptyReady : t.aiSidebarEmptyConnect);
+    : (apiKeyValid ? t.aiSidebarEmptyReady : (checkingModels ? '' : t.aiSidebarEmptyConnect));
 
   const handleResetPrompts = () => {
     setConfirmDialog({
@@ -1176,9 +1181,10 @@ export default function ChatAssistant({
                 <MenuItem key={route.value} value={route.value}>{route.label}</MenuItem>
               ))}
             </Select>
-          ) : isPlatformMode ? (
+          ) : isPlatformMode && !checkingModels ? (
             <Button
               size="small"
+              data-testid="ai-configure-model"
               onClick={() => setSettingsOpen(true)}
               sx={{ borderRadius: 999, textTransform: 'none', fontSize: '0.75rem', py: 0 }}
             >
