@@ -62,6 +62,22 @@ describe('SP-Scheme page writer', () => {
     assert.match(calls[1].messages.at(-1).content, /found these problems/);
   });
 
+  it('gives the model one look to follow, the same one the example page shows', async () => {
+    const { chat, calls } = fakeChat([fenced(GOOD, 'Made it.'), 'OK']);
+    await writeSpSchemePage({ chat, route: ROUTE, request: 'Rate street safety' });
+    const rules = calls[0].messages[0].content;
+    // The design rules name the colour variables and the accent per topic...
+    assert.match(rules, /- Look\. Unless the researcher asks for another look/);
+    for (const name of ['--bg', '--card', '--ink', '--muted', '--line', '--accent']) assert.ok(rules.includes(name), name);
+    assert.match(rules, /parks, nature and greenery #2f6b5a/);
+    // ...and the example page in the same prompt is written with them, so the two never disagree.
+    const example = buildExampleSite();
+    assert.match(example, /--accent: #24578f/);
+    assert.match(example, /background: var\(--accent\)/);
+    assert.doesNotMatch(example, /#0284c7|#f8fafc/);
+    assert.doesNotMatch(rules, /as in the example page/);
+  });
+
   it('stops after the repair rounds and reports what is still wrong', async () => {
     const { chat, calls } = fakeChat([fenced(PLAIN)]);
     const out = await writeSpSchemePage({ chat, route: ROUTE, request: 'x' });

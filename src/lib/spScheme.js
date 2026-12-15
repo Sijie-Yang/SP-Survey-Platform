@@ -263,19 +263,32 @@ ${JSON.stringify(EXAMPLE_PACKAGE, null, 2)}
 </script>
 __SHIM__
 <style>
-  body { margin: 0; font-family: system-ui, sans-serif; background: #f8fafc; color: #0f172a; }
-  main { max-width: 880px; margin: 0 auto; padding: 24px 16px 64px; }
-  h1, h2 { line-height: 1.25; }
+  :root { --bg: #f6f5f2; --card: #fff; --ink: #1f2224; --muted: #5c6268; --line: #dedbd6; --accent: #24578f; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--ink); }
+  main { max-width: 980px; margin: 0 auto; padding: 20px 16px 40px; }
+  h1 { font-size: 1.4rem; line-height: 1.25; margin: 0 0 8px; }
+  p { margin: 0 0 10px; color: var(--muted); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px; margin-top: 14px; }
+  .count { font-size: .9rem; color: var(--muted); }
+  .bar { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; margin: 6px 0 14px; }
+  .bar i { display: block; height: 100%; background: var(--accent); }
+  .row { display: flex; gap: 10px; align-items: center; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; cursor: pointer; }
+  input { accent-color: var(--accent); }
   .duel { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-  .duel button { padding: 0; border: 4px solid transparent; border-radius: 12px; background: none; cursor: pointer; }
-  .duel button:hover, .duel button:focus-visible { border-color: #0284c7; outline: none; }
-  img { width: 100%; display: block; border-radius: 8px; }
-  .btn { margin-top: 16px; padding: 12px 20px; border: 0; border-radius: 999px; background: #0284c7; color: #fff; font-size: 16px; font-weight: 700; cursor: pointer; }
-  .btn:disabled { background: #cbd5e1; cursor: not-allowed; }
-  .scale { margin: 18px 0; }
+  .duel button { position: relative; padding: 0; border: 3px solid transparent; border-radius: 12px; background: none; cursor: pointer; overflow: hidden; aspect-ratio: 3 / 2; }
+  .duel button:hover, .duel button:focus-visible { border-color: var(--accent); outline: none; }
+  .duel img { width: 100%; height: 100%; object-fit: cover; display: block; border-radius: 9px; background: #ddd; }
+  .duel span { position: absolute; left: 8px; top: 8px; background: rgba(0, 0, 0, .6); color: #fff; border-radius: 6px; padding: 2px 8px; font-size: .85rem; }
+  .shot { width: 100%; max-height: 56vh; object-fit: contain; display: block; border-radius: 10px; background: #000; }
+  .btn { margin-top: 14px; padding: 12px 22px; border: 0; border-radius: 10px; background: var(--accent); color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .scale { margin-top: 14px; }
+  .scale:first-child { margin-top: 0; }
   .scale input { width: 100%; }
-  .poles { display: flex; justify-content: space-between; font-size: 13px; color: #475569; }
-  .error { color: #b91c1c; min-height: 1.2em; }
+  .poles { display: flex; justify-content: space-between; font-size: .85rem; color: var(--muted); }
+  .error { color: #b3261e; min-height: 1.2em; margin: 8px 0 0; }
+  @media (max-width: 640px) { .duel { grid-template-columns: 1fr; } .duel button { aspect-ratio: 16 / 9; } }
 </style>
 </head>
 <body>
@@ -303,8 +316,8 @@ SPSite.onReady(function (ctx) {
   function welcome() {
     var q = SPSite.getQuestion('consent');
     app.innerHTML = '<h1>' + esc(ctx.survey.title) + '</h1><p>' + esc(ctx.survey.description) + '</p>'
-      + '<label><input type="checkbox" id="agree"> ' + esc(q.title) + '</label><br>'
-      + '<button class="btn" id="go">Start</button><p class="error" id="err"></p>';
+      + '<div class="card"><label class="row"><input type="checkbox" id="agree"> ' + esc(q.title) + '</label>'
+      + '<button class="btn" id="go">Start</button><p class="error" id="err"></p></div>';
     document.getElementById('go').onclick = function () {
       if (!document.getElementById('agree').checked) { document.getElementById('err').textContent = 'Please agree to continue.'; return; }
       SPSite.answer('consent', true).then(function (r) { if (r.ok) next(); });
@@ -314,11 +327,13 @@ SPSite.onReady(function (ctx) {
   function duel() {
     var q = SPSite.getQuestion('safety_duel');
     var round = q.trials[trial];
-    app.innerHTML = '<h2>' + esc(q.title) + '</h2><p>Round ' + (trial + 1) + ' of ' + q.trialCount + '</p><div class="duel"></div>';
+    app.innerHTML = '<div class="count">Pair ' + (trial + 1) + ' of ' + q.trialCount + '</div>'
+      + '<div class="bar"><i style="width:' + (100 * trial / q.trialCount) + '%"></i></div>'
+      + '<h1>' + esc(q.title) + '</h1><div class="duel"></div>';
     round.choices.forEach(function (choice, i) {
       var b = document.createElement('button');
       b.type = 'button';
-      b.innerHTML = '<img alt="Street ' + (i + 1) + '" src="' + choice.imageUrl + '">';
+      b.innerHTML = '<img alt="Street ' + (i + 1) + '" src="' + choice.imageUrl + '"><span>' + 'AB'.charAt(i) + '</span>';
       b.onclick = function () {
         SPSite.answer('safety_duel', choice.value, { trial: trial }).then(function (r) {
           if (!r.ok) return;
@@ -334,8 +349,9 @@ SPSite.onReady(function (ctx) {
     var q = SPSite.getQuestion('scene_scales');
     // A slider only counts once the participant has moved it: its starting point is not an answer.
     var values = {};
-    app.innerHTML = '<h2>' + esc(q.title) + '</h2><img alt="Street" src="' + q.media[0].url + '"><div id="dims"></div>'
-      + '<button class="btn" id="finish" disabled>Finish</button><p class="error" id="err"></p>';
+    app.innerHTML = '<h1>' + esc(q.title) + '</h1><img class="shot" alt="Street" src="' + q.media[0].url + '">'
+      + '<div class="card"><div id="dims"></div>'
+      + '<button class="btn" id="finish" disabled>Finish</button><p class="error" id="err"></p></div>';
     var finish = document.getElementById('finish');
     q.dimensions.forEach(function (d) {
       var mid = Math.round((d.min + d.max) / 2);
@@ -355,7 +371,7 @@ SPSite.onReady(function (ctx) {
         .then(function (r) { if (!r.ok) throw new Error(r.error); return SPSite.complete(); })
         .then(function (r) {
           if (!r.ok) { document.getElementById('err').textContent = r.error; return; }
-          app.innerHTML = '<h2>Submitting…</h2>';
+          app.innerHTML = '<h1>Thank you</h1><div class="card"><p>Submitting your answers…</p></div>';
         })
         .catch(function (err) { document.getElementById('err').textContent = err.message; });
     };
