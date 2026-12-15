@@ -142,6 +142,14 @@ export const ANALYSIS_METHOD_CATALOG = Object.freeze([
     notes: 'Share of participants covering each grid cell; the evaluative map is liked minus disliked (Nasar 1990).',
   },
   {
+    id: 'custom_record',
+    families: [],
+    charts: [],
+    metrics: ['count'],
+    averageable: false,
+    notes: 'A custom question stores the page\'s own record, so only the number of answers is reported here. Open the question in Results and use its AI analysis (生成分析): the model says what each stored field means and the platform computes the statistics.',
+  },
+  {
     id: 'text_inventory',
     families: ['text', 'emotion_color', 'composite_blocks', 'skill'],
     charts: ['text_list'],
@@ -156,6 +164,7 @@ export function analysisFamilyForQuestion(question) {
 }
 
 export function methodsForQuestion(question) {
+  if (question?.type === 'custom') return ANALYSIS_METHOD_CATALOG.filter((method) => method.id === 'custom_record');
   const family = analysisFamilyForQuestion(question);
   const skillId = String(question?.skillId || '');
   return ANALYSIS_METHOD_CATALOG.filter((method) => {

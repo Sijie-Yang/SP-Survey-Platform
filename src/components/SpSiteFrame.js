@@ -103,7 +103,7 @@ export default function SpSiteFrame({
       if (data.type === 'answer') {
         const question = byName().get(data.name);
         const result = question
-          ? applySiteAnswer(question, answersRef.current[data.name], data.value, { trial: data.trial, shown: data.shown, key: data.key }, latest.current.media)
+          ? applySiteAnswer(question, answersRef.current[data.name], data.value, { trial: data.trial, shown: data.shown, key: data.key, screen: data.screen }, latest.current.media)
           : { ok: false, reason: `Unknown question "${data.name}"` };
         if (result.ok) {
           if (result.stored == null) delete answersRef.current[data.name];
@@ -120,7 +120,10 @@ export default function SpSiteFrame({
         return;
       }
       if (data.type === 'complete') {
-        const missing = latest.current.requireAnswers === false ? [] : missingRequired(latest.current.questions, answersRef.current);
+        // A participant the page screened out ends here: the questions after
+        // the screening point were never shown, so they are not asked for.
+        const screenedOut = data.screenedOut === true;
+        const missing = latest.current.requireAnswers === false || screenedOut ? [] : missingRequired(latest.current.questions, answersRef.current);
         if (missing.length) {
           reply(frame, {
             type: 'result',
@@ -130,7 +133,7 @@ export default function SpSiteFrame({
           return;
         }
         reply(frame, { type: 'result', requestId: data.requestId, result: { ok: true } });
-        await latest.current.onComplete?.(answersRef.current);
+        await latest.current.onComplete?.(answersRef.current, { screenedOut });
       }
     };
     window.addEventListener('message', handle);

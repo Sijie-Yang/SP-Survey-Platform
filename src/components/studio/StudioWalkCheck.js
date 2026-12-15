@@ -11,7 +11,11 @@ export function forgetWalks() { walked.clear(); }
 
 // Certain dead ends: going in circles, a value the question refuses, a script error. A plain
 // refusal or halt can also be a screen the helper cannot work, so those only advise.
-const DEAD_KINDS = new Set(['loop', 'mismatch', 'broken']);
+// early_end: on another path the page ends the survey with required questions unanswered (the page said so itself).
+const DEAD_KINDS = new Set(['loop', 'mismatch', 'broken', 'early_end']);
+
+/** "streets 10, parks 6": what each folder holds now. */
+const folderCounts = (stuck, L) => (stuck?.folders || []).map((f) => `${f.folder || L('library', '图片库')} ${f.count}`).join(L(', ', '、'));
 
 const AUTO_FIX_WINDOW_MS = 10 * 60 * 1000;
 const AUTO_FIX_MAX = 2;
@@ -37,6 +41,19 @@ export function walkFixRequest(result, L) {
   const stuck = result?.stuck || {};
   const screen = stuck.screen ? L(`the screen "${stuck.screen}"`, `「${stuck.screen}」这一屏`) : L('one screen', '某一屏');
   const button = stuck.button ? L(` after pressing "${stuck.button}"`, `，按“${stuck.button}”之后`) : L('', '');
+  if (stuck.kind === 'early_end') {
+    const missing = (stuck.missing || []).join(L(', ', '、'));
+    return L(
+      `The platform walked through the page twice, with different choices. On one path the page ends the survey (SPSite.complete()) at ${screen} while required questions have no answer (${missing}), so the platform refuses and that participant can never submit. If this path ends the survey early on purpose (the participant does not qualify, or declines), call SPSite.complete({ screenedOut: true }) there: the platform then accepts the response and marks it as screened out. If a missing question is one that only some participants are shown, declare it without isRequired. Change nothing else.`,
+      `平台用两组不同的选项把页面各走了一遍。其中一条路上，页面在${screen}就结束问卷（SPSite.complete()），但必答题还没有答（${missing}），平台会拒绝，这位参与者永远交不了卷。如果这条路是有意提前结束（参与者不符合条件，或不同意参加），请在那里调用 SPSite.complete({ screenedOut: true })：平台会收下这份回答并标记为“被筛掉”。如果没答的题只有一部分参与者会看到，请把它声明成非必答（去掉 isRequired）。其他内容不要改。`,
+    );
+  }
+  if (stuck.kind === 'few_files') {
+    return L(
+      `With the files now in the media library (${folderCounts(stuck, L)}) the page cannot run: it stops at ${screen}. With more files it reaches the end. Please change the page so that it runs on the files the library has now (fewer rounds, or fewer files per round), and tell me how many it uses. Change nothing else.`,
+      `按图片库现有的文件数（${folderCounts(stuck, L)}），页面走不下去：停在${screen}。文件多一些就能走完。请把页面改成用现有的文件就能运行（减少轮数，或每轮少用几个文件），并告诉我改完后用多少个。其他内容不要改。`,
+    );
+  }
   const answered = (stuck.answered || []).length
     ? L(` Recorded so far: ${stuck.answered.join(', ')}.`, `已经记录的题目：${stuck.answered.join('、')}。`)
     : '';
@@ -156,6 +173,28 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
   }
   const stuck = result.stuck || {};
   if (stuck.kind === 'long') return null;
+  if (stuck.kind === 'few_files') {
+    return (
+      <Alert severity="warning" sx={{ mb: 1.5 }} data-testid="studio-walk-fewfiles">
+        <AlertTitle>{L('The page needs more files than the library has', '图片库的文件不够这个页面用')}</AlertTitle>
+        {L(
+          `With the files there now (${folderCounts(stuck, L)}) the walk-through stops at ${stuck.screen ? `"${stuck.screen}"` : 'one screen'}; with more files it reaches the end. Participants would be stopped at the same place. You could upload more files, or let the AI fit the page to what is there.`,
+          `按现有的文件数（${folderCounts(stuck, L)}），自动试走停在${stuck.screen ? `「${stuck.screen}」` : '某一屏'}；文件多一些就能走到提交。参与者也会停在同一个地方。可以多传一些文件，或者让 AI 把页面改成适应现有数量。`,
+        )}
+        {askButton(L('Let AI fit the page', '让 AI 按现有文件改'))}
+      </Alert>
+    );
+  }
+  if (stuck.kind === 'screened') {
+    return (
+      <Alert severity="info" sx={{ mb: 1.5 }} data-testid="studio-walk-screened">
+        {L(
+          'The automatic walk-through was screened out by the page both times it tried, so it never saw the main part. Please click through the page below once and check that you reach the end.',
+          '自动试走两次都被页面的筛选题筛掉了，没有走到正式内容。请自己在下面点一遍，确认能走到提交。',
+        )}
+      </Alert>
+    );
+  }
   const dead = DEAD_KINDS.has(stuck.kind);
   const screen = stuck.screen ? L(`the screen "${stuck.screen}"`, `「${stuck.screen}」这一屏`) : L('one screen', '某一屏');
   const fix = askButton(stuck.kind === 'halt' ? L('Let AI check it', '让 AI 检查') : L('Let AI fix it', '让 AI 修好'));
@@ -183,7 +222,7 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
   }
   return (
     <Alert severity="error" sx={{ mb: 1.5 }} data-testid="studio-walk-stuck">
-      <AlertTitle>{L('This page cannot be finished', '这个页面走不到最后')}</AlertTitle>
+      <AlertTitle>{stuck.kind === 'early_end' ? L('Some participants cannot submit', '有一部分参与者交不了卷') : L('This page cannot be finished', '这个页面走不到最后')}</AlertTitle>
       {stuck.kind === 'mismatch' && L(
         `The walk-through tried the lowest and highest answer at ${screen}, and the platform refused what the page recorded (${stuck.error}). Participants who give that answer would be stuck here.`,
         `自动试走在${screen}试了最低和最高的答案，平台拒绝了页面记录的值（${stuck.error}）。给出这个答案的参与者会卡在这里。`,
@@ -191,6 +230,10 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
       {stuck.kind === 'broken' && L(
         `The page stops with a script error (${stuck.error}), so participants may see only "Loading…" or a screen that does not go on.`,
         `页面出了脚本错误（${stuck.error}），参与者可能只看到“Loading…”，或者停在某一屏走不下去。`,
+      )}
+      {stuck.kind === 'early_end' && L(
+        `With some choices the page ends the survey at ${screen} while required questions are unanswered (${(stuck.missing || []).join(', ')}). Participants who take that path could never submit.`,
+        `选某些选项时，页面在${screen}就结束了问卷，但必答题还没有答（${(stuck.missing || []).join('、')}）。走这条路的参与者永远交不了卷。`,
       )}
       {stuck.kind === 'loop' && L(
         `The automatic walk-through stops at ${screen}${stuck.button ? `: after pressing "${stuck.button}" the page stays on this screen` : ': the page stays on this screen'}, so nothing after it can be reached. Participants would be stuck here too.`,

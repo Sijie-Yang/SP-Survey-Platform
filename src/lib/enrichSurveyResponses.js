@@ -80,6 +80,8 @@ export function enrichSurveyResponses({
           ...(trial?.shown_media_categories !== undefined ? { shown_media_categories: trial.shown_media_categories } : {}),
           ...(trial?.shown_at ? { shown_at: trial.shown_at } : {}),
           ...(trial?.answered_at ? { answered_at: trial.answered_at } : {}),
+          // Page-drawn media: where the shown files sat on screen (left to right, then top to bottom).
+          ...(Array.isArray(trial?.screen_order) && trial.screen_order.length ? { screen_order: trial.screen_order } : {}),
           trial_index: trialIndex,
           answer: mappedAnswer,
           shown_images: shownImages,

@@ -219,7 +219,9 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
     Object.keys(groups).forEach(function (k) {
       var list = groups[k];
       if (list.some(function (el) { return el.checked; })) return;
-      var pick = list[0];
+      // The walk-through check's second pass takes the last choice of a
+      // single-choice question, to meet a path that ends the survey early.
+      var pick = window.__SP_WALK_ALT__ && list[0].type === 'radio' ? list[list.length - 1] : list[0];
       var lab = pick.closest('label');
       if (!visible(pick) && lab) lab.click(); else pick.click();
       if (!pick.checked) { pick.checked = true; pick.dispatchEvent(new Event('input', { bubbles: true })); pick.dispatchEvent(new Event('change', { bubbles: true })); }
@@ -234,7 +236,7 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
       if (!opts.length) return;
       var key = opts.map(function (o) { return o.value; }).join('|');
       var n = used[key] = (used[key] || 0) + 1;
-      setValue(el, opts[(n - 1) % opts.length].value);
+      setValue(el, opts[window.__SP_WALK_ALT__ ? (opts.length - (n % opts.length)) % opts.length : (n - 1) % opts.length].value);
       changed = true;
     });
     all('input[type=range]').forEach(function (el) {
@@ -467,6 +469,8 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
       // Start in the middle, one further along for each row, so rows like
       // "most" and "least" do not get the same answer.
       var from = (Math.floor(items.length / 2) + g) % items.length;
+      // Second pass of the walk-through check: the choice before it.
+      if (window.__SP_WALK_ALT__) from = (from + items.length - 1) % items.length;
       tapped[places.indexOf(items[from])] = true;
       press(items[from]);
       if (told) {

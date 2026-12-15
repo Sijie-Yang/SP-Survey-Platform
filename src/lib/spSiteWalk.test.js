@@ -118,3 +118,85 @@ test('nothing to walk: no page, no questions, or no browser (this test environme
   const config = { pages: [{ name: 'p', elements: [{ type: 'text', name: 'age' }] }], spSite: { html: page(), id: 's1' } };
   expect(await walkStudyPage(config)).toMatchObject({ ran: false, finished: false, reason: 'no browser' });
 });
+
+describe('walkStudyPage: which walks are made, and what they say together', () => {
+  const html = page("<script>SPSite.ready(function(){ SPSite.getMedia('streets'); });</script>");
+  const config = { pages: [{ name: 'p', elements: [{ type: 'custom', name: 'walk' }] }], spSite: { html, id: 's1', mediaFolders: ['streets'] } };
+  const pool = Array.from({ length: 10 }, (_, i) => file('streets', `s${i}.jpg`));
+  const ok = (extra = {}) => ({ ran: true, finished: true, steps: 9, stuck: null, problems: [], imagesSeen: 3, screenedOut: false, ...extra });
+  const stuckAt = (kind, extra = {}) => ({ ran: true, finished: false, steps: 2, problems: [], imagesSeen: 0, stuck: { kind, screen: 'Survey not ready yet', button: '', answered: [], error: '', ...extra } });
+  const files = (options) => options.media.streets.length;
+
+  test('walkBoot with pad: false hands out only what the library holds', () => {
+    expect(walkBoot(config, pool, 'u1/p1/').media.streets).toHaveLength(40 + 10 - 10);
+    const real = walkBoot(config, pool, 'u1/p1/', { pad: false });
+    expect(real.media.streets).toHaveLength(10);
+    expect(real.padded).toBe(false);
+  });
+
+  test('the page runs on the real files: one walk with them, then the second pass with other choices', async () => {
+    const calls = [];
+    const walker = jest.fn(async (page, options) => { calls.push({ files: files(options), alt: Boolean(options.alt) }); return ok(); });
+    const result = await walkStudyPage(config, pool, 'u1/p1/', { walker });
+    expect(result).toMatchObject({ finished: true, steps: 9 });
+    expect(calls).toEqual([{ files: 10, alt: false }, { files: 10, alt: true }]);
+  });
+
+  test('it stops on the real files and reaches the end with more: the library is too small', async () => {
+    const walker = jest.fn(async (page, options) => (files(options) === 10 ? stuckAt('halt') : ok()));
+    const result = await walkStudyPage(config, pool, 'u1/p1/', { walker });
+    expect(result.finished).toBe(false);
+    expect(result.stuck).toMatchObject({ kind: 'few_files', was: 'halt', screen: 'Survey not ready yet', folders: [{ folder: 'streets', count: 10 }] });
+    expect(walker).toHaveBeenCalledTimes(3);
+  });
+
+  test('going in circles on few files is not called a small library (a page may show the same pictures again)', async () => {
+    const walker = jest.fn(async (page, options) => (options.alt ? ok() : files(options) === 10 ? stuckAt('loop') : ok({ steps: 30 })));
+    const result = await walkStudyPage(config, pool, 'u1/p1/', { walker });
+    expect(result).toMatchObject({ finished: true, steps: 30 });
+  });
+
+  test('stuck with any number of files: reported as before, one walk each', async () => {
+    const walker = jest.fn(async () => stuckAt('loop', { screen: 'Round 3' }));
+    const result = await walkStudyPage(config, pool, 'u1/p1/', { walker });
+    expect(result.stuck).toMatchObject({ kind: 'loop', screen: 'Round 3' });
+    expect(walker).toHaveBeenCalledTimes(2);
+  });
+
+  test('the first walk ends early, the second needs more files: the small library is named first', async () => {
+    const earlyEnd = stuckAt('early_end', { screen: 'Thank you', missing: ['ratings'] });
+    const walker = jest.fn(async (page, options) => (!options.alt ? earlyEnd : files(options) === 10 ? stuckAt('halt') : ok()));
+    const result = await walkStudyPage(config, pool, 'u1/p1/', { walker });
+    expect(result.stuck).toMatchObject({ kind: 'few_files', screen: 'Survey not ready yet', folders: [{ folder: 'streets', count: 10 }] });
+  });
+
+  test('with other choices the page ends the survey while required questions are unanswered', async () => {
+    const early = stuckAt('early_end', { screen: 'Thank you', missing: ['ratings', 'age'], error: 'SPSite.complete() was refused: required questions are unanswered: ratings, age' });
+    const walker = jest.fn(async (page, options) => (options.alt ? early : ok()));
+    const result = await walkStudyPage(config, pool, 'u1/p1/', { walker });
+    expect(result.finished).toBe(false);
+    expect(result.steps).toBe(9);
+    expect(result.stuck).toMatchObject({ kind: 'early_end', screen: 'Thank you', missing: ['ratings', 'age'] });
+    // The same when the usual choices are the ones that end early.
+    const other = jest.fn(async (page, options) => (options.alt ? ok() : early));
+    expect((await walkStudyPage(config, pool, 'u1/p1/', { walker: other })).stuck).toMatchObject({ kind: 'early_end', missing: ['ratings', 'age'] });
+    // Both walks end that way: still named, with what is missing.
+    const always = jest.fn(async () => early);
+    expect((await walkStudyPage(config, pool, 'u1/p1/', { walker: always })).stuck.kind).toBe('early_end');
+  });
+
+  test('a second pass that merely gets stuck (a screen the helper cannot work) changes nothing', async () => {
+    const walker = jest.fn(async (page, options) => (options.alt ? stuckAt('halt') : ok()));
+    expect(await walkStudyPage(config, pool, 'u1/p1/', { walker })).toMatchObject({ finished: true, steps: 9 });
+  });
+
+  test('screened out on the first pass: the second pass is the walk of the main part', async () => {
+    const main = ok({ steps: 22 });
+    const walker = jest.fn(async (page, options) => (options.alt ? main : ok({ steps: 3, screenedOut: true })));
+    expect(await walkStudyPage(config, pool, 'u1/p1/', { walker })).toMatchObject({ finished: true, steps: 22 });
+    const stuckMain = jest.fn(async (page, options) => (options.alt ? stuckAt('loop', { screen: 'Round 2' }) : ok({ steps: 3, screenedOut: true })));
+    expect((await walkStudyPage(config, pool, 'u1/p1/', { walker: stuckMain })).stuck).toMatchObject({ kind: 'loop', screen: 'Round 2' });
+    const both = jest.fn(async () => ok({ steps: 3, screenedOut: true }));
+    expect((await walkStudyPage(config, pool, 'u1/p1/', { walker: both })).stuck.kind).toBe('screened');
+  });
+});

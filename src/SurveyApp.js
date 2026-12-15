@@ -52,7 +52,7 @@ import {
 } from './lib/trialNavigation';
 import { SurveyTrialNavProvider } from './contexts/SurveyTrialNavContext';
 import EthicsApprovalNote from './components/EthicsApprovalNote';
-import SpSiteSurvey, { SP_SITE_REQUESTS_KEY } from './components/SpSiteSurvey';
+import SpSiteSurvey, { SP_SITE_END_KEY, SP_SITE_REQUESTS_KEY } from './components/SpSiteSurvey';
 import { siteMatchLevel } from './lib/spSite';
 import { settleUnpickedMedia } from './lib/spSiteCore';
 import { applySurveyLocale, surveyUiStrings, resolveSurveyJsLocale, resolveSurveyUiLanguage } from './lib/surveyLocale';
@@ -1207,6 +1207,10 @@ export default function SurveyApp() {
 
         console.log("=== SURVEY COMPLETION STARTED ===");
         const responses = collectSurveyDataWithTrials(survey);
+        // The page ended early for a participant who did not qualify: kept as
+        // a fact about the response, not as an answer.
+        const siteEnded = responses?.[SP_SITE_END_KEY] === 'screened_out' ? 'screened_out' : null;
+        if (responses) delete responses[SP_SITE_END_KEY];
         const displayedImages = displayedImagesRef.current || {};
         const displayedMediaGroups = displayedMediaGroupsRef.current || {};
         const displayedMediaCategories = displayedMediaCategoriesRef.current || {};
@@ -1268,7 +1272,7 @@ export default function SurveyApp() {
             survey_revision: revision.id,
             survey_response_contract: revision.contract,
             published_version: finalSurveyJson._spPublishedVersion || null,
-            ...(finalSurveyJson.spSite ? { sp_site: { id: finalSurveyJson.spSite.id || null, version: finalSurveyJson.spSite.version || null, allowed_hosts: finalSurveyJson.spSite.allowedHosts || [], match: siteMatchLevel(finalSurveyJson).level, captured_requests: Array.isArray(responses?.[SP_SITE_REQUESTS_KEY]) ? responses[SP_SITE_REQUESTS_KEY].length : 0, preview_media_library: sitePreviewLibraryRef.current } } : {}),
+            ...(finalSurveyJson.spSite ? { sp_site: { id: finalSurveyJson.spSite.id || null, version: finalSurveyJson.spSite.version || null, allowed_hosts: finalSurveyJson.spSite.allowedHosts || [], match: siteMatchLevel(finalSurveyJson).level, captured_requests: Array.isArray(responses?.[SP_SITE_REQUESTS_KEY]) ? responses[SP_SITE_REQUESTS_KEY].length : 0, preview_media_library: sitePreviewLibraryRef.current, ...(siteEnded ? { ended: siteEnded } : {}) } } : {}),
             // Answers given on the platform's sample images are not study data: a test
             // fill, which the response count, Results and every export leave out (practiceRows.js).
             ...(sitePreviewLibraryRef.current || previewLibraryRef.current

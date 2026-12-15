@@ -1759,6 +1759,10 @@ function buildSummaryObjects(question, responses) {
   } else if (fam === 'text') {
     const texts = longObjs.map((r) => String(r.text || '')).filter(Boolean);
     out.push(summaryRow(question, nResponses, 'overall', 'overall', 'count', texts.length, texts.length));
+    // A custom question stores the page's own record (a number, an object): its
+    // length in characters says nothing. Its statistics come from the
+    // question's AI analysis in Results, which reads what each field means.
+    if (question?.type === 'custom') return out;
     const lengths = texts.map((t) => t.length);
     pushStats(out, question, nResponses, 'length_chars', 'length_chars', lengths);
   } else if (fam === 'matrix') {
