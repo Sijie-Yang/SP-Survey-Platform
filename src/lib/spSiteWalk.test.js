@@ -152,6 +152,20 @@ describe('walkStudyPage: which walks are made, and what they say together', () =
     expect(await walkStudyPage(config, pool, 'u1/p1/', { walker: halts })).toMatchObject({ finished: true, steps: 9, stuck: null });
   });
 
+  test('another walk stops on a last screen and the page never submitted: those answers are not saved', async () => {
+    const bare = stuckAt('halt', { screen: 'Thank you', bare: true, answered: ['consent', 'age'] });
+    const walker = jest.fn(async (page, options) => (options.alt ? bare : ok()));
+    const result = await walkStudyPage(config, pool, 'u1/p1/', { walker });
+    expect(result.finished).toBe(false);
+    expect(result.stuck).toMatchObject({ kind: 'early_end', silent: true, missing: [], screen: 'Thank you', answered: ['consent', 'age'] });
+    // The third walk too.
+    const third = jest.fn(async (page, options) => (options.edge ? bare : ok()));
+    expect((await walkStudyPage(config, pool, 'u1/p1/', { walker: third })).stuck).toMatchObject({ kind: 'early_end', silent: true });
+    // A first walk that stops there is reported as it was: no walk has shown that the page can be finished.
+    const first = jest.fn(async () => bare);
+    expect((await walkStudyPage(config, pool, 'u1/p1/', { walker: first })).stuck).toMatchObject({ kind: 'halt' });
+  });
+
   test('a walk that only reached the end after a refused submit sent it back to skipped questions is an early end', async () => {
     const skipped = { missing: ['choice_task', 'budget'], screen: 'About you', answered: ['consent', 'visits', 'age'] };
     const walker = jest.fn(async (page, options) => (options.edge ? ok({ steps: 40, skippedRequired: skipped }) : ok()));

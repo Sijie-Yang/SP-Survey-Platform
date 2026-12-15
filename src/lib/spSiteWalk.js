@@ -195,6 +195,7 @@ export function walkSite(html, {
     let earlyMissing = null;
     let completeRefusal = '';
     let acceptedAtRefusal = -1;
+    let completeCalls = 0;
     // A submit the platform refused although the participant was already past the unanswered questions
     // (the page skipped them on this path): kept even when the page then sends the participant back.
     let skippedRequired = null;
@@ -216,7 +217,7 @@ export function walkSite(html, {
       } else if (data.type === 'preview-skip-done') {
         const done = pending[data.requestId];
         delete pending[data.requestId];
-        done?.({ moved: Boolean(data.moved), screen: String(data.screen || ''), button: String(data.button || ''), state: String(data.state || ''), pics: Array.isArray(data.pics) ? data.pics : [] });
+        done?.({ moved: Boolean(data.moved), screen: String(data.screen || ''), button: String(data.button || ''), state: String(data.state || ''), pics: Array.isArray(data.pics) ? data.pics : [], bare: data.bare === true });
       } else if (data.type === 'answer') {
         const question = byName.get(data.name);
         const result = question
@@ -228,6 +229,7 @@ export function walkSite(html, {
         } else refusal = String(result.reason || 'answer refused');
         post({ type: 'result', requestId: data.requestId, name: data.name, stored: result.ok ? result.stored : undefined, result: result.ok ? { ok: true } : { ok: false, error: result.reason } });
       } else if (data.type === 'complete') {
+        completeCalls += 1;
         // The page ends the survey early on purpose (a participant who does not qualify).
         if (data.screenedOut === true) screenedOut = true;
         const missing = screenedOut ? [] : missingRequired(questions, answers);
@@ -289,6 +291,9 @@ export function walkSite(html, {
           // (Also a page that ends by itself, once, on an end screen with nothing to press: nothing was recorded since.)
           if (earlyMissing && (/^SPSite\.complete\(\) was refused/.test(refusal) || acceptedAtRefusal === accepted)) stuck = { ...at('early_end', completeRefusal), missing: earlyMissing };
           else stuck = at(certainRefusal(kind, refusal) ? 'mismatch' : kind, refusal);
+          // A last screen (nothing to press, nothing pending) after answers were recorded, and the page
+          // never called SPSite.complete(): what this participant answered is not submitted.
+          if (stuck.kind === 'halt' && result.bare && accepted > 0 && completeCalls === 0) stuck.bare = true;
           break;
         }
       }
@@ -321,7 +326,9 @@ export function walkSite(html, {
  *   the survey with required questions unanswered, those participants could
  *   never submit: `stuck.kind = 'early_end'` (with `missing`). The same when a
  *   walk reaches the end only after a refused submit sent it back to required
- *   questions its path had skipped (`stuck.recovered = true`).
+ *   questions its path had skipped (`stuck.recovered = true`). Also when
+ *   another walk stops on a last screen (nothing to press) and the page never
+ *   called SPSite.complete(): those answers are never handed in (`stuck.silent = true`).
  * - The page can be finished, and in a task that repeats it sent all earlier
  *   rounds again with every round: `stuck.kind = 'repeats'` (with `questions`).
  *   Every count of that question would come out too high.
@@ -359,6 +366,12 @@ export async function walkStudyPage(config, pool = [], projectPrefix = null, { w
   const sentBack = (result) => (result.ran && result.finished && result.skippedRequired
     ? { ...result, finished: false, stuck: { kind: 'early_end', recovered: true, screen: result.skippedRequired.screen || '', button: '', answered: result.skippedRequired.answered, missing: result.skippedRequired.missing, error: `SPSite.complete() was refused: required questions are unanswered: ${result.skippedRequired.missing.join(', ')}` } }
     : result);
+  // Another walk reached the end, and this one stopped on a last screen without the page ever submitting:
+  // an early end the page forgot to hand in (`stuck.silent`). Only said next to a walk that passed, so a
+  // screen the helper cannot work is never mistaken for it.
+  const silentEnd = (result) => (result.ran && !result.finished && result.stuck?.kind === 'halt' && result.stuck.bare
+    ? { ...result, stuck: { kind: 'early_end', silent: true, missing: [], screen: result.stuck.screen || '', button: '', answered: result.stuck.answered || [], error: 'The page stopped on a last screen and never called SPSite.complete()' } }
+    : result);
   const early = (result) => result.ran && !result.finished && result.stuck?.kind === 'early_end';
   const done = (result) => result.ran && result.finished && !result.screenedOut;
   const shortMs = Math.min(30000, options.maxMs || 30000);
@@ -366,13 +379,14 @@ export async function walkStudyPage(config, pool = [], projectPrefix = null, { w
     const first = sentBack(await run(boot));
     // Simply stuck (or nothing to walk): reported as it is.
     if (!first.ran || (!first.finished && !early(first))) return first;
-    const second = sentBack(await run(boot, { alt: true, maxMs: shortMs }));
+    const other = (result) => (done(first) ? silentEnd(result) : result);
+    const second = other(sentBack(await run(boot, { alt: true, maxMs: shortMs })));
     if (!second.ran) return first;
     const pass = [first, second].find(done);
     const ended = [first, second].find(early);
     if (pass && !ended) {
       // Both fine so far: one more walk with the first choices, only to meet an early end or a skipped part.
-      const third = sentBack(await run(boot, { edge: true, maxMs: shortMs }));
+      const third = other(sentBack(await run(boot, { edge: true, maxMs: shortMs })));
       return early(third) ? { ...pass, finished: false, stuck: third.stuck } : pass;
     }
     if (pass) return ended ? { ...pass, finished: false, stuck: ended.stuck } : pass;

@@ -50,6 +50,12 @@ export function walkFixRequest(result, L) {
         `平台用几组不同的选项把页面各走了一遍。其中一条路上，页面跳过了必答题（${missing}），然后调用 SPSite.complete()；平台会拒绝，参与者只能回头把本该跳过的题补答完才能交卷。只有一部分参与者会看到的题，请声明成非必答（去掉 isRequired；页面自己仍可以要求看到它的人作答）。其他内容不要改。`,
       );
     }
+    if (stuck.silent) {
+      return L(
+        `The platform walked through the page several times, with different choices. On one path the page stops at ${screen} with nothing left to press and never calls SPSite.complete(), so what that participant answered is never submitted. If this path ends the survey early on purpose (the participant does not qualify, or declines), call SPSite.complete({ screenedOut: true }) before showing that screen: the platform then keeps the response and marks it as screened out. Change nothing else.`,
+        `平台用几组不同的选项把页面各走了一遍。其中一条路上，页面停在${screen}，没有可以按的东西，也一直没有调用 SPSite.complete()，这位参与者答过的内容不会交上来。如果这条路是有意提前结束（参与者不符合条件，或不同意参加），请在显示这一屏之前调用 SPSite.complete({ screenedOut: true })：平台会收下这份回答并标记为“被筛掉”。其他内容不要改。`,
+      );
+    }
     return L(
       `The platform walked through the page several times, with different choices. On one path the page ends the survey (SPSite.complete()) at ${screen} while required questions have no answer (${missing}), so the platform refuses and that participant can never submit. If this path ends the survey early on purpose (the participant does not qualify, or declines), call SPSite.complete({ screenedOut: true }) there: the platform then accepts the response and marks it as screened out. If a missing question is one that only some participants are shown, declare it without isRequired. Change nothing else.`,
       `平台用几组不同的选项把页面各走了一遍。其中一条路上，页面在${screen}就结束问卷（SPSite.complete()），但必答题还没有答（${missing}），平台会拒绝，这位参与者永远交不了卷。如果这条路是有意提前结束（参与者不符合条件，或不同意参加），请在那里调用 SPSite.complete({ screenedOut: true })：平台会收下这份回答并标记为“被筛掉”。如果没答的题只有一部分参与者会看到，请把它声明成非必答（去掉 isRequired）。其他内容不要改。`,
@@ -254,7 +260,7 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
   }
   return (
     <Alert severity="error" sx={{ mb: 1.5 }} data-testid="studio-walk-stuck">
-      <AlertTitle>{stuck.kind === 'early_end' ? L('Some participants cannot submit', '有一部分参与者交不了卷') : L('This page cannot be finished', '这个页面走不到最后')}</AlertTitle>
+      <AlertTitle>{stuck.kind === 'early_end' ? (stuck.silent ? L('Some participants\' answers are not saved', '有一部分参与者的回答存不下来') : L('Some participants cannot submit', '有一部分参与者交不了卷')) : L('This page cannot be finished', '这个页面走不到最后')}</AlertTitle>
       {stuck.kind === 'mismatch' && L(
         `The walk-through tried the lowest and highest answer at ${screen}, and the platform refused what the page recorded (${stuck.error}). Participants who give that answer would be stuck here.`,
         `自动试走在${screen}试了最低和最高的答案，平台拒绝了页面记录的值（${stuck.error}）。给出这个答案的参与者会卡在这里。`,
@@ -267,7 +273,11 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
         `With some choices the page skips required questions (${(stuck.missing || []).join(', ')}), and the submit at the end is refused. Those participants have to go back and answer what they were meant to skip.`,
         `选某些选项时，页面跳过了必答题（${(stuck.missing || []).join('、')}），最后提交被拒绝。这些参与者要回头把本该跳过的题补答完才能交卷。`,
       )}
-      {stuck.kind === 'early_end' && !stuck.recovered && L(
+      {stuck.kind === 'early_end' && stuck.silent && L(
+        `With some choices the page stops at ${screen} and never submits. Participants who take that path see a last screen, but their answers are not saved.`,
+        `选某些选项时，页面停在${screen}，没有提交。走这条路的参与者看到的是结束画面，但他们的回答没有存下来。`,
+      )}
+      {stuck.kind === 'early_end' && !stuck.recovered && !stuck.silent && L(
         `With some choices the page ends the survey at ${screen} while required questions are unanswered (${(stuck.missing || []).join(', ')}). Participants who take that path could never submit.`,
         `选某些选项时，页面在${screen}就结束了问卷，但必答题还没有答（${(stuck.missing || []).join('、')}）。走这条路的参与者永远交不了卷。`,
       )}

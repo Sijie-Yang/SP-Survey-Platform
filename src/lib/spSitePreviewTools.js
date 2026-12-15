@@ -648,6 +648,9 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
         button: fwd ? label(fwd).slice(0, 60) : '',
         state: hash.toString(36),
         pics: pics,
+        // Nothing a participant could do here, and nothing the page is waiting for: a last screen.
+        bare: !r.moved && !clickables().length && !optionGroups().length && !Object.keys(timers).length
+          && !all('input,select,textarea,video,audio,canvas,a[href],[draggable=true]').length,
       }, r), '*');
     });
   });

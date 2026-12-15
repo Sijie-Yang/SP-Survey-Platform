@@ -190,6 +190,18 @@ test('a path that only finished after being sent back to skipped questions is na
   expect(onAskAi.mock.calls[0][0]).toMatch(/declared without isRequired/);
 });
 
+test('a path that stops on a last screen without submitting is named as such', async () => {
+  const onAskAi = jest.fn();
+  const silent = { ran: true, finished: false, steps: 49, problems: [], stuck: { kind: 'early_end', silent: true, screen: 'Thank you', button: '', answered: ['consent', 'age'], missing: [], error: '' } };
+  render(<RegionProvider><StudioWalkCheck project={project} config={config(new Date().toISOString())} walk={async () => silent} onAskAi={onAskAi} /></RegionProvider>);
+  await afterWalk();
+  const alert = await screen.findByTestId('studio-walk-stuck');
+  expect(alert).toHaveTextContent('answers are not saved');
+  expect(alert).toHaveTextContent('never submits');
+  expect(onAskAi.mock.calls[0][0]).toMatch(/never calls SPSite\.complete\(\)/);
+  expect(onAskAi.mock.calls[0][0]).toMatch(/SPSite\.complete\(\{ screenedOut: true \}\)/);
+});
+
 test('a page that stores all earlier rounds again with every round is an error, sent to the AI', async () => {
   const onAskAi = jest.fn();
   const repeats = { ran: true, finished: false, steps: 52, problems: [], stuck: { kind: 'repeats', questions: ['main_trials'], screen: '', button: '', answered: [], error: '' } };
