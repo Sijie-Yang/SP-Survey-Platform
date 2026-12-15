@@ -82,7 +82,8 @@ import {
   deleteProjectFile
 } from '../../lib/fileSystemManager';
 import {
-  listTemplates,
+  listTemplateSummaries,
+  loadFullTemplate,
   saveTemplateToSupabase,
   buildTemplateIdBase,
   findAvailableTemplateId,
@@ -258,7 +259,7 @@ export default function ProjectSidebar({
         // (is_approved=true for all users + user's own pending submissions)
         const { data: { user } } = await supabase.auth.getUser();
         const userId = user?.id || null;
-        const sbTemplates = await listTemplates(userId);
+        const sbTemplates = await listTemplateSummaries(userId);
         console.log('Templates loaded from Supabase:', sbTemplates.length);
         setTemplates(sbTemplates);
       } else {
@@ -312,19 +313,23 @@ export default function ProjectSidebar({
       return;
     }
 
-    // Validate template config
-    if (!selectedTemplate.config) {
-      console.error('❌ Template config is missing:', selectedTemplate);
-      setError('Template configuration is missing. Please contact support.');
-      return;
-    }
-
     // Re-entry guard against rapid double-clicks on Create Project.
     if (isCreatingFromTemplate) return;
     setIsCreatingFromTemplate(true);
 
+    // The sidebar list is light (no config); read the whole template now.
+    const fullTemplate = await loadFullTemplate(selectedTemplate);
+
+    // Validate template config
+    if (!fullTemplate?.config) {
+      console.error('❌ Template config is missing:', fullTemplate);
+      setError('Template configuration is missing. Please contact support.');
+      setIsCreatingFromTemplate(false);
+      return;
+    }
+
     try {
-      console.log('🎯 Creating project from template:', selectedTemplate.name);
+      console.log('🎯 Creating project from template:', fullTemplate.name);
 
       // The project is created with NO images — copying the template's
       // R2 folder is deferred to an explicit "Import Template Images"
@@ -334,9 +339,9 @@ export default function ProjectSidebar({
       // the template-owned R2 prefix and would falsely appear as "Uploaded".
       const projectData = {
         name: newProjectName.trim(),
-        description: `Based on ${selectedTemplate.name}`,
-        templateId: selectedTemplate.id,
-        surveyConfig: selectedTemplate.config,
+        description: `Based on ${fullTemplate.name}`,
+        templateId: fullTemplate.id,
+        surveyConfig: fullTemplate.config,
         preloadedImages: [],
         preloadedAt: null,
         preloadedSource: null,
@@ -344,8 +349,8 @@ export default function ProjectSidebar({
         imageDatasetConfig: {
           enabled: true,
           huggingFaceToken: '',
-          datasetName: selectedTemplate.huggingfaceDataset || '',
-          ...sanitizeMediaFolderConfig(selectedTemplate.imageDatasetConfig || {}),
+          datasetName: fullTemplate.huggingfaceDataset || '',
+          ...sanitizeMediaFolderConfig(fullTemplate.imageDatasetConfig || {}),
         },
       };
       const createResult = await createProject(projectData);
@@ -1340,6 +1345,10 @@ export default function ProjectSidebar({
                         }}
                         onClick={() => {
                           setSelectedTemplate(template);
+                          // Fill in the image count etc. once the whole template is read.
+                          loadFullTemplate(template).then((full) => {
+                            setSelectedTemplate((cur) => (cur && cur.id === full?.id ? full : cur));
+                          });
                           setNewProjectName(`${template.name} - New`);
                           setNewProjectDescription(template.description);
                           setError(''); // Clear any previous errors
@@ -1399,6 +1408,9 @@ export default function ProjectSidebar({
                                 e.stopPropagation();
                                 setPreviewingTemplate(template);
                                 setPreviewDialog(true);
+                                loadFullTemplate(template).then((full) => {
+                                  setPreviewingTemplate((cur) => (cur && cur.id === full?.id ? full : cur));
+                                });
                               }}
                               color="primary"
                               sx={{ p: 0.25 }}
@@ -2114,7 +2126,10 @@ export default function ProjectSidebar({
           </Box>
         </DialogTitle>
         <DialogContent sx={{ p: 0 }}>
-          {previewingTemplate && (
+          {previewingTemplate && !previewingTemplate.config && (
+            <Box sx={{ display: 'flex', justifyContent: 'center', p: 6 }}><CircularProgress size={28} /></Box>
+          )}
+          {previewingTemplate?.config && (
             <SurveyPreview
               config={previewingTemplate.config}
               currentProject={{
