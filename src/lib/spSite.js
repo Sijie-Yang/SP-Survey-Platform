@@ -572,9 +572,10 @@ export function exampleNamesFor(examples = [], folder = '', count = 0) {
  * `value === null` clears the answer (or the trial).
  * @returns {{ ok: true, stored: any } | { ok: false, reason: string }}
  */
-export function applySiteAnswer(question, previous, value, { trial, shown, key } = {}, mediaIndex = null) {
+export function applySiteAnswer(question, previous, value, { trial, shown, key, screen } = {}, mediaIndex = null) {
   if (!question) return fail('Unknown question');
   const shownMedia = resolveShown(shown, question, mediaIndex);
+  const screenOrder = screenOrderIds(screen, shownMedia);
   if (key != null || (shown != null && !(question.trialCount > 1 && trial != null))) {
     // A page that runs its own loop (its own media draw) records one entry per
     // answer: { key } updates an earlier entry (same image, same screen),
@@ -589,6 +590,7 @@ export function applySiteAnswer(question, previous, value, { trial, shown, key }
     const checked = validateSiteAnswer(question, value);
     if (!checked.ok) return fail(`${question.name}: ${checked.reason}`);
     const entry = { value: checked.value, shown_images: mediaSetToShownImages(shownMedia), shown_media_ids: mediaSetToShownIds(shownMedia) };
+    if (screenOrder) entry.screen_order = screenOrder;
     if (id != null) entry.key = id;
     if (at >= 0) next.trials[at] = entry;
     else if (next.trials.length >= CUSTOM_ANSWER_MAX_RECORDS) return fail(`${question.name}: more than ${CUSTOM_ANSWER_MAX_RECORDS} records`);
@@ -615,6 +617,7 @@ export function applySiteAnswer(question, previous, value, { trial, shown, key }
       value: checked.value,
       shown_images: mediaSetToShownImages(media),
       shown_media_ids: mediaSetToShownIds(media),
+      ...(screenOrder && shownMedia.length ? { screen_order: screenOrder } : {}),
     };
     return { ok: true, stored: next };
   }
@@ -625,23 +628,68 @@ export function applySiteAnswer(question, previous, value, { trial, shown, key }
 }
 
 /**
- * Media the page says it showed, as media items. Names (or URLs) are looked up
- * in the drawn media and the folders the page may draw from; unknown names are
- * kept as names so the record still says what was shown.
+ * Media the page says it showed, as media items. Names, `folder/name` paths or
+ * URLs are looked up in the drawn media and the folders the page may draw
+ * from; unknown names are kept as names so the record still says what was
+ * shown. The same file name in two folders (before/st01.jpg, after/st01.jpg)
+ * stays two files: such items carry `folder/name` as their id, and a bare name
+ * given twice takes the folders in turn.
  */
 function resolveShown(shown, question, mediaIndex) {
   if (shown == null) return [];
   const list = (Array.isArray(shown) ? shown : [shown]).slice(0, 50);
-  const known = new Map();
-  const add = (m) => { if (m?.url) { known.set(String(m.url), m); if (m.name) known.set(String(m.name).toLowerCase(), m); } };
+  const byUrl = new Map();
+  const byName = new Map();
+  const pathOf = (m) => `${m.folder ? `${String(m.folder).replace(/^\/+|\/+$/g, '')}/` : ''}${m.name || ''}`;
+  const add = (m) => {
+    if (!m?.url || byUrl.has(String(m.url))) return;
+    byUrl.set(String(m.url), m);
+    const name = String(m.name || '').toLowerCase();
+    if (name) byName.set(name, [...(byName.get(name) || []), m]);
+  };
   (question?.media || []).forEach(add);
   (question?.trials || []).forEach((t) => (t.media || []).forEach(add));
   if (mediaIndex) Object.values(mediaIndex).forEach((items) => (items || []).forEach(add));
+  // Same name in several folders: the id says which folder.
+  const withId = (m) => {
+    const same = byName.get(String(m.name || '').toLowerCase()) || [];
+    if (m.media_id || m.key || same.length < 2 || new Set(same.map(pathOf)).size < 2) return m;
+    return { ...m, media_id: pathOf(m) };
+  };
+  const taken = new Map();
   return list.map((item) => {
     const text = typeof item === 'string' ? item : (item?.url || item?.name || '');
     if (!text) return null;
-    return known.get(text) || known.get(text.toLowerCase()) || { name: text.split('?')[0].split('/').pop() };
+    if (byUrl.has(text)) return withId(byUrl.get(text));
+    const path = text.split(/[?#]/)[0].replace(/^\/+/, '');
+    const bare = path.split('/').pop();
+    const same = byName.get(bare.toLowerCase()) || [];
+    if (!same.length) return { name: bare };
+    const folder = typeof item === 'object' && item?.folder != null ? `${String(item.folder).replace(/^\/+|\/+$/g, '')}/${bare}` : (path.includes('/') ? path : '');
+    const exact = folder && same.find((m) => { const p = pathOf(m).toLowerCase(); const want = folder.toLowerCase(); return p === want || p.endsWith(`/${want}`); });
+    if (exact) return withId(exact);
+    const turn = taken.get(bare.toLowerCase()) || 0;
+    taken.set(bare.toLowerCase(), turn + 1);
+    return withId(same[turn] || same[0]);
   }).filter(Boolean);
+}
+
+/**
+ * Where the shown files sat on screen, as their ids in reading order (left to
+ * right, then top to bottom). The page sends positions in its `shown` list;
+ * kept only when it covers two or more files, so a page that swaps sides at
+ * random still leaves a record of which file was on which side.
+ */
+function screenOrderIds(screen, shownMedia) {
+  if (!Array.isArray(screen) || screen.length < 2 || screen.length > shownMedia.length) return null;
+  const ids = mediaSetToShownIds(shownMedia);
+  if (ids.length !== shownMedia.length) return null;
+  const seen = new Set();
+  for (const at of screen) {
+    if (!Number.isInteger(at) || at < 0 || at >= ids.length || seen.has(at)) return null;
+    seen.add(at);
+  }
+  return screen.map((at) => ids[at]);
 }
 
 function answered(value) {
@@ -1072,6 +1120,24 @@ export const SP_SITE_SDK_SOURCE = `
     clearTimeout(noticeTimer);
     noticeTimer = setTimeout(function () { box.style.display = 'none'; }, 3500);
   }
+  // Library files on screen right now, in page order: [{ url, el }].
+  function libraryOnScreen() {
+    var byUrl = {};
+    Object.keys(media).forEach(function (folder) { (media[folder] || []).forEach(function (m) { if (m && m.url && m.name) byUrl[m.url] = m; }); });
+    var out = [];
+    if (!Object.keys(byUrl).length) return out;
+    Array.prototype.slice.call(document.querySelectorAll('img,video,audio,source,[style*="url("]')).forEach(function (el) {
+      var box = el.tagName === 'SOURCE' ? el.parentElement : el;
+      if (!onScreen(box)) return;
+      var refs = [el.currentSrc, el.src, el.getAttribute && el.getAttribute('src')];
+      var style = el.getAttribute && el.getAttribute('style');
+      if (style) style.replace(/url\\(\\s*(["']?)([^"')]+)\\1\\s*\\)/g, function (all, qq, ref) { refs.push(ref); return all; });
+      refs.forEach(function (ref) {
+        if (ref && byUrl[ref] && !out.some(function (o) { return o.url === ref; })) out.push({ url: ref, name: byUrl[ref].name, el: box });
+      });
+    });
+    return out;
+  }
   // A page that draws its own images but records an answer without saying
   // which image it showed: the library images on screen are recorded with it,
   // so the answer still belongs to its image. Not for questions whose images
@@ -1080,18 +1146,55 @@ export const SP_SITE_SDK_SOURCE = `
     if (!q || q.kind === 'display') return undefined;
     var own = (q.media || []).length || (q.trials || []).some(function (t) { return (t.media || []).length; });
     if (own) return undefined;
-    var byUrl = {};
-    Object.keys(media).forEach(function (folder) { (media[folder] || []).forEach(function (m) { if (m && m.url && m.name) byUrl[m.url] = m.name; }); });
-    if (!Object.keys(byUrl).length) return undefined;
     var names = [];
-    Array.prototype.slice.call(document.querySelectorAll('img,video,audio,source,[style*="url("]')).forEach(function (el) {
-      if (!onScreen(el.tagName === 'SOURCE' ? el.parentElement : el)) return;
-      var refs = [el.currentSrc, el.src, el.getAttribute && el.getAttribute('src')];
-      var style = el.getAttribute && el.getAttribute('style');
-      if (style) style.replace(/url\\(\\s*(["']?)([^"')]+)\\1\\s*\\)/g, function (all, qq, ref) { refs.push(ref); return all; });
-      refs.forEach(function (ref) { var n = ref && byUrl[ref]; if (n && names.indexOf(n) < 0) names.push(n); });
-    });
+    libraryOnScreen().forEach(function (o) { if (names.indexOf(o.name) < 0) names.push(o.name); });
     return names.length ? names : undefined;
+  }
+  // What the page says it showed, made exact before it is sent:
+  // - a file name that sits in two folders (before/st01.jpg and after/st01.jpg)
+  //   is replaced by the address of the one on screen, so both files are kept;
+  // - where two or more of the files are on screen, their order there (left to
+  //   right, then top to bottom) is sent too, as positions in the list.
+  function describeShown(shown) {
+    if (shown == null) return { shown: shown };
+    var list = (Array.isArray(shown) ? shown : [shown]).slice(0, 50);
+    var byUrl = {}, byName = {};
+    Object.keys(media).forEach(function (folder) {
+      (media[folder] || []).forEach(function (m) {
+        if (!m || !m.url || !m.name || byUrl[m.url]) return;
+        byUrl[m.url] = m;
+        var n = String(m.name).toLowerCase();
+        (byName[n] = byName[n] || []).push(m);
+      });
+    });
+    var seen = libraryOnScreen(), used = {};
+    function textOf(item) { return typeof item === 'string' ? item : (item && (item.url || item.name)) || ''; }
+    var out = list.map(function (item) {
+      var text = textOf(item);
+      if (!text || byUrl[text] || typeof item !== 'string' || text.indexOf('/') >= 0) { if (byUrl[text]) used[text] = true; return item; }
+      var same = byName[text.toLowerCase()] || [];
+      if (same.length < 2) return item;
+      var free = same.filter(function (m) { return !used[m.url]; });
+      var pick = free.filter(function (m) { return seen.some(function (o) { return o.url === m.url; }); })[0] || free[0] || same[0];
+      used[pick.url] = true;
+      return pick.url;
+    });
+    var spots = [];
+    out.forEach(function (item, at) {
+      var text = textOf(item);
+      var url = byUrl[text] ? text : ((byName[String(text).split('/').pop().toLowerCase()] || []).length === 1 ? byName[String(text).split('/').pop().toLowerCase()][0].url : '');
+      var hit = url && seen.filter(function (o) { return o.url === url; })[0];
+      if (!hit || /^(AUDIO)$/.test(hit.el.tagName || '')) return;
+      var r = hit.el.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) spots.push({ at: at, left: r.left, top: r.top, height: r.height });
+    });
+    var apart = spots.every(function (a, i) { return spots.every(function (b, k) { return i === k || Math.abs(a.left - b.left) > 1 || Math.abs(a.top - b.top) > 1; }); });
+    if (spots.length < 2 || !apart) return { shown: out };
+    spots.sort(function (a, b) {
+      var sameRow = Math.abs(a.top - b.top) < Math.min(a.height, b.height) / 2;
+      return sameRow ? a.left - b.left : a.top - b.top;
+    });
+    return { shown: out, screen: spots.map(function (s) { return s.at; }) };
   }
 
   function detail() { return { questions: questions, survey: survey, answers: answers }; }
@@ -1159,7 +1262,8 @@ export const SP_SITE_SDK_SOURCE = `
       var shown = o.shown;
       // Only for a repeated question answered by round ({ trial }): a page-drawn record would otherwise change shape.
       if (shown == null && o.key == null && value != null && o.trial != null && q && q.trialCount > 1) shown = shownOnScreen(q);
-      return call('answer', { name: name, value: value === undefined ? null : value, trial: o.trial, shown: shown, key: o.key });
+      var told = value == null ? { shown: shown } : describeShown(shown);
+      return call('answer', { name: name, value: value === undefined ? null : value, trial: o.trial, shown: told.shown, key: o.key, screen: told.screen });
     },
     imageSlot: function (name, fallback) {
       // A page's own image list (e.g. PHOTO_URLS). Files the page names itself
@@ -1181,7 +1285,9 @@ export const SP_SITE_SDK_SOURCE = `
       sendState('sp-media', name, JSON.stringify(items.map(function (m) { return { name: m.name, url: m.url, folder: m.folder }; })));
       return items.map(function (m) { return m.url; });
     },
-    complete: function () { return call('complete', {}); },
+    // complete({ screenedOut: true }) ends the survey early for a participant
+    // who does not qualify: later required questions are not asked for.
+    complete: function (options) { return call('complete', { screenedOut: !!(options && options.screenedOut) }); },
     onRequest: function (fn) { requestHandlers.push(fn); },
     onSubmit: function (fn) {
       submitHandlers.push(fn);

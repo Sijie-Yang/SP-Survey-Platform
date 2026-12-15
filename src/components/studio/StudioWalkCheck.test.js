@@ -152,3 +152,38 @@ test('a page without images, or one whose images were seen, simply passes', asyn
   await afterWalk();
   expect(await screen.findByTestId('studio-walk-ok')).toBeInTheDocument();
 });
+
+test('too few files in the library: a warning with the counts, and the AI can be asked to fit the page', async () => {
+  const onAskAi = jest.fn();
+  const few = { ran: true, finished: false, steps: 2, problems: [], stuck: { kind: 'few_files', was: 'halt', screen: 'Survey not ready yet', button: '', answered: [], error: '', folders: [{ folder: 'trees', count: 10 }, { folder: 'notrees', count: 10 }] } };
+  render(<RegionProvider><StudioWalkCheck project={project} config={config(new Date().toISOString())} walk={async () => few} onAskAi={onAskAi} /></RegionProvider>);
+  await afterWalk();
+  const alert = await screen.findByTestId('studio-walk-fewfiles');
+  expect(alert).toHaveTextContent('The page needs more files than the library has');
+  expect(alert).toHaveTextContent('trees 10, notrees 10');
+  expect(alert).toHaveTextContent('stops at "Survey not ready yet"');
+  // The researcher chooses between uploading and changing the page: nothing is sent by itself.
+  expect(onAskAi).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByTestId('studio-walk-fix'));
+  expect(onAskAi.mock.calls[0][0]).toMatch(/runs on the files the library has now/);
+});
+
+test('a path that ends the survey with required questions unanswered is an error, sent to the AI for a fresh page', async () => {
+  const onAskAi = jest.fn();
+  const early = { ran: true, finished: false, steps: 14, problems: [], stuck: { kind: 'early_end', screen: 'Thank you', button: '', answered: ['consent', 'live_here'], missing: ['ratings', 'age'], error: 'SPSite.complete() was refused' } };
+  render(<RegionProvider><StudioWalkCheck project={project} config={config(new Date().toISOString())} walk={async () => early} onAskAi={onAskAi} /></RegionProvider>);
+  await afterWalk();
+  const alert = await screen.findByTestId('studio-walk-stuck');
+  expect(alert).toHaveTextContent('Some participants cannot submit');
+  expect(alert).toHaveTextContent('required questions are unanswered (ratings, age)');
+  expect(onAskAi).toHaveBeenCalledTimes(1);
+  expect(onAskAi.mock.calls[0][0]).toMatch(/SPSite\.complete\(\{ screenedOut: true \}\)/);
+  expect(onAskAi.mock.calls[0][0]).toMatch(/ratings, age/);
+});
+
+test('screened out on both passes: asks the researcher to click through', async () => {
+  const screened = { ran: true, finished: false, steps: 3, problems: [], stuck: { kind: 'screened', screen: '', button: '', answered: [], error: '' } };
+  show({ walk: async () => screened, onAskAi: jest.fn() });
+  await afterWalk();
+  expect(await screen.findByTestId('studio-walk-screened')).toHaveTextContent('screened out by the page both times');
+});

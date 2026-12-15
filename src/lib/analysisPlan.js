@@ -18,42 +18,78 @@ const isPlainObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArr
 const fileName = (v) => String(v ?? '').split(/[?#]/)[0].split('/').pop();
 const MAX_INVENTORY = 120;
 
-export const PLAN_USES = ['image', 'score', 'pick', 'option', 'tags', 'group', 'duration', 'time', 'text', 'skip', 'custom'];
+export const PLAN_USES = ['image', 'score', 'pick', 'rank', 'option', 'tags', 'group', 'duration', 'time', 'text', 'skip', 'custom'];
 export const PLAN_VERSION = 2;
+// A pick or ranking read from the images shown with the answer needs this share of its values to name one of them.
+const SHOWN_MATCH_SHARE = 0.5;
+/** Last two parts of a path or URL ("after/st01.jpg"); a bare name stays as it is. */
+const folderFile = (v) => String(v ?? '').split(/[?#]/)[0].split('/').filter(Boolean).slice(-2).join('/');
 // A pick whose chosen image scored lower in this share of at least this many rounds is reported as probably reversed.
 const OPPOSITE_SHARE = 0.6;
 const OPPOSITE_MIN_ROUNDS = 5;
 
 /**
  * One row per stored entry: each trial of a { trials: [...] } answer or the
- * single answer object. Submitted rows wrap each answer as { type, answer,
+ * single answer. Submitted rows wrap each answer as { type, answer,
  * shown_images, ... } and each trial as { trial_index, answer, ... }; both
- * are unwrapped here so the plan only ever sees the page's own object.
+ * are unwrapped here so the plan only ever sees the page's own value.
+ * A plain value (a number per round, a name, a list) becomes { value: … },
+ * so it is planned like any other field.
+ *
+ * `shown` holds file names. A name that sits in two folders (before/st01.jpg,
+ * after/st01.jpg) is kept with its folder everywhere, so the two files are
+ * never counted as one.
  */
 export function answerRows(records) {
-  const rows = [];
+  const found = [];
+  const present = (v) => v !== null && v !== undefined && v !== '' && !(Array.isArray(v) && !v.length);
+  const asObject = (v) => (isPlainObject(v) ? v : present(v) ? { value: v } : null);
   (records || []).forEach((record, recordIndex) => {
     const participant = String(record?.participant_id || `row_${recordIndex + 1}`);
     let answer = record?.answer;
     const wrapped = isPlainObject(answer) && 'answer' in answer && 'type' in answer && ('shown_images' in answer || 'shown_media' in answer) && !Array.isArray(answer.trials);
     const wrapperShown = wrapped ? ((answer.shown_media_ids?.length ? answer.shown_media_ids : answer.shown_images) || []) : null;
     if (wrapped) answer = answer.answer;
-    const trialValue = (t) => (isPlainObject(t?.value) ? t.value : isPlainObject(t?.answer) && ('trial_index' in t || 'shown_images' in t || 'key' in t) ? t.answer : t?.value);
+    const stored = (t) => ('trial_index' in t || 'shown_images' in t || 'key' in t);
+    const trialValue = (t) => (isPlainObject(t?.value) ? t.value : isPlainObject(t) && t.value === undefined && stored(t) ? t.answer : t?.value);
     const trialShown = (t) => (t?.shown_media_ids?.length ? t.shown_media_ids : t?.shown_images) || [];
+    const ownShown = wrapperShown?.length ? wrapperShown : Array.isArray(record?.shown) ? record.shown : [];
     let entries = [];
     if (isPlainObject(answer) && Array.isArray(answer.trials)) {
       entries = answer.trials.map((t) => ({ value: trialValue(t), shown: trialShown(t) }));
-    } else if (Array.isArray(answer) && answer.every((a) => isPlainObject(a))) {
-      entries = answer.map((t) => (isPlainObject(t.answer) && ('trial_index' in t || 'shown_images' in t) ? { value: t.answer, shown: trialShown(t) } : { value: t, shown: [] }));
-    } else if (isPlainObject(answer)) {
-      entries = [{ value: answer, shown: wrapperShown?.length ? wrapperShown : Array.isArray(record?.shown) ? record.shown : [] }];
+    } else if (Array.isArray(answer) && answer.length && answer.every((a) => isPlainObject(a))) {
+      entries = answer.map((t) => (stored(t) && 'answer' in t ? { value: t.answer, shown: trialShown(t) } : { value: t, shown: [] }));
+    } else if (present(answer)) {
+      entries = [{ value: answer, shown: ownShown }];
     }
     entries.forEach((entry, trial) => {
-      if (!isPlainObject(entry.value)) return;
-      rows.push({ participant, trial, value: entry.value, shown: (entry.shown || []).map(fileName).filter(Boolean), context: isPlainObject(record?.context) ? record.context : {} });
+      const value = asObject(entry.value);
+      if (!value) return;
+      found.push({ participant, trial, value, shown: (entry.shown || []).filter(Boolean).map(String), context: isPlainObject(record?.context) ? record.context : {} });
     });
   });
-  return rows;
+  // Names that sit in more than one folder keep the folder.
+  const folders = new Map();
+  found.forEach((row) => row.shown.forEach((ref) => {
+    const full = folderFile(ref);
+    if (!full.includes('/')) return;
+    const name = fileName(ref);
+    if (!folders.has(name)) folders.set(name, new Set());
+    folders.get(name).add(full);
+  }));
+  const shared = new Set([...folders.entries()].filter(([, set]) => set.size > 1).map(([name]) => name));
+  const label = (ref) => { const name = fileName(ref); const full = folderFile(ref); return shared.has(name) && full.includes('/') ? full : name; };
+  return found.map((row) => ({ ...row, shown: row.shown.map(label).filter(Boolean) }));
+}
+
+/** The shown file an answer value names: by `folder/name` when it says the folder, else by file name. */
+function shownFile(row, value) {
+  if (typeof value !== 'string' && typeof value !== 'number') return '';
+  const text = String(value);
+  const full = folderFile(text);
+  const name = fileName(text);
+  if (!name) return '';
+  return row.shown.find((s) => s === text || s === full) || row.shown.find((s) => fileName(s) === name) || '';
 }
 
 function jsonInString(value) {
@@ -181,7 +217,9 @@ export function checkPlan(raw, inventory) {
         if (opt.picks && !e.images.includes(opt.picks)) { broken.push(`${path}: option "${value}" picks "${opt.picks}", which is not one of images.`); opt.picks = null; }
       });
     }
-    if (use === 'pick' && !(e.images?.length >= 2)) { problems.push(`${path}: a pick needs images: [the fields that hold the images chosen between].`); e.use = 'option'; }
+    // A pick with no image fields chooses among the files shown with the answer; "role": "worst" marks the least-liked one.
+    if (use === 'pick' && !(e.images?.length >= 2)) { delete e.images; e.role = /worst|least|lowest|最差|最不/i.test(String(entry.role || '')) ? 'worst' : 'best'; }
+    if (use === 'rank') e.order = /worst|last|ascending|倒/i.test(String(entry.order || '')) ? 'worst_first' : 'best_first';
     if (use === 'pick' && e.images?.length >= 2 && !e.options) problems.push(`${path}: a pick should give options: { value: { label, picks: <image field or null> } }; values are matched to the image fields by name instead.`);
     plan.fields.push(e);
   });
@@ -358,8 +396,110 @@ export function runPlan(records, plan, { imageItemTable = false } = {}) {
     entries.forEach((e) => done(e, '数值：均值、SD、中位数、95% CI'));
   });
 
+  // Picks among the files shown with the answer (no image fields): how often each file was chosen when shown,
+  // best minus worst when the question asks for both, and a ranking from "the chosen one beats the others shown".
+  const shownPicks = byUse('pick').filter((e) => !(e.images?.length >= 2));
+  const pickGroups = new Map();
+  shownPicks.forEach((e) => { const key = e.measure || ''; if (!pickGroups.has(key)) pickGroups.set(key, []); pickGroups.get(key).push(e); });
+  pickGroups.forEach((entries) => {
+    const usable = [];
+    entries.forEach((e) => {
+      const obs = [];
+      let answeredRows = 0;
+      rows.forEach((row) => {
+        const v = rowFieldValue(row, e.path);
+        if (!present(v) || typeof v === 'object') return;
+        answeredRows += 1;
+        const file = shownFile(row, v);
+        if (file && row.shown.length >= 2) obs.push({ row, file });
+      });
+      if (!answeredRows) { skip(e, '没有作答'); return; }
+      if (obs.length < answeredRows * SHOWN_MATCH_SHARE) {
+        // The values do not name the files shown: counted as plain options instead.
+        const raw = rows.map((r) => rowFieldValue(r, e.path)).filter((v) => present(v) && typeof v !== 'object');
+        blocks.push({ type: 'choice', platform: true, title: `${title(e)}：各选项次数`, note: '', values: raw.map((v) => optionLabel(e, v)), codes: raw.map(String), total: raw.length, multi: false });
+        done(e, '选项：次数和比例（存的值对不上当轮显示的图片，所以按普通选项统计）');
+        return;
+      }
+      usable.push({ e, obs });
+    });
+    if (!usable.length) return;
+    const best = usable.filter((u) => u.e.role !== 'worst');
+    const worst = usable.filter((u) => u.e.role === 'worst');
+    const stat = new Map(); // file -> { shown, best, worst }
+    const cell = (file) => { if (!stat.has(file)) stat.set(file, { shown: 0, best: 0, worst: 0 }); return stat.get(file); };
+    const counted = new Set();
+    const matches = [];
+    const paired = new Set();
+    const beat = (row, winner, loser) => {
+      const key = `${row.participant}|${row.trial}|${winner}|${loser}`;
+      if (winner === loser || paired.has(key)) return;
+      paired.add(key);
+      matches.push({ winner, loser });
+    };
+    usable.forEach(({ e, obs }) => obs.forEach(({ row, file }) => {
+      const rowKey = `${row.participant}|${row.trial}`;
+      if (!counted.has(rowKey)) { counted.add(rowKey); row.shown.forEach((f) => { cell(f).shown += 1; }); }
+      cell(file)[e.role === 'worst' ? 'worst' : 'best'] += 1;
+      row.shown.forEach((other) => { if (e.role === 'worst') beat(row, other, file); else beat(row, file, other); });
+    }));
+    const heading = entries.length > 1 && entries[0].measure ? entries[0].measure : title(usable[0].e);
+    const files = [...stat.entries()];
+    if (best.length && worst.length) {
+      blocks.push({
+        type: 'table', platform: true, title: `${heading}：最优最差得分`,
+        note: `得分 =（被选为最优的次数 − 被选为最差的次数）÷ 出现次数，范围 −1 到 1，越高越好。${counted.size} 轮作答。`,
+        columns: ['图片', '出现次数', '最优', '最差', '得分'],
+        rows: files.map(([file, c]) => [file, c.shown, c.best, c.worst, fmt(c.shown ? (c.best - c.worst) / c.shown : 0, 3)]).sort((a, b) => b[4] - a[4] || String(a[0]).localeCompare(String(b[0]))),
+      });
+    } else {
+      const role = worst.length ? 'worst' : 'best';
+      blocks.push({
+        type: 'table', platform: true, title: `${heading}：每张图被选中的比例`,
+        note: `比例 = 被选中的次数 ÷ 出现次数。${counted.size} 轮作答。`,
+        columns: ['图片', '出现次数', '被选次数', '比例 %'],
+        rows: files.map(([file, c]) => [file, c.shown, c[role], fmt(c.shown ? c[role] / c.shown * 100 : 0, 1)]).sort((a, b) => b[3] - a[3] || String(a[0]).localeCompare(String(b[0]))),
+      });
+    }
+    if (matches.length) {
+      const perItem = stat.size ? (matches.length * 2) / stat.size : 0;
+      blocks.push({
+        type: 'pairwise', platform: true, title: `${heading}：图片排名（TrueSkill）`, matches,
+        note: [
+          worst.length && best.length ? '每一轮：最优的图胜过同屏其他图，其他图胜过最差的图。' : worst.length ? '每一轮：同屏其他图胜过被选为最差的图。' : '每一轮：被选中的图胜过同屏其他图。',
+          perItem < 5 ? `每张图平均只比较了 ${fmt(perItem, 1)} 次，排名还不稳定；人多了会分开。` : '',
+        ].filter(Boolean).join(' '),
+      });
+    }
+    usable.forEach(({ e }) => done(e, best.length && worst.length ? `在当轮显示的图里选${e.role === 'worst' ? '最差' : '最优'}：最优最差得分 + TrueSkill 排名` : '在当轮显示的图里选一张：被选比例 + TrueSkill 排名'));
+  });
+
+  // Rankings: a list in order (first = top unless the plan says worst first).
+  byUse('rank').forEach((e) => {
+    const orders = [];
+    rows.forEach((row) => {
+      let v = rowFieldValue(row, e.path);
+      if (typeof v === 'string') v = jsonInString(v) ?? v.split(/[,;>|\n]+/).map((x) => x.trim()).filter(Boolean);
+      if (!Array.isArray(v)) return;
+      const list = v.filter((x) => typeof x === 'string' || typeof x === 'number').map((x) => shownFile(row, x) || fileName(x) || String(x));
+      const order = [...new Set(e.order === 'worst_first' ? list.reverse() : list)];
+      if (order.length >= 2) orders.push(order);
+    });
+    if (!orders.length) { skip(e, '没有至少两项的排序'); return; }
+    const sameItems = orders.every((o) => o.length === orders[0].length && o.every((x) => orders[0].includes(x)));
+    if (sameItems) {
+      blocks.push({ type: 'ranking', platform: true, title: `${title(e)}：排序结果`, orders, note: `${orders.length} 份排序，排在前面的更好。Borda 分和平均名次越靠前越好；Kendall W 表示大家的排序有多一致。` });
+      done(e, '排序：Borda 分、平均名次、Kendall W 一致性 + TrueSkill');
+    } else {
+      // Each participant ranked a different set: only "earlier beats later" can be put together.
+      const matches = orders.flatMap((o) => o.flatMap((winner, at) => o.slice(at + 1).map((loser) => ({ winner, loser }))));
+      blocks.push({ type: 'pairwise', platform: true, title: `${title(e)}：排序结果（TrueSkill）`, matches, note: `${orders.length} 份排序；每人排的不是同一组，所以按“排在前面的胜过排在后面的”合并成一个排名。` });
+      done(e, '排序（每人排的不是同一组）：按前胜后合并成 TrueSkill 排名');
+    }
+  });
+
   // Picks between images: TrueSkill ranking, option counts, agreement with the scores of the same images.
-  byUse('pick').forEach((e) => {
+  byUse('pick').filter((e) => e.images?.length >= 2).forEach((e) => {
     const matches = [];
     const counts = [];
     const codes = [];
@@ -495,7 +635,8 @@ export function runPlan(records, plan, { imageItemTable = false } = {}) {
 
   // Participant attributes: one background table (who took part), each attribute once.
   const groups = byUse('group');
-  const picks = byUse('pick');
+  // Group comparisons split a choice between image fields; a pick among the shown files has too many values for columns.
+  const picks = byUse('pick').filter((e) => e.images?.length >= 2);
   const people = [...new Set(rows.map((r) => r.participant))];
   const personValue = (g) => {
     const map = new Map();

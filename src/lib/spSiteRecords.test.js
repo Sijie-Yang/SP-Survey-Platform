@@ -61,3 +61,40 @@ describe('answers recorded by a page that draws media itself', () => {
     expect(applySiteAnswer(custom, one, null, { key: 'k1' }).stored).toBeNull();
   });
 });
+
+describe('files of the same name in two folders', () => {
+  const [pair] = buildSiteQuestions(site([{ type: 'custom', name: 'pair' }]));
+  const media = {
+    before: [{ url: 'https://m/before/st01.jpg', name: 'st01.jpg', type: 'image', folder: 'before' }, { url: 'https://m/before/st02.jpg', name: 'st02.jpg', type: 'image', folder: 'before' }],
+    after: [{ url: 'https://m/after/st01.jpg', name: 'st01.jpg', type: 'image', folder: 'after' }, { url: 'https://m/after/only.jpg', name: 'only.jpg', type: 'image', folder: 'after' }],
+  };
+  const record = (shown, extra = {}) => applySiteAnswer(pair, undefined, { preferred: 'after' }, { key: 'st01', shown, ...extra }, media).stored.trials[0];
+
+  test('the bare name given twice is the two files, in the order of the folders', () => {
+    const entry = record(['st01.jpg', 'st01.jpg']);
+    expect(entry.shown_images).toEqual(['https://m/before/st01.jpg', 'https://m/after/st01.jpg']);
+    expect(entry.shown_media_ids).toEqual(['before/st01.jpg', 'after/st01.jpg']);
+  });
+
+  test('a URL, a folder/name path or the file object says exactly which one', () => {
+    expect(record(['https://m/after/st01.jpg']).shown_media_ids).toEqual(['after/st01.jpg']);
+    expect(record(['after/st01.jpg', 'before/st01.jpg']).shown_images).toEqual(['https://m/after/st01.jpg', 'https://m/before/st01.jpg']);
+    expect(record([media.after[0]]).shown_media_ids).toEqual(['after/st01.jpg']);
+    expect(record([{ name: 'st01.jpg', folder: 'after' }]).shown_images).toEqual(['https://m/after/st01.jpg']);
+  });
+
+  test('a name that sits in one folder only keeps its plain id; an unknown name is kept as a name', () => {
+    const entry = record(['st02.jpg', 'only.jpg', 'elsewhere.jpg']);
+    expect(entry.shown_media_ids).toEqual(['st02.jpg', 'only.jpg', 'elsewhere.jpg']);
+    expect(entry.shown_images).toEqual(['https://m/before/st02.jpg', 'https://m/after/only.jpg', 'elsewhere.jpg']);
+  });
+
+  test('where the files sat on screen is kept as ids in reading order', () => {
+    const entry = record(['https://m/before/st01.jpg', 'https://m/after/st01.jpg'], { screen: [1, 0] });
+    expect(entry.screen_order).toEqual(['after/st01.jpg', 'before/st01.jpg']);
+    // Nonsense from the page is dropped, never stored.
+    expect(record(['st02.jpg', 'only.jpg'], { screen: [0, 0] }).screen_order).toBeUndefined();
+    expect(record(['st02.jpg', 'only.jpg'], { screen: [0, 5] }).screen_order).toBeUndefined();
+    expect(record(['st02.jpg'], { screen: [0] }).screen_order).toBeUndefined();
+  });
+});

@@ -116,7 +116,9 @@ export function checkTooFastFlag(response, allResponses) {
   if (totalSec == null || totalSec <= 0) return [];
   const units = answerUnits(response);
   if (units >= 3 && totalSec < units * MIN_SECONDS_PER_ANSWER) return ['too_fast'];
+  // Screened-out responses end after a question or two: they are not what "the usual time" means.
   const durations = allResponses
+    .filter((r) => r?.survey_metadata?.sp_site?.ended !== 'screened_out')
     .map((r) => r.survey_metadata?.timing?.total_seconds)
     .filter((d) => d != null && d > 0);
   if (durations.length < 3) return [];
@@ -196,7 +198,14 @@ function checkSamePositionFlag(response, surveyConfig) {
   return samePositionParticipants(outcomes, minTrials).length ? ['same_position'] : [];
 }
 
+/** The page ended the survey early for this participant (they did not qualify). */
+export function isScreenedOut(response) {
+  return response?.survey_metadata?.sp_site?.ended === 'screened_out';
+}
+
 export function evaluateResponseQuality(response, surveyConfig, allResponses = []) {
+  // Ended early by the page: short on purpose, so only the checks that still say something are run.
+  if (isScreenedOut(response)) return ['screened_out', ...checkDuplicateBrowserFlag(response, allResponses)];
   const flags = [
     ...checkAttentionFlags(response, surveyConfig),
     ...checkTooFastFlag(response, allResponses),
@@ -213,6 +222,7 @@ export const QUALITY_FLAG_LABELS = {
   straight_lining: 'Straight-lining detected',
   duplicate_browser: 'Duplicate browser submission',
   same_position: 'Always chose the same side',
+  screened_out: 'Screened out (ended early)',
 };
 
 export function summarizeQuality(allResponses, surveyConfig) {

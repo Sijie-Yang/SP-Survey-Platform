@@ -170,9 +170,10 @@ export const SP_SITE_PREVIEW_SHIM = `${SITE_SHIM_START}
       panel();
       return done({ ok: true });
     },
-    complete: function () {
+    complete: function (options) {
+      var early = !!(options && options.screenedOut);
       var missing = questions.filter(function (q) {
-        if (!q.required || q.kind === 'display') return false;
+        if (early || !q.required || q.kind === 'display') return false;
         var v = answers[q.name];
         if (q.trialCount > 1) return !v || v.trials.some(function (x) { return x.value == null; });
         return v == null || v === '' || (typeof v === 'object' && !Object.keys(v).length);
@@ -180,7 +181,7 @@ export const SP_SITE_PREVIEW_SHIM = `${SITE_SHIM_START}
       if (missing.length) return done({ ok: false, missing: missing, error: 'Required questions are unanswered: ' + missing.join(', ') });
       var box = panel();
       box.open = true;
-      box.querySelector('summary').textContent = 'Preview finished · on SP-Survey these answers are submitted now';
+      box.querySelector('summary').textContent = early ? 'Preview finished (screened out) · on SP-Survey this response is submitted and marked as screened out' : 'Preview finished · on SP-Survey these answers are submitted now';
       return done({ ok: true });
     }
   };
@@ -458,7 +459,7 @@ Images, videos and audio come from the researcher's project media pool; you neve
 
 **Paths.** The media library is the page's own folder: \`<img src="images/a.jpg">\` (or a CSS \`url(images/a.jpg)\`) shows the library file \`a.jpg\` in folder \`images\`. An empty image list in your code (for example \`const PHOTO_URLS = []\`) is filled with the images of the folders the researcher links in the Builder (the library root when none), in a random order for each participant; record the file names you show, not your own ids.
 
-**B. Your page draws (default when a page already has its own randomisation).** Declare the folders at the survey level by their names in the media library (the same as the folders of the researcher's zip, for example \`"mediaFolders": ["images"]\`), and read them with \`SPSite.getMedia('task_a')\` → \`[{ url, name, type }]\` (the whole folder, returned at once, not a promise). Keep the page's own logic for sampling, grouping, pairing and ordering, and record each answer with \`SPSite.answer(name, value, { key, shown })\`: \`shown\` lists the file names shown for that answer and \`key\` (for example the image id) makes a later answer replace an earlier one for the same item. The platform then records what was shown exactly like in A. A choice between images your page picked or paired itself (for example a before/after pair) is declared with \`"type": "custom"\`: \`imagepicker\` and the other image-choice types make the platform draw its own images and accept only \`image_0\`, \`image_1\` … as the answer.
+**B. Your page draws (default when a page already has its own randomisation).** Declare the folders at the survey level by their names in the media library (the same as the folders of the researcher's zip, for example \`"mediaFolders": ["images"]\`), and read them with \`SPSite.getMedia('task_a')\` → \`[{ url, name, type }]\` (the whole folder, returned at once, not a promise). Keep the page's own logic for sampling, grouping, pairing and ordering, and record each answer with \`SPSite.answer(name, value, { key, shown })\`: \`shown\` lists the file names shown for that answer and \`key\` (for example the image id) makes a later answer replace an earlier one for the same item. The platform then records what was shown exactly like in A. In \`shown\`, give the file objects you got from \`SPSite.getMedia\` (or their \`url\`) when two folders hold files of the same name (\`before/st01.jpg\` and \`after/st01.jpg\`): a bare name cannot say which of the two was shown. When your page puts two images on random sides, record the answer in terms of the files, never the side: store which file was chosen or favoured (for example \`{ preferred: 'after', strength: 60 }\`), not "left" or a slider position towards the right. A choice between images your page picked or paired itself (for example a before/after pair) is declared with \`"type": "custom"\`: \`imagepicker\` and the other image-choice types make the platform draw its own images and accept only \`image_0\`, \`image_1\` … as the answer.
 
 Settings for A:
 - Default for every media question: \`"imageSelectionMode": "huggingface_random", "randomImageSelection": true, "excludePreviouslyUsedImages": true\` and \`"choices": []\`.
@@ -481,7 +482,9 @@ ${rules.map((rule) => `- ${rule}`).join('\n')}
 
 ${questionCatalogLines()}
 
-Use a native type whenever the answer fits its shape: the researcher then gets the platform's analysis. When a page records something no native type fits (its own composite record, a trace, a free structure), declare it with \`"type": "custom"\`: the value is any JSON (≤ 32 KB), stored and exported as is, never analysed — the researcher is told so in the Builder and on the Results page. Never force a value into a native type it does not fit.
+Use a native type whenever the answer fits its shape: the researcher then gets the platform's analysis. When a page records something no native type fits (its own composite record, a trace, a free structure), declare it with \`"type": "custom"\`: the value is any JSON (≤ 32 KB), stored and exported as is, with no automatic charts: the researcher generates its analysis on the Results page, where an AI reads what each stored field means and the platform computes the numbers. So keep a custom value plain and self-explaining: clear field names, and wherever it refers to images (the best and the worst of a set, a drag-to-sort order) store their file names, for example \`{ best: 'a.jpg', worst: 'd.jpg' }\` or \`{ order: ['a.jpg', 'c.jpg', 'b.jpg'] }\`, with the files of that round in \`shown\`. Never force a value into a native type it does not fit.
+
+**Attention check.** A question with a known right answer (for example "choose 'Strongly agree' here") gets \`"isAttentionCheck": true\` and \`"expectedAnswer": "<the value of the right choice>"\` in its declaration; use a native choice or rating type for it. The platform then flags the responses that fail it on the Results page.
 
 Answer value for each kind (what you pass to \`SPSite.answer\`):
 
@@ -505,12 +508,14 @@ SPSite.answer('rate_scene', null);             // clear an answer
 SPSite.getMedia('task_a');                     // files of a survey-level mediaFolders entry: [{ url, name, type }]
 SPSite.answer('task_a', 2, { key: 'IMG0279', shown: ['IMG0279.jpg'] });  // page-drawn media: one record per item
 SPSite.complete();                             // Promise of { ok, missing, error }
+SPSite.complete({ screenedOut: true });        // end early for a participant who does not qualify (see below)
 \`\`\`
 
 A question object: \`{ name, type, kind, answerShape, title, description, required, trialCount, media: [{ url, name, type }], choices: [{ value, text, imageUrl? }], trials: [{ media, choices }] /* when trialCount > 1 */ }\` plus, by kind, \`min/max\`, \`rateMin/rateMax/rateValues/minLabel/maxLabel\`, \`labelTrue/labelFalse\`, \`dimensions: [{ id, label, left, right, min, max, step }]\`, \`rows/columns\`, \`budget\`, \`tools/labels/minShapes/maxShapes\`. \`media[].type\` is \`image\`, \`video\` or \`audio\`.
 
 - Call \`SPSite.answer\` whenever an answer is made or changed. Check \`ok\`; on \`ok: false\` show \`error\` and let the participant fix it (it means the value did not fit the question).
 - Call \`SPSite.complete()\` once at the end, when the participant reaches the last screen or presses its finish button; without it the platform never knows the survey is over. A page that keeps its answers in localStorage instead must save a top-level \`"done": true\` in that saved object at the end (the platform then submits). Never tell participants their data stays only in their browser: it is sent to the researcher's project. On \`ok: true\` the platform submits and shows its thank-you screen, so show only a short "Submitting…" state. On \`ok: false\`, \`missing\` lists required questions still unanswered; take the participant back to them.
+- **Ending early.** When a screening answer means the participant does not qualify (wrong age, does not live in the study area), or they do not agree to take part, end with \`SPSite.complete({ screenedOut: true })\`: the platform accepts the response without the questions that were never shown and marks it as screened out. A plain \`SPSite.complete()\` there is refused (required questions are unanswered) and that participant could never submit. A question only some participants see (a follow-up shown after one particular answer) is declared without \`isRequired\`; your page checks it itself when it is shown.
 - **Refresh and return.** A participant may refresh the page or come back later. The platform then starts your page again and hands it the answers already recorded: \`ctx.answers[name]\` (the same as \`SPSite.getAnswers()[name]\`) is the stored value; for a question answered in rounds it is \`{ trials: [...] }\`, with one entry per round and \`value: null\` until answered (platform-drawn rounds, same images as before), or one entry per recorded item with its \`key\` (page-drawn media). Do not start at the first screen again: skip what is recorded (consent, finished rounds, items whose \`key\` is there) and show the first screen that has no answer yet. \`Math.random()\` gives the same participant the same numbers after a refresh, so a draw you make once at start comes out the same.
 - Record timing or extra behaviour only through declared questions (for example a \`number\` question for a reaction time in milliseconds).
 
@@ -545,7 +550,8 @@ ${EXAMPLE_SITE_HTML.trim()}
 6. Questions the platform cannot analyse are declared as \`custom\`, not squeezed into a native type.
 7. No network calls, external scripts outside the allowed hosts, or credentials.
 8. After a refresh the page continues at the first screen without an answer (it reads \`ctx.answers\`), not at the welcome screen.
-9. Every screen leads to the next one once it is answered: go through the page as a participant, button by button, from the first screen to \`SPSite.complete()\`. A task that repeats (one image after another) runs a fixed number of rounds and then goes on. The platform presses through the page the same way after the import and reports the screen it cannot get past.
+9. Every path ends: a participant who is screened out or declines ends with \`SPSite.complete({ screenedOut: true })\`, and a question only some participants see is not \`isRequired\`.
+10. Every screen leads to the next one once it is answered: go through the page as a participant, button by button, from the first screen to \`SPSite.complete()\`. A task that repeats (one image after another) runs a fixed number of rounds and then goes on. The platform presses through the page the same way after the import and reports the screen it cannot get past.
 `;
 }
 

@@ -45,9 +45,11 @@ function eachElement(pages, visit) {
  * `ready: false` when the page finds its files by name and there is no name
  * to try it with (empty library, no example names): a walk would only meet
  * the page's "not ready yet" sentence.
- * @returns {{ questions: object[], media: object, ready: boolean, images: number }} images = placeholder pictures handed out
+ * `pad: false` gives the page only as many files as the library holds (to see
+ * whether it can run on them); `padded` says whether stand-ins were added.
+ * @returns {{ questions: object[], media: object, ready: boolean, images: number, padded: boolean }} images = placeholder pictures handed out
  */
-export function walkBoot(config, pool = [], projectPrefix = null) {
+export function walkBoot(config, pool = [], projectPrefix = null, { pad = true } = {}) {
   const html = String(config?.spSite?.html || '');
   const files = mediaLibraryFiles(pool, projectPrefix);
   const names = files.map((file) => file.name);
@@ -70,6 +72,7 @@ export function walkBoot(config, pool = [], projectPrefix = null) {
   const examples = (Array.isArray(config?.spSite?.exampleFiles) ? config.spSite.exampleFiles : []).filter((name) => typeof name === 'string' && name);
   let fake = files.map((file) => ({ name: file.name, folder: file.folder, type: 'image' }));
   let ready = true;
+  let canPad = false;
   const byName = pagePicksFilesByName(html);
   const plain = (count) => Array.from({ length: count }, (_, i) => `stimulus_${String(i + 1).padStart(2, '0')}.jpg`);
   if (!fake.length && wanted.length) {
@@ -84,12 +87,15 @@ export function walkBoot(config, pool = [], projectPrefix = null) {
     });
   } else if (wanted.length && !byName && fake.length < STAND_IN_FILES) {
     // A page that takes any file: enough different pictures that a long run of rounds does not look like going in circles.
-    const extra = plain(STAND_IN_FILES - fake.length);
-    fake = fake.concat(wanted.flatMap((folder) => extra.map((name) => ({ name, folder: folder === SITE_MEDIA_ROOT ? '' : folder, type: 'image' }))));
+    canPad = true;
+    if (pad) {
+      const extra = plain(STAND_IN_FILES - fake.length);
+      fake = fake.concat(wanted.flatMap((folder) => extra.map((name) => ({ name, folder: folder === SITE_MEDIA_ROOT ? '' : folder, type: 'image' }))));
+    }
   }
   const media = siteMediaFolders(fake.map((item, i) => ({ ...item, url: walkPlaceholder(n + i) })), config);
   const inFolders = Object.values(media || {}).reduce((sum, items) => sum + (Array.isArray(items) ? items.length : 0), 0);
-  return { questions: buildSiteQuestions(copy), media, ready, images: n + inFolders };
+  return { questions: buildSiteQuestions(copy), media, ready, images: n + inFolders, padded: canPad && pad, canPad };
 }
 
 /**
@@ -162,7 +168,7 @@ const noWalk = (reason) => ({ ran: false, finished: false, steps: 0, stuck: null
  * `onPress` is told every press (for looking into a walk).
  */
 export function walkSite(html, {
-  questions = [], media = {}, survey = {}, allowedHosts = [], maxSteps = 150, maxMs = 60000, repeatLimit = 15, onPress = null,
+  questions = [], media = {}, survey = {}, allowedHosts = [], maxSteps = 150, maxMs = 60000, repeatLimit = 15, onPress = null, alt = false,
 } = {}) {
   if (typeof document === 'undefined' || typeof window === 'undefined' || /jsdom/i.test(navigator?.userAgent || '')) {
     return Promise.resolve(noWalk('no browser'));
@@ -184,6 +190,8 @@ export function walkSite(html, {
     let accepted = 0;
     let refusal = '';
     let closed = false;
+    let screenedOut = false;
+    let earlyMissing = null;
     const seenPics = new Set();
     const post = (message) => frame.contentWindow?.postMessage({ source: 'sp-site-host', ...message }, '*');
     const onMessage = (event) => {
@@ -204,7 +212,7 @@ export function walkSite(html, {
       } else if (data.type === 'answer') {
         const question = byName.get(data.name);
         const result = question
-          ? applySiteAnswer(question, answers[data.name], data.value, { trial: data.trial, shown: data.shown, key: data.key }, media)
+          ? applySiteAnswer(question, answers[data.name], data.value, { trial: data.trial, shown: data.shown, key: data.key, screen: data.screen }, media)
           : { ok: false, reason: `Unknown question "${data.name}"` };
         if (result.ok) {
           accepted += 1;
@@ -212,7 +220,10 @@ export function walkSite(html, {
         } else refusal = String(result.reason || 'answer refused');
         post({ type: 'result', requestId: data.requestId, name: data.name, stored: result.ok ? result.stored : undefined, result: result.ok ? { ok: true } : { ok: false, error: result.reason } });
       } else if (data.type === 'complete') {
-        const missing = missingRequired(questions, answers);
+        // The page ends the survey early on purpose (a participant who does not qualify).
+        if (data.screenedOut === true) screenedOut = true;
+        const missing = screenedOut ? [] : missingRequired(questions, answers);
+        earlyMissing = missing.length ? missing : null;
         if (missing.length) {
           refusal = `SPSite.complete() was refused: required questions are unanswered: ${missing.join(', ')}`;
           post({ type: 'result', requestId: data.requestId, result: { ok: false, missing, error: `Required questions are unanswered: ${missing.join(', ')}` } });
@@ -259,37 +270,86 @@ export function walkSite(html, {
         const press = { moved: result.moved, recorded: accepted > acceptedBefore, refused: Boolean(refusal), state: `${result.state}|${JSON.stringify(answers)}` };
         const kind = judge(press);
         onPress?.({ ...press, screen: result.screen, button: result.button, kind });
-        if (kind) { stuck = at(certainRefusal(kind, refusal) ? 'mismatch' : kind, refusal); break; }
+        if (kind) {
+          // The page ended the survey here and stays: required questions have no answer on this path.
+          if (earlyMissing && /^SPSite\.complete\(\) was refused/.test(refusal)) stuck = { ...at('early_end', refusal), missing: earlyMissing };
+          else stuck = at(certainRefusal(kind, refusal) ? 'mismatch' : kind, refusal);
+          break;
+        }
       }
       // A page whose script failed before it recorded anything did not really start ("Loading…"):
       // broken, whatever the helper saw. Later errors can come from the helper's own fast presses.
-      if (!finished && stuck && stuck.kind !== 'long' && stuck.kind !== 'mismatch' && scriptErrors.length && accepted === 0) stuck = { ...stuck, kind: 'broken', error: scriptErrors[0] };
-      close({ ran: true, finished, steps, stuck: finished ? null : stuck, imagesSeen: seenPics.size });
+      if (!finished && stuck && stuck.kind !== 'long' && stuck.kind !== 'mismatch' && stuck.kind !== 'early_end' && scriptErrors.length && accepted === 0) stuck = { ...stuck, kind: 'broken', error: scriptErrors[0] };
+      close({ ran: true, finished, steps, stuck: finished ? null : stuck, imagesSeen: seenPics.size, screenedOut: finished && screenedOut });
     };
     window.addEventListener('message', onMessage);
     frame.srcdoc = prepareSiteDocument(html, {
       boot: { questions, media, survey: { ...survey, preview: true }, answers: {} },
       allowedHosts,
       randomSeed: 20261130,
-      previewScript: `window.__SP_WALK_ENDS__=true;${SP_SITE_PREVIEW_TOOLS_SOURCE}`,
+      previewScript: `window.__SP_WALK_ENDS__=true;${alt ? 'window.__SP_WALK_ALT__=true;' : ''}${SP_SITE_PREVIEW_TOOLS_SOURCE}`,
     });
     document.body.appendChild(frame);
     run();
   });
 }
 
-/** Walk the page of a study as it is saved. `ran: false` when there is nothing to walk. */
-export function walkStudyPage(config, pool = [], projectPrefix = null, options = {}) {
+/**
+ * Walk the page of a study as it is saved. `ran: false` when there is nothing to walk.
+ *
+ * The page is walked twice: once with the usual choices and, unless that walk
+ * simply got stuck, once more with other choices (the last option of a
+ * single-choice question), to meet a path that ends the survey early.
+ * - One walk reaches the end: the main part works. When the other one ends
+ *   the survey with required questions unanswered, those participants could
+ *   never submit: `stuck.kind = 'early_end'` (with `missing`).
+ * - A walk the page screened out (SPSite.complete({ screenedOut: true })) has
+ *   not seen the main part, so the other walk decides; both screened out is
+ *   `stuck.kind = 'screened'`.
+ * This is done with the files the library really holds. When that gets stuck
+ * and the same walks with stand-in files added do not, the page needs more
+ * files than the library has: `stuck.kind = 'few_files'` (with the folders' counts).
+ */
+export async function walkStudyPage(config, pool = [], projectPrefix = null, { walker = walkSite, ...options } = {}) {
   const html = config?.spSite?.html;
-  if (!html) return Promise.resolve(noWalk('no page'));
-  const boot = walkBoot(config, pool, projectPrefix);
-  if (!boot.questions.some((q) => q.kind !== 'display')) return Promise.resolve(noWalk('no questions'));
-  if (!boot.ready) return Promise.resolve(noWalk('needs files'));
-  return walkSite(html, {
+  if (!html) return noWalk('no page');
+  const padded = walkBoot(config, pool, projectPrefix);
+  if (!padded.questions.some((q) => q.kind !== 'display')) return noWalk('no questions');
+  if (!padded.ready) return noWalk('needs files');
+  const run = (boot, extra = {}) => walker(html, {
     questions: boot.questions,
     media: boot.media,
     survey: { title: config.title || '', description: config.description || '', language: config.locale || '' },
     allowedHosts: config.spSite.allowedHosts || [],
     ...options,
+    ...extra,
   }).then((result) => ({ ...result, imagesGiven: boot.images }));
+  const early = (result) => result.ran && !result.finished && result.stuck?.kind === 'early_end';
+  const done = (result) => result.ran && result.finished && !result.screenedOut;
+  const both = async (boot) => {
+    const first = await run(boot);
+    // Simply stuck (or nothing to walk): reported as it is.
+    if (!first.ran || (!first.finished && !early(first))) return first;
+    const second = await run(boot, { alt: true, maxMs: Math.min(30000, options.maxMs || 30000) });
+    if (!second.ran) return first;
+    const pass = [first, second].find(done);
+    const ended = [first, second].find(early);
+    if (pass) return ended ? { ...pass, finished: false, stuck: ended.stuck } : pass;
+    // Neither walk saw the main part to its end.
+    if (!second.finished && !early(second)) return second;
+    if (ended) return ended;
+    return { ...first, finished: false, stuck: { kind: 'screened', screen: '', button: '', answered: [], error: '' } };
+  };
+  if (!padded.padded) return both(padded);
+  const real = walkBoot(config, pool, projectPrefix, { pad: false });
+  const onReal = await both(real);
+  const plainStuck = (result) => result.ran && !result.finished && !['early_end', 'screened'].includes(result.stuck?.kind);
+  if (!plainStuck(onReal)) return onReal;
+  const onPadded = await both(padded);
+  if (onPadded.ran && !plainStuck(onPadded) && !['long', 'loop'].includes(onReal.stuck.kind)) {
+    const folders = Object.entries(real.media || {}).filter(([folder]) => folder !== '__page_files__')
+      .map(([folder, items]) => ({ folder, count: Array.isArray(items) ? items.length : 0 }));
+    return { ...onReal, stuck: { ...onReal.stuck, kind: 'few_files', was: onReal.stuck.kind, folders } };
+  }
+  return onPadded;
 }

@@ -97,6 +97,9 @@ Uses (pick the one that fits what the field holds):
              "measure": <short name shared by scores of the same kind for different images, e.g. 安全感评分>, "scale": { "1": "很不安全", "5": "很安全" } (from the page/question).
   "pick"     a choice BETWEEN two or more shown images (which is safer, left/right, A/B). extras: "images": [image fields chosen between],
              "options": { "<stored value>": { "label": "<option text>", "picks": "<image field>" or null for similar/can't tell } }.
+             When the stored value is itself the file name of one of the images shown in that round (pick the best of four, best-worst scaling),
+             give NO "images"; add "role": "best" or "worst" (the most / least liked one). A best field and a worst field of the same task share one "measure".
+  "rank"     a list of image names (or items) the participant put in order (drag to sort). extras: "order": "best_first" (default) or "worst_first".
   "option"   a single choice that is not between images (yes/no, category, condition). extras: "options": { "<value>": "<label>" } if the page has labels.
   "tags"     a multi-select list (reasons, keywords). extras: "image": <image field it describes> (if any), "measure": <shared name for the same tag list on different images>.
   "group"    a participant attribute or design condition (grade, gender, age, occupation, AB order). The platform lists these in ONE background table (counts, or mean for numbers).
@@ -112,6 +115,7 @@ Rules:
 - Use the question text, OTHER QUESTIONS and PAGE CODE (option arrays like { value: 'a_safer', label: 'A 更安全' }, RATE scales) to write meanings, labels and scales in the survey's own language. Never invent labels that are not in the page or question.
 - A score or tag list about one image says which image field it belongs to (ratingA → imageA). Scores of the same kind for different images share one "measure".
 - Fields fixed per participant that describe the person (grade, gender, age group, experimental group/order) are "group"; fields like round, trial index, savedAt, seeds, shown lists are "skip"/"time".
+- A record that holds only "value" is a plain answer the page stored for that round (a number, a name, a list): plan "value" like any other field; the image it belongs to is the one shown in that round, so no "image" is needed.
 - A string that holds JSON (its inner fields are listed below it as path{json}.…) is a container: "skip". When the same information is stored twice (a JSON copy and a plain object; a nested and a flat copy of the same ratings), analyse one and mark the other "skip" with why "重复".
 - When each image gets several scores stored as separate fields (scenes[].ratings.A1, scenes[].ratings.M1, …), give them the SAME measure and the SAME image field, each with its own meaning (the item text); the platform then makes one image × item table.
 - Reply with the JSON in one \`\`\`json block and nothing else.`;

@@ -9,6 +9,8 @@ export const SP_SITE_REQUESTS_KEY = '__sp_requests';
 export const SP_SITE_REQUESTS_MAX = 3000;
 /** Response key holding what the page saved in its own storage (latest value per key). */
 export const SP_SITE_STATE_KEY = '__sp_page_state';
+/** Set when the page ended the survey early (SPSite.complete({ screenedOut: true })); moved into survey_metadata on submit. */
+export const SP_SITE_END_KEY = '__sp_end';
 const SP_SITE_STATE_MAX_CHARS = 200000;
 
 /** Fold one saved value into the page-state record: JSON is parsed, null removes the key. */
@@ -89,9 +91,10 @@ export default function SpSiteSurvey({ model, surveyJson, language, mediaPool = 
   // completes; nothing is rendered here and SpSiteFrame has already validated them.
   model.clearInvisibleValues = 'none';
 
-  const complete = () => {
+  const complete = (answers, info) => {
     if (done.current) return;
     done.current = true;
+    if (info?.screenedOut === true) model.setValue(SP_SITE_END_KEY, 'screened_out');
     model.doComplete();
   };
 

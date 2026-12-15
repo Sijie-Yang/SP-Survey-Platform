@@ -98,12 +98,13 @@ describe('checkPlan: the plan must cover every field and use only known paths an
     expect(checked.unknown).toEqual(['reasons']);
   });
 
-  test('an unknown use becomes skip, a pick without two image fields becomes an option, both with a note', () => {
-    const checked = checkPlan({ fields: [{ path: 'compare', use: 'winner' }, { path: 'ratingA', use: 'pick', images: ['imageA'] }] }, inventory);
+  test('an unknown use becomes skip with a note; a pick without two image fields chooses among the files shown', () => {
+    const checked = checkPlan({ fields: [{ path: 'compare', use: 'winner' }, { path: 'ratingA', use: 'pick', images: ['imageA'] }, { path: 'ratingB', use: 'pick', role: 'worst' }] }, inventory);
     expect(checked.plan.fields[0].use).toBe('skip');
-    expect(checked.plan.fields[1].use).toBe('option');
+    expect(checked.plan.fields[1]).toMatchObject({ use: 'pick', role: 'best' });
+    expect(checked.plan.fields[1].images).toBeUndefined();
+    expect(checked.plan.fields[2]).toMatchObject({ use: 'pick', role: 'worst' });
     expect(checked.problems.join(' ')).toMatch(/winner.*treated as skip/);
-    expect(checked.problems.join(' ')).toMatch(/a pick needs images/);
     // A bare array of entries is accepted too.
     expect(checkPlan([{ path: 'round', use: 'skip' }], inventory).plan.fields).toHaveLength(1);
   });
@@ -574,5 +575,128 @@ describe('a plan that is wrong in a way the data shows', () => {
     const result = await generateQuestionAnalysis({ question: QUESTION, records, request, runner: syncRunner });
     expect(result.attempts).toBe(2);
     expect(result.blocks[0].warnings).toHaveLength(1);
+  });
+});
+
+// ── Plain values, files of the same name in two folders, best-worst and rankings ──
+
+describe('plain values per round', () => {
+  const rows = [
+    { id: 'a', participant_id: 'p1', responses: { naturalness: { trials: [{ value: 80, shown_images: ['park_01.jpg'], shown_media_ids: ['park_01.jpg'] }, { value: 20, shown_images: ['park_02.jpg'], shown_media_ids: ['park_02.jpg'] }] } } },
+    { id: 'b', participant_id: 'p2', responses: { naturalness: { trials: [{ value: 60, shown_images: ['park_01.jpg'], shown_media_ids: ['park_01.jpg'] }, { value: 40, shown_images: ['park_02.jpg'], shown_media_ids: ['park_02.jpg'] }] } } },
+  ];
+  const question = { name: 'naturalness', type: 'custom' };
+
+  test('a number per round is read as { value }, with the image shown in that round', () => {
+    const records = buildAnalysisRecords(rows, question);
+    const read = answerRows(records);
+    expect(read).toHaveLength(4);
+    expect(read[0]).toMatchObject({ participant: 'p1', value: { value: 80 }, shown: ['park_01.jpg'] });
+    const inventory = fieldInventory(records);
+    expect(inventory.fields.map((f) => f.path)).toEqual(['value']);
+    const { plan, missing } = checkPlan({ fields: [{ path: 'value', use: 'score', meaning: '自然程度（0–100）' }] }, inventory);
+    expect(missing).toEqual([]);
+    const run = runPlan(records, plan);
+    const block = run.blocks.find((b) => b.type === 'per_item');
+    expect(block.values).toHaveLength(4);
+    const [computed] = computeAnalysisBlocks([{ note: '', labels: {}, measure: 'number', ...block }]);
+    const byItem = Object.fromEntries(computed.table.rows.map((r) => [r[computed.table.columns.indexOf('item')], r[computed.table.columns.indexOf('mean')]]));
+    expect(byItem['park_01.jpg']).toBe(70);
+    expect(byItem['park_02.jpg']).toBe(30);
+  });
+
+  test('the same holds for a submitted row (trial value under `answer`)', () => {
+    const enriched = rows.map((row) => ({ ...row, responses: enrichSurveyResponses({ responses: row.responses, questionTypeMap: { naturalness: 'custom' } }).enrichedResponses }));
+    const read = answerRows(buildAnalysisRecords(enriched, question));
+    expect(read.map((r) => r.value.value)).toEqual([80, 20, 60, 40]);
+    expect(read[1].shown).toEqual(['park_02.jpg']);
+  });
+});
+
+describe('files of the same name in two folders stay two files', () => {
+  const U = 'https://media.example.org/u1/p1';
+  const rows = [
+    { id: 'a', participant_id: 'p1', responses: { rate: { trials: [
+      { value: { score: 2 }, key: 'k1', shown_images: [`${U}/before/st01.jpg`], shown_media_ids: ['before/st01.jpg'] },
+      { value: { score: 5 }, key: 'k2', shown_images: [`${U}/after/st01.jpg`], shown_media_ids: ['after/st01.jpg'] },
+      { value: { score: 4 }, key: 'k3', shown_images: [`${U}/after/st02.jpg`], shown_media_ids: ['st02.jpg'] },
+    ] } } },
+  ];
+  test('rows keep the folder for the shared name only', () => {
+    const read = answerRows(buildAnalysisRecords(rows, { name: 'rate', type: 'custom' }));
+    expect(read.map((r) => r.shown[0])).toEqual(['before/st01.jpg', 'after/st01.jpg', 'st02.jpg']);
+  });
+  test('per-image scores are not merged', () => {
+    const records = buildAnalysisRecords(rows, { name: 'rate', type: 'custom' });
+    const { plan } = checkPlan({ fields: [{ path: 'score', use: 'score' }] }, fieldInventory(records));
+    const block = runPlan(records, plan).blocks.find((b) => b.type === 'per_item');
+    expect(block.values.map((v) => v.item).sort()).toEqual(['after/st01.jpg', 'before/st01.jpg', 'st02.jpg']);
+  });
+});
+
+describe('best-worst among the files shown', () => {
+  const round = (best, worst, shown) => ({ value: { best, worst }, shown_images: shown, shown_media_ids: shown });
+  const rows = [
+    { id: 'a', participant_id: 'p1', responses: { bw: { trials: [round('a.jpg', 'd.jpg', ['a.jpg', 'b.jpg', 'c.jpg', 'd.jpg']), round('a.jpg', 'c.jpg', ['a.jpg', 'c.jpg', 'e.jpg', 'f.jpg'])] } } },
+    { id: 'b', participant_id: 'p2', responses: { bw: { trials: [round('b.jpg', 'd.jpg', ['a.jpg', 'b.jpg', 'c.jpg', 'd.jpg'])] } } },
+  ];
+  const records = buildAnalysisRecords(rows, { name: 'bw', type: 'custom' });
+  const inventory = fieldInventory(records);
+  const { plan, problems } = checkPlan({ fields: [{ path: 'best', use: 'pick', role: 'best', measure: '公园吸引力' }, { path: 'worst', use: 'pick', role: 'worst', measure: '公园吸引力' }] }, inventory);
+
+  test('the plan needs no image fields', () => {
+    expect(problems).toEqual([]);
+    expect(plan.fields.map((f) => f.role)).toEqual(['best', 'worst']);
+  });
+
+  test('score = (best − worst) / times shown, and a ranking from each round', () => {
+    const run = runPlan(records, plan);
+    const table = run.blocks.find((b) => b.type === 'table' && /最优最差得分/.test(b.title));
+    const byFile = Object.fromEntries(table.rows.map((r) => [r[0], r.slice(1)]));
+    expect(byFile['a.jpg']).toEqual([3, 2, 0, 0.667]);
+    expect(byFile['d.jpg']).toEqual([2, 0, 2, -1]);
+    expect(byFile['c.jpg']).toEqual([3, 0, 1, -0.333]);
+    expect(table.rows[0][0]).toBe('a.jpg');
+    const pairwise = run.blocks.find((b) => b.type === 'pairwise');
+    // Round of four: best beats three, two more beat the worst (best > worst counted once) = 5 pairs; three rounds.
+    expect(pairwise.matches).toHaveLength(15);
+    // a over d: once in p1's first round (best over worst, not counted twice) and once in p2's round (a is not the worst, d is).
+    expect(pairwise.matches.filter((m) => m.winner === 'a.jpg' && m.loser === 'd.jpg')).toHaveLength(2);
+    expect(run.coverage.every((c) => c.status === 'analysed')).toBe(true);
+    const [computed] = computeAnalysisBlocks([{ note: '', ...pairwise }]);
+    expect(computed.table.rows.length).toBe(6);
+  });
+
+  test('values that do not name the files shown are counted as plain options', () => {
+    const other = buildAnalysisRecords([{ id: 'a', participant_id: 'p1', responses: { bw: { trials: [{ value: { best: 'left' }, shown_images: ['a.jpg', 'b.jpg'] }, { value: { best: 'right' }, shown_images: ['a.jpg', 'b.jpg'] }] } } }], { name: 'bw', type: 'custom' });
+    const checked = checkPlan({ fields: [{ path: 'best', use: 'pick' }] }, fieldInventory(other));
+    const run = runPlan(other, checked.plan);
+    expect(run.blocks.map((b) => b.type)).toEqual(['choice']);
+  });
+});
+
+describe('rankings', () => {
+  const rows = (lists) => lists.map((order, i) => ({ id: `r${i}`, participant_id: `p${i}`, responses: { rank: { trials: [{ value: { order }, key: 'ranking', shown_images: order }] } } }));
+  const question = { name: 'rank', type: 'custom' };
+
+  test('everyone ranks the same set: a ranking block (Borda, Kendall W)', () => {
+    const records = buildAnalysisRecords(rows([['a.jpg', 'b.jpg', 'c.jpg'], ['a.jpg', 'c.jpg', 'b.jpg'], ['b.jpg', 'a.jpg', 'c.jpg']]), question);
+    const { plan, missing } = checkPlan({ fields: [{ path: 'order', use: 'rank', meaning: '舒适度排序' }] }, fieldInventory(records));
+    expect(missing).toEqual([]);
+    const run = runPlan(records, plan);
+    expect(run.blocks).toHaveLength(1);
+    expect(run.blocks[0]).toMatchObject({ type: 'ranking', orders: [['a.jpg', 'b.jpg', 'c.jpg'], ['a.jpg', 'c.jpg', 'b.jpg'], ['b.jpg', 'a.jpg', 'c.jpg']] });
+    const [computed] = computeAnalysisBlocks([{ note: '', ...run.blocks[0] }]);
+    expect(computed.kendall.judges).toBe(3);
+    expect(computed.table.rows[0][computed.table.columns.indexOf('item')]).toBe('a.jpg');
+  });
+
+  test('different sets per participant: put together as "earlier beats later"; worst_first is turned round', () => {
+    const records = buildAnalysisRecords(rows([['a.jpg', 'b.jpg', 'c.jpg'], ['d.jpg', 'a.jpg']]), question);
+    const { plan } = checkPlan({ fields: [{ path: 'order', use: 'rank', order: 'worst_first' }] }, fieldInventory(records));
+    const run = runPlan(records, plan);
+    expect(run.blocks[0].type).toBe('pairwise');
+    expect(run.blocks[0].matches).toEqual(expect.arrayContaining([{ winner: 'c.jpg', loser: 'a.jpg' }, { winner: 'a.jpg', loser: 'd.jpg' }]));
+    expect(run.blocks[0].matches).toHaveLength(4);
   });
 });
