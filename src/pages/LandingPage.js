@@ -21,6 +21,7 @@ import SiteFeedbackButton from '../components/SiteFeedbackButton';
 import HomeCiteButton from '../components/HomeCiteButton';
 import HomePromptBox from '../components/HomePromptBox';
 import { PLATFORM_PAPER } from '../lib/platformCitation';
+import { revealRef } from '../lib/motion';
 import {
   isSpSchemeTemplate, SchemeExampleCard, TemplateCard, useTemplateLibrary,
 } from '../components/templates/TemplateLibrary';
@@ -405,19 +406,19 @@ export default function LandingPage() {
       )}
 
       <Container maxWidth="lg" sx={{ py: 8 }}>
-        <Typography variant="h4" fontWeight={700} textAlign="center" sx={{ mb: 5 }}>
+        <Typography ref={revealRef} variant="h4" fontWeight={700} textAlign="center" sx={{ mb: 5 }}>
           {t.landFeaturesTitle}
         </Typography>
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr', md: 'repeat(4, 1fr)' }, gap: 3 }}>
           {features.map((f, i) => (
             <Card
               key={i}
+              ref={revealRef}
+              style={{ '--sp-i': i }}
               sx={{
                 height: 220,
                 borderRadius: 2,
                 boxShadow: '0 2px 12px rgba(0,0,0,0.06)',
-                transition: 'box-shadow 0.2s',
-                '&:hover': { boxShadow: '0 4px 16px rgba(0,0,0,0.12)' },
               }}
             >
               <CardContent sx={{ p: 3, height: '100%', boxSizing: 'border-box', display: 'flex', flexDirection: 'column' }}>
@@ -435,7 +436,7 @@ export default function LandingPage() {
       {!loadingTemplates && schemeExamples.length > 0 && (
         <Box sx={{ bgcolor: 'grey.50', borderBottom: '1px solid', borderColor: 'divider' }} data-testid="sp-scheme-gallery">
           <Container maxWidth="lg" sx={{ py: 8 }}>
-            <Box sx={{ textAlign: 'center', mb: 4 }}>
+            <Box ref={revealRef} sx={{ textAlign: 'center', mb: 4 }}>
               <Chip icon={<AutoAwesome />} label="SP-Scheme" color="secondary" variant="outlined" sx={{ mb: 1.5, fontWeight: 700 }} />
               <Typography variant="h4" fontWeight={700} sx={{ mb: 1 }}>
                 {t.landSchemeTitle || 'Surveys designed by AI with SP-Scheme'}
@@ -445,8 +446,12 @@ export default function LandingPage() {
               </Typography>
             </Box>
             <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: `repeat(${Math.min(homeSchemes.length, 3)}, 1fr)` }, gap: 3 }}>
-              {homeSchemes.map((tpl) => (
-                <SchemeExampleCard key={tpl.id} template={tpl} onUse={() => navigate(templateUsePath(signedIn, tpl.id))} />
+              {homeSchemes.map((tpl, i) => (
+                <Box key={tpl.id} ref={revealRef} style={{ '--sp-i': i }} sx={{ display: 'grid' }}>
+                  <Box className="sp-lift" sx={{ display: 'grid', borderRadius: 2 }}>
+                    <SchemeExampleCard template={tpl} onUse={() => navigate(templateUsePath(signedIn, tpl.id))} />
+                  </Box>
+                </Box>
               ))}
             </Box>
             {schemeExamples.length > homeSchemes.length && (
@@ -461,7 +466,7 @@ export default function LandingPage() {
       )}
 
       <Container maxWidth="lg" sx={{ py: 8 }} data-testid="home-template-library">
-        <Box sx={{ textAlign: 'center', mb: 5 }}>
+        <Box ref={revealRef} sx={{ textAlign: 'center', mb: 5 }}>
           <Typography variant="h4" fontWeight={700} sx={{ mb: 1 }}>
             {t.landTemplatesTitle}
           </Typography>
@@ -474,8 +479,12 @@ export default function LandingPage() {
           <Box sx={{ textAlign: 'center', py: 6 }}><CircularProgress /></Box>
         ) : (
           <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr', md: 'repeat(3, 1fr)' }, gap: 2 }}>
-            {homeTemplates.map((tpl) => (
-              <TemplateCard key={tpl.id} template={tpl} onUse={() => navigate(templateUsePath(signedIn, tpl.id))} />
+            {homeTemplates.map((tpl, i) => (
+              <Box key={tpl.id} ref={revealRef} style={{ '--sp-i': i % 3 }}>
+                <Box className="sp-lift" sx={{ borderRadius: 2 }}>
+                  <TemplateCard template={tpl} onUse={() => navigate(templateUsePath(signedIn, tpl.id))} />
+                </Box>
+              </Box>
             ))}
           </Box>
         )}
@@ -490,7 +499,7 @@ export default function LandingPage() {
       </Container>
 
       <Box sx={{ bgcolor: 'primary.main', color: 'white', py: 8, textAlign: 'center' }}>
-        <Container maxWidth="sm">
+        <Container ref={revealRef} maxWidth="sm">
           <Typography variant="h4" fontWeight={700} sx={{ mb: 2 }}>
             {t.landCtaTitle}
           </Typography>
