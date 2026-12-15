@@ -53,6 +53,7 @@ import ConditionWordingSummary from './ConditionWordingSummary';
 import { tf } from '../../contexts/adminI18n';
 import AiQuestionAnalysis from './AiQuestionAnalysis';
 import AiAnalysisPanels from './AiAnalysisPanels';
+import { plainSurveyTexts } from '../../lib/surveyTexts';
 import PerImageAnswers from './PerImageAnswers';
 import { aiAnalysisExportFiles, buildAnalysisRecords, evaluateAnalysis, readSavedAnalyses } from '../../lib/aiQuestionAnalysis';
 import { runAnalysisInSandbox } from '../../lib/aiAnalysisSandbox';
@@ -2742,7 +2743,8 @@ export default function ResultsAnalysis({
   const [sessionFilter, setSessionFilter] = useState('');
   const [requestedRevision, setRevisionFilter] = useState('');
   const revisionFilter = recordedRevisionSelection(responses, requestedRevision);
-  const surveyConfig = useMemo(() => recordedSurveyConfig(responses, currentSurveyConfig, revisionFilter), [revisionFilter, responses, currentSurveyConfig]);
+  // A page written in two languages declares its texts as { en, zh }: every screen and export below reads one string, in the researcher's language.
+  const surveyConfig = useMemo(() => plainSurveyTexts(recordedSurveyConfig(responses, currentSurveyConfig, revisionFilter), language), [revisionFilter, responses, currentSurveyConfig, language]);
   const [recordPage, setRecordPage] = useState(0);
   const [recordsPerPage, setRecordsPerPage] = useState(25);
   const [includePractice, setIncludePractice] = useState(() => readIncludePracticeFromConfig(surveyConfig));
