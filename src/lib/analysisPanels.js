@@ -25,6 +25,7 @@ import { checkPlan, fieldInventory, runPlan } from './analysisPlan';
 import { buildAnalysisRecords, computeAnalysisBlocks, describeRecordShape, evaluateAnalysis, generateQuestionAnalysis, makeSavedAnalysis, pageMediaUrls, sampleRecords } from './aiQuestionAnalysis';
 import { pearson, spearman } from './siliconAgreement';
 import { reverseByName, scaleBlocks, scaleSummary } from './scaleScore';
+import { growingLists } from './roundSnapshots';
 
 /** A scale of ten statements and two questions to compare by still fit in one panel. */
 export const PANEL_MAX_QUESTIONS = 12;
@@ -241,7 +242,17 @@ export function panelScale(panel, outcomes, groups, rows, { zh = true } = {}) {
 /** A stored answer without the platform's wrapping: the value, or one { value, shown } per round. */
 function plainAnswer(stored) {
   if (isPlainObject(stored) && Array.isArray(stored.trials)) {
-    return stored.trials.map((t) => (isPlainObject(t) ? { value: t.value !== undefined ? t.value : t.answer, shown: (t.shown_media_ids?.length ? t.shown_media_ids : t.shown_images) || [] } : t));
+    const rounds = stored.trials.map((t) => (isPlainObject(t) ? { value: t.value !== undefined ? t.value : t.answer, shown: (t.shown_media_ids?.length ? t.shown_media_ids : t.shown_images) || [] } : t));
+    // A page that stored, with every round, all the rounds before it again (see roundSnapshots): one entry
+    // per round, each holding that round alone, so the model's code counts every round once, as the platform does.
+    const growing = rounds.every(isPlainObject) ? growingLists(rounds.map((r) => r.value)) : null;
+    if (!growing) return rounds;
+    const { key, lists } = growing;
+    const last = rounds[rounds.length - 1];
+    return lists[lists.length - 1].map((el, k) => {
+      const owner = rounds[lists.findIndex((list) => list.length > k)] || last;
+      return { value: key == null ? [el] : { ...last.value, [key]: [el] }, shown: owner.shown };
+    });
   }
   if (isPlainObject(stored) && 'answer' in stored && 'type' in stored) {
     const shown = (stored.shown_media_ids?.length ? stored.shown_media_ids : stored.shown_images) || [];

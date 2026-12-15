@@ -25,6 +25,7 @@ import { adaptQuestionForPreviewLibrary, resolveMediaPoolForPreview } from '../.
 import { applySurveyLocale } from '../../lib/surveyLocale';
 import { AdminActionButton, AdminPageHeader } from './AdminPageLayout';
 import { useRegion } from '../../contexts/RegionContext';
+import { plainText } from '../../lib/surveyTexts';
 import { tf } from '../../contexts/adminI18n';
 import { markGuideProgress } from '../../lib/adminGuide';
 import { applyRuntimeVariables, normalizeConditions, runtimeMetadata } from '../../lib/surveyRuntimeContext';
@@ -162,13 +163,13 @@ export default function ResearcherPractice({
       const pageQuestions = (page.elements || []).filter(isPracticeable).map(el => ({
         ...el,
         _pageName: page.name,
-        _pageTitle: page.title || `Page ${pageIndex + 1}`,
+        _pageTitle: plainText(page.title, language) || `Page ${pageIndex + 1}`,
         _pageIndex: pageIndex
       }));
       if (!pageQuestions.length) return;
       groups.push({
         pageName: page.name || `page_${pageIndex}`,
-        pageTitle: page.title || `Page ${pageIndex + 1}`,
+        pageTitle: plainText(page.title, language) || `Page ${pageIndex + 1}`,
         pageIndex,
         questions: pageQuestions
       });
@@ -183,7 +184,7 @@ export default function ResearcherPractice({
       });
     }
     return groups;
-  }, [surveyConfig, questions]);
+  }, [surveyConfig, questions, language]);
 
   // Free-practice selection (also used as current question while answering)
   const [selectedName, setSelectedName] = useState(null);
@@ -958,7 +959,7 @@ export default function ResearcherPractice({
                       flex: 1,
                       fontSize: 14
                     }}>
-                            {q.title || q.name}
+                            {plainText(q.title, language) || q.name}
                           </Typography>
                           <Chip size="small" label={countsLoading && count === 0 ? '…' : `${count}`} color={count > 0 ? 'primary' : 'default'} variant={count > 0 ? 'filled' : 'outlined'} sx={{
                       height: 20,
@@ -1013,7 +1014,7 @@ export default function ResearcherPractice({
                 flex: 1,
                 minWidth: 160
               }}>
-                {selectedQuestion.title || selectedQuestion.name}
+                {plainText(selectedQuestion.title, language) || selectedQuestion.name}
               </Typography>
               <Chip size="small" color="primary" variant="outlined" label={tf(t.practiceTotal, {
                 n: practiceCounts[selectedQuestion.name] || 0
@@ -1157,7 +1158,7 @@ export default function ResearcherPractice({
                     }}>
                         <Checkbox edge="start" checked={setupSelected.includes(q.name)} tabIndex={-1} disableRipple />
                       </ListItemIcon>
-                      <ListItemText primary={q.title || q.name} secondary={`${q.type} · practiced ${practiceCounts[q.name] || 0}×`} />
+                      <ListItemText primary={plainText(q.title, language) || q.name} secondary={`${q.type} · practiced ${practiceCounts[q.name] || 0}×`} />
                     </ListItemButton>)}
                 </Box>;
               })}

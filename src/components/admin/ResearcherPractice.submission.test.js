@@ -91,3 +91,10 @@ test('session attempts share participant identity but never the submission key',
   expect(second.survey_metadata.attempt_index).toBe(2);
   await waitFor(() => expect(screen.getByRole('button', { name: 'Answer 4' }).disabled).toBe(false));
 });
+
+test('a study whose texts are written in two languages opens, with its titles in one language', async () => {
+  const two = { pages: [{ name: 'page', title: { en: 'Part one', zh: '第一部分' }, elements: [{ name: 'q', type: 'rating', title: { en: 'I feel calm', zh: '我感到平静' }, isRequired: true }] }] };
+  render(<RegionProvider><ResearcherPractice currentProject={project} surveyConfig={two} /></RegionProvider>);
+  await screen.findByRole('button', { name: 'Answer 4' }, { timeout: 5000 });
+  expect(screen.getAllByText(/I feel calm|我感到平静/).length).toBeGreaterThan(0);
+});
