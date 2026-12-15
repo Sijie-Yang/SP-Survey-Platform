@@ -71,6 +71,25 @@ describe('plans without a model', () => {
     expect(plan.fields.find((e) => e.path === '@gender').options.f.label).toBe('女');
   });
 
+  test('a text box stays text when everyone typed digits (a postcode); a box declared as a number is a score', () => {
+    const typed = rows.map((row, i) => ({ ...row, responses: { ...row.responses, postcode: `20${10 + i}`, age: String(20 + i) } }));
+    const postcode = { name: 'postcode', type: 'text', title: '邮编' };
+    const age = { name: 'age', type: 'text', inputType: 'number', title: '年龄' };
+    expect(typePlan(postcode, panelRecords(typed, postcode)).fields[0]).toMatchObject({ path: 'value', use: 'text' });
+    expect(typePlan(age, panelRecords(typed, age)).fields[0]).toMatchObject({ path: 'value', use: 'score', measure: '年龄' });
+  });
+
+  test('points given to items: one score per item under its own label, no model', () => {
+    const budget = { name: 'budget', type: 'pointallocation', title: '分配 100 分', budget: 100, choices: [{ value: 'trees', text: '更多树木' }, { value: 'seats', text: '更多座椅' }] };
+    const given = rows.map((row, i) => ({ ...row, responses: { ...row.responses, budget: { trees: 60 + i, seats: 40 - i } } }));
+    expect(questionRole(budget, given)).toBe('outcome');
+    const plan = typePlan(budget, panelRecords(given, budget, [QUESTIONS[0]]));
+    expect(plan.fields.filter((f) => f.use === 'score').map((f) => [f.path, f.measure])).toEqual([['trees', '更多树木'], ['seats', '更多座椅']]);
+    // An item the survey does not declare: left to the model.
+    const odd = given.map((row) => ({ ...row, responses: { ...row.responses, budget: { ...row.responses.budget, other: 0 } } }));
+    expect(typePlan(budget, panelRecords(odd, budget))).toBeNull();
+  });
+
   test('a custom question has no plan from its type', () => {
     expect(typePlan(QUESTIONS[4], panelRecords(rows, QUESTIONS[4]))).toBeNull();
   });

@@ -183,8 +183,9 @@ describe('runPlan on the children page', () => {
     expect(bar.items).toEqual([{ label: '二年级', value: 3.17 }, { label: '五年级', value: 2.67 }]);
     const table = compare.blocks.find((b) => /^按年级分组$/.test(b.title));
     expect(compare.blocks.some((b) => /^参与者背景$/.test(b.title))).toBe(false);
-    expect(table.columns).toEqual(['组', '人数', '作答次数', '安全感评分 平均', 'A 更安全 %', 'B 更安全 %', '差不多 %', '说不清 %']);
-    expect(table.rows[0]).toEqual(['二年级', 1, 3, 3.17, 33.3, 33.3, 33.3, 0]);
+    // Few images: how often each one won where it took part (not which side was pressed), and the answers that pick no side.
+    expect(table.columns).toEqual(['组', '人数', '作答次数', '安全感评分 平均', 's1.jpg 胜出 %', 's2.jpg 胜出 %', 's3.jpg 胜出 %', '差不多 %', '说不清 %']);
+    expect(table.rows[0]).toEqual(['二年级', 1, 3, 3.17, 100, 0, 0, 33.3, 0]);
     expect(table.note).toMatch(/来自同一份答卷里的另一道题/);
   });
 
@@ -698,5 +699,126 @@ describe('rankings', () => {
     expect(run.blocks[0].type).toBe('pairwise');
     expect(run.blocks[0].matches).toEqual(expect.arrayContaining([{ winner: 'c.jpg', loser: 'a.jpg' }, { winner: 'a.jpg', loser: 'd.jpg' }]));
     expect(run.blocks[0].matches).toHaveLength(4);
+  });
+});
+
+describe('a page that stores every earlier round again with each round', () => {
+  // Three rounds; the page sends the whole list so far each time, with the condition beside it.
+  const CONDS = ['lit_people', 'lit_empty', 'dark_people', 'dark_empty'];
+  const round = (i, choice, confidence) => ({ trial: i + 1, choice, confidence, left_condition: CONDS[i % 4], right_condition: CONDS[(i + 1) % 4] });
+  const person = (id, condition, gender, rounds) => ({
+    id,
+    participant_id: id,
+    responses: {
+      gender,
+      main: { trials: rounds.map((_, i) => ({ key: `t${i + 1}`, value: { trials: rounds.slice(0, i + 1), condition }, shown_images: [`s${i + 1}.jpg`] })) },
+    },
+  });
+  const rows = [
+    person('p1', 'alone', 'f', [round(0, 'left', 5), round(1, 'left', 4), round(2, 'right', 3)]),
+    person('p2', 'friends', 'm', [round(0, 'right', 2), round(1, 'left', 1), round(2, 'tie', 3)]),
+  ];
+  const question = { name: 'main', type: 'custom' };
+  const plan = {
+    fields: [
+      { path: 'trials', use: 'skip', why: '容器' },
+      { path: 'trials[].trial', use: 'skip', why: '轮次' },
+      { path: 'trials[].left_condition', use: 'image', meaning: '左边的条件' },
+      { path: 'trials[].right_condition', use: 'image', meaning: '右边的条件' },
+      { path: 'trials[].choice', use: 'pick', meaning: '哪边更安全', images: ['trials[].left_condition', 'trials[].right_condition'], options: { left: { label: '左', picks: 'trials[].left_condition' }, right: { label: '右', picks: 'trials[].right_condition' }, tie: { label: '差不多', picks: null } } },
+      { path: 'trials[].confidence', use: 'score', meaning: '把握程度', measure: '把握程度' },
+      { path: 'condition', use: 'group', compare: true, meaning: '说明分组' },
+      { path: '@gender', use: 'option', meaning: '性别' },
+    ],
+  };
+
+  test('each round counts once: the last list of a participant, one row per round, with the files of that round', () => {
+    const read = answerRows(buildAnalysisRecords(rows, question));
+    expect(read).toHaveLength(6);
+    expect(read.every((r) => r.fromSnapshot && r.value.trials.length === 1)).toBe(true);
+    expect(read.map((r) => r.value.trials[0].confidence)).toEqual([5, 4, 3, 2, 1, 3]);
+    expect(read[1]).toMatchObject({ participant: 'p1', shown: ['s2.jpg'], value: { condition: 'alone' } });
+  });
+
+  test('scores and choices are counted once per round, and the plan says what was done', () => {
+    const records = buildAnalysisRecords(rows, question);
+    const { plan: checked } = checkPlan(plan, fieldInventory(records));
+    const run = runPlan(records, checked);
+    expect(run.snapshots).toBe(true);
+    expect(run.rows).toBe(6);
+    const scores = run.blocks.find((b) => /把握程度/.test(b.title) && Array.isArray(b.values));
+    expect(scores.values).toHaveLength(6);
+    expect(planBlock(checked, run).note).toMatch(/只按每位参与者最后一份计算/);
+  });
+
+  test('an answer to another question is counted once per participant, not once per round', () => {
+    const records = buildAnalysisRecords(rows, question).map((record, i) => ({ ...record, context: { gender: rows[i].responses.gender } }));
+    const { plan: checked } = checkPlan(plan, fieldInventory(records));
+    const gender = runPlan(records, checked).blocks.find((b) => b.type === 'choice' && /性别/.test(b.title));
+    expect(gender.total).toBe(2);
+  });
+
+  test('the group table gives, per group, how often each condition won where it took part', () => {
+    const records = buildAnalysisRecords(rows, question);
+    const { plan: checked } = checkPlan(plan, fieldInventory(records));
+    const table = runPlan(records, checked).blocks.find((b) => b.type === 'table' && /分组/.test(b.title));
+    expect(table.columns).toEqual(expect.arrayContaining(['组', '把握程度 平均', 'lit_people 胜出 %', 'dark_people 胜出 %', '差不多 %']));
+    expect(table.columns).not.toContain('左 %');
+    const alone = table.rows.find((r) => r[0] === 'alone');
+    const at = (name) => alone[table.columns.indexOf(name)];
+    expect(alone.slice(1, 3)).toEqual([1, 3]);
+    // p1: lit_people beat lit_empty, lit_empty beat dark_people, dark_empty beat dark_people.
+    expect(Number(at('lit_people 胜出 %'))).toBe(100);
+    expect(Number(at('lit_empty 胜出 %'))).toBe(50);
+    expect(Number(at('dark_people 胜出 %'))).toBe(0);
+    expect(Number(at('dark_empty 胜出 %'))).toBe(100);
+  });
+
+  test('the same when the page sends the bare list as the value', () => {
+    const bare = [{ id: 'b', participant_id: 'b', responses: { main: { trials: [0, 1, 2].map((i) => ({ key: `t${i}`, value: [0, 1, 2].slice(0, i + 1).map((k) => round(k, 'left', k + 1)), shown_images: [] })) } } }];
+    const read = answerRows(buildAnalysisRecords(bare, question));
+    expect(read).toHaveLength(3);
+    expect(read.map((r) => r.value.value[0].confidence)).toEqual([1, 2, 3]);
+  });
+
+  test('lists that do not grow from one entry to the next are left as they are', () => {
+    const apart = [{
+      id: 'x',
+      participant_id: 'x',
+      responses: { main: { trials: [
+        { key: 'a', value: { trials: [round(0, 'left', 5)], condition: 'alone' }, shown_images: [] },
+        { key: 'b', value: { trials: [round(1, 'right', 2)], condition: 'alone' }, shown_images: [] },
+      ] } },
+    }];
+    const read = answerRows(buildAnalysisRecords(apart, question));
+    expect(read).toHaveLength(2);
+    expect(read.some((r) => r.fromSnapshot)).toBe(false);
+  });
+});
+
+describe('a group when the question has only choices', () => {
+  const rows = ['often', 'often', 'never', 'never', 'never'].map((visits, i) => ({
+    id: `r${i}`,
+    participant_id: `p${i}`,
+    responses: { task: { trials: [0, 1, 2].map((k) => ({ key: `k${k}`, value: { level: (i + k) % 2 ? 'high' : 'low' }, shown_images: [] })) } },
+    visits,
+  }));
+  const question = { name: 'task', type: 'custom' };
+  const records = () => buildAnalysisRecords(rows, question).map((record, i) => ({ ...record, context: { visits: rows[i].visits } }));
+
+  test('the share of each answer is given per group', () => {
+    const plan = { fields: [{ path: 'level', use: 'option', meaning: '树木水平' }, { path: '@visits', use: 'group', compare: true, meaning: '去公园次数' }] };
+    const { plan: checked } = checkPlan(plan, fieldInventory(records()));
+    const table = runPlan(records(), checked).blocks.find((b) => b.type === 'table' && /分组/.test(b.title));
+    expect(table.columns).toEqual(['组', '人数', '作答次数', '树木水平：high %', '树木水平：low %']);
+    expect(table.rows.find((r) => r[0] === 'never').slice(1, 3)).toEqual([3, 9]);
+  });
+
+  test('with nothing to compare, the group is counted in people, not in rounds', () => {
+    const plan = { fields: [{ path: 'level', use: 'skip', why: '不分析' }, { path: '@visits', use: 'group', compare: true, meaning: '去公园次数' }] };
+    const { plan: checked } = checkPlan(plan, fieldInventory(records()));
+    const counted = runPlan(records(), checked).blocks.find((b) => b.type === 'choice' && /各组人数/.test(b.title));
+    expect(counted.total).toBe(5);
+    expect(counted.values.filter((v) => v === 'never')).toHaveLength(3);
   });
 });

@@ -165,13 +165,24 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
   var BACK_RE = /\b(back|previous|prev|undo|again|over|restart|reset|close|pause|cancel|clear|remove|delete|replay)\b|上一|返回|重新|撤销|清除|删除|关闭|暂停|✕|×|‹|&lsaquo;/i;
   var FORWARD_RE = /\b(next|continue|start|begin|submit|finish|finished|done|proceed|go|ok|okay|i agree|agree|enter|confirm|save|send|complete|play|show|ready)\b|下一|继续|开始|提交|完成|确定|确认|进入|同意|保存|›|→|»|▶/i;
 
+  // A language switch (EN | 中文) changes the words on screen and nothing else: pressing it is not an answer
+  // and not the way forward. It is left alone until nothing else on the screen can be pressed (a first screen
+  // that only asks for the language).
+  var LANG_RE = /^(en|eng|english|zh|zh-cn|zh-tw|cn|中文|中|英|英文|简体|繁體|简体中文|繁體中文|日本語|한국어|français|español|deutsch|português|italiano|русский|bahasa|bahasa melayu|bahasa indonesia|melayu|ไทย|tiếng việt|العربية|हिन्दी|தமிழ்|nederlands|türkçe)$/i;
+  var langOk = false;
+  function languageSwitch(el) {
+    if (!el || !el.getAttribute) return false;
+    if (el.hasAttribute('data-lang') || el.hasAttribute('data-language') || el.hasAttribute('data-locale') || el.hasAttribute('hreflang')) return true;
+    return LANG_RE.test(label(el));
+  }
+
   function clickables() {
     return all('button,input[type=submit],input[type=button],a[role=button],[role=button],a[href="#"]').filter(function (el) {
       return !el.disabled && el.getAttribute('aria-disabled') !== 'true';
     });
   }
   function forwardButton() {
-    var buttons = clickables().filter(function (b) { var t = label(b); return t && !BACK_RE.test(t); });
+    var buttons = clickables().filter(function (b) { var t = label(b); return t && !BACK_RE.test(t) && (langOk || !languageSwitch(b)); });
     var forward = buttons.filter(function (b) { return FORWARD_RE.test(label(b)); });
     if (forward.length) return forward[forward.length - 1];
     // The only button on screen is the way forward, unless it is a picture to choose
@@ -222,6 +233,8 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
       // The walk-through check's second pass takes the last choice of a
       // single-choice question, to meet a path that ends the survey early.
       var pick = window.__SP_WALK_ALT__ && list[0].type === 'radio' ? list[list.length - 1] : list[0];
+      // Third pass: the one in the middle.
+      if (window.__SP_WALK_EDGE__ && list[0].type === 'radio') pick = list[Math.floor(list.length / 2)];
       var lab = pick.closest('label');
       if (!visible(pick) && lab) lab.click(); else pick.click();
       if (!pick.checked) { pick.checked = true; pick.dispatchEvent(new Event('input', { bubbles: true })); pick.dispatchEvent(new Event('change', { bubbles: true })); }
@@ -258,11 +271,21 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
       if (el.type === 'number') {
         var lo = el.min !== '' ? Number(el.min) : NaN, hi = el.max !== '' ? Number(el.max) : NaN;
         v = String(!isNaN(lo) && !isNaN(hi) ? Math.round((lo + hi) / 2) : !isNaN(lo) ? lo : !isNaN(hi) ? Math.min(hi, 30) : 30);
+        // The other passes of the walk-through check try the two ends (an age below the limit ends the survey).
+        if (window.__SP_WALK_ALT__) v = String(!isNaN(lo) ? lo : 1);
+        if (window.__SP_WALK_EDGE__) v = String(!isNaN(hi) ? hi : 99);
       } else if (el.type === 'email') v = 'preview@example.com';
       else if (el.type === 'tel') v = '12345678';
       else if (el.type === 'url') v = 'https://example.com';
       else if (el.type === 'date') v = new RealDate(realNow()).toISOString().slice(0, 10);
-      else if (el.inputMode === 'numeric' || el.inputMode === 'decimal' || /\d|0-9/.test(el.pattern || '')) v = '30';
+      else if (el.inputMode === 'numeric' || el.inputMode === 'decimal' || /\d|0-9/.test(el.pattern || '')) {
+        v = '30';
+        // "Exactly 4 digits" (a postcode, a year): as many digits as the box or its label asks for.
+        var lab = el.id ? document.querySelector('label[for="' + el.id + '"]') : null;
+        var hint = (el.pattern || '') + ' ' + (lab ? label(lab) : '') + ' ' + (el.placeholder || '') + ' ' + (el.title || '') + ' ' + (el.parentElement ? label(el.parentElement).slice(0, 200) : '');
+        var want = /\{([0-9]{1,2})\}/.exec(el.pattern || '') || /([0-9]{1,2})\s*-?\s*(?:digits?|位)/i.exec(hint);
+        if (want && Number(want[1]) >= 1 && Number(want[1]) <= 12) v = '123456789012'.slice(0, Number(want[1]));
+      }
       else if (el.maxLength > 0 && el.maxLength < 7) v = 'p';
       else if (el.tagName === 'TEXTAREA') {
         // Long enough for pages that ask for "at least five lines".
@@ -277,11 +300,39 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
     return changed;
   }
 
+  // Sliders or number boxes that must add up to a total (100 points over five items): the page keeps its
+  // forward button off until they do. The whole total goes to the first one, the rest to their lowest value.
+  function fillToTotal() {
+    var list = all('input[type=range],input[type=number]').filter(function (el) { return !el.disabled && !el.readOnly; });
+    if (list.length < 2) return false;
+    var totals = [];
+    try {
+      (window.SPSite.getQuestions() || []).forEach(function (q) { if (q && q.kind === 'allocation' && q.budget > 0) totals.push(Number(q.budget)); });
+    } catch (e) { /* no questions */ }
+    var top = Number(list[0].max);
+    if (isFinite(top) && top > 0 && list.every(function (el) { return Number(el.max) === top; })) totals.push(top);
+    totals.push(100);
+    var low = function (el) { var m = Number(el.min); return isFinite(m) ? m : 0; };
+    for (var t = 0; t < totals.length; t += 1) {
+      if (totals.indexOf(totals[t]) !== t) continue;
+      var rest = 0;
+      for (var i = 1; i < list.length; i += 1) rest += low(list[i]);
+      for (var k = 0; k < list.length; k += 1) {
+        ['pointerdown', 'mousedown'].forEach(function (type) { list[k].dispatchEvent(new Event(type, { bubbles: true })); });
+        setValue(list[k], String(k === 0 ? Math.max(low(list[0]), totals[t] - rest) : low(list[k])));
+        ['pointerup', 'mouseup', 'click'].forEach(function (type) { list[k].dispatchEvent(new Event(type, { bubbles: true })); });
+      }
+      if (forwardButton()) return true;
+    }
+    return false;
+  }
+
   // Clickable choices the page drew itself: rating buttons, images to pick.
   function optionItems() {
     var forward = forwardButton();
     var cands = all('button,[role=button],[role=radio],[role=option],[role=slider],[data-v],[data-value],img,figure,.opt,.option,.choice,.card,div,span,li,td').filter(function (el) {
       if (el === forward || el.disabled || BACK_RE.test(label(el))) return false;
+      if (!langOk && languageSwitch(el)) return false;
       if (el.querySelector('input,select,textarea') || el.closest('label')) return false;
       if (el.closest('a[href]:not([href="#"])')) return false;
       var s = window.getComputedStyle(el);
@@ -342,6 +393,10 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
       pointer(cands[i], 'down', x, y);
       for (var step = 1; step <= 6; step += 1) { pointer(cands[i], 'move', x + (dx * step) / 6, y + (dy * step) / 6); }
       pointer(cands[i], 'up', x + dx, y + dy);
+      // A crosshair asks for one click on a spot (a point on a plan or a picture).
+      if (/crosshair/.test(window.getComputedStyle(cands[i]).cursor)) {
+        try { cands[i].dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0 })); } catch (e) { /* old browser */ }
+      }
       await wait(15);
       if (signature() !== before && !forwardButton()) return true;
     }
@@ -434,6 +489,7 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
 
   // Try what a participant would do on this screen. Returns how it moved on, or ''.
   async function act(base, tapAll) {
+    langOk = !!tapAll;
     var b = forwardButton();
     // The forward button only brought up a message ("please answer every row"):
     // same screen, same button, rows still without a choice. Answer the rows and press it again.
@@ -471,6 +527,9 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
       var from = (Math.floor(items.length / 2) + g) % items.length;
       // Second pass of the walk-through check: the choice before it.
       if (window.__SP_WALK_ALT__) from = (from + items.length - 1) % items.length;
+      // Third pass: the first choice (the last one where the other passes already took the first), which is
+      // often the one that skips a part ("0 times", "none").
+      if (window.__SP_WALK_EDGE__) from = ((items.length >= 4 ? 0 : items.length - 1) + g) % items.length;
       tapped[places.indexOf(items[from])] = true;
       press(items[from]);
       if (told) {
@@ -515,6 +574,10 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
     fillInputs();
     b = forwardButton();
     if (b) { press(b); if (await settle(base)) return 'button'; }
+    if (!b && lockedForward() && fillToTotal()) {
+      b = forwardButton();
+      if (b) { press(b); if (await settle(base)) return 'button'; }
+    }
     return '';
   }
 

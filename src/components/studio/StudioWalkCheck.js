@@ -12,7 +12,8 @@ export function forgetWalks() { walked.clear(); }
 // Certain dead ends: going in circles, a value the question refuses, a script error. A plain
 // refusal or halt can also be a screen the helper cannot work, so those only advise.
 // early_end: on another path the page ends the survey with required questions unanswered (the page said so itself).
-const DEAD_KINDS = new Set(['loop', 'mismatch', 'broken', 'early_end']);
+// repeats: the page can be finished, but with every round it stores all earlier rounds again (seen in what it sent).
+const DEAD_KINDS = new Set(['loop', 'mismatch', 'broken', 'early_end', 'repeats']);
 
 /** "streets 10, parks 6": what each folder holds now. */
 const folderCounts = (stuck, L) => (stuck?.folders || []).map((f) => `${f.folder || L('library', '图片库')} ${f.count}`).join(L(', ', '、'));
@@ -43,9 +44,22 @@ export function walkFixRequest(result, L) {
   const button = stuck.button ? L(` after pressing "${stuck.button}"`, `，按“${stuck.button}”之后`) : L('', '');
   if (stuck.kind === 'early_end') {
     const missing = (stuck.missing || []).join(L(', ', '、'));
+    if (stuck.recovered) {
+      return L(
+        `The platform walked through the page several times, with different choices. On one path the page skips required questions (${missing}) and then calls SPSite.complete(); the platform refuses, and the participant has to go back and answer what that path was meant to skip. A question that only some participants are shown must be declared without isRequired (the page itself can still insist on it for those who see it). Change nothing else.`,
+        `平台用几组不同的选项把页面各走了一遍。其中一条路上，页面跳过了必答题（${missing}），然后调用 SPSite.complete()；平台会拒绝，参与者只能回头把本该跳过的题补答完才能交卷。只有一部分参与者会看到的题，请声明成非必答（去掉 isRequired；页面自己仍可以要求看到它的人作答）。其他内容不要改。`,
+      );
+    }
     return L(
-      `The platform walked through the page twice, with different choices. On one path the page ends the survey (SPSite.complete()) at ${screen} while required questions have no answer (${missing}), so the platform refuses and that participant can never submit. If this path ends the survey early on purpose (the participant does not qualify, or declines), call SPSite.complete({ screenedOut: true }) there: the platform then accepts the response and marks it as screened out. If a missing question is one that only some participants are shown, declare it without isRequired. Change nothing else.`,
-      `平台用两组不同的选项把页面各走了一遍。其中一条路上，页面在${screen}就结束问卷（SPSite.complete()），但必答题还没有答（${missing}），平台会拒绝，这位参与者永远交不了卷。如果这条路是有意提前结束（参与者不符合条件，或不同意参加），请在那里调用 SPSite.complete({ screenedOut: true })：平台会收下这份回答并标记为“被筛掉”。如果没答的题只有一部分参与者会看到，请把它声明成非必答（去掉 isRequired）。其他内容不要改。`,
+      `The platform walked through the page several times, with different choices. On one path the page ends the survey (SPSite.complete()) at ${screen} while required questions have no answer (${missing}), so the platform refuses and that participant can never submit. If this path ends the survey early on purpose (the participant does not qualify, or declines), call SPSite.complete({ screenedOut: true }) there: the platform then accepts the response and marks it as screened out. If a missing question is one that only some participants are shown, declare it without isRequired. Change nothing else.`,
+      `平台用几组不同的选项把页面各走了一遍。其中一条路上，页面在${screen}就结束问卷（SPSite.complete()），但必答题还没有答（${missing}），平台会拒绝，这位参与者永远交不了卷。如果这条路是有意提前结束（参与者不符合条件，或不同意参加），请在那里调用 SPSite.complete({ screenedOut: true })：平台会收下这份回答并标记为“被筛掉”。如果没答的题只有一部分参与者会看到，请把它声明成非必答（去掉 isRequired）。其他内容不要改。`,
+    );
+  }
+  if (stuck.kind === 'repeats') {
+    const names = (stuck.questions || []).join(L(', ', '、'));
+    return L(
+      `The platform walked through the page to the end and looked at what it records. For ${names}, every SPSite.answer call sends the whole list of rounds so far, so round 1 is stored again with round 2, 3 and so on, and every count of this question comes out too high. Send only the current round with each call (its own choice, rating and time, with its key and the files shown); what is the same for all rounds (a group, a condition) may stay in each record or go into a question of its own. Change nothing else.`,
+      `平台把页面走到了提交，并检查了它记录的内容。${names} 这道题每次调用 SPSite.answer 都把到目前为止的所有轮次一起发了过来，第 1 轮会跟着第 2、3……轮被重复存下，这道题的所有统计都会偏大。请改成每次只发当前这一轮（这一轮自己的选择、评分、用时，带上它的 key 和显示的文件）；各轮都一样的内容（分组、条件）可以留在每条记录里，或者单独记成一道题。其他内容不要改。`,
     );
   }
   if (stuck.kind === 'few_files') {
@@ -195,6 +209,24 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
       </Alert>
     );
   }
+  if (stuck.kind === 'repeats') {
+    const names = (stuck.questions || []).join(L(', ', '、'));
+    return (
+      <Alert severity="error" sx={{ mb: 1.5 }} data-testid="studio-walk-repeats">
+        <AlertTitle>{L('Every round is stored again with the rounds after it', '每一轮都被后面的轮次重复存了一遍')}</AlertTitle>
+        {L(
+          `The page can be finished, but for ${names} it sends all earlier rounds again with every round. Nothing is lost, yet counts made from these records would be too high. The page should send one round at a time.`,
+          `页面能走到提交，但 ${names} 这道题每一轮都把前面各轮又发了一遍。数据不会丢，但照这些记录数出来的结果会偏大。页面应当每次只发一轮。`,
+        )}
+        {autoAsked && (
+          <Typography variant="body2" sx={{ mt: 0.5, fontWeight: 600 }} data-testid="studio-walk-auto">
+            {L('The AI has been asked to fix it; see the assistant.', '已经自动让 AI 修复，见 AI 助手里的对话。')}
+          </Typography>
+        )}
+        {!autoAsked && askButton(L('Let AI fix it', '让 AI 修好'))}
+      </Alert>
+    );
+  }
   const dead = DEAD_KINDS.has(stuck.kind);
   const screen = stuck.screen ? L(`the screen "${stuck.screen}"`, `「${stuck.screen}」这一屏`) : L('one screen', '某一屏');
   const fix = askButton(stuck.kind === 'halt' ? L('Let AI check it', '让 AI 检查') : L('Let AI fix it', '让 AI 修好'));
@@ -231,7 +263,11 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
         `The page stops with a script error (${stuck.error}), so participants may see only "Loading…" or a screen that does not go on.`,
         `页面出了脚本错误（${stuck.error}），参与者可能只看到“Loading…”，或者停在某一屏走不下去。`,
       )}
-      {stuck.kind === 'early_end' && L(
+      {stuck.kind === 'early_end' && stuck.recovered && L(
+        `With some choices the page skips required questions (${(stuck.missing || []).join(', ')}), and the submit at the end is refused. Those participants have to go back and answer what they were meant to skip.`,
+        `选某些选项时，页面跳过了必答题（${(stuck.missing || []).join('、')}），最后提交被拒绝。这些参与者要回头把本该跳过的题补答完才能交卷。`,
+      )}
+      {stuck.kind === 'early_end' && !stuck.recovered && L(
         `With some choices the page ends the survey at ${screen} while required questions are unanswered (${(stuck.missing || []).join(', ')}). Participants who take that path could never submit.`,
         `选某些选项时，页面在${screen}就结束了问卷，但必答题还没有答（${(stuck.missing || []).join('、')}）。走这条路的参与者永远交不了卷。`,
       )}

@@ -14,6 +14,8 @@
  * time and the researcher can read the plan to check the understanding.
  */
 
+import { growingLists } from './roundSnapshots.js';
+
 const isPlainObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 const fileName = (v) => String(v ?? '').split(/[?#]/)[0].split('/').pop();
 const MAX_INVENTORY = 120;
@@ -27,6 +29,23 @@ const folderFile = (v) => String(v ?? '').split(/[?#]/)[0].split('/').filter(Boo
 // A pick whose chosen image scored lower in this share of at least this many rounds is reported as probably reversed.
 const OPPOSITE_SHARE = 0.6;
 const OPPOSITE_MIN_ROUNDS = 5;
+
+/**
+ * A page that stores, with every round, all the rounds before it again (see roundSnapshots): the last list
+ * is the answer. One entry per element, each with the fields stored beside the list (a condition) and the
+ * files shown when that element was added. Paths stay as they are (`trials[].choice`); the list of each
+ * entry now holds one element.
+ */
+function unrollSnapshots(entries) {
+  const growing = growingLists(entries.map((e) => e.value));
+  if (!growing) return null;
+  const { key, lists } = growing;
+  const last = entries[entries.length - 1];
+  return lists[lists.length - 1].map((el, k) => {
+    const owner = entries[lists.findIndex((list) => list.length > k)] || last;
+    return { value: key == null ? [el] : { ...last.value, [key]: [el] }, shown: owner.shown, fromSnapshot: true };
+  });
+}
 
 /**
  * One row per stored entry: each trial of a { trials: [...] } answer or the
@@ -62,10 +81,11 @@ export function answerRows(records) {
     } else if (present(answer)) {
       entries = [{ value: answer, shown: ownShown }];
     }
+    entries = unrollSnapshots(entries) || entries;
     entries.forEach((entry, trial) => {
       const value = asObject(entry.value);
       if (!value) return;
-      found.push({ participant, trial, value, shown: (entry.shown || []).filter(Boolean).map(String), context: isPlainObject(record?.context) ? record.context : {} });
+      found.push({ participant, trial, value, shown: (entry.shown || []).filter(Boolean).map(String), context: isPlainObject(record?.context) ? record.context : {}, ...(entry.fromSnapshot ? { fromSnapshot: true } : {}) });
     });
   });
   // Names that sit in more than one folder keep the folder.
@@ -313,6 +333,13 @@ export function runPlan(records, plan, { imageItemTable = false } = {}) {
   const skip = (e, why) => { covered.add(e.path); coverage.push({ field: e.path, meaning: e.meaning || '', status: 'skipped', what: why }); };
   if (!rows.length) return { blocks, coverage, warnings, rows: 0, participants: 0 };
   const byUse = (use) => fields.filter((e) => e.use === use);
+  // "@name" is the answer to another question of the same submission: the same on every round of a participant,
+  // so it is counted once per participant, not once per round.
+  const rowsFor = (path) => {
+    if (!String(path).startsWith('@')) return rows;
+    const seen = new Set();
+    return rows.filter((r) => (seen.has(r.participant) ? false : (seen.add(r.participant), true)));
+  };
   const imageOf = (row, entry, elements) => { const v = siblingValue(row, entry.path, entry.image, elements); return v ? fileName(v) : (row.shown.length === 1 ? row.shown[0] : ''); };
 
   // Scores: per image (and per item) or a plain distribution. Scores sharing a measure are one block.
@@ -564,7 +591,7 @@ export function runPlan(records, plan, { imageItemTable = false } = {}) {
 
   // Single options.
   byUse('option').forEach((e) => {
-    const raw = rows.map((r) => rowFieldValue(r, e.path)).filter((v) => present(v) && typeof v !== 'object');
+    const raw = rowsFor(e.path).map((r) => rowFieldValue(r, e.path)).filter((v) => present(v) && typeof v !== 'object');
     if (!raw.length) { skip(e, '没有作答'); return; }
     blocks.push({ type: 'choice', platform: true, title: `${title(e)}：各选项次数`, note: '', values: raw.map((v) => optionLabel(e, v)), codes: raw.map(String), total: raw.length, multi: false });
     done(e, '选项：次数和比例（Wilson 95% CI）');
@@ -625,7 +652,7 @@ export function runPlan(records, plan, { imageItemTable = false } = {}) {
 
   // Free text.
   byUse('text').forEach((e) => {
-    const values = rows.map((r) => rowFieldValue(r, e.path)).filter((v) => typeof v === 'string' && v.trim());
+    const values = rowsFor(e.path).map((r) => rowFieldValue(r, e.path)).filter((v) => typeof v === 'string' && v.trim());
     if (!values.length) { skip(e, '没有文字'); return; }
     // A plan saved before the container rule: a JSON string is not free text.
     if (values.every((v) => jsonInString(v) !== undefined)) { skip(e, 'JSON 字符串，里面的字段已单独列出'); return; }
@@ -682,8 +709,16 @@ export function runPlan(records, plan, { imageItemTable = false } = {}) {
     const levels = [...new Set(rows.map(levelOf).filter(Boolean))].sort();
     if (levels.length < 2) { skip(g, levels.length === 1 ? `所有人都是“${levels[0]}”，没法分组比较；人多了有不同取值会自动分组` : '没有值'); return; }
     if (levels.length > 8) { skip(g, `取值有 ${levels.length} 种，太多了没法逐组比较；在说明里给出分段（如 18–30、31–45）再生成`); return; }
-    if (!scores.length && !picks.length) {
-      blocks.push({ type: 'choice', platform: true, title: `${title(g)}：各组人数`, note: '', values: rows.map(levelOf).filter(Boolean), total: rows.length, multi: false });
+    // Single options of this question, each value as a share per group (a few values only, or the table gets too wide).
+    const optionCols = [];
+    byUse('option').filter((e) => e.path !== g.path).forEach((e) => {
+      const labels = [...new Set(rowsFor(e.path).map((r) => rowFieldValue(r, e.path)).filter((v) => present(v) && typeof v !== 'object').map((v) => optionLabel(e, v)))].sort();
+      if (labels.length < 2 || labels.length > 6 || optionCols.length + labels.length > 12) return;
+      labels.forEach((label) => optionCols.push({ e, label }));
+    });
+    if (!scores.length && !picks.length && !optionCols.length) {
+      const perPerson = [...personValue(g).values()].map((v) => optionLabel(g, v));
+      blocks.push({ type: 'choice', platform: true, title: `${title(g)}：各组人数`, note: '', values: perPerson, total: perPerson.length, multi: false });
       done(g, '各组人数（这道题没有分数或选择可按组比较）');
       return;
     }
@@ -691,10 +726,28 @@ export function runPlan(records, plan, { imageItemTable = false } = {}) {
     const scoreKeys = [...measures.keys()];
     scoreKeys.forEach((k) => columns.push(`${k} 平均`));
     const pickValues = picks.length ? [...new Set(rows.map((r) => rowFieldValue(r, picks[0].path)).filter((v) => present(v) && typeof v !== 'object').map((v) => optionLabel(picks[0], v)))] : [];
-    pickValues.forEach((v) => columns.push(`${v} %`));
+    // What was chosen between: a few things (four conditions) get their share of wins per group; with many
+    // (every image its own name) the table keeps the answer options (left / right).
+    const duel = (r) => {
+      if (!picks.length) return null;
+      const v = rowFieldValue(r, picks[0].path);
+      if (!present(v) || typeof v === 'object') return null;
+      const sides = picks[0].images.map((f) => fileName(rowFieldValue(r, f))).filter(Boolean);
+      const field = pickedImageField(v, picks[0], r);
+      return { sides, winner: field ? fileName(rowFieldValue(r, field)) : '' };
+    };
+    const duels = new Map(rows.map((r) => [r, duel(r)]));
+    const pickItems = [...new Set([...duels.values()].filter(Boolean).flatMap((d) => d.sides))].sort();
+    const byItem = pickItems.length >= 2 && pickItems.length <= 8;
+    // Answers that pick neither side ("about the same") keep their own column.
+    const noSide = byItem ? pickValues.filter((v) => rows.some((r) => { const d = duels.get(r); return d && !d.winner && optionLabel(picks[0], rowFieldValue(r, picks[0].path)) === v; })) : [];
+    if (byItem) { pickItems.forEach((item) => columns.push(`${item} 胜出 %`)); noSide.forEach((v) => columns.push(`${v} %`)); }
+    else pickValues.forEach((v) => columns.push(`${v} %`));
+    optionCols.forEach((c) => columns.push(`${title(c.e)}：${c.label} %`));
     const bars = [];
     const tableRows = levels.map((level) => {
       const inGroup = rows.filter((r) => levelOf(r) === level);
+      const inSet = new Set(inGroup);
       const people = new Set(inGroup.map((r) => r.participant)).size;
       const row = [level, people, inGroup.length];
       scoreKeys.forEach((k) => {
@@ -703,15 +756,28 @@ export function runPlan(records, plan, { imageItemTable = false } = {}) {
         row.push(fmt(m));
         if (k === scoreKeys[0] && m != null) bars.push({ label: level, value: fmt(m) });
       });
-      if (picks.length) {
+      if (picks.length && byItem) {
+        const decided = inGroup.map((r) => duels.get(r)).filter((d) => d && d.winner);
+        pickItems.forEach((item) => {
+          const games = decided.filter((d) => d.sides.includes(item));
+          row.push(games.length ? fmt(games.filter((d) => d.winner === item).length / games.length * 100, 1) : '');
+        });
+        const answered = inGroup.map((r) => rowFieldValue(r, picks[0].path)).filter((v) => present(v) && typeof v !== 'object').map((v) => optionLabel(picks[0], v));
+        noSide.forEach((v) => row.push(answered.length ? fmt(answered.filter((x) => x === v).length / answered.length * 100, 1) : ''));
+      } else if (picks.length) {
         const answered = inGroup.map((r) => rowFieldValue(r, picks[0].path)).filter((v) => present(v) && typeof v !== 'object').map((v) => optionLabel(picks[0], v));
         pickValues.forEach((v) => row.push(answered.length ? fmt(answered.filter((x) => x === v).length / answered.length * 100, 1) : ''));
       }
+      optionCols.forEach((c) => {
+        const once = rowsFor(c.e.path).filter((r) => inSet.has(r));
+        const answered = once.map((r) => rowFieldValue(r, c.e.path)).filter((v) => present(v) && typeof v !== 'object').map((v) => optionLabel(c.e, v));
+        row.push(answered.length ? fmt(answered.filter((x) => x === c.label).length / answered.length * 100, 1) : '');
+      });
       return row;
     });
     if (bars.length) blocks.push({ type: 'bar', platform: true, title: `按${title(g)}分组：${scoreKeys[0]} 平均分`, note: '每组人数少时差异不可靠。', items: bars, unit: '' });
-    blocks.push({ type: 'table', platform: true, title: `按${title(g)}分组`, note: `${g.path.startsWith('@') ? `${title(g)} 来自同一份答卷里的另一道题。` : ''}每组人数少时差异不可靠。`, columns, rows: tableRows });
-    done(g, `分组：${levels.length} 组，各组的平均分${picks.length ? '和选择比例' : ''}`);
+    blocks.push({ type: 'table', platform: true, title: `按${title(g)}分组`, note: `${g.path.startsWith('@') ? `${title(g)} 来自同一份答卷里的另一道题。` : ''}${byItem ? '胜出 % = 这一项被选中的次数 ÷ 它参与比较且选了其中一边的次数。' : ''}每组人数少时差异不可靠。`, columns, rows: tableRows });
+    done(g, `分组：${levels.length} 组，各组的${[scoreKeys.length ? '平均分' : '', picks.length ? (byItem ? '胜出比例' : '选择比例') : '', optionCols.length ? '选项比例' : ''].filter(Boolean).join('、')}`);
   });
 
   // Everything else.
@@ -725,7 +791,7 @@ export function runPlan(records, plan, { imageItemTable = false } = {}) {
   });
   const order = new Map(fields.map((e, i) => [e.path, i]));
   coverage.sort((a, b) => (order.get(a.field) ?? 999) - (order.get(b.field) ?? 999));
-  return { blocks, coverage, warnings, rows: rows.length, participants };
+  return { blocks, coverage, warnings, rows: rows.length, participants, snapshots: rows.some((r) => r.fromSnapshot) };
 }
 
 /** The plan as a block shown first and exported as a CSV. */
@@ -739,7 +805,8 @@ export function planBlock(plan, run) {
     title: '分析方案',
     warnings: run.warnings || [],
     summary: plan?.summary || '',
-    note: `${run.participants} 人 · ${run.rows} 条作答。模型读题后写出每个字段的含义和分析方式；数字由平台按方案算出，每次一样。已分析 ${analysed.length} 个字段${custom.length ? `，${custom.length} 个由模型代码补充` : ''}，跳过 ${skipped.length} 个。`,
+    snapshots: Boolean(run.snapshots),
+    note: `${run.participants} 人 · ${run.rows} 条作答。模型读题后写出每个字段的含义和分析方式；数字由平台按方案算出，每次一样。已分析 ${analysed.length} 个字段${custom.length ? `，${custom.length} 个由模型代码补充` : ''}，跳过 ${skipped.length} 个。${run.snapshots ? '页面在每一轮都把前面各轮重复存了一遍，这里只按每位参与者最后一份计算，每轮算一次。' : ''}`,
     analysed: [...analysed, ...custom],
     skipped,
     columns: ['field', 'meaning', 'status', 'analysis'],

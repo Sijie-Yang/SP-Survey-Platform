@@ -153,7 +153,7 @@ function PlanView({ block, zh }) {
     </Alert>)}
     {block.summary && <Typography variant="body2" sx={{ mb: 0.5 }}>{block.summary}</Typography>}
     <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
-      {zh ? block.note : `${block.analysed.length} fields analysed, ${block.skipped.length} skipped. The model read what each field means; the platform computed the numbers from that plan, the same every time.`}
+      {zh ? block.note : `${block.analysed.length} fields analysed, ${block.skipped.length} skipped. The model read what each field means; the platform computed the numbers from that plan, the same every time.${block.snapshots ? ' The page stored all earlier rounds again with every round; only the last copy of each participant is counted, each round once.' : ''}`}
     </Typography>
     <TableContainer sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 1 }}>
       <Table size="small">

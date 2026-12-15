@@ -136,10 +136,32 @@ describe('walkStudyPage: which walks are made, and what they say together', () =
 
   test('the page runs on the real files: one walk with them, then the second pass with other choices', async () => {
     const calls = [];
-    const walker = jest.fn(async (page, options) => { calls.push({ files: files(options), alt: Boolean(options.alt) }); return ok(); });
+    const walker = jest.fn(async (page, options) => { calls.push({ files: files(options), alt: Boolean(options.alt), edge: Boolean(options.edge) }); return ok(); });
     const result = await walkStudyPage(config, pool, 'u1/p1/', { walker });
     expect(result).toMatchObject({ finished: true, steps: 9 });
-    expect(calls).toEqual([{ files: 10, alt: false }, { files: 10, alt: true }]);
+    // Both fine: a third, short walk with the first choices looks for a path the other two did not take.
+    expect(calls).toEqual([{ files: 10, alt: false, edge: false }, { files: 10, alt: true, edge: false }, { files: 10, alt: false, edge: true }]);
+  });
+
+  test('only the third walk ends the survey early: reported; a third walk that merely gets stuck changes nothing', async () => {
+    const early = stuckAt('early_end', { screen: 'Thank you', missing: ['ratings'] });
+    const walker = jest.fn(async (page, options) => (options.edge ? early : ok()));
+    const result = await walkStudyPage(config, pool, 'u1/p1/', { walker });
+    expect(result).toMatchObject({ finished: false, steps: 9, stuck: { kind: 'early_end', missing: ['ratings'] } });
+    const halts = jest.fn(async (page, options) => (options.edge ? stuckAt('halt') : ok()));
+    expect(await walkStudyPage(config, pool, 'u1/p1/', { walker: halts })).toMatchObject({ finished: true, steps: 9, stuck: null });
+  });
+
+  test('a walk that only reached the end after a refused submit sent it back to skipped questions is an early end', async () => {
+    const skipped = { missing: ['choice_task', 'budget'], screen: 'About you', answered: ['consent', 'visits', 'age'] };
+    const walker = jest.fn(async (page, options) => (options.edge ? ok({ steps: 40, skippedRequired: skipped }) : ok()));
+    const result = await walkStudyPage(config, pool, 'u1/p1/', { walker });
+    expect(result.finished).toBe(false);
+    expect(result.stuck).toMatchObject({ kind: 'early_end', recovered: true, missing: ['choice_task', 'budget'], screen: 'About you' });
+    expect(result.stuck.error).toMatch(/required questions are unanswered: choice_task, budget/);
+    // The same on the very first walk: the page is not called fine because the helper found its way back.
+    const first = jest.fn(async (page, options) => (!options.alt && !options.edge ? ok({ skippedRequired: skipped }) : ok()));
+    expect((await walkStudyPage(config, pool, 'u1/p1/', { walker: first })).stuck).toMatchObject({ kind: 'early_end', recovered: true });
   });
 
   test('it stops on the real files and reaches the end with more: the library is too small', async () => {
@@ -147,7 +169,8 @@ describe('walkStudyPage: which walks are made, and what they say together', () =
     const result = await walkStudyPage(config, pool, 'u1/p1/', { walker });
     expect(result.finished).toBe(false);
     expect(result.stuck).toMatchObject({ kind: 'few_files', was: 'halt', screen: 'Survey not ready yet', folders: [{ folder: 'streets', count: 10 }] });
-    expect(walker).toHaveBeenCalledTimes(3);
+    // One walk on the real files, then the three walks with more files.
+    expect(walker).toHaveBeenCalledTimes(4);
   });
 
   test('going in circles on few files is not called a small library (a page may show the same pictures again)', async () => {
@@ -183,6 +206,16 @@ describe('walkStudyPage: which walks are made, and what they say together', () =
     // Both walks end that way: still named, with what is missing.
     const always = jest.fn(async () => early);
     expect((await walkStudyPage(config, pool, 'u1/p1/', { walker: always })).stuck.kind).toBe('early_end');
+  });
+
+  test('the page can be finished but stores all earlier rounds again with every round: named, with the question', async () => {
+    const walker = jest.fn(async (page, options) => ok(options.alt ? { repeatedRounds: ['main_trials'] } : {}));
+    const result = await walkStudyPage(config, pool, 'u1/p1/', { walker });
+    expect(result.finished).toBe(false);
+    expect(result.stuck).toMatchObject({ kind: 'repeats', questions: ['main_trials'] });
+    // A page that cannot be finished is reported for that first.
+    const stuck = jest.fn(async () => ({ ...stuckAt('loop', { screen: 'Round 3' }), repeatedRounds: ['main_trials'] }));
+    expect((await walkStudyPage(config, pool, 'u1/p1/', { walker: stuck })).stuck.kind).toBe('loop');
   });
 
   test('a second pass that merely gets stuck (a screen the helper cannot work) changes nothing', async () => {

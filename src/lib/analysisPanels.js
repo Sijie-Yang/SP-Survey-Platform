@@ -14,7 +14,7 @@
  *     them side by side and says how they go together across images.
  * The same responses and the same saved panel always give the same result.
  */
-import { answerRows, checkPlan, fieldInventory } from './analysisPlan';
+import { checkPlan, fieldInventory } from './analysisPlan';
 import { buildAnalysisRecords, computeAnalysisBlocks, evaluateAnalysis, generateQuestionAnalysis, makeSavedAnalysis, pageMediaUrls } from './aiQuestionAnalysis';
 import { pearson, spearman } from './siliconAgreement';
 
@@ -64,7 +64,7 @@ export function personValue(row, name) {
  */
 export function questionRole(question, rows) {
   const type = String(question?.type || '');
-  if (question?.pageOnly || SCORE_TYPES.has(type) || TEXT_TYPES.has(type) || TAG_TYPES.has(type)) return 'outcome';
+  if (question?.pageOnly || SCORE_TYPES.has(type) || TEXT_TYPES.has(type) || TAG_TYPES.has(type) || type === 'pointallocation') return 'outcome';
   const answered = (rows || []).filter((row) => row?.responses?.[question?.name] != null);
   if (!answered.length) return 'outcome';
   const values = answered.map((row) => personValue(row, question.name));
@@ -113,22 +113,26 @@ const choiceLabels = (question) => {
  */
 export function typePlan(question, records) {
   const type = String(question?.type || '');
-  const use = SCORE_TYPES.has(type) ? 'score' : TAG_TYPES.has(type) ? 'tags' : TEXT_TYPES.has(type) ? 'text' : CHOICE_TYPES.has(type) ? 'option' : null;
-  if (!use) return null;
+  const numberBox = type === 'text' && question?.inputType === 'number';
   const inventory = fieldInventory(records);
   const own = inventory.fields.map((f) => f.path).filter((p) => !p.startsWith('@'));
+  const others = inventory.fields.filter((f) => f.path.startsWith('@')).map((f) => ({ path: f.path, use: 'skip', why: '另一道题的答案' }));
+  if (type === 'pointallocation') {
+    // Points given to each item: one score per item, named as the participant saw it.
+    const labels = choiceLabels(question);
+    if (!own.length || !own.every((p) => p in labels)) return null;
+    const fields = own.map((p) => ({ path: p, use: 'score', meaning: labels[p], measure: labels[p] }));
+    return checkPlan({ summary: '', fields: [...fields, ...others] }, inventory).plan;
+  }
+  const use = SCORE_TYPES.has(type) || numberBox ? 'score' : TAG_TYPES.has(type) ? 'tags' : TEXT_TYPES.has(type) ? 'text' : CHOICE_TYPES.has(type) ? 'option' : null;
+  if (!use) return null;
   if (own.length !== 1 || own[0] !== 'value') return null;
   const title = questionTitle(question);
+  // A text box is text, also when everyone typed digits (a postcode, a phone number); only a box declared as a number is a score.
   const entry = { path: 'value', use, meaning: title };
-  if (use === 'text') {
-    // A text box that holds numbers (age, minutes) is a score.
-    const values = answerRows(records).map((r) => r.value?.value);
-    if (values.length && values.every(numeric)) entry.use = 'score';
-  }
-  if (entry.use === 'score') entry.measure = title;
+  if (use === 'score') entry.measure = title;
   if (use === 'option' || use === 'tags') entry.options = choiceLabels(question);
-  const fields = [entry, ...inventory.fields.filter((f) => f.path.startsWith('@')).map((f) => ({ path: f.path, use: 'skip', why: '另一道题的答案' }))];
-  return checkPlan({ summary: '', fields }, inventory).plan;
+  return checkPlan({ summary: '', fields: [entry, ...others] }, inventory).plan;
 }
 
 /** Make the plan compare by the picked group questions, whatever the model wrote for them. */
