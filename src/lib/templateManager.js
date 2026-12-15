@@ -207,6 +207,55 @@ export async function listTemplates(userId) {
 }
 
 /**
+ * Light list for pickers (classic editor sidebar, Image Dataset import).
+ * Leaves out survey_config and the whole image library, which together are
+ * tens of megabytes over all templates and made every classic-editor open
+ * read them all. Rows come back flagged `_summary: true` with `config: null`,
+ * `preloadedImages: []` and `hasImages`; call loadFullTemplate() when one is
+ * actually used.
+ */
+const TEMPLATE_SUMMARY_COLUMNS =
+  'id, name, description, author, year, category, tags, paper_url, ' +
+  'huggingface_dataset, dataset, user_id, submitter_email, is_approved, ' +
+  'show_on_landing, is_pinned, preloaded_at, preloaded_source, image_dataset_config, ' +
+  'thumbnail_url, created_at, updated_at, first_media:preloaded_images->0';
+
+export async function listTemplateSummaries(userId) {
+  if (!supabase) return [];
+  try {
+    let query = supabase
+      .from('templates')
+      .select(TEMPLATE_SUMMARY_COLUMNS)
+      .order('is_pinned', { ascending: false })
+      .order('created_at', { ascending: false });
+    query = userId
+      ? query.or(`is_approved.eq.true,user_id.eq.${userId}`)
+      : query.eq('is_approved', true);
+    const { data, error } = await query;
+    if (error) {
+      console.warn('Template list: light query failed, reading full rows', error);
+      return listTemplates(userId);
+    }
+    return (data || []).map((row) => {
+      const tpl = rowToTemplate(row);
+      tpl.config = null;
+      Object.defineProperty(tpl, '_summary', { value: true });
+      tpl.hasImages = row.first_media != null;
+      return tpl;
+    });
+  } catch (err) {
+    console.error('listTemplateSummaries exception:', err);
+    return [];
+  }
+}
+
+/** The full template (config + image library) for a row from listTemplateSummaries. */
+export async function loadFullTemplate(template) {
+  if (!template || !template._summary) return template;
+  return (await getTemplateById(template.id)) || template;
+}
+
+/**
  * Fetch a single template by id. Used by the Image Dataset page to
  * decide whether to show an "Import Template Images" button when a
  * project was created from a template (project.template_id is set).

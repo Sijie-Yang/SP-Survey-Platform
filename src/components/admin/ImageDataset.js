@@ -29,7 +29,7 @@ import { L0_MODEL } from '../../lib/imageFeaturesL0';
 import { SEG_MODEL } from '../../lib/falInference';
 import { loadFeaturesMapFromR2, featureStatusFromMap, copyFeatureCsvsTemplateToProject, migrateLegacyFeaturesToR2, FEATURE_MODELS, SAM_PREANNOT_MODEL } from '../../lib/imageFeaturesR2';
 import { featureStorageKey } from '../../lib/imageFeaturesStore';
-import { getTemplateById, listTemplates } from '../../lib/templateManager';
+import { getTemplateById, listTemplateSummaries, loadFullTemplate } from '../../lib/templateManager';
 import { computeTemplateImportProgress, buildTemplateCopyTodo, mergeCopiedIntoProjectImages, getTemplateImportHistory, mergeTemplateImportHistory, mergeTemplateMediaFoldersIntoProject, formatTemplateImportStatus, formatTemplateImportButtonLabel, PREVIEW_MEDIA_IMPORT_ID, isPreviewMediaImportId } from '../../lib/templateImageImport';
 import { PREVIEW_MEDIA_PREFIX } from '../../lib/previewMediaLibrary';
 import { useRegion } from '../../contexts/RegionContext';
@@ -916,12 +916,12 @@ export default function ImageDataset({
   useEffect(() => {
     let cancelled = false;
     setLoadingTemplates(true);
-    Promise.all([listTemplates(user?.id), isR2Configured() ? listImagesFromR2(PREVIEW_MEDIA_PREFIX).then(r => r.success ? (r.images || []).filter(img => {
+    Promise.all([listTemplateSummaries(user?.id), isR2Configured() ? listImagesFromR2(PREVIEW_MEDIA_PREFIX).then(r => r.success ? (r.images || []).filter(img => {
       const key = String(img.key || img.name || '');
       return !key.includes('/features/') && !key.includes('/preannotations/');
     }).length : 0).catch(() => 0) : Promise.resolve(0)]).then(([templates, previewCount]) => {
       if (cancelled) return;
-      const withImages = templates.filter(t => Array.isArray(t.preloadedImages) && t.preloadedImages.length > 0);
+      const withImages = templates.filter(t => t.hasImages || (Array.isArray(t.preloadedImages) && t.preloadedImages.length > 0));
       setAvailableTemplates(withImages);
       setPreviewMediaCount(previewCount);
       setSelectedTemplateId(prev => {
@@ -952,6 +952,20 @@ export default function ImageDataset({
     // re-listing R2 after every large save made the UI feel stuck/slow.
   }, [selectedTemplateId, projectId, Object.keys(templateImportHistory).join('|')]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // The list is light (no image libraries); read the chosen template in full
+  // so its file count shows.
+  useEffect(() => {
+    const listed = availableTemplates.find(t => t.id === selectedTemplateId);
+    if (!listed || !listed._summary) return undefined;
+    let cancelled = false;
+    loadFullTemplate(listed).then(full => {
+      if (cancelled || !full || full._summary) return;
+      setAvailableTemplates(prev => prev.map(t => (t.id === full.id ? full : t)));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedTemplateId, availableTemplates]);
   const selectedIsPreviewMedia = isPreviewMediaImportId(selectedTemplateId);
   const selectedTemplate = selectedIsPreviewMedia ? null : availableTemplates.find(t => t.id === selectedTemplateId) || null;
   const selectedProgress = templateProgressMap[selectedTemplateId];
@@ -1047,7 +1061,8 @@ export default function ImageDataset({
         imageDatasetConfig: {}
       };
     } else {
-      template = availableTemplates.find(t => t.id === templateId) || (await getTemplateById(templateId));
+      const listed = availableTemplates.find(t => t.id === templateId);
+      template = listed ? await loadFullTemplate(listed) : await getTemplateById(templateId);
       if (!template) {
         setTemplateImportStatus(prev => ({
           ...prev,
@@ -1972,11 +1987,11 @@ export default function ImageDataset({
                 {availableTemplates.map(t => {
             const live = templateProgressMap[t.id];
             const hist = templateImportHistory[t.id];
-            const status = formatTemplateImportStatus(live, hist) || tx("{v0} files", {
+            const status = formatTemplateImportStatus(live, hist) || (t._summary ? '' : tx("{v0} files", {
               v0: t.preloadedImages?.length || 0
-            });
+            }));
             return <MenuItem key={t.id} value={t.id}>
-                      {t.name} ({status})
+                      {status ? `${t.name} (${status})` : t.name}
                     </MenuItem>;
           })}
               </Select>
