@@ -57,3 +57,56 @@ test('a round answered with { trial } and no shown records the library image on 
   expect(sdk.sent.filter((m) => m.type === 'answer')[1].shown).toEqual(['a.jpg']);
   sdk.restore();
 });
+
+describe('what the page showed, made exact before it is sent', () => {
+  const U = 'https://media.sp-survey.org/u/p';
+  const pairs = {
+    before: [{ url: `${U}/before/st01.jpg`, name: 'st01.jpg', type: 'image', folder: 'before' }, { url: `${U}/before/st02.jpg`, name: 'st02.jpg', type: 'image', folder: 'before' }],
+    after: [{ url: `${U}/after/st01.jpg`, name: 'st01.jpg', type: 'image', folder: 'after' }, { url: `${U}/after/st02.jpg`, name: 'st02.jpg', type: 'image', folder: 'after' }],
+  };
+  const pair = { name: 'pair', kind: 'custom', type: 'custom' };
+  const place = (id, left, top) => { document.getElementById(id).getBoundingClientRect = () => ({ left, top, width: 300, height: 200 }); };
+
+  test('a name that sits in two folders is sent as the files on screen, with their places left to right', () => {
+    const sdk = startSdk({ questions: [pair], media: pairs });
+    // The "after" picture is on the left this time.
+    document.body.innerHTML = `<img id="l" src="${U}/after/st02.jpg"><img id="r" src="${U}/before/st02.jpg">`;
+    place('l', 0, 50); place('r', 400, 50);
+    window.SPSite.answer('pair', { preferred: 'after' }, { key: 'st02', shown: ['st02.jpg', 'st02.jpg'] });
+    const sent = sdk.sent.find((m) => m.type === 'answer');
+    expect(sent.shown).toEqual([`${U}/before/st02.jpg`, `${U}/after/st02.jpg`]);
+    expect(sent.screen).toEqual([1, 0]);
+    sdk.restore();
+  });
+
+  test('only one of them on screen: that one is sent', () => {
+    const sdk = startSdk({ questions: [pair], media: pairs });
+    document.body.innerHTML = `<img id="l" src="${U}/after/st01.jpg">`;
+    place('l', 0, 0);
+    window.SPSite.answer('pair', 3, { key: 'x', shown: ['st01.jpg'] });
+    const sent = sdk.sent.find((m) => m.type === 'answer');
+    expect(sent.shown).toEqual([`${U}/after/st01.jpg`]);
+    expect(sent.screen).toBeUndefined();
+    sdk.restore();
+  });
+
+  test('names that are unique stay as the page gave them; rows come before columns in the order on screen', () => {
+    const one = { streets: lib.streets.concat([{ url: 'https://media.sp-survey.org/u/p/streets/c.jpg', name: 'c.jpg', type: 'image' }]) };
+    const sdk = startSdk({ questions: [pair], media: one });
+    document.body.innerHTML = one.streets.map((m, i) => `<img id="i${i}" src="${m.url}">`).join('');
+    place('i0', 400, 300); place('i1', 0, 0); place('i2', 400, 0);
+    window.SPSite.answer('pair', { best: 'a.jpg' }, { key: 'r1', shown: ['a.jpg', 'b.jpg', 'c.jpg'] });
+    const sent = sdk.sent.find((m) => m.type === 'answer');
+    expect(sent.shown).toEqual(['a.jpg', 'b.jpg', 'c.jpg']);
+    expect(sent.screen).toEqual([1, 2, 0]);
+    sdk.restore();
+  });
+
+  test('complete({ screenedOut: true }) tells the platform the survey ends early', () => {
+    const sdk = startSdk({ questions: [pair], media: pairs });
+    window.SPSite.complete({ screenedOut: true });
+    window.SPSite.complete();
+    expect(sdk.sent.filter((m) => m.type === 'complete').map((m) => m.screenedOut)).toEqual([true, false]);
+    sdk.restore();
+  });
+});
