@@ -1,4 +1,15 @@
-import { ALL_FILES, filesInFolder, libraryFiles, libraryRef, objectsToDelete, withoutFiles } from './studioMedia';
+import {
+  ALL_FILES,
+  filesInFolder,
+  libraryFiles,
+  libraryRef,
+  moveFiles,
+  objectsToDelete,
+  searchFiles,
+  withFolder,
+  withoutFiles,
+  withoutFolder,
+} from './studioMedia';
 
 const project = {
   id: 'p1',
@@ -38,4 +49,33 @@ test('stored objects are deleted only when they are the project\'s own and the p
   expect(objectsToDelete(refs, project, undefined)).toEqual(['u1/p1/c__3.jpg', 'u1/p1/streets/b__1.jpg']);
   // The live version could not be read: nothing is deleted.
   expect(objectsToDelete(refs, project, null)).toEqual([]);
+});
+
+test('search finds files by every word typed, capitals ignored', () => {
+  const files = libraryFiles(project);
+  expect(searchFiles(files, '').length).toBe(4);
+  expect(searchFiles(files, 'A.JPG').map((f) => f.name)).toEqual(['a.jpg']);
+  expect(searchFiles(files, 'jpg b').map((f) => f.name)).toEqual(['b.jpg']);
+  expect(searchFiles(files, 'nothing')).toEqual([]);
+});
+
+test('moving changes only where the library lists a file; its stored place and link stay', () => {
+  const { preloadedImages, moved } = moveFiles(project.preloadedImages, ['u1/p1/c__3.jpg', 'u1/p1/streets/b__1.jpg'], 'streets', project);
+  expect(moved).toBe(1); // b.jpg is already there
+  const c = preloadedImages.find((e) => e.name === 'c.jpg');
+  expect(c).toMatchObject({ key: 'u1/p1/c__3.jpg', url: 'https://m/u1/p1/c__3.jpg', folder: 'streets', logicalFolder: 'streets' });
+  expect(filesInFolder(libraryFiles({ ...project, preloadedImages }), 'streets').map((f) => f.name)).toEqual(['a.jpg', 'b.jpg', 'c.jpg']);
+});
+
+test('moving to no folder takes a file out of its folder even though its stored path has one', () => {
+  const { preloadedImages, moved } = moveFiles(project.preloadedImages, ['u1/p1/clips/d__4.mp4'], '', project);
+  expect(moved).toBe(1);
+  expect(filesInFolder(libraryFiles({ ...project, preloadedImages }), '').map((f) => f.name)).toEqual(['c.jpg', 'd.mp4']);
+});
+
+test('a new folder joins the folder list once; removing it takes it out again', () => {
+  const added = withFolder({ mediaFolders: ['streets'] }, ' night / wet ');
+  expect(added.mediaFolders).toEqual(['night/wet', 'streets']);
+  expect(withFolder(added, 'night/wet')).toBe(added);
+  expect(withoutFolder(added, 'night/wet').mediaFolders).toEqual(['streets']);
 });

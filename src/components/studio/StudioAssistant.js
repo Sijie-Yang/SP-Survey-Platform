@@ -3,6 +3,7 @@ import { Box, Button, LinearProgress, Typography } from '@mui/material';
 import { AutoAwesome } from '@mui/icons-material';
 import ChatAssistant from '../admin/ChatAssistant';
 import useSurveyAssistant, { chatPropsFromAssistant } from '../../hooks/useSurveyAssistant';
+import { chatHeaderSx } from '../../lib/chatLook';
 import { StudioCard, useL } from './studioUi';
 
 const PENDING_KEY = 'sp-studio-assistant-prompt:';
@@ -164,11 +165,23 @@ export default function StudioAssistant({ project, config, defaultMode = 'spsche
   if (bare) {
     // A panel of the study screen: the chat fills the height it is given.
     return (
-      <Box ref={cardRef} data-testid="studio-assistant" sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+      <Box
+        ref={cardRef}
+        data-testid="studio-assistant"
+        sx={{
+          flex: 1,
+          minHeight: 0,
+          display: 'flex',
+          flexDirection: 'column',
+          bgcolor: 'background.paper',
+          // As a tab (no title row) the chat is a card of its own, like on the try page.
+          ...(hideTitle ? { border: '1px solid', borderColor: 'divider', borderRadius: '14px', overflow: 'hidden' } : {}),
+        }}
+      >
         {!hideTitle && (
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, px: 2, pt: 1.5, pb: 0.5 }}>
-            <AutoAwesome color="primary" sx={{ fontSize: 20 }} />
-            <Typography sx={{ fontWeight: 700 }}>{L('AI assistant', 'AI 助手')}</Typography>
+          <Box sx={chatHeaderSx}>
+            <AutoAwesome color="primary" fontSize="small" />
+            <Typography sx={{ fontWeight: 700, flex: 1 }}>{L('AI assistant', 'AI 助手')}</Typography>
           </Box>
         )}
         <Box sx={{ flex: 1, minHeight: { xs: 480, lg: 0 }, display: 'flex', flexDirection: 'column' }}>

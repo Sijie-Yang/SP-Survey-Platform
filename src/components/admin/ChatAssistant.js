@@ -79,6 +79,7 @@ import {
   writeResultFromTools,
 } from '../../hooks/surveyAssistantUtils';
 import ChatMarkdown from './ChatMarkdown';
+import { CHAT_GAP, chatBubbleSx, chatComposerRowSx, chatComposerSx, chatInputSx, chatListSx } from '../../lib/chatLook';
 import { ReviewCard, ReviewComposerOptions } from './ReviewPanel';
 import { reviewRoleEmoji, reviewRoleLabel } from '../../lib/reviewMode';
 
@@ -597,7 +598,7 @@ export default function ChatAssistant({
         flex: fillHeight ? 1 : undefined,
         minHeight: 0,
         height: fillHeight ? '100%' : undefined,
-        bgcolor: 'background.default',
+        bgcolor: 'background.paper',
       }}
     >
       <Box
@@ -606,8 +607,7 @@ export default function ChatAssistant({
           minHeight: fillHeight ? 0 : 280,
           height: fillHeight ? undefined : 400,
           overflowY: 'auto',
-          px: { xs: 2, sm: 2.5 },
-          py: 2.5,
+          ...chatListSx,
         }}
         ref={scrollBoxRef}
       >
@@ -658,7 +658,7 @@ export default function ChatAssistant({
             </Typography>
           </Box>
         ) : (
-          <Stack spacing={2.5}>
+          <Stack spacing={CHAT_GAP}>
             {writeConflict ? (
               <Box sx={{ p: 1.25, border: '1px solid', borderColor: 'warning.light', borderRadius: 1 }}>
                 <Typography variant="caption" sx={{ display: 'block', mb: 0.75 }}>
@@ -738,12 +738,8 @@ export default function ChatAssistant({
                       <Box
                         data-testid={isUser ? 'ai-msg-user' : 'ai-msg-assistant'}
                         sx={{
-                          // Chat bubbles: the researcher's on the right in the main colour, the AI's on the left in grey.
-                          px: isUser || msg.content ? 1.5 : 0,
-                          py: isUser || msg.content ? 1 : 0,
-                          borderRadius: '12px',
-                          bgcolor: isUser ? 'primary.main' : (msg.content ? 'action.hover' : 'transparent'),
-                          color: isUser ? 'primary.contrastText' : 'text.primary',
+                          // The same bubbles as every AI chat on the site (chatLook).
+                          ...chatBubbleSx(isUser, Boolean(isUser || msg.content)),
                           border: msg.metadata?.error ? '1px solid' : 0,
                           borderColor: 'error.main',
                         }}
@@ -1003,10 +999,9 @@ export default function ChatAssistant({
       <Box
         sx={{
           flexShrink: 0,
-          px: { xs: 1.5, sm: 2 },
+          px: 1.5,
           pb: { xs: 'max(12px, env(safe-area-inset-bottom, 0px))', sm: 1.5 },
-          pt: 3,
-          background: (theme) => `linear-gradient(180deg, transparent 0%, ${theme.palette.background.default} 28%)`,
+          pt: 0.5,
         }}
       >
         {routeUnavailable && (
@@ -1050,46 +1045,20 @@ export default function ChatAssistant({
             )}
           </Alert>
         )}
-        {(aiUndoAvailable || onRunQualityChecks) && (
+        {aiUndoAvailable && (
           <Stack direction="row" spacing={1} sx={{ mb: 0.75 }}>
-            {aiUndoAvailable && (
-              <Button
-                size="small"
-                variant="text"
-                color="warning"
-                onClick={() => onRevertAiChange?.()}
-                sx={{ borderRadius: 999, textTransform: 'none' }}
-              >
-                {t.aiSidebarUndo}
-              </Button>
-            )}
-            {onRunQualityChecks && (
-              <Button
-                size="small"
-                variant="text"
-                onClick={onRunQualityChecks}
-                sx={{ borderRadius: 999, textTransform: 'none' }}
-              >
-                {t.qualityChecks}
-              </Button>
-            )}
+            <Button
+              size="small"
+              variant="text"
+              color="warning"
+              onClick={() => onRevertAiChange?.()}
+              sx={{ borderRadius: 999, textTransform: 'none' }}
+            >
+              {t.aiSidebarUndo}
+            </Button>
           </Stack>
         )}
-        <Box
-          sx={{
-            overflow: 'hidden',
-            border: '1px solid',
-            borderColor: 'divider',
-            borderRadius: 3.5,
-            bgcolor: 'background.paper',
-            boxShadow: '0 8px 28px rgba(15, 23, 42, 0.08)',
-            transition: 'border-color 120ms ease, box-shadow 120ms ease',
-            '&:focus-within': {
-              borderColor: 'primary.main',
-              boxShadow: '0 10px 32px rgba(37, 99, 235, 0.12)',
-            },
-          }}
-        >
+        <Box sx={{ overflow: 'hidden', ...chatComposerSx }}>
           {reviewActive ? (
             <ReviewComposerOptions
               t={t}
@@ -1099,136 +1068,29 @@ export default function ChatAssistant({
               disabled={isLoading}
             />
           ) : null}
-          <TextField
-            fullWidth
-            multiline
-            minRows={2}
-            maxRows={8}
-            placeholder={composerPlaceholder}
-            value={userMessage}
-            onChange={(e) => onMessageChange(e.target.value)}
-            onKeyDown={handleKeyPress}
-            disabled={Boolean(blockReason || !apiKeyValid || routeUnavailable)}
-            variant="standard"
-            InputProps={{
-              disableUnderline: true,
-              sx: {
-                px: 1.5,
-                pt: 1.25,
-                pb: 0.5,
-                alignItems: 'flex-start',
-                fontSize: '0.9rem',
-                lineHeight: 1.6,
-              },
-            }}
-          />
-          {isPlatformMode && (
-            <Typography
-              variant="caption"
-              color="text.secondary"
-              data-testid="ai-mode-hint"
-              sx={{ display: 'block', px: 1.5, lineHeight: 1.4 }}
-            >
-              {assistantMode === 'spscheme'
-                ? (t.aiSidebarModeSpSchemeHint || 'SP-Scheme: the AI writes the whole participant page.')
-                : (t.aiSidebarModeClassicHint || 'Classic: the AI builds the survey question by question in the classic editor.')}
-            </Typography>
-          )}
-          <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1} sx={{ px: 1, pb: 0.75 }}>
-            <Stack direction="row" alignItems="center" spacing={0.5} sx={{ minWidth: 0, overflow: 'hidden' }}>
-              {isPlatformMode && (
-                <Select
-                  variant="standard"
-                  disableUnderline
-                  size="small"
-                  value={assistantMode}
-                  onChange={(event) => onAssistantModeChange?.(event.target.value)}
-                  disabled={isLoading}
-                  inputProps={{ 'aria-label': t.aiSidebarMode }}
-                  sx={{
-                    maxWidth: 104,
-                    fontSize: '0.75rem',
-                    fontWeight: 600,
-                    '& .MuiSelect-select': { py: 0.5, pl: 0.75, pr: 2.5 },
-                  }}
-                >
-                  <MenuItem value="spscheme">{t.aiSidebarModeSpScheme || 'SP-Scheme'}</MenuItem>
-                  <MenuItem value="agent">{t.aiSidebarModeClassic || 'Classic'}</MenuItem>
-                </Select>
-              )}
-              {isPlatformMode && modelOptions.length > 0 ? (
-                <Select
-                  variant="standard"
-                  disableUnderline
-                  size="small"
-                  value={modelOptions.some((route) => route.value === selectedRoute) ? selectedRoute : ''}
-                  onChange={(event) => onRouteChange?.(event.target.value)}
-                  disabled={isLoading}
-                  aria-label={t.aiSidebarModel}
-                  sx={{
-                    maxWidth: effortOptions.length > 0 ? 205 : 260,
-                    fontSize: '0.75rem',
-                    fontWeight: 500,
-                    '& .MuiSelect-select': { py: 0.5, pl: 0.75, pr: 2.5 },
-                  }}
-                >
-                  {modelOptions.map((route) => (
-                    <MenuItem key={route.value} value={route.value}>{route.label}</MenuItem>
-                  ))}
-                </Select>
-              ) : isPlatformMode ? (
-                <Button
-                  size="small"
-                  onClick={() => setSettingsOpen(true)}
-                  sx={{ borderRadius: 999, textTransform: 'none', fontSize: '0.75rem' }}
-                >
-                  {t.aiSidebarConfigureModel}
-                </Button>
-              ) : null}
-              {effortOptions.length > 0 && (
-                <Select
-                  variant="standard"
-                  disableUnderline
-                  size="small"
-                  value={effortOptions.includes(selectedEffort) ? selectedEffort : (effortOptions[0] || '')}
-                  onChange={(event) => onEffortChange?.(event.target.value)}
-                  disabled={isLoading}
-                  aria-label={t.aiSidebarReasoning}
-                  sx={{
-                    maxWidth: 92,
-                    fontSize: '0.75rem',
-                    color: 'text.secondary',
-                    '& .MuiSelect-select': { py: 0.5, pl: 0.5, pr: 2.25 },
-                  }}
-                >
-                  {effortOptions.map((effort) => (
-                    <MenuItem key={effort} value={effort}>{effort}</MenuItem>
-                  ))}
-                </Select>
-              )}
-              {credentialHint && apiKeyValid && !isPlatformMode && (
-                <Typography variant="caption" color="text.secondary" noWrap>{credentialHint}</Typography>
-              )}
-            </Stack>
-            {isLoading && (
-              <Select
-                variant="standard"
-                disableUnderline
-                size="small"
-                value={steerTarget}
-                onChange={(event) => onSteerTargetChange?.(event.target.value)}
-                sx={{ maxWidth: 148, fontSize: '0.75rem', '& .MuiSelect-select': { py: 0.5, pl: 0.5, pr: 2.25 } }}
-              >
-                <MenuItem value="next-step">{t.aiSteerTargetNow || 'Add to current task'}</MenuItem>
-                <MenuItem value="after-run">{t.aiSteerTargetAfter || 'Run after this task'}</MenuItem>
-              </Select>
-            )}
+          <Box sx={chatComposerRowSx}>
+            <TextField
+              fullWidth
+              multiline
+              minRows={1}
+              maxRows={8}
+              placeholder={composerPlaceholder}
+              value={userMessage}
+              onChange={(e) => onMessageChange(e.target.value)}
+              onKeyDown={handleKeyPress}
+              disabled={Boolean(blockReason || !apiKeyValid || routeUnavailable)}
+              variant="standard"
+              InputProps={{
+                disableUnderline: true,
+                sx: { ...chatInputSx, alignItems: 'flex-start' },
+              }}
+            />
             {isLoading && userMessage.trim() && (
               <Button
                 size="small"
                 variant="outlined"
                 onClick={onSteerMessage}
-                sx={{ minWidth: 0, borderRadius: 999, textTransform: 'none' }}
+                sx={{ flexShrink: 0, minWidth: 0, borderRadius: 999, textTransform: 'none' }}
               >
                 {steerTarget === 'after-run' ? (t.aiSteerTargetAfter || 'Run after this task') : (t.aiSidebarSteer || 'Steer')}
               </Button>
@@ -1236,24 +1098,140 @@ export default function ChatAssistant({
             <Tooltip title={isLoading ? (t.aiSidebarStop || 'Stop') : t.aiSidebarSend}>
               <span>
                 <IconButton
+                  size="small"
                   color={isLoading ? 'error' : 'primary'}
                   onClick={isLoading ? onCancelRun : onSendMessage}
                   disabled={isLoading ? !onCancelRun : (sendBlocked || (!userMessage.trim() && !reviewActive))}
                   aria-label={isLoading ? (t.aiSidebarStop || 'Stop') : t.aiSidebarSend}
-                  sx={{
-                    width: 36,
-                    height: 36,
-                    bgcolor: 'primary.main',
-                    color: 'primary.contrastText',
-                    '&:hover': { bgcolor: 'primary.dark' },
-                    '&.Mui-disabled': { bgcolor: 'action.disabledBackground' },
-                  }}
                 >
-                  {isLoading ? <StopCircle sx={{ fontSize: 19 }} /> : <ArrowUpward sx={{ fontSize: 18 }} />}
+                  {isLoading ? <StopCircle fontSize="small" /> : <ArrowUpward fontSize="small" />}
                 </IconButton>
               </span>
             </Tooltip>
-          </Stack>
+          </Box>
+        </Box>
+        {/* Under the message box, in small grey text: which mode, which model. */}
+        <Box
+          data-testid="ai-composer-options"
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 0.5,
+            minWidth: 0,
+            overflow: 'hidden',
+            px: 0.5,
+            pt: 0.5,
+            color: 'text.secondary',
+            '&:empty': { display: 'none' },
+            '& .MuiSelect-select': { color: 'text.secondary' },
+          }}
+        >
+          {isPlatformMode && (
+            <Tooltip
+              placement="top-start"
+              title={assistantMode === 'spscheme'
+                ? (t.aiSidebarModeSpSchemeHint || 'SP-Scheme: the AI writes the whole participant page.')
+                : (t.aiSidebarModeClassicHint || 'Classic: the AI builds the survey question by question in the classic editor.')}
+            >
+              <Select
+                variant="standard"
+                disableUnderline
+                size="small"
+                value={assistantMode}
+                onChange={(event) => onAssistantModeChange?.(event.target.value)}
+                disabled={isLoading}
+                inputProps={{ 'aria-label': t.aiSidebarMode }}
+                data-testid="ai-mode-select"
+                sx={{
+                  flexShrink: 0,
+                  maxWidth: 104,
+                  fontSize: '0.75rem',
+                  fontWeight: 600,
+                  '& .MuiSelect-select': { py: 0.25, pl: 0.75, pr: 2.5 },
+                }}
+              >
+                <MenuItem value="spscheme">{t.aiSidebarModeSpScheme || 'SP-Scheme'}</MenuItem>
+                <MenuItem value="agent">{t.aiSidebarModeClassic || 'Classic'}</MenuItem>
+              </Select>
+            </Tooltip>
+          )}
+          {isPlatformMode && modelOptions.length > 0 ? (
+            <Select
+              variant="standard"
+              disableUnderline
+              size="small"
+              value={modelOptions.some((route) => route.value === selectedRoute) ? selectedRoute : ''}
+              onChange={(event) => onRouteChange?.(event.target.value)}
+              disabled={isLoading}
+              aria-label={t.aiSidebarModel}
+              sx={{
+                minWidth: 0,
+                maxWidth: effortOptions.length > 0 ? 205 : 260,
+                fontSize: '0.75rem',
+                fontWeight: 500,
+                '& .MuiSelect-select': { py: 0.25, pl: 0.75, pr: 2.5 },
+              }}
+            >
+              {modelOptions.map((route) => (
+                <MenuItem key={route.value} value={route.value}>{route.label}</MenuItem>
+              ))}
+            </Select>
+          ) : isPlatformMode ? (
+            <Button
+              size="small"
+              onClick={() => setSettingsOpen(true)}
+              sx={{ borderRadius: 999, textTransform: 'none', fontSize: '0.75rem', py: 0 }}
+            >
+              {t.aiSidebarConfigureModel}
+            </Button>
+          ) : null}
+          {effortOptions.length > 0 && (
+            <Select
+              variant="standard"
+              disableUnderline
+              size="small"
+              value={effortOptions.includes(selectedEffort) ? selectedEffort : (effortOptions[0] || '')}
+              onChange={(event) => onEffortChange?.(event.target.value)}
+              disabled={isLoading}
+              aria-label={t.aiSidebarReasoning}
+              sx={{
+                flexShrink: 0,
+                maxWidth: 92,
+                fontSize: '0.75rem',
+                '& .MuiSelect-select': { py: 0.25, pl: 0.5, pr: 2.25 },
+              }}
+            >
+              {effortOptions.map((effort) => (
+                <MenuItem key={effort} value={effort}>{effort}</MenuItem>
+              ))}
+            </Select>
+          )}
+          {credentialHint && apiKeyValid && !isPlatformMode && (
+            <Typography variant="caption" color="text.secondary" noWrap>{credentialHint}</Typography>
+          )}
+          {isLoading && (
+            <Select
+              variant="standard"
+              disableUnderline
+              size="small"
+              value={steerTarget}
+              onChange={(event) => onSteerTargetChange?.(event.target.value)}
+              sx={{ ml: 'auto', flexShrink: 0, maxWidth: 148, fontSize: '0.75rem', '& .MuiSelect-select': { py: 0.25, pl: 0.5, pr: 2.25 } }}
+            >
+              <MenuItem value="next-step">{t.aiSteerTargetNow || 'Add to current task'}</MenuItem>
+              <MenuItem value="after-run">{t.aiSteerTargetAfter || 'Run after this task'}</MenuItem>
+            </Select>
+          )}
+          {onRunQualityChecks && (
+            <Button
+              size="small"
+              variant="text"
+              onClick={onRunQualityChecks}
+              sx={{ ml: isLoading ? 0 : 'auto', flexShrink: 0, py: 0, minWidth: 0, borderRadius: 999, textTransform: 'none', fontSize: '0.75rem', color: 'text.secondary' }}
+            >
+              {t.qualityChecks}
+            </Button>
+          )}
         </Box>
       </Box>
     </Box>

@@ -59,7 +59,11 @@ jest.mock('../lib/studioData', () => ({
   countStudioTestFills: jest.fn(),
   publishStudioProject: jest.fn(),
   deleteStudioMedia: jest.fn(),
+  moveStudioMedia: jest.fn(),
+  addStudioMediaFolder: jest.fn(),
+  removeStudioMediaFolder: jest.fn(),
 }));
+jest.mock('../lib/mediaLibraryDownload', () => ({ downloadMediaEntriesZip: jest.fn() }));
 
 import React from 'react';
 import '@testing-library/jest-dom';
@@ -73,6 +77,7 @@ import { buildExampleSite, buildExampleZip, readSpSchemeUpload } from '../lib/sp
 import { finalizeSpSchemeImport, prepareSpSchemeUpload } from '../lib/spSchemeImport';
 import { LEGACY_SURVEY_HTML } from '../lib/__fixtures__/legacySurvey';
 import { setActiveProject } from '../lib/projectManager';
+import { downloadMediaEntriesZip } from '../lib/mediaLibraryDownload';
 import { deleteImagesFromR2, uploadImageToR2 } from '../lib/r2';
 import { compressImage } from '../lib/templateRequest';
 import { __mock as assistantMock } from '../hooks/useSurveyAssistant';
@@ -83,6 +88,8 @@ import {
   countStudioTestFills,
   createStudioProject,
   deleteStudioMedia,
+  moveStudioMedia,
+  addStudioMediaFolder,
   createStudioProjectFromTemplate,
   importStudioTemplateMedia,
   isStudioLocalMode,
@@ -178,15 +185,15 @@ afterEach(() => {
   sessionStorage.clear();
 });
 
-test('the new-study screen offers the AI page and the classic editor as equal choices', async () => {
+test('the new-study screen is one AI box; the classic editor is only a link in the sidebar', async () => {
   openAt('/studio');
   expect(screen.getByRole('heading', { name: 'What are we researching today?' })).toBeInTheDocument();
   expect(screen.getByRole('heading', { name: 'Let AI make the survey' })).toBeInTheDocument();
-  expect(screen.getByRole('heading', { name: 'Build it question by question' })).toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: 'Build it question by question' })).not.toBeInTheDocument();
   expect(screen.getByText('Drop your SP-Scheme survey here')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Copy SP-Scheme instructions' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Start from the example' })).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Create and open the classic editor' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Create and open the classic editor' })).not.toBeInTheDocument();
   const list = await screen.findByTestId('studio-project-list');
   expect(within(list).getByText('Street perception study')).toBeInTheDocument();
   // Not release-managed, with a page or questions: participants already get the latest save.
@@ -500,15 +507,6 @@ test('a page with a broken SP-Scheme block is not imported, and lists what the A
   expect(screen.getByText('Drop your SP-Scheme survey here')).toBeInTheDocument();
 });
 
-test('the classic choice creates a study and opens it in the classic editor', async () => {
-  createStudioProject.mockResolvedValue({ success: true, project: { id: 'p7', name: 'New study' }, surveyConfig: {} });
-  openAt('/studio');
-  fireEvent.click(screen.getByRole('button', { name: 'Create and open the classic editor' }));
-  expect(await screen.findByTestId('classic-editor')).toHaveTextContent('?project=p7');
-  expect(createStudioProject).toHaveBeenCalledWith('New study');
-  expect(setActiveProject).toHaveBeenCalledWith('p7');
-});
-
 test('a study that is not release-managed is live: saves go live, publishing fixes a version', async () => {
   openAt('/studio/p1');
   expect(await screen.findByTestId('studio-project-name')).toHaveTextContent('Street perception study');
@@ -659,6 +657,46 @@ test('files are deleted from the image library after one confirmation', async ()
   await waitFor(() => expect(deleteStudioMedia).toHaveBeenCalledTimes(1));
   expect(deleteStudioMedia.mock.calls[0][0]).toBe('p1');
   expect(deleteStudioMedia.mock.calls[0][1]).toHaveLength(2);
+});
+
+test('the image library finds files by name and downloads what is shown as a ZIP', async () => {
+  loadStudioProject.mockResolvedValue(project({ preloadedImages: twelveImages }));
+  downloadMediaEntriesZip.mockResolvedValue({ filename: 'x.zip', succeeded: 1, failed: 0, failures: [] });
+  openAt('/studio/p1?tab=media');
+  expect(await screen.findAllByTestId('studio-media-file')).toHaveLength(12);
+  const first = twelveImages[11].name;
+  fireEvent.change(screen.getByTestId('studio-media-search'), { target: { value: first.toUpperCase() } });
+  expect(screen.getAllByTestId('studio-media-file')).toHaveLength(1);
+  fireEvent.click(screen.getByTestId('studio-media-download'));
+  await waitFor(() => expect(downloadMediaEntriesZip).toHaveBeenCalledTimes(1));
+  expect(downloadMediaEntriesZip.mock.calls[0][0].map((f) => f.name)).toEqual([first]);
+  expect(await screen.findByTestId('studio-media-note')).toHaveTextContent('ZIP saved with 1 file(s).');
+  fireEvent.change(screen.getByTestId('studio-media-search'), { target: { value: 'no such file' } });
+  expect(screen.getByTestId('studio-media-no-match')).toBeInTheDocument();
+});
+
+test('ticked files move to a new folder in one step, and a folder can be added empty', async () => {
+  loadStudioProject.mockResolvedValue(project({ preloadedImages: twelveImages }));
+  moveStudioMedia.mockResolvedValue({ success: true, moved: 2 });
+  addStudioMediaFolder.mockResolvedValue({ success: true });
+  openAt('/studio/p1?tab=media');
+  const boxes = await screen.findAllByRole('checkbox', { name: /^Select / });
+  fireEvent.click(boxes[0]);
+  fireEvent.click(boxes[1]);
+  fireEvent.click(screen.getByTestId('studio-media-move'));
+  fireEvent.click(await screen.findByTestId('studio-media-move-new'));
+  fireEvent.change(await screen.findByTestId('studio-media-folder-name'), { target: { value: 'night streets' } });
+  fireEvent.click(screen.getByTestId('studio-media-folder-create'));
+  await waitFor(() => expect(moveStudioMedia).toHaveBeenCalledTimes(1));
+  expect(moveStudioMedia.mock.calls[0][0]).toBe('p1');
+  expect(moveStudioMedia.mock.calls[0][1]).toHaveLength(2);
+  expect(moveStudioMedia.mock.calls[0][2]).toBe('night_streets');
+  expect(await screen.findByTestId('studio-media-note')).toHaveTextContent('Moved 2 file(s) to "night_streets".');
+
+  fireEvent.click(screen.getByTestId('studio-media-new-folder'));
+  fireEvent.change(await screen.findByTestId('studio-media-folder-name'), { target: { value: 'day' } });
+  fireEvent.click(screen.getByTestId('studio-media-folder-create'));
+  await waitFor(() => expect(addStudioMediaFolder).toHaveBeenCalledWith('p1', 'day'));
 });
 
 test('on a study page the list of studies starts folded into a rail, and stays as the researcher leaves it', async () => {

@@ -1,11 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Alert, Box, Button, LinearProgress, Link, Paper, Typography } from '@mui/material';
-import { ArticleOutlined, AutoAwesome, ViewListOutlined } from '@mui/icons-material';
+import { Alert, Box, LinearProgress, Link, Paper, Typography } from '@mui/material';
+import { ArticleOutlined, AutoAwesome } from '@mui/icons-material';
 import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-dom';
 import StreetscapeAtmosphere from '../StreetscapeAtmosphere';
-import { setActiveProject } from '../../lib/projectManager';
-import { createStudioProject } from '../../lib/studioData';
-import { adminProjectPath, studioPathForProject } from '../../lib/adminDeepLink';
+import { studioPathForProject } from '../../lib/adminDeepLink';
 import StudioImportFlow, { studyNameFromPrompt } from './StudioImport';
 import { takeGuestStudy } from '../../lib/guestStudy';
 import { importGuestPage } from '../../lib/guestStudyImport';
@@ -17,18 +15,17 @@ import { useL } from './studioUi';
 const HERO_HEIGHT = { xs: 260, md: 300 };
 
 /**
- * "What are we researching today?": drop the page an AI built, or build the
- * survey question by question in the classic editor. Two equal choices.
- * Coming from "Use" on a template (/studio?template=<id>), the first choice
- * starts from that template instead.
+ * "What are we researching today?": one box, where the AI makes the survey
+ * (or a page an AI already built is dropped in). Coming from "Use" on a
+ * template (/studio?template=<id>), the box starts from that template
+ * instead. Building question by question is not offered here: the classic
+ * editor stays one click away in the sidebar.
  */
 export default function StudioNewStudy({ onProjectsChanged = () => {} }) {
   const L = useL();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const templateId = searchParams.get('template') || '';
-  const [creating, setCreating] = useState(false);
-  const [error, setError] = useState('');
   const auth = useOptionalAuth();
   const userId = auth?.user?.id || null;
   // What a visitor made or described on the homepage before signing in, taken once.
@@ -50,21 +47,6 @@ export default function StudioNewStudy({ onProjectsChanged = () => {} }) {
       });
   }, [guest, userId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const openClassic = async () => {
-    setCreating(true);
-    setError('');
-    const result = await createStudioProject(L('New study', '新研究'));
-    setCreating(false);
-    if (!result.success) {
-      setError(L(`The study could not be created: ${result.error}`, `没能新建研究：${result.error}`));
-      return;
-    }
-    // The classic editor also opens the active project when the link param is not read.
-    setActiveProject(result.project.id);
-    onProjectsChanged();
-    navigate(adminProjectPath(result.project.id));
-  };
-
   const onImported = ({ projectId }) => {
     onProjectsChanged();
     navigate(studioPathForProject(projectId));
@@ -75,7 +57,7 @@ export default function StudioNewStudy({ onProjectsChanged = () => {} }) {
       <Box sx={{ position: 'absolute', top: 0, left: 0, right: 0, height: HERO_HEIGHT, overflow: 'hidden' }}>
         <StreetscapeAtmosphere />
       </Box>
-      <Box sx={{ position: 'relative', zIndex: 1, maxWidth: 1000, mx: 'auto', px: { xs: 2, sm: 3 }, pt: { xs: 4.5, md: 6.5 }, pb: 6 }}>
+      <Box sx={{ position: 'relative', zIndex: 1, maxWidth: 860, mx: 'auto', px: { xs: 2, sm: 3 }, pt: { xs: 4.5, md: 6.5 }, pb: 6 }}>
         <Typography
           component="h1"
           sx={{
@@ -113,15 +95,12 @@ export default function StudioNewStudy({ onProjectsChanged = () => {} }) {
             bgcolor: 'rgba(255,255,255,0.96)',
             backdropFilter: 'blur(12px)',
             boxShadow: '0 18px 50px rgba(0,0,0,0.18)',
-            display: 'grid',
-            gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 1.65fr) minmax(0, 1fr)' },
-            gap: { xs: 2, md: 2.5 },
           }}
         >
           <Box
             component="section"
             aria-labelledby="studio-choice-ai"
-            sx={{ minWidth: 0, p: { xs: 2, sm: 2.5 }, borderRadius: '14px', border: '1px solid', borderColor: 'divider' }}
+            sx={{ minWidth: 0, p: { xs: 0.5, sm: 1 } }}
           >
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
               {templateId ? <ArticleOutlined color="primary" /> : <AutoAwesome color="primary" />}
@@ -156,43 +135,16 @@ export default function StudioNewStudy({ onProjectsChanged = () => {} }) {
                     <StudioImportFlow showSteps onImported={onImported} initialPrompt={guest?.prompt || ''} autoStart={Boolean(guest?.prompt) && !guest?.html} />
                   </>
                 )}
+                <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
+                  {L('Rather begin with a published study? ', '想从已发表的研究开始？')}
+                  <Link component={RouterLink} to={TEMPLATE_LIBRARY_PATH} underline="hover" data-testid="studio-template-link">
+                    {L('Start from a paper template', '从论文模板开始')}
+                  </Link>
+                </Typography>
               </>
             )}
           </Box>
 
-          <Box
-            component="section"
-            aria-labelledby="studio-choice-classic"
-            sx={{
-              minWidth: 0,
-              p: { xs: 2, sm: 2.5 },
-              borderRadius: '14px',
-              border: '1px solid',
-              borderColor: 'divider',
-              bgcolor: 'background.default',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'flex-start',
-              gap: 1.5,
-            }}
-          >
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-              <ViewListOutlined color="action" />
-              <Typography id="studio-choice-classic" component="h2" variant="h6" sx={{ fontWeight: 700, fontSize: '1.15rem', lineHeight: 1.3 }}>
-                {L('Build it question by question', '自己逐题搭建')}
-              </Typography>
-            </Box>
-            <Typography variant="body2" color="text.secondary">
-              {L('No AI needed: build the survey one question at a time in the classic editor. Good for standard question types.', '不用 AI，用经典编辑器一题一题地搭，适合标准题型。')}
-            </Typography>
-            <Button variant="outlined" onClick={openClassic} disabled={creating} sx={{ bgcolor: 'background.paper' }}>
-              {creating ? L('Creating…', '正在新建…') : L('Create and open the classic editor', '新建并打开经典编辑器')}
-            </Button>
-            <Link component={RouterLink} to={TEMPLATE_LIBRARY_PATH} variant="body2" underline="hover" data-testid="studio-template-link">
-              {L('Start from a paper template', '从论文模板开始')}
-            </Link>
-            {error && <Alert severity="error" sx={{ alignSelf: 'stretch' }}>{error}</Alert>}
-          </Box>
         </Paper>
       </Box>
     </Box>
