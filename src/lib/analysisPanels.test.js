@@ -1,4 +1,4 @@
-import { crossQuestionBlocks, crossTabBlock, evaluatePanel, forceCompare, generatePanel, imageScoreSeries, makePanel, panelExportFiles, panelQuestions, panelRecords, personValue, questionRole, readSavedPanels, typePlan, PANEL_MAX_SAVED } from './analysisPanels';
+import { crossQuestionBlocks, crossTabBlock, evaluatePanel, forceCompare, generatePanel, generatePanelAnswer, imageScoreSeries, makePanel, panelAskRecords, panelExportFiles, panelQuestions, panelRecords, panelScale, personValue, questionRole, readSavedPanels, scaleQuestions, typePlan, PANEL_ASK, PANEL_MAX_SAVED } from './analysisPanels';
 import { runAnalysisUnsandboxed } from './aiQuestionAnalysis';
 
 const IMAGES = ['s1.jpg', 's2.jpg', 's3.jpg', 's4.jpg', 's5.jpg', 's6.jpg'];
@@ -220,5 +220,159 @@ describe('saving', () => {
     expect(files.every((f) => f.name.startsWith('ai_panels/panel_1/'))).toBe(true);
     expect(files.some((f) => /together_1\.csv$/.test(f.name))).toBe(true);
     expect(JSON.parse(files.find((f) => /panel\.json$/.test(f.name)).content).plans.safe.fields[0].use).toBe('score');
+  });
+});
+
+describe('picked statements as one scale', () => {
+  // Four statements on 1–5 answered once each; tense_r is reverse-worded by its name, tired is reverse-worded but not marked.
+  const SCALE = [
+    { name: 'calm', type: 'rating', title: '我感到平静', rateMin: 1, rateMax: 5 },
+    { name: 'clear', type: 'rating', title: '我头脑清醒' },
+    { name: 'tense_r', type: 'rating', title: '我感到紧张', rateMin: 1, rateMax: 5 },
+    { name: 'tired', type: 'rating', title: '我感到疲惫', rateMin: 1, rateMax: 5 },
+    { name: 'age', type: 'text', inputType: 'number', title: '年龄' },
+    { name: 'wide', type: 'rating', title: '0–10 的题', rateMin: 0, rateMax: 10 },
+    ...QUESTIONS,
+  ];
+  const base = [[5, 4, 1, 2], [4, 4, 2, 2], [2, 3, 4, 5], [3, 3, 3, 3], [5, 5, 1, 1], [1, 2, 5, 4], [4, 5, 2, 1], [2, 2, 4, 4]];
+  const people = rows.map((row, p) => ({
+    ...row,
+    responses: {
+      ...row.responses,
+      calm: { type: 'rating', answer: base[p][0], shown_images: [] },
+      clear: base[p][1],
+      tense_r: String(base[p][2]),
+      ...(p === 7 ? {} : { tired: base[p][3] }),
+      age: 20 + p,
+      wide: p,
+    },
+  }));
+  const pickedOutcomes = (names) => panelQuestions({ questions: names }, SCALE, people);
+
+  test('statements answered once on the same range are the scale; other ranges and per-image ratings are not', () => {
+    const { outcomes } = pickedOutcomes(['calm', 'clear', 'tense_r', 'tired', 'age', 'wide', 'safe']);
+    expect(scaleQuestions(outcomes, people).map((x) => x.question.name)).toEqual(['calm', 'clear', 'tense_r', 'tired']);
+    expect(scaleQuestions(pickedOutcomes(['calm', 'wide', 'safe']).outcomes, people)).toBeNull();
+  });
+
+  test('a name ending _r is reverse-scored; the researcher can mark the others and unmark it', () => {
+    const { outcomes, groups } = pickedOutcomes(['calm', 'clear', 'tense_r', 'tired', 'gender']);
+    const byName = panelScale({}, outcomes, groups, people);
+    expect(byName.items.map((i) => [i.name, i.reverse])).toEqual([['calm', false], ['clear', false], ['tense_r', true], ['tired', false]]);
+    // Seven people answered all four (p8 skipped "tired"). p1: (5 + 4 + 5 + 2) / 4 = 4.
+    const score = byName.blocks.find((b) => b.type === 'rating');
+    expect(score.values[0]).toBe(4);
+    expect(score.values).toHaveLength(7);
+    // With everyone answering, the unmarked reverse-worded statement is named as running against the rest.
+    const everyone = people.map((row, p) => ({ ...row, responses: { ...row.responses, tired: base[p][3] } }));
+    expect(panelScale({}, outcomes, groups, everyone).items.filter((i) => i.against).map((i) => i.name)).toEqual(['tired']);
+    const marked = panelScale({ reverse: { tired: true } }, outcomes, groups, people);
+    expect(marked.items.map((i) => i.reverse)).toEqual([false, false, true, true]);
+    // p1: (5 + 4 + 5 + 4) / 4, p3: (2 + 3 + 2 + 1) / 4
+    expect(marked.blocks.find((b) => b.type === 'rating').values.slice(0, 3)).toEqual([4.5, 4, 2]);
+    expect(marked.items.some((i) => i.against)).toBe(false);
+    expect(panelScale({ reverse: { tense_r: false } }, outcomes, groups, people).items[2].reverse).toBe(false);
+  });
+
+  test('the score is compared by the picked groups, per person', () => {
+    const { outcomes, groups } = pickedOutcomes(['calm', 'clear', 'tense_r', 'tired', 'gender']);
+    const made = panelScale({ reverse: { tired: true } }, outcomes, groups, people);
+    const table = made.blocks.find((b) => b.type === 'table' && b.title === '按性别分组');
+    // Women are p1, p3, p5, p7: 4.5, 2, 5, 4.5; men p2, p4, p6: 4, 3, 1.5 (p8 has no score).
+    expect(table.rows).toEqual([['女', 4, 4, 4], ['男', 3, 3, 2.83]]);
+  });
+
+  test('a panel carries the scale after its questions, in the export too; marks are saved with it', async () => {
+    const made = await generatePanel({ questions: SCALE, picked: ['calm', 'clear', 'tense_r', 'tired', 'gender'], rows: people, runner, reverse: { tired: true } });
+    expect(made.panel.reverse).toEqual({ tired: true });
+    const evaluated = await evaluatePanel(made.panel, { questions: SCALE, rows: people, runner });
+    expect(evaluated.scale.title).toBe('量表得分');
+    expect(evaluated.scale.blocks.map((b) => b.type)).toEqual(['table', 'rating', 'bar', 'table']);
+    // 4.5, 4, 2, 3, 5, 1.5, 4.5 → 24.5 / 7
+    expect(evaluated.scale.blocks[1].table.rows[0][2]).toBe(3.5);
+    const files = panelExportFiles(made.panel, evaluated, 0);
+    expect(files.map((f) => f.name).filter((n) => /scale_/.test(n))).toEqual(['ai_panels/panel_1/scale_1_table.csv', 'ai_panels/panel_1/scale_2_rating.csv', 'ai_panels/panel_1/scale_3_bar.csv', 'ai_panels/panel_1/scale_4_table.csv']);
+    expect(JSON.parse(files.find((f) => /panel\.json$/.test(f.name)).content).reverse).toEqual({ tired: true });
+    const none = await evaluatePanel((await generatePanel({ questions: SCALE, picked: ['calm', 'gender'], rows: people, runner })).panel, { questions: SCALE, rows: people, runner });
+    expect(none.scale).toBeNull();
+  });
+});
+
+describe('what the researcher wrote is answered by the model, whatever the question types', () => {
+  const CODE = `function analyze(records, helpers) {
+    var by = {};
+    records.forEach(function (r) { var a = r.answer || {}; var first = helpers.list(a.safe)[0]; if (!a.gender || !first) return; (by[a.gender] = by[a.gender] || []).push(first.value); });
+    return { blocks: [{ type: 'table', title: 'First image by gender', columns: ['gender', 'n'], rows: Object.keys(by).sort().map(function (g) { return [g, by[g].length]; }) }] };
+  }`;
+
+  test('records hold one field per picked question, without the platform wrapping', () => {
+    const records = panelAskRecords([QUESTIONS[0], QUESTIONS[2], QUESTIONS[5]], rows);
+    expect(records).toHaveLength(8);
+    expect(records[0].participant_id).toBe('p1');
+    expect(records[0].answer.gender).toBe('f');
+    expect(records[0].answer.safe[1]).toEqual({ value: 1, shown: ['s2.jpg'] });
+    expect(records[0].answer.why).toBe('因为树多 0');
+    expect(panelAskRecords([{ name: 'q' }], [{ id: 'r1', responses: { q: { type: 'rating', answer: 4, shown_images: ['a.jpg'] } } }])[0].answer.q).toEqual({ value: 4, shown: ['a.jpg'] });
+  });
+
+  test('native questions with a request: the fixed results stand, and the model is asked once for the rest', async () => {
+    const asked = [];
+    const request = async (body) => { asked.push(body); return { code: CODE, model: 'm1', provider: 'p1' }; };
+    const made = await generatePanel({ questions: QUESTIONS, picked: ['gender', 'safe'], rows, runner, request, ask: '男女在第一张图上的差别' });
+    expect(made.ok).toBe(true);
+    expect(asked).toHaveLength(1);
+    expect(asked[0].mode).toBeUndefined();
+    expect(asked[0].instructions).toMatch(/^男女在第一张图上的差别\n\nEach record is one participant/);
+    expect(asked[0].instructions).toContain('- answer.gender: 性别 (radiogroup; f=女; m=男)');
+    expect(asked[0].instructions).toContain('- answer.safe: 安全感 (rating; 1..5)');
+    expect(asked[0].platformDone).toContain('- per_item: 安全感：每张图的分数');
+    expect(asked[0].fields).toContain('answer.safe[].value');
+    expect(made.panel.extra).toMatchObject({ code: CODE, model: 'm1' });
+    expect(made.panel.model).toBe('m1');
+    expect(Object.keys(made.panel.analyses)).toEqual(['safe']);
+    const evaluated = await evaluatePanel(made.panel, { questions: QUESTIONS, rows, runner });
+    expect(evaluated.extra.error).toBe('');
+    expect(evaluated.extra.blocks).toHaveLength(1);
+    expect(evaluated.extra.blocks[0].table.rows).toEqual([['f', 4], ['m', 4]]);
+    expect(evaluated.extra.blocks[0].platform).toBeUndefined();
+    const files = panelExportFiles(made.panel, evaluated, 0).map((f) => f.name);
+    expect(files).toContain('ai_panels/panel_1/ask_model_1_table.csv');
+    expect(files).toContain('ai_panels/panel_1/ask_model_analyze.js');
+  });
+
+  test('no request text: no model call for native questions', async () => {
+    const request = jest.fn();
+    const made = await generatePanel({ questions: QUESTIONS, picked: ['gender', 'safe'], rows, runner, request, ask: '  ' });
+    expect(request).not.toHaveBeenCalled();
+    expect(made.panel.extra).toBeUndefined();
+  });
+
+  test('code that fails gets one more try; when it still gives nothing the panel is kept and says so', async () => {
+    const replies = ['function analyze() { throw new Error("boom"); }', 'function analyze() { return { blocks: [] }; }'];
+    const asked = [];
+    const request = async (body) => { asked.push(body); return { code: replies[asked.length - 1], model: 'm1' }; };
+    const made = await generatePanel({ questions: QUESTIONS, picked: ['gender', 'safe'], rows, runner, request, ask: '随便算点什么' });
+    expect(asked).toHaveLength(2);
+    expect(asked[1].previous).toBe(replies[0]);
+    expect(asked[1].error).toMatch(/boom/);
+    expect(made.ok).toBe(true);
+    expect(made.panel.extra).toBeUndefined();
+    expect(made.panel.failed.map((f) => f.name)).toEqual([PANEL_ASK]);
+    const fixed = await generatePanelAnswer({ picked: [QUESTIONS[0], QUESTIONS[2]], rows, ask: 'x', runner, request: async (body) => ({ code: body.previous ? CODE : replies[0], model: 'm2' }) });
+    expect(fixed.ok).toBe(true);
+    expect(fixed.saved.code).toBe(CODE);
+  });
+
+  test('a request that cannot reach the model does not lose the panel', async () => {
+    const made = await generatePanel({ questions: QUESTIONS, picked: ['gender', 'safe'], rows, runner, request: async () => { throw new Error('No Assistant model is available.'); }, ask: '比较一下' });
+    expect(made.ok).toBe(true);
+    expect(made.panel.failed).toEqual([{ name: PANEL_ASK, error: 'No Assistant model is available.' }]);
+  });
+
+  test('saved code that no longer runs on the responses shows its error, not old numbers', async () => {
+    const panel = makePanel({ questions: ['gender', 'safe'], ask: 'x', analyses: {}, extra: { code: 'function analyze() { return nothing.here; }', model: 'm1' } });
+    const evaluated = await evaluatePanel(panel, { questions: QUESTIONS, rows, runner });
+    expect(evaluated.extra.blocks).toEqual([]);
+    expect(evaluated.extra.error).toMatch(/nothing/);
   });
 });

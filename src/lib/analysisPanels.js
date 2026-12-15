@@ -12,18 +12,29 @@
  *     multi-select) get their plan from the question type, with no model;
  *   - when two or more picked questions give a score per image, one table puts
  *     them side by side and says how they go together across images.
+ *   - picked statements answered once per person on the same number range are
+ *     also put together as one scale score (reverse-worded ones turned round).
  * The same responses and the same saved panel always give the same result.
+ *
+ * One part is the model's own work, and says so: when the researcher writes
+ * what they want to know, the model also writes code that answers it from
+ * the picked questions' answers (a relation between two questions, a figure
+ * the fixed analyses do not give). Those numbers are not checked here.
  */
-import { checkPlan, fieldInventory } from './analysisPlan';
-import { buildAnalysisRecords, computeAnalysisBlocks, evaluateAnalysis, generateQuestionAnalysis, makeSavedAnalysis, pageMediaUrls } from './aiQuestionAnalysis';
+import { checkPlan, fieldInventory, runPlan } from './analysisPlan';
+import { buildAnalysisRecords, computeAnalysisBlocks, describeRecordShape, evaluateAnalysis, generateQuestionAnalysis, makeSavedAnalysis, pageMediaUrls, sampleRecords } from './aiQuestionAnalysis';
 import { pearson, spearman } from './siliconAgreement';
+import { reverseByName, scaleBlocks, scaleSummary } from './scaleScore';
 
-export const PANEL_MAX_QUESTIONS = 6;
+/** A scale of ten statements and two questions to compare by still fit in one panel. */
+export const PANEL_MAX_QUESTIONS = 12;
 export const PANEL_MAX_SAVED = 12;
 /** A question with at most this many different answers can split the others into groups. */
 export const PANEL_GROUP_MAX_LEVELS = 8;
 /** Two score lists are only correlated across at least this many shared images. */
 export const PANEL_MIN_SHARED_IMAGES = 5;
+/** Where a panel keeps what went wrong with the researcher's own request (among `failed`, next to question names). */
+export const PANEL_ASK = '__ask__';
 
 const CHOICE_TYPES = new Set(['radiogroup', 'dropdown', 'boolean', 'buttongroup']);
 const SCORE_TYPES = new Set(['rating', 'nouislider', 'slider', 'number']);
@@ -158,6 +169,141 @@ export function panelInstructions(ask, groups = [], others = []) {
   return parts.join('\n').slice(0, 2000);
 }
 
+const personId = (row, index) => String(row?.participant_id || row?.id || `row_${index + 1}`);
+
+/** The number range a score question is answered on, when the question says it (a rating without one is 1–5). */
+function scoreRange(question) {
+  const rating = question?.type === 'rating';
+  const lo = Number(question?.rateMin ?? question?.min ?? (rating ? 1 : NaN));
+  const hi = Number(question?.rateMax ?? question?.max ?? (rating ? 5 : NaN));
+  return Number.isFinite(lo) && Number.isFinite(hi) && hi > lo ? [lo, hi] : null;
+}
+
+/**
+ * The picked questions that are statements of one scale: a number each person gave once, on the same declared
+ * range. The largest such set of at least two; null when there is none.
+ */
+export function scaleQuestions(outcomes, rows) {
+  const byRange = new Map();
+  (outcomes || []).forEach((question) => {
+    if (!SCORE_TYPES.has(String(question?.type || '')) || question?.pageOnly) return;
+    const range = scoreRange(question);
+    if (!range) return;
+    const values = new Map();
+    let once = true;
+    (rows || []).forEach((row, index) => {
+      if (row?.responses?.[question.name] == null) return;
+      const value = personValue(row, question.name);
+      if (value === undefined || !numeric(value)) { once = false; return; }
+      values.set(personId(row, index), Number(value));
+    });
+    if (!once || !values.size) return;
+    const key = range.join('–');
+    if (!byRange.has(key)) byRange.set(key, []);
+    byRange.get(key).push({ question, range, values });
+  });
+  const best = [...byRange.values()].sort((a, b) => b.length - a.length)[0];
+  return best && best.length >= 2 ? best : null;
+}
+
+/**
+ * The scale made of the picked statements: { title, items: [{ name, title, reverse, against }], blocks } or null.
+ * A statement is reverse-scored when its name says so ("calm_r") unless the panel's own marks (`panel.reverse`,
+ * set by the researcher on the panel) say otherwise. With picked groups, the score is also compared by group.
+ */
+export function panelScale(panel, outcomes, groups, rows, { zh = true } = {}) {
+  const found = scaleQuestions(outcomes, rows);
+  if (!found) return null;
+  const marks = isPlainObject(panel?.reverse) ? panel.reverse : {};
+  const reversed = (question) => (typeof marks[question.name] === 'boolean' ? marks[question.name] : reverseByName(question.name));
+  const summary = scaleSummary(found.map(({ question, range, values }) => ({ key: question.name, label: questionTitle(question), reverse: reversed(question), min: range[0], max: range[1], values })));
+  const title = zh ? '量表得分' : 'Scale score';
+  const blocks = scaleBlocks(summary, { heading: zh ? `这 ${summary.k} 道题合成的量表` : `The ${summary.k} statements as one scale`, zh });
+  if (!blocks.length) return null;
+  if (groups.length && summary.units.length) {
+    // The score per person, compared by the picked groups with the same code as any other score.
+    const rowOf = new Map((rows || []).map((row, index) => [personId(row, index), row]));
+    const records = summary.units.map((u) => {
+      const context = {};
+      groups.forEach((g) => { const value = personValue(rowOf.get(u.unit), g.name); if (value !== undefined) context[g.name] = value; });
+      return { participant_id: u.unit, answer: { score: Math.round(u.mean * 1000) / 1000 }, context };
+    });
+    const plan = forceCompare({ summary: '', fields: [{ path: 'score', use: 'score', meaning: title, measure: title }] }, groups);
+    blocks.push(...runPlan(records, plan).blocks.filter((b) => /^按.+分组/.test(b.title || '')));
+  }
+  return {
+    title,
+    items: summary.items.map((item) => ({ name: item.key, title: item.label, reverse: item.reverse, against: summary.against.includes(item.key) })),
+    blocks,
+  };
+}
+
+/** A stored answer without the platform's wrapping: the value, or one { value, shown } per round. */
+function plainAnswer(stored) {
+  if (isPlainObject(stored) && Array.isArray(stored.trials)) {
+    return stored.trials.map((t) => (isPlainObject(t) ? { value: t.value !== undefined ? t.value : t.answer, shown: (t.shown_media_ids?.length ? t.shown_media_ids : t.shown_images) || [] } : t));
+  }
+  if (isPlainObject(stored) && 'answer' in stored && 'type' in stored) {
+    const shown = (stored.shown_media_ids?.length ? stored.shown_media_ids : stored.shown_images) || [];
+    return shown.length ? { value: stored.answer, shown } : stored.answer;
+  }
+  return stored;
+}
+
+/** One record per participant for the researcher's own request: `answer` holds one field per picked question. */
+export function panelAskRecords(picked, rows) {
+  const out = [];
+  (rows || []).forEach((row, index) => {
+    const answer = {};
+    (picked || []).forEach((q) => { const stored = row?.responses?.[q.name]; if (stored != null) answer[q.name] = plainAnswer(stored); });
+    if (Object.keys(answer).length) out.push({ participant_id: personId(row, index), submitted_at: row?.created_at || row?.submitted_at || null, answer });
+  });
+  return out;
+}
+
+const askQuestionLine = (q) => {
+  const labels = Object.entries(choiceLabels(q)).slice(0, 8).map(([value, text]) => (text === value ? value : `${value}=${text}`)).join('; ');
+  const range = scoreRange(q);
+  return `- answer.${q.name}: ${questionTitle(q)} (${q.type || 'answer'}${labels ? `; ${labels}` : ''}${range && SCORE_TYPES.has(String(q.type)) ? `; ${range[0]}..${range[1]}` : ''})`;
+};
+
+/**
+ * The model's own answer to what the researcher wrote, from the picked questions' answers: code that returns
+ * blocks, run in the sandbox, with one fix round. { ok, saved, error }. Nothing here is computed by the
+ * platform's own analyses, which is why a panel shows it under its own heading.
+ */
+export async function generatePanelAnswer({ picked, rows, ask, shown = [], request, runner }) {
+  const records = panelAskRecords(picked, rows);
+  if (!records.length) return { ok: false, error: 'no answers' };
+  const base = {
+    question: [
+      'name: (several questions of one survey, analysed together)',
+      'title: The researcher picked these questions and asks something about them. Answer RESEARCHER NOTES; nothing else.',
+    ].join('\n'),
+    otherQuestions: '',
+    media: '',
+    pageCode: '',
+    sample: sampleRecords(records),
+    fields: describeRecordShape(records),
+    recordCount: records.length,
+    instructions: `${String(ask).trim().slice(0, 700)}\n\nEach record is one participant. Its answer holds one field per picked question (a question answered in rounds is a list of { value, shown }):\n${picked.map(askQuestionLine).join('\n')}`.slice(0, 2000),
+    platformDone: [
+      'Shown already, per question: its own summary (mean and distribution, counts per option, scores per image) and, where groups were picked, the comparison by group.',
+      ...shown.slice(0, 30).map((b) => `- ${b.type}: ${b.title}`),
+      'Add only what the researcher asks that is not in this list (for example how two of the questions go together across participants).',
+    ].join('\n'),
+  };
+  let reply = await request(base);
+  let run = await evaluateAnalysis({ plan: null, code: reply.code }, records, runner);
+  const usable = (r) => (r.modelBlocks || []).some((b) => b.type !== 'note');
+  if (run.error || !usable(run)) {
+    reply = await request({ ...base, previous: reply.code, error: run.error || 'It returned no block with data.' });
+    run = await evaluateAnalysis({ plan: null, code: reply.code }, records, runner);
+  }
+  if (run.error || !usable(run)) return { ok: false, error: String(run.error || 'No usable result.').slice(0, 300) };
+  return { ok: true, saved: makeSavedAnalysis({ code: reply.code, model: reply.model, provider: reply.provider, instructions: ask, questionTitle: '' }) };
+}
+
 /** Saved panels live in the project's metadata as a list, newest first. */
 export function readSavedPanels(project) {
   const list = project?.metadata?.resultsAiPanels;
@@ -165,13 +311,15 @@ export function readSavedPanels(project) {
   return list.filter((p) => isPlainObject(p) && typeof p.id === 'string' && Array.isArray(p.questions) && p.questions.length).slice(0, PANEL_MAX_SAVED);
 }
 
-export function makePanel({ id, questions, ask = '', analyses = {}, failed = [], model = '' }) {
+export function makePanel({ id, questions, ask = '', analyses = {}, failed = [], model = '', extra = null, reverse = null }) {
   return {
     id: id || `panel_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
     questions: questions.map((q) => (typeof q === 'string' ? q : q.name)).slice(0, PANEL_MAX_QUESTIONS),
     ask: String(ask || '').slice(0, 2000),
     analyses,
-    ...(failed.length ? { failed: failed.slice(0, PANEL_MAX_QUESTIONS) } : {}),
+    ...(failed.length ? { failed: failed.slice(0, PANEL_MAX_QUESTIONS + 1) } : {}),
+    ...(extra?.code ? { extra } : {}),
+    ...(isPlainObject(reverse) && Object.keys(reverse).length ? { reverse } : {}),
     model: model || '',
     createdAt: new Date().toISOString(),
   };
@@ -194,7 +342,7 @@ export function panelQuestions(panel, questions, rows) {
  * 生成分析). Questions that could not be planned are listed in `failed`; the
  * panel is still made when at least one question worked.
  */
-export async function generatePanel({ questions, picked, rows, site = false, ask = '', pageHtmlOf = async () => '', request, runner, onProgress = () => {}, generate = generateQuestionAnalysis }) {
+export async function generatePanel({ questions, picked, rows, site = false, ask = '', pageHtmlOf = async () => '', request, runner, onProgress = () => {}, generate = generateQuestionAnalysis, answer = generatePanelAnswer, reverse = null, zh = true }) {
   const names = (picked || []).slice(0, PANEL_MAX_QUESTIONS);
   const { picked: found, outcomes, groups } = panelQuestions({ questions: names }, questions, rows);
   if (!found.length) return { ok: false, error: 'no questions' };
@@ -232,7 +380,21 @@ export async function generatePanel({ questions, picked, rows, site = false, ask
     }
   }
   if (outcomes.length && !Object.keys(analyses).length) return { ok: false, error: failed[0]?.error || 'failed', failed };
-  return { ok: true, panel: makePanel({ questions: found, ask, analyses, failed, model }), failed };
+  // What the researcher wrote is answered by the model from the picked questions' answers, whatever their types.
+  let extra = null;
+  if (String(ask || '').trim() && request) {
+    onProgress({ index: outcomes.length, total: outcomes.length + 1, question: { name: PANEL_ASK, title: String(ask).trim().slice(0, 60) } });
+    try {
+      const draft = makePanel({ questions: found, ask, analyses, reverse });
+      const done = await evaluatePanel(draft, { questions, rows, site, pageHtmlOf, runner, zh });
+      const shown = [...done.groups, ...done.sections.flatMap((s) => s.blocks), ...(done.scale?.blocks || []), ...done.cross].filter((b) => b.type !== 'coverage' && b.type !== 'note');
+      const made = await answer({ picked: found, rows, ask, shown, request, runner });
+      if (made.ok) { extra = made.saved; model = model || made.saved.model || ''; } else failed.push({ name: PANEL_ASK, error: made.error });
+    } catch (err) {
+      failed.push({ name: PANEL_ASK, error: String(err?.message || err).slice(0, 300) });
+    }
+  }
+  return { ok: true, panel: makePanel({ questions: found, ask, analyses, failed, model, extra, reverse }), failed };
 }
 
 /** Who chose what, for a picked group question. */
@@ -394,7 +556,15 @@ export async function evaluatePanel(panel, { questions, rows, site = false, page
     }
   }
   const cross = computeAnalysisBlocks([...crossQuestionBlocks(sections, { zh }), ...tabs]);
-  return { sections, groups: groupBlocks, cross, missing };
+  const made = panelScale(panel, outcomes, groups, rows, { zh });
+  const scale = made ? { ...made, blocks: computeAnalysisBlocks(made.blocks.map((b) => ({ note: '', ...b }))) } : null;
+  // The model's own answer to the researcher's request: only its blocks, never mixed into the platform's.
+  let extra = null;
+  if (panel?.extra?.code) {
+    const run = await evaluateAnalysis({ plan: null, code: panel.extra.code }, panelAskRecords(picked, rows), runner);
+    extra = { blocks: run.error ? [] : (run.modelBlocks || []), error: run.error || '', model: panel.extra.model || '', code: panel.extra.code };
+  }
+  return { sections, groups: groupBlocks, cross, scale, extra, missing };
 }
 
 const csvCell = (value) => {
@@ -417,9 +587,13 @@ export function panelExportFiles(panel, evaluated, index = 0) {
   (evaluated?.groups || []).forEach((block, i) => add(`group_${i + 1}`, block));
   (evaluated?.sections || []).forEach((section) => section.blocks.forEach((block, i) => { if (block.type !== 'coverage') add(`${safe(section.name)}_${i + 1}_${block.type}`, block); }));
   (evaluated?.cross || []).forEach((block, i) => add(`together_${i + 1}`, block));
+  (evaluated?.scale?.blocks || []).forEach((block, i) => add(`scale_${i + 1}_${block.type}`, block));
+  // Written by the model for the researcher's own request: kept apart by name, with the code beside it.
+  (evaluated?.extra?.blocks || []).forEach((block, i) => add(`ask_model_${i + 1}_${block.type}`, block));
+  if (evaluated?.extra?.code) files.push({ name: `${folder}/ask_model_analyze.js`, content: `// Written by ${evaluated.extra.model || 'the Assistant model'} for: ${String(panel.ask || '').replace(/\s+/g, ' ').slice(0, 300)}\n// The numbers in ask_model_*.csv come from this code, not from SP-Survey's own analyses: check it.\n${evaluated.extra.code}\n` });
   files.push({
     name: `${folder}/panel.json`,
-    content: JSON.stringify({ questions: panel.questions, ask: panel.ask || '', createdAt: panel.createdAt, model: panel.model || '', plans: Object.fromEntries(Object.entries(panel.analyses || {}).map(([name, saved]) => [name, saved?.plan || null])) }, null, 1),
+    content: JSON.stringify({ questions: panel.questions, ask: panel.ask || '', ...(panel.reverse ? { reverse: panel.reverse } : {}), createdAt: panel.createdAt, model: panel.model || '', plans: Object.fromEntries(Object.entries(panel.analyses || {}).map(([name, saved]) => [name, saved?.plan || null])) }, null, 1),
   });
   return files;
 }

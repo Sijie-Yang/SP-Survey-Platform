@@ -4,6 +4,7 @@ import { RegionProvider } from '../../contexts/RegionContext';
 import AiAnalysisPanels from './AiAnalysisPanels';
 import { generatePanel } from '../../lib/analysisPanels';
 import { runAnalysisUnsandboxed } from '../../lib/aiQuestionAnalysis';
+import { runAnalysisInSandbox } from '../../lib/aiAnalysisSandbox';
 
 jest.mock('../../lib/agentApi', () => ({ writeQuestionAnalysis: jest.fn() }));
 jest.mock('../../lib/aiAnalysisSandbox', () => ({ runAnalysisInSandbox: jest.fn() }));
@@ -60,4 +61,55 @@ test('regenerating keeps the place and id of the panel', async () => {
   const next = onChange.mock.calls[0][0]([{ id: 'first', questions: ['beauty'] }, made.panel]);
   expect(next.map((p) => p.id)).toEqual(['first', made.panel.id]);
   expect(next[1].questions).toEqual(['gender', 'safe']);
+});
+
+describe('scale and the researcher\'s own request', () => {
+  const scaleQuestions = [
+    ...questions,
+    { name: 'calm', type: 'rating', title: 'I feel calm', rateMin: 1, rateMax: 5 },
+    { name: 'tense', type: 'rating', title: 'I feel tense', rateMin: 1, rateMax: 5 },
+  ];
+  const scaleRows = rows.map((row, p) => ({ ...row, responses: { ...row.responses, calm: 1 + (p % 5), tense: 5 - (p % 5) } }));
+  const showScale = (panels, onChange = jest.fn(async () => {})) => render(<RegionProvider><AiAnalysisPanels questions={scaleQuestions} rows={scaleRows} panels={panels} onChange={onChange} pageHtmlOf={async () => ''} /></RegionProvider>);
+
+  test('picked statements show one scale score; clicking a statement marks it reverse-worded and saves the mark', async () => {
+    const made = await generatePanel({ questions: scaleQuestions, picked: ['calm', 'tense'], rows: scaleRows, runner });
+    const onChange = jest.fn(async () => {});
+    showScale([made.panel], onChange);
+    await screen.findByTestId('ai-panel-scale');
+    const chips = screen.getAllByTestId('ai-panel-reverse');
+    expect(chips.map((c) => c.textContent)).toEqual(['I feel calm', 'I feel tense']);
+    fireEvent.click(chips[1]);
+    await waitFor(() => expect(onChange).toHaveBeenCalled());
+    const [next] = onChange.mock.calls[0][0]([made.panel]);
+    expect(next.reverse).toEqual({ tense: true });
+    expect(next.id).toBe(made.panel.id);
+  });
+
+  test('a saved mark shows on the statement and in the numbers', async () => {
+    const made = await generatePanel({ questions: scaleQuestions, picked: ['calm', 'tense'], rows: scaleRows, runner, reverse: { tense: true } });
+    showScale([made.panel]);
+    await screen.findByTestId('ai-panel-scale');
+    expect(screen.getAllByTestId('ai-panel-reverse').map((c) => c.textContent)).toEqual(['I feel calm', 'I feel tense · reversed']);
+    // calm 1..5 and tense 5..1 turned round are the same answers: each person's score is their calm answer.
+    expect(screen.getByTestId('ai-panel-scale').textContent).toMatch(/n=6 · mean=2\.67/);
+  });
+
+  test('the model\'s answer to the request is its own section and says the numbers are not checked', async () => {
+    const code = 'function analyze(records) { return { blocks: [{ type: "table", title: "Calm by gender", columns: ["gender", "n"], rows: [["f", records.filter(function (r) { return r.answer.gender === "f"; }).length]] }] }; }';
+    const made = await generatePanel({ questions: scaleQuestions, picked: ['gender', 'calm'], rows: scaleRows, runner, ask: 'How many women', request: async () => ({ code, model: 'test-model' }) });
+    runAnalysisInSandbox.mockImplementation(runner);
+    showScale([made.panel]);
+    const section = await screen.findByTestId('ai-panel-ask-answer');
+    expect(section.textContent).toMatch(/computed by code that test-model wrote for your request\. The platform has not checked these numbers/);
+    expect(section.textContent).toMatch(/Calm by gender/);
+    expect(screen.queryByTestId('ai-panel-ask-failed')).toBeNull();
+  });
+
+  test('when nothing could be added for the request, the panel says so once', async () => {
+    const made = await generatePanel({ questions: scaleQuestions, picked: ['gender', 'calm'], rows: scaleRows, runner, ask: 'Something', request: async () => ({ code: 'function analyze() { return { blocks: [] }; }', model: 'm' }) });
+    showScale([made.panel]);
+    expect((await screen.findByTestId('ai-panel-ask-failed')).textContent).toMatch(/Nothing was added for what you asked/);
+    expect(screen.queryByTestId('ai-panel-ask-answer')).toBeNull();
+  });
 });
