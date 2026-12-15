@@ -828,9 +828,9 @@ function issue(list, path, message) {
 }
 
 /** Short stable id for an imported site, recorded with every response. */
-export /** Short relative folder names of letters, digits, _ - and /. */
+export /** Short relative folder names of letters (any language, e.g. 公园), digits, _ - and /. */
 function normalizeMediaFolders(list) {
-  return [...new Set((Array.isArray(list) ? list : []).map((f) => String(f || '').trim().replace(/^\/+|\/+$/g, '')).filter((f) => /^[\w-]+(\/[\w-]+)*$/.test(f)))].slice(0, 50);
+  return [...new Set((Array.isArray(list) ? list : []).map((f) => String(f || '').trim().replace(/^\/+|\/+$/g, '')).filter((f) => f.length <= 120 && /^[\p{L}\p{N}_-]+(\/[\p{L}\p{N}_-]+)*$/u.test(f)))].slice(0, 50);
 }
 
 /** File names the page author says the page never shows: plain names, no paths, at most 200. */

@@ -13,15 +13,13 @@
  * Browser only (Studio). Images are plain coloured placeholders under the
  * library's own file names, so no file is downloaded.
  */
-import { applySiteAnswer, buildSiteQuestions, exampleNamesFor, missingRequired, prepareSiteDocument, siteMediaFolderNames, siteMediaFolders, SITE_MEDIA_ROOT } from './spSite';
+import { applySiteAnswer, buildSiteQuestions, exampleNamesFor, folderMediaKind, missingRequired, prepareSiteDocument, siteMediaFolderNames, siteMediaFolders, SITE_MEDIA_ROOT } from './spSite';
 import { pagePicksFilesByName } from './spSiteCore';
 import { SP_SITE_PREVIEW_TOOLS_SOURCE } from './spSitePreviewTools';
 import { defaultMediaCount, isRandomMediaQuestion } from './surveyMediaInjection';
 import { mediaLibraryFiles } from './spSchemeMediaBrief';
 
 const STAND_IN_FILES = 40;
-// The platform's sample library holds about a dozen pictures; the preview names that many after the page's examples.
-const EXAMPLE_STAND_INS = 12;
 const COLOURS = ['8fb3d9', 'd9a38f', '9fd98f', 'd98fc4', 'd9cf8f', '8fd9d2', 'b39fd9', 'd98f8f'];
 
 /** A plain coloured picture with a number, so two placeholders never look the same to the page. */
@@ -76,11 +74,13 @@ export function walkBoot(config, pool = [], projectPrefix = null) {
   const plain = (count) => Array.from({ length: count }, (_, i) => `stimulus_${String(i + 1).padStart(2, '0')}.jpg`);
   if (!fake.length && wanted.length) {
     if (!examples.length && byName) ready = false;
-    // Names of the page's example pattern per folder, about as many as the preview's sample pictures (see sitePreviewMediaFolders).
+    // Per folder as the preview gives it (see sitePreviewMediaFolders): names of the page's example pattern, of the kind it plays.
     fake = wanted.flatMap((folder) => {
       const where = folder === SITE_MEDIA_ROOT ? '' : folder;
-      const stand = examples.length ? exampleNamesFor(examples, where, EXAMPLE_STAND_INS) : plain(STAND_IN_FILES);
-      return stand.map((name) => ({ name, folder: where, type: 'image' }));
+      const own = examples.length ? exampleNamesFor(examples, where, 0) : [];
+      const type = folderMediaKind(html, where, own);
+      const stand = own.length ? exampleNamesFor(own, where, STAND_IN_FILES) : plain(STAND_IN_FILES);
+      return stand.map((name) => ({ name, folder: where, type }));
     });
   } else if (wanted.length && !byName && fake.length < STAND_IN_FILES) {
     // A page that takes any file: enough different pictures that a long run of rounds does not look like going in circles.

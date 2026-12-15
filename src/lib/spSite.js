@@ -434,22 +434,62 @@ export function pageMediaFolderNames(html) {
   return [...names];
 }
 
+/** How many stand-ins each folder gets in the preview: enough for a long page (20 pairs = 40 files); the samples repeat. */
+export const SITE_PREVIEW_FOLDER_ITEMS = 40;
+
+const AUDIO_EXT_RE = /\.(mp3|wav|ogg|m4a|aac|flac)$/i;
+const VIDEO_EXT_RE = /\.(mp4|webm|mov|m4v|ogv)$/i;
+const kindOfItem = (item) => {
+  const type = String(item?.type || '');
+  const name = String(item?.name || item?.url || '').split('?')[0];
+  if (/audio/i.test(type) || AUDIO_EXT_RE.test(name)) return 'audio';
+  if (/video/i.test(type) || VIDEO_EXT_RE.test(name)) return 'video';
+  return 'image';
+};
+
+/**
+ * What kind of file a folder of the page holds: the kind of its example names,
+ * else what its name says (sound, video…), else what the page plays when it
+ * shows no pictures at all; pictures otherwise.
+ */
+export function folderMediaKind(html, folder, examples = []) {
+  const kinds = new Set(examples.map((name) => kindOfItem({ name })));
+  if (kinds.size === 1) return [...kinds][0];
+  const label = String(folder || '').toLowerCase();
+  if (/audio|sound|soundscape|noise|voice|music|声|音/.test(label)) return 'audio';
+  if (/video|clip|film|movie|视频|影片/.test(label)) return 'video';
+  const plays = (tag) => new RegExp(`<${tag}\\b|createElement\\(\\s*['"\`]${tag}['"\`]`, 'i').test(html) || (tag === 'audio' && /new\s+Audio\s*\(/.test(html));
+  const showsPictures = /<img\b|createElement\(\s*['"`]img['"`]|new\s+Image\s*\(|background(?:-image)?\s*[:=][^;\n]*url\(/i.test(html);
+  if (!showsPictures && plays('video')) return 'video';
+  if (!showsPictures && plays('audio')) return 'audio';
+  return 'image';
+}
+
 /**
  * Media for a page whose project library is empty, from the platform preview
- * library (as other surveys get): every folder the page asks for, or the
- * linked ones, holds the whole preview library (under names of the page's
- * `exampleFiles` pattern for that folder when it declares them, see
- * exampleNamesFor); a page without
- * SPSite.getMedia gets it at the root, which fills its empty image lists.
+ * library (as other surveys get), so the page can always be clicked through
+ * before anything is uploaded: every folder the page asks for, or the linked
+ * ones, holds SITE_PREVIEW_FOLDER_ITEMS samples of the kind it plays (pictures,
+ * sounds or videos, repeated as needed), under names of the page's
+ * `exampleFiles` pattern for that folder when it declares them (see
+ * exampleNamesFor). A page without SPSite.getMedia gets the pictures at the
+ * root, which fills its empty image lists.
  */
 export function sitePreviewMediaFolders(pool = [], config = {}) {
   const html = config?.spSite?.html || '';
-  const items = (Array.isArray(pool) ? pool : [])
-    .filter((item) => item?.url && !/video|audio/i.test(String(item.type || '')))
+  const all = (Array.isArray(pool) ? pool : [])
+    .filter((item) => item?.url)
     .slice(0, SITE_MEDIA_MAX_ITEMS)
-    .map((item) => ({ url: item.url, name: siteMediaName(item.name || String(item.url).split('?')[0].split('/').pop()), type: item.type || 'image', folder: '' }));
-  if (!items.length) return {};
-  if (!pageReadsMedia(html)) return { '': items };
+    .map((item) => {
+      const name = siteMediaName(item.name || String(item.url).split('?')[0].split('/').pop());
+      const kind = kindOfItem({ ...item, name });
+      return { url: item.url, name, type: kind === 'image' ? (item.type && !/video|audio/i.test(item.type) ? item.type : 'image') : kind, folder: '', kind };
+    });
+  const byKind = { image: [], audio: [], video: [] };
+  all.forEach(({ kind, ...item }) => byKind[kind].push(item));
+  const items = byKind.image;
+  if (!all.length) return {};
+  if (!pageReadsMedia(html)) return items.length ? { '': items } : {};
   // A page that finds its files by name declares names its rule accepts: the
   // samples carry them, so the page can be clicked through before any upload.
   const examples = Array.isArray(config?.spSite?.exampleFiles) ? config.spSite.exampleFiles.filter((name) => typeof name === 'string' && name) : [];
@@ -457,14 +497,33 @@ export function sitePreviewMediaFolders(pool = [], config = {}) {
   if (!names.size) names.add('');
   const out = {};
   names.forEach((name) => {
-    out[name] = examples.length
-      ? exampleNamesFor(examples, name, items.length).map((file, i) => ({ ...items[i % items.length], name: file }))
-      : items;
+    const own = examples.length ? exampleNamesFor(examples, name, 0) : [];
+    const kind = folderMediaKind(html, name, own);
+    const samples = byKind[kind].length ? byKind[kind] : items;
+    if (!samples.length) return;
+    const files = own.length
+      ? exampleNamesFor(own, name, SITE_PREVIEW_FOLDER_ITEMS)
+      : standInNames(samples.map((item) => item.name), SITE_PREVIEW_FOLDER_ITEMS);
+    out[name] = files.map((file, i) => ({ ...samples[i % samples.length], name: file }));
   });
   return out;
 }
 
-const nameTokens = (name) => String(name || '').toLowerCase().replace(/\.[a-z0-9]+$/, '').split(/[^a-z0-9\u4e00-\u9fff]+/).filter(Boolean);
+/** The samples' own names, then the same names numbered on (a_2.jpg …), `count` in all. */
+function standInNames(names, count) {
+  const out = [...new Set(names)];
+  const seen = new Set(out);
+  for (let round = 2; out.length < count && round < 1000; round += 1) {
+    for (const name of names) {
+      if (out.length >= count) break;
+      const next = name.replace(/(\.[^.]+)?$/, (ext) => `_${round}${ext}`);
+      if (!seen.has(next)) { seen.add(next); out.push(next); }
+    }
+  }
+  return out;
+}
+
+const nameTokens = (name) => String(name || '').toLowerCase().replace(/\.[a-z0-9]+$/, '').match(/[a-z]+|\d+|[\u4e00-\u9fff]+/g) || [];
 
 /**
  * Stand-in file names for one folder, from a page's `exampleFiles`: the
@@ -477,20 +536,24 @@ const nameTokens = (name) => String(name || '').toLowerCase().replace(/\.[a-z0-9
 export function exampleNamesFor(examples = [], folder = '', count = 0) {
   const all = [...new Set((Array.isArray(examples) ? examples : []).filter((name) => typeof name === 'string' && name))];
   if (!all.length) return [];
-  const token = String(folder || '').replace(/\/+$/, '').split('/').pop().toLowerCase();
-  const own = token ? all.filter((name) => nameTokens(name).includes(token)) : [];
+  // Words of the folder's name (images_night → images, night) found in a file name tie the file to it.
+  const words = nameTokens(String(folder || '').replace(/\/+$/, '').split('/').pop()).filter((w) => !/^\d+$/.test(w));
+  const own = words.length ? all.filter((name) => nameTokens(name).some((t) => words.includes(t))) : [];
   const base = own.length ? own : all;
   const want = Math.min(SITE_MEDIA_MAX_ITEMS, Math.max(base.length, Math.floor(Number(count) || 0)));
-  const step = Math.max(1, ...base.map((name) => Number((/(\d+)(?!.*\d)/.exec(name) || [])[1]) || 0));
+  const split = (name) => { const m = /^(.*?)(\.[^.]*)?$/.exec(name); return [m[1], m[2] || '']; };
+  const lastDigits = (stem) => /(\d+)(?!.*\d)/.exec(stem);
+  const step = Math.max(1, ...base.map((name) => Number((lastDigits(split(name)[0]) || [])[1]) || 0));
   const out = [...base];
   const seen = new Set(out);
   for (let round = 1; out.length < want && round < 1000; round += 1) {
     for (const name of base) {
       if (out.length >= want) break;
-      const digits = /(\d+)(?!.*\d)/.exec(name);
+      const [stem, ext] = split(name);
+      const digits = lastDigits(stem);
       const next = digits
-        ? name.slice(0, digits.index) + String(Number(digits[1]) + round * step).padStart(digits[1].length, '0') + name.slice(digits.index + digits[1].length)
-        : name.replace(/(\.[^.]+)?$/, (ext) => `_${round + 1}${ext}`);
+        ? stem.slice(0, digits.index) + String(Number(digits[1]) + round * step).padStart(digits[1].length, '0') + stem.slice(digits.index + digits[1].length) + ext
+        : `${stem}_${round + 1}${ext}`;
       if (!seen.has(next)) { seen.add(next); out.push(next); }
     }
   }
