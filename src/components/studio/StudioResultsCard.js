@@ -33,24 +33,33 @@ export default function StudioResultsCard({ project, config, onProjectUpdated })
   const L = useL();
   const [count, setCount] = useState(undefined);
   const [tests, setTests] = useState(0);
+  // Responses to the current published version, when some answered an earlier one.
+  const [latest, setLatest] = useState(null);
   const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState('');
   // false, true (the results) or 'tests' (the test fills).
   const [open, setOpen] = useState(false);
 
   const includePractice = config?.includeResearcherPractice === true;
+  const version = Number(project?.publishedVersion) || 0;
   useEffect(() => {
     let cancelled = false;
     setCount(undefined);
     countStudioResponses(project.id, { includeResearcherPractice: includePractice })
       .then((n) => { if (!cancelled) setCount(n); })
       .catch(() => { if (!cancelled) setCount(null); });
+    setLatest(null);
+    if (version > 1) {
+      countStudioResponses(project.id, { includeResearcherPractice: includePractice, version })
+        .then((n) => { if (!cancelled) setLatest(n); })
+        .catch(() => {});
+    }
     setTests(0);
     countStudioTestFills(project.id)
       .then((n) => { if (!cancelled) setTests(n || 0); })
       .catch(() => {});
     return () => { cancelled = true; };
-  }, [project.id, includePractice]);
+  }, [project.id, includePractice, version]);
 
   const download = async () => {
     setDownloading(true);
@@ -95,6 +104,14 @@ export default function StudioResultsCard({ project, config, onProjectUpdated })
           '用链接填的每一份都算回答，你自己填的也算。预览里填的不保存。',
         )}
       </StudioBarNote>
+      {Number.isFinite(latest) && Number.isFinite(count) && latest < count && (
+        <StudioBarNote data-testid="studio-version-count">
+          {L(
+            `${latest} of them answered the current version (v${version}); ${count - latest} answered an earlier one. The analysis shows one version at a time: pick the version at its top.`,
+            `其中 ${latest} 份答的是当前版本（v${version}），${count - latest} 份答的是更早的版本。分析一次显示一个版本，可以在分析页顶部切换。`,
+          )}
+        </StudioBarNote>
+      )}
       {tests > 0 && (
         <StudioBarNote tone="warning.dark" data-testid="studio-test-fills">
           {L(

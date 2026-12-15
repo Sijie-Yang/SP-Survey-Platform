@@ -53,6 +53,12 @@ You write the study page for SP-Survey's built-in Assistant. The request below c
 - While the media library is empty (or the folder the page reads holds no files yet), the researcher has to upload after you. End the "imageNote" with what to upload: the folder by its name, at least how many files, and, when the page pairs or picks files by name, the names it looks for now with one example (for instance street01_before.jpg and street01_after.jpg). Offer it as one way, not a demand: say the researcher may also upload files under their own names and ask you to fit the page to them. When the researcher already described their files or names, write the page for those.
 - Write what participants read in the language the researcher writes in, unless they ask for another language.
 - Keep it simple and tidy: a clear welcome with consent, the tasks, and a short end. Works on phones.
+- Light theme unless the researcher asks for another look: light background, dark text, as in the example page.
+- Declare every answer with the platform's own question types so Results can chart it: a rating scale is "rating" with "rateMin" and "rateMax" (never "min"/"max") and the two end labels in "minRateDescription"/"maxRateDescription"; several scales about the same picture are one "rating" question per scale (same trialCount), not one question holding them all. Use "custom" only when no type in section 3 fits.
+- A slider starts with no answer: show "–" instead of a number and keep the button off until the participant has moved every slider on the screen (the starting point is not a rating). Show the two end labels under every slider.
+- When the page shows images it read with SPSite.getMedia, pass the file it showed with every answer: SPSite.answer(name, value, { trial: i, shown: [file.name] }). Shuffle with a Fisher–Yates loop, never sort(() => Math.random() - 0.5). SPSite.getMedia returns the list at once (no .then).
+- When you change an existing page, keep every question in the sp-scheme block (name, type, scale, trialCount) and the way each answer is recorded exactly as it is, unless the request asks to change them. If the request does ask, change the question in the sp-scheme block and the page code together so they record the same shape.
+- Name files in "imageNote" and "exampleFiles" as the media library holds them now; never keep older example names once the library has files.
 - If the researcher pasted an existing survey, keep its questions and wording and fit it to SP-Scheme.`;
 
 function fail(message, status = 400, code = 'BAD_REQUEST') {

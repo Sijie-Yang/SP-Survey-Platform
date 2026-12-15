@@ -59,6 +59,37 @@ describe('runtime tool loop', () => {
     assert.match(apply.description, /complete redesign/);
   });
 
+  it('adds the platform note to a reply that claims a change when nothing was saved', async () => {
+    const route = resolveModelRoute('qwen-dashscope', 'qwen3.6-flash');
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async () => sseText('The range is now correctly set to 1–7.');
+    try {
+      const registry = createToolRegistry([
+        { name: 'survey_get_draft', minPermission: 'ask', parameters: { type: 'object', properties: {} }, execute: async () => ({ draftUpdatedAt: 'v1' }) },
+      ]);
+      const events = [];
+      const result = await runToolLoop({
+        apiKey: 'test-key',
+        provider: 'qwen-dashscope',
+        baseUrl: route.baseUrl,
+        model: route.model.id,
+        modelRecord: route.model,
+        protocol: route.protocol,
+        compat: route.model.compat,
+        messages: [{ role: 'user', content: 'What range do the scales use?' }],
+        registry,
+        ctx: { permission: 'edit_draft' },
+        requireCapabilities: false,
+        onEvent: async (event) => events.push(event),
+        replyWithoutChange: (text) => `${text}\n\n(Platform check: nothing was saved.)`,
+      });
+      assert.match(result.content, /set to 1–7\.\n\n\(Platform check: nothing was saved\.\)$/);
+      assert.match(events.find((event) => event.type === 'assistant.message').payload.content, /Platform check/);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
   it('maps forced save-sequence tools to each web protocol', () => {
     assert.deepEqual(forcedToolChoice('openai-completions', 'survey_get_draft'), {
       type: 'function',

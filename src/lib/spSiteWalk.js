@@ -129,13 +129,27 @@ export function walkJudge(repeatLimit = 15) {
   };
 }
 
+// Refusals that say the page records a value its own question does not take
+// (a 1–7 slider on a question declared 1–5, an object where a number is
+// expected). The page wrote them itself, so they are certain, not the helper's doing.
+const CERTAIN_REFUSAL = /Expected a number|must be a number from|Expected an object|Expected true or false|Expected one of|Unknown question|Unknown dimension|repeats \d+ times/;
+
+/** A refusal the helper cannot have caused: the declaration and the page disagree. */
+export function certainRefusal(kind, reason) {
+  return (kind === 'refused' || kind === 'halt' || kind === 'loop') && Boolean(reason) && CERTAIN_REFUSAL.test(String(reason));
+}
+
+const AUTOPLAY_REFUSED = /play\(\) failed|NotAllowedError|didn't interact|autoplay/i;
+
 const noWalk = (reason) => ({ ran: false, finished: false, steps: 0, stuck: null, problems: [], imagesSeen: 0, reason });
 
 /**
  * Press through the page until it calls SPSite.complete() or stops moving.
  * @returns {Promise<{
  *   ran: boolean, finished: boolean, steps: number, problems: string[], imagesSeen: number,
- *   stuck: null | { kind: 'loop'|'refused'|'halt'|'long', screen: string, button: string, answered: string[], error: string },
+ *   stuck: null | { kind: 'loop'|'mismatch'|'broken'|'refused'|'halt'|'long', screen: string, button: string, answered: string[], error: string },
+ *   mismatch = the page recorded a value its question does not accept (certain: the declaration and the page disagree);
+ *   broken  = a script error before the page recorded any answer, and the walk could not reach the end;
  * }>}
  *   loop    = press after press the page records an answer and still comes back to a screen-and-answers state
  *             seen before: it takes the screen as answered and has no way forward;
@@ -162,6 +176,7 @@ export function walkSite(html, {
     const byName = new Map(questions.map((q) => [q.name, q]));
     const answers = {};
     const problems = [];
+    const scriptErrors = [];
     const pending = {};
     let seq = 0;
     let heard = false;
@@ -180,6 +195,8 @@ export function walkSite(html, {
       } else if (data.type === 'problem' && data.kind !== 'resource') {
         const text = String(data.message || '');
         if (text && !problems.includes(text)) problems.push(text);
+        // Autoplay refused in the hidden frame (no user gesture) is the walk's doing, not the page's.
+        if (text && data.kind === 'script' && !AUTOPLAY_REFUSED.test(text) && !scriptErrors.includes(text)) scriptErrors.push(text);
       } else if (data.type === 'preview-skip-done') {
         const done = pending[data.requestId];
         delete pending[data.requestId];
@@ -242,8 +259,11 @@ export function walkSite(html, {
         const press = { moved: result.moved, recorded: accepted > acceptedBefore, refused: Boolean(refusal), state: `${result.state}|${JSON.stringify(answers)}` };
         const kind = judge(press);
         onPress?.({ ...press, screen: result.screen, button: result.button, kind });
-        if (kind) { stuck = at(kind, refusal); break; }
+        if (kind) { stuck = at(certainRefusal(kind, refusal) ? 'mismatch' : kind, refusal); break; }
       }
+      // A page whose script failed before it recorded anything did not really start ("Loading…"):
+      // broken, whatever the helper saw. Later errors can come from the helper's own fast presses.
+      if (!finished && stuck && stuck.kind !== 'long' && stuck.kind !== 'mismatch' && scriptErrors.length && accepted === 0) stuck = { ...stuck, kind: 'broken', error: scriptErrors[0] };
       close({ ran: true, finished, steps, stuck: finished ? null : stuck, imagesSeen: seenPics.size });
     };
     window.addEventListener('message', onMessage);
@@ -251,7 +271,7 @@ export function walkSite(html, {
       boot: { questions, media, survey: { ...survey, preview: true }, answers: {} },
       allowedHosts,
       randomSeed: 20261130,
-      previewScript: SP_SITE_PREVIEW_TOOLS_SOURCE,
+      previewScript: `window.__SP_WALK_ENDS__=true;${SP_SITE_PREVIEW_TOOLS_SOURCE}`,
     });
     document.body.appendChild(frame);
     run();

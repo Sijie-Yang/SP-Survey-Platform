@@ -119,3 +119,13 @@ test('loadStudyState reads the project as the researcher and never stops the run
   assert.equal(await loadStudyState({}, { userId: 'u1', projectId: null }), '');
   assert.equal(await loadStudyState({}, { userId: 'u1', projectId: 'p1', load: async () => { throw new Error('gone'); } }), '');
 });
+
+test('loadStudyInfo says whether the study has a page yet', async () => {
+  const { loadStudyInfo } = await import('./studyState.mjs');
+  const empty = await loadStudyInfo({}, { projectId: 'p1', load: async () => ({ survey_config_draft: { pages: [] }, preloaded_images: [] }), loadSamples: async () => null });
+  assert.equal(empty.hasPage, false);
+  const withPage = await loadStudyInfo({}, { projectId: 'p1', load: async () => ({ survey_config_draft: { pages: [], spSite: { html: '<html></html>' } }, preloaded_images: [{ url: 'https://x/a.jpg', name: 'a.jpg' }] }), loadSamples: async () => null });
+  assert.equal(withPage.hasPage, true);
+  const unreadable = await loadStudyInfo({}, { projectId: 'p1', load: async () => { throw new Error('down'); } });
+  assert.deepEqual(unreadable, { text: '', hasPage: null });
+});

@@ -318,23 +318,27 @@ export function writeProcessExpanded(storage, key, open) {
   storage.setItem(`${PROCESS_OPEN_PREFIX}${key}`, open ? '1' : '0');
 }
 export function processHeadline(tools = [], {
-  running = false
+  running = false,
+  language = 'zh'
 } = {}) {
+  const zh = !/^en/i.test(String(language || ''));
+  const L = (en, cn) => zh ? cn : en;
   const collapsed = collapseRepeatedToolErrors(tools);
   const latest = [...collapsed].reverse().find(tool => tool?.result && typeof tool.result === 'object');
   const pageCount = Number(latest?.result?.pageCount);
   const verified = latest?.result?.verified === true || latest?.verification === true;
   const saved = isDraftWriteTool(latest?.name) && latest?.status === 'done';
   if (Number.isFinite(pageCount) && pageCount > 0) {
-    if (running) return `已完成 ${pageCount} 页，正在检查题目设置`;
-    if (verified) return `已生成 ${pageCount} 页问卷，保存已核对`;
-    if (saved) return `已生成 ${pageCount} 页问卷，已保存`;
-    return `已生成 ${pageCount} 页`;
+    const pages = L(`${pageCount} page${pageCount === 1 ? '' : 's'}`, `${pageCount} 页`);
+    if (running) return L(`${pages} done, checking the questions`, `已完成 ${pageCount} 页，正在检查题目设置`);
+    if (verified) return L(`Made ${pages}, saved and checked`, `已生成 ${pageCount} 页问卷，保存已核对`);
+    if (saved) return L(`Made ${pages}, saved`, `已生成 ${pageCount} 页问卷，已保存`);
+    return L(`Made ${pages}`, `已生成 ${pageCount} 页`);
   }
-  if (running) return '正在生成问卷';
-  if (verified) return '保存已核对';
-  if (saved) return '已保存';
-  return collapsed.some(tool => tool.status === 'error') ? '生成未完成' : '执行过程';
+  if (running) return L('Making the survey', '正在生成问卷');
+  if (verified) return L('Saved and checked', '保存已核对');
+  if (saved) return L('Saved', '已保存');
+  return collapsed.some(tool => tool.status === 'error') ? L('Not finished', '生成未完成') : L('Steps', '执行过程');
 }
 export function writeResultFromTools(tools = []) {
   return [...tools].reverse().find(tool => isDraftWriteTool(tool?.name) && tool.status === 'done' && tool.result) || null;

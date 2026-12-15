@@ -202,6 +202,7 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
     var box = el.closest('fieldset,[role=radiogroup],tr,li,.row,.item,.q,div');
     return el.type + ':box:' + (box ? Array.prototype.indexOf.call(document.querySelectorAll('*'), box) : 0);
   }
+  var rangeTurn = 0;
   function fillInputs() {
     var changed = false;
     var groups = {};
@@ -241,7 +242,11 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
       var min = Number(el.min || 0), max = Number(el.max || 100);
       el.dataset.spPreviewFilled = '1';
       ['pointerdown', 'mousedown'].forEach(function (t) { el.dispatchEvent(new Event(t, { bubbles: true })); });
-      setValue(el, String(Math.round((min + max) / 2)));
+      // The walk-through check tries the two ends in turn (top first), so a
+      // scale the page offers but the question does not accept shows up.
+      var value = Math.round((min + max) / 2);
+      if (window.__SP_WALK_ENDS__) value = (rangeTurn++ % 2 === 0) ? max : min;
+      setValue(el, String(value));
       ['pointerup', 'mouseup', 'click'].forEach(function (t) { el.dispatchEvent(new Event(t, { bubbles: true })); });
       changed = true;
     });

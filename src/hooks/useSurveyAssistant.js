@@ -548,7 +548,7 @@ export default function useSurveyAssistant({
     if (!aiUndoSnapshotRef.current) return;
     const undo = aiUndoSnapshotRef.current;
     if (targetRunId && undo.runId && undo.runId !== targetRunId) {
-      conversationHistoryRef.current?.addMessage('assistant', '⚠️ 这张结果卡属于另一项任务，不能撤销当前稿。', {
+      conversationHistoryRef.current?.addMessage('assistant', uiPair(language, '⚠️ This result belongs to another task, so it cannot undo the current draft.', '⚠️ 这张结果卡属于另一项任务，不能撤销当前稿。'), {
         actionType: 'system',
         error: true
       });
@@ -576,7 +576,7 @@ export default function useSurveyAssistant({
         expectedDraftUpdatedAt: undo.draftUpdatedAt
       });
       if (saved?.ok === false) {
-        conversationHistoryRef.current?.addMessage('assistant', saved.message || '⚠️ 撤销未能写回已保存草稿。', {
+        conversationHistoryRef.current?.addMessage('assistant', saved.message || uiPair(language, '⚠️ The undo could not be saved to the draft.', '⚠️ 撤销未能写回已保存草稿。'), {
           actionType: 'system',
           error: true
         });
@@ -587,7 +587,7 @@ export default function useSurveyAssistant({
       if (!verified || undoBlockedByNewerEdits({
         afterSignature: JSON.stringify(postProcessAiConfig(restored))
       }, postProcessAiConfig(verified))) {
-        conversationHistoryRef.current?.addMessage('assistant', '⚠️ 撤销后回读草稿与目标配置不一致，未标记为已保存恢复。', {
+        conversationHistoryRef.current?.addMessage('assistant', uiPair(language, '⚠️ After the undo, the saved draft does not match; it is not marked as restored.', '⚠️ 撤销后回读草稿与目标配置不一致，未标记为已保存恢复。'), {
           actionType: 'system',
           error: true
         });
@@ -605,11 +605,11 @@ export default function useSurveyAssistant({
     aiUndoSnapshotRef.current = null;
     setAiUndoAvailable(false);
     clearUndoSnapshot(typeof window !== 'undefined' ? window.sessionStorage : null, projectIdRef.current);
-    conversationHistoryRef.current?.addMessage('assistant', persistedRestored ? '已保存恢复' : '仅恢复到编辑器', {
+    conversationHistoryRef.current?.addMessage('assistant', persistedRestored ? uiPair(language, 'Restored and saved', '已保存恢复') : uiPair(language, 'Restored in the editor only', '仅恢复到编辑器'), {
       actionType: 'system'
     });
     refreshConversation();
-  }, [applySurveyConfig, onPrepareWrite, refreshConversation]);
+  }, [applySurveyConfig, language, onPrepareWrite, refreshConversation]);
   // The researcher picked a mode. Leaving SP-Scheme on a study with a page
   // asks first (the page is kept as a backup, the study becomes classic);
   // coming back offers the backed-up page.

@@ -9,6 +9,10 @@ const walked = new Map();
 /** Tests reset the kept results. */
 export function forgetWalks() { walked.clear(); }
 
+// Certain dead ends: going in circles, a value the question refuses, a script error. A plain
+// refusal or halt can also be a screen the helper cannot work, so those only advise.
+const DEAD_KINDS = new Set(['loop', 'mismatch', 'broken']);
+
 const AUTO_FIX_WINDOW_MS = 10 * 60 * 1000;
 const AUTO_FIX_MAX = 2;
 
@@ -36,10 +40,20 @@ export function walkFixRequest(result, L) {
   const answered = (stuck.answered || []).length
     ? L(` Recorded so far: ${stuck.answered.join(', ')}.`, `已经记录的题目：${stuck.answered.join('、')}。`)
     : '';
-  const errors = (result?.problems || []).length
+  const errors = (result?.problems || []).length && stuck.kind !== 'broken'
     ? L(` Script errors on the page: ${result.problems.slice(0, 3).join(' | ')}.`, `页面的脚本错误：${result.problems.slice(0, 3).join(' | ')}。`)
     : '';
-  const what = stuck.kind === 'refused'
+  const what = stuck.kind === 'mismatch'
+    ? L(
+      `The platform walked through the page and tried the lowest and highest answer of each slider. At ${screen}${button} the page records a value its own question does not accept (${stuck.error}), so participants who give that answer are stuck. Make the page and the question in the sp-scheme block agree: give the question the same range as the page (rateMin / rateMax for a rating), or record the value in the shape the question expects.`,
+      `平台自动把页面走了一遍，并且对每个滑块分别试了最低和最高的答案。在${screen}${button}，页面记录的值不被它自己声明的题目接受（${stuck.error}），选这个答案的参与者会卡住。请让页面和 sp-scheme 里的题目一致：题目的范围要和页面一样（评分题用 rateMin / rateMax），或者按题目要求的格式记录。`,
+    )
+    : stuck.kind === 'broken'
+      ? L(
+        `The page stops with a script error (${stuck.error}) and the platform could not walk through it to the end; participants may see only "Loading…".`,
+        `页面运行时出了脚本错误（${stuck.error}），平台没能把它走到提交；参与者可能只看到“Loading…”。`,
+      )
+      : stuck.kind === 'refused'
     ? L(
       `The platform walked through the page and could not reach the end. It stops at ${screen}${button}: what the page records there is refused (${stuck.error}), so the page does not go on.`,
       `平台自动把页面走了一遍，没能走到提交。停在${screen}${button}：页面在这里记录的答案被平台拒绝了（${stuck.error}），所以走不下去。`,
@@ -93,7 +107,7 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
       // The AI wrote this page a moment ago and it is a dead end: ask it to fix it, once.
       const fresh = Date.now() - Date.parse(c?.spSite?.importedAt || 0) < AUTO_FIX_WINDOW_MS;
       // Only going in circles is certain; a refusal or a halt can also be a screen the helper cannot work.
-      const dead = found.ran && !found.finished && found.stuck?.kind === 'loop';
+      const dead = found.ran && !found.finished && DEAD_KINDS.has(found.stuck?.kind);
       if (dead && fresh && latest.current.onAskAi && autoFixCount(p.id) < AUTO_FIX_MAX) {
         countAutoFix(p.id);
         setAutoAsked(true);
@@ -142,7 +156,7 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
   }
   const stuck = result.stuck || {};
   if (stuck.kind === 'long') return null;
-  const dead = stuck.kind === 'loop';
+  const dead = DEAD_KINDS.has(stuck.kind);
   const screen = stuck.screen ? L(`the screen "${stuck.screen}"`, `「${stuck.screen}」这一屏`) : L('one screen', '某一屏');
   const fix = askButton(stuck.kind === 'halt' ? L('Let AI check it', '让 AI 检查') : L('Let AI fix it', '让 AI 修好'));
   if (stuck.kind === 'refused') {
@@ -170,7 +184,15 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
   return (
     <Alert severity="error" sx={{ mb: 1.5 }} data-testid="studio-walk-stuck">
       <AlertTitle>{L('This page cannot be finished', '这个页面走不到最后')}</AlertTitle>
-      {L(
+      {stuck.kind === 'mismatch' && L(
+        `The walk-through tried the lowest and highest answer at ${screen}, and the platform refused what the page recorded (${stuck.error}). Participants who give that answer would be stuck here.`,
+        `自动试走在${screen}试了最低和最高的答案，平台拒绝了页面记录的值（${stuck.error}）。给出这个答案的参与者会卡在这里。`,
+      )}
+      {stuck.kind === 'broken' && L(
+        `The page stops with a script error (${stuck.error}), so participants may see only "Loading…" or a screen that does not go on.`,
+        `页面出了脚本错误（${stuck.error}），参与者可能只看到“Loading…”，或者停在某一屏走不下去。`,
+      )}
+      {stuck.kind === 'loop' && L(
         `The automatic walk-through stops at ${screen}${stuck.button ? `: after pressing "${stuck.button}" the page stays on this screen` : ': the page stays on this screen'}, so nothing after it can be reached. Participants would be stuck here too.`,
         `自动试走停在${screen}${stuck.button ? `：按“${stuck.button}”之后页面一直留在这一屏` : '：页面一直留在这一屏'}，后面的内容到不了。参与者也会卡在这里。`,
       )}

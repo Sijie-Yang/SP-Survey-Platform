@@ -103,6 +103,9 @@ export async function runToolLoop({
   // model was asked for it once and still made none (SP-Scheme mode). The page
   // must not depend on a model taking up the tool.
   platformWrite = null,
+  // (content) => string: the final reply when no page was saved in this run
+  // (SP-Scheme mode adds a note when it claims a change). Optional.
+  replyWithoutChange = null,
 }) {
   const terminalToolNames = new Set(terminalTools || []);
   const writeToolNames = new Set(writeTools?.length ? writeTools : DEFAULT_WRITE_TOOLS);
@@ -349,6 +352,9 @@ export async function runToolLoop({
         step += 1;
         workSteps += 1;
         continue;
+      }
+      if (!calls.length && !latestDraft && typeof replyWithoutChange === 'function' && last.content) {
+        last = { ...last, content: replyWithoutChange(last.content) };
       }
       if (last.content) {
         await emit('assistant.delta', { step, content: last.content });

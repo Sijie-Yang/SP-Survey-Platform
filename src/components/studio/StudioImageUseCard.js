@@ -2,9 +2,24 @@ import React, { useMemo } from 'react';
 import { Box, Button, Chip, Typography } from '@mui/material';
 import { AutoAwesome, CheckCircle } from '@mui/icons-material';
 import { imageDrawPlan, imageUseSignature } from '../../lib/imageDrawPlan';
+import { mediaLibraryFiles } from '../../lib/spSchemeMediaBrief';
 import { StudioCard, useL } from './studioUi';
 
 const MAX_PLAN_LINES = 8;
+const FILE_NAME_RE = /[\p{L}\p{N}_.-]+\.(?:jpe?g|png|webp|gif|avif|bmp|svg|mp4|webm|mov|mp3|wav|ogg|m4a)\b/giu;
+
+/**
+ * File names the note mentions that the media library does not hold, while the
+ * library has files: the note was written before the upload (or names example
+ * files). Empty when the library is empty (then example names are expected).
+ */
+export function noteNamesMissing(note, pool = [], prefix = null) {
+  const files = mediaLibraryFiles(pool, prefix);
+  if (!files.length || !note) return [];
+  const have = new Set(files.map((f) => String(f.name).toLowerCase()));
+  const named = [...new Set(String(note).match(FILE_NAME_RE) || [])];
+  return named.filter((name) => !have.has(name.toLowerCase()));
+}
 const MAX_NAMED_SHOWN = 6;
 
 /** One sentence per image question: how its images are chosen (from imageDrawPlan, no model). */
@@ -176,6 +191,7 @@ export default function StudioImageUseCard({ project, config, busy = false, onSa
   const sentences = useMemo(() => drawPlanSentences(plan, L), [plan, L]);
   const signature = useMemo(() => imageUseSignature(plan, { note, siteId: config?.spSite?.id }), [plan, note, config]);
   const rows = useMemo(() => drawPlanRows(plan, L), [plan, L]);
+  const staleNames = useMemo(() => noteNamesMissing(note, project?.preloadedImages || [], mediaPrefix), [note, project, mediaPrefix]);
   if (!plan.usesImages) return null;
 
   const confirmed = config?.imageUseConfirmed?.signature === signature;
@@ -198,6 +214,14 @@ export default function StudioImageUseCard({ project, config, busy = false, onSa
           <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
             {L('Written by the AI that made the page.', '由写这个页面的 AI 说明。')}
           </Typography>
+          {staleNames.length > 0 && (
+            <Typography variant="body2" color="warning.dark" sx={{ mt: 0.5, overflowWrap: 'anywhere' }} data-testid="studio-image-note-stale">
+              {L(
+                `This note names files your media library does not hold (${staleNames.slice(0, 4).join(', ')}${staleNames.length > 4 ? ', …' : ''}). It was probably written before your upload. Press "Change it" to have it updated.`,
+                `这段说明提到的文件不在你的媒体库里（${staleNames.slice(0, 4).join('、')}${staleNames.length > 4 ? ' 等' : ''}），可能是在你上传之前写的。点“需要修改”让 AI 更新。`,
+              )}
+            </Typography>
+          )}
         </>
       ) : (
         <Typography variant="body2" color="text.secondary" data-testid="studio-image-no-note">

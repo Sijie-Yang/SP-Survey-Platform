@@ -1022,6 +1022,78 @@ export const SP_SITE_SDK_SOURCE = `
     }).observe(document.documentElement, { childList: true, subtree: true });
   }
 
+  // SPSite.getMedia returns the list at once. Many pages written by a model
+  // treat it as a promise (getMedia(f).then(...)); the list also answers to
+  // then/catch, so such a page starts instead of stopping on "Loading…".
+  function thenable(value) {
+    ['then', 'catch', 'finally'].forEach(function (name) {
+      Object.defineProperty(value, name, { configurable: true, enumerable: false, value: function () {
+        var copy = Array.isArray(value) ? value.slice() : Object.assign({}, value);
+        var p = Promise.resolve(copy);
+        return p[name].apply(p, arguments);
+      } });
+    });
+    return value;
+  }
+  // A slider starts somewhere (often the middle). An answer while a slider on
+  // screen was never touched would record that starting point as the
+  // participant's rating, so it is refused until each slider is moved or tapped.
+  var touchedSliders = typeof WeakSet === 'function' ? new WeakSet() : null;
+  ['pointerdown', 'mousedown', 'touchstart', 'keydown', 'input', 'change'].forEach(function (type) {
+    document.addEventListener(type, function (e) {
+      var el = e.target;
+      if (touchedSliders && el && el.tagName === 'INPUT' && el.type === 'range') touchedSliders.add(el);
+    }, true);
+  });
+  function onScreen(el) {
+    if (!el || !el.getClientRects || !el.getClientRects().length) return false;
+    var st = window.getComputedStyle ? getComputedStyle(el) : null;
+    return !st || (st.visibility !== 'hidden' && st.display !== 'none');
+  }
+  function zh() { return /^zh/i.test(String(survey.language || survey.locale || document.documentElement.lang || '')); }
+  function untouchedSlider(q) {
+    if (!touchedSliders || !q || !/^(rating|number|sliders)$/.test(q.kind)) return '';
+    var list = Array.prototype.slice.call(document.querySelectorAll('input[type=range]')).filter(function (el) { return !el.disabled && onScreen(el); });
+    if (!list.length || list.every(function (el) { return touchedSliders.has(el); })) return '';
+    return zh() ? '请先拖动滑块给出你的评分。' : 'Please move the slider to give your rating.';
+  }
+  var noticeTimer = null;
+  function notice(text) {
+    var box = document.getElementById('sp-site-notice');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'sp-site-notice';
+      box.setAttribute('role', 'alert');
+      box.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);max-width:90vw;background:#1f2937;color:#fff;font:15px/1.4 system-ui,sans-serif;padding:10px 16px;border-radius:10px;box-shadow:0 4px 16px rgba(0,0,0,.25);z-index:2147483647';
+      document.body.appendChild(box);
+    }
+    box.textContent = text;
+    box.style.display = 'block';
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(function () { box.style.display = 'none'; }, 3500);
+  }
+  // A page that draws its own images but records an answer without saying
+  // which image it showed: the library images on screen are recorded with it,
+  // so the answer still belongs to its image. Not for questions whose images
+  // the platform drew (those are known already).
+  function shownOnScreen(q) {
+    if (!q || q.kind === 'display') return undefined;
+    var own = (q.media || []).length || (q.trials || []).some(function (t) { return (t.media || []).length; });
+    if (own) return undefined;
+    var byUrl = {};
+    Object.keys(media).forEach(function (folder) { (media[folder] || []).forEach(function (m) { if (m && m.url && m.name) byUrl[m.url] = m.name; }); });
+    if (!Object.keys(byUrl).length) return undefined;
+    var names = [];
+    Array.prototype.slice.call(document.querySelectorAll('img,video,audio,source,[style*="url("]')).forEach(function (el) {
+      if (!onScreen(el.tagName === 'SOURCE' ? el.parentElement : el)) return;
+      var refs = [el.currentSrc, el.src, el.getAttribute && el.getAttribute('src')];
+      var style = el.getAttribute && el.getAttribute('style');
+      if (style) style.replace(/url\\(\\s*(["']?)([^"')]+)\\1\\s*\\)/g, function (all, qq, ref) { refs.push(ref); return all; });
+      refs.forEach(function (ref) { var n = ref && byUrl[ref]; if (n && names.indexOf(n) < 0) names.push(n); });
+    });
+    return names.length ? names : undefined;
+  }
+
   function detail() { return { questions: questions, survey: survey, answers: answers }; }
   function fire() {
     var d = detail();
@@ -1073,15 +1145,21 @@ export const SP_SITE_SDK_SOURCE = `
       return text;
     },
     getMedia: function (folder) {
-      if (folder === undefined) { var all = {}; Object.keys(media).forEach(function (k) { all[k] = media[k].slice(); }); return all; }
+      if (folder === undefined) { var all = {}; Object.keys(media).forEach(function (k) { all[k] = media[k].slice(); }); return thenable(all); }
       var key = String(folder || '').replace(/^[/]+|[/]+$/g, '');
-      if (media[key]) return media[key].slice();
+      if (media[key]) return thenable(media[key].slice());
       var hit = Object.keys(media).filter(function (k) { return k === key || k.slice(-(key.length + 1)) === '/' + key; })[0];
-      return hit ? media[hit].slice() : [];
+      return thenable(hit ? media[hit].slice() : []);
     },
     answer: function (name, value, options) {
       var o = options || {};
-      return call('answer', { name: name, value: value === undefined ? null : value, trial: o.trial, shown: o.shown, key: o.key });
+      var q = window.SPSite.getQuestion(name);
+      var stop = value == null ? '' : untouchedSlider(q);
+      if (stop) { notice(stop); return Promise.resolve({ ok: false, error: stop }); }
+      var shown = o.shown;
+      // Only for a repeated question answered by round ({ trial }): a page-drawn record would otherwise change shape.
+      if (shown == null && o.key == null && value != null && o.trial != null && q && q.trialCount > 1) shown = shownOnScreen(q);
+      return call('answer', { name: name, value: value === undefined ? null : value, trial: o.trial, shown: shown, key: o.key });
     },
     imageSlot: function (name, fallback) {
       // A page's own image list (e.g. PHOTO_URLS). Files the page names itself

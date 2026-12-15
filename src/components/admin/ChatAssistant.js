@@ -144,11 +144,11 @@ function localizeLoadingStatus(status, t) {
     'Thinking...': t.aiSidebarStatusThinking,
     'Queued…': t.aiSidebarStatusQueued,
     'Continuing survey generation…': t.aiSidebarStatusRunning,
-    'Looking up the current settings…': t.aiSidebarStatusLookup || '正在查看相关设置…',
-    'Preparing the edit…': t.aiSidebarStatusAdjust || '正在准备修改…',
-    'Designing the survey…': t.aiSidebarStatusGenerate || '正在设计问卷…',
-    'Working on your request…': t.aiSidebarStatusAgent || '正在处理请求…',
-    'Current mode is read-only…': t.aiSidebarStatusReadOnly || '当前模式只读',
+    'Looking up the current settings…': t.aiSidebarStatusLookup || status,
+    'Preparing the edit…': t.aiSidebarStatusAdjust || status,
+    'Designing the survey…': t.aiSidebarStatusGenerate || status,
+    'Working on your request…': t.aiSidebarStatusAgent || status,
+    'Current mode is read-only…': t.aiSidebarStatusReadOnly || status,
     'Waiting for your approval…': t.aiSidebarStatusApproval,
     'Retrying model request…': t.aiSidebarStatusRetrying,
     'Compacting context and continuing…': t.aiSidebarStatusCompacting,
@@ -234,7 +234,7 @@ export default function ChatAssistant({
   onReviewOptionsChange,
   onApplyReview,
 }) {
-  const { t } = useRegion();
+  const { t, language } = useRegion();
   const navigate = useNavigate();
   const [internalSettingsOpen, setInternalSettingsOpen] = React.useState(false);
   const settingsOpen = settingsOpenProp ?? internalSettingsOpen;
@@ -792,7 +792,7 @@ export default function ChatAssistant({
                                   >
                                     <Typography variant="caption" sx={{ fontWeight: 500, color: failed && !running ? 'error.main' : 'text.secondary' }}>
                                       {failed && !running ? '' : (running ? '' : '✓ ')}
-                                      {processHeadline(tools, { running })}
+                                      {processHeadline(tools, { running, language })}
                                     </Typography>
                                   </AccordionSummary>
                                   <AccordionDetails sx={{ px: 0, pt: 0.5, display: 'grid', gap: 0.6 }}>
