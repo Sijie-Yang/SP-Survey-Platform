@@ -60,6 +60,9 @@ Return blocks. You only reshape data; SP-Survey runs the statistics:
       numeric answers (Likert, slider, scores), per item if each image/item was rated. SP-Survey gives mean, SD, median, 95% CI.
   { type: "text", title, values: [strings] }
       free text. SP-Survey gives word frequency and lengths.
+  { type: "points", title, points: [{ image, x, y, rater }] }
+      places people clicked or marked on an image: image = its file name, x and y = the share of the image's width and height (0–1 from the top left;
+      divide pixel positions by the size of the image as it was shown). SP-Survey draws the points on the picture.
   { type: "bar", title, items: [{ label, value }], unit? }
   { type: "table", title, columns: [..], rows: [[..], ..] }
       anything else you compute yourself (e.g. mean reaction time per condition, accuracy per block).
@@ -68,7 +71,7 @@ Every block may have a short "note".
 
 Rules:
 - If ALREADY ANALYSED BY THE PLATFORM is given, those analyses are shown already: do NOT repeat them (no pairwise or per_item block on the same answers).
-  Your job is what is missing: the fields it lists as skipped because it could not read them (complex structures such as hotspot clicks,
+  Your job is what is missing: the fields it lists as skipped because it could not read them (complex structures such as drawn shapes,
   nested logic, conditional branches; not image names, time stamps or order numbers), and anything RESEARCHER NOTES ask for.
   If nothing is missing, return { blocks: [] }.
 - Read the QUESTION to decide what the answer means, then pick the ONE block type that fits it. Usually one block; at most 3, all about this question.
@@ -95,6 +98,9 @@ Uses (pick the one that fits what the field holds):
   "score"    a number the participant gave (Likert, slider). extras: "image": <image field this score is about> (if any),
              "item": <field naming the scale/item when several scores sit in a list, e.g. result.ratings[].itemId>,
              "measure": <short name shared by scores of the same kind for different images, e.g. 安全感评分>, "scale": { "1": "很不安全", "5": "很安全" } (from the page/question).
+             Statements of ONE scale stored as separate fields (rest_1 … rest_6, each agreed with on 1–5): give them the SAME measure (the scale's name),
+             each its own meaning (the statement), and "range": [lowest, highest] of the answer scale. Add "reverse": true to a statement worded the
+             OTHER way round from the scale's name (scale 恢复感: "我感到紧张" is reverse; "我感到平静" is not). The platform turns those round and gives one scale score.
   "pick"     a choice BETWEEN two or more shown images (which is safer, left/right, A/B). extras: "images": [image fields chosen between],
              "options": { "<stored value>": { "label": "<option text>", "picks": "<image field>" or null for similar/can't tell } }.
              When the stored value is itself the file name of one of the images shown in that round (pick the best of four, best-worst scaling),
@@ -102,13 +108,16 @@ Uses (pick the one that fits what the field holds):
   "rank"     a list of image names (or items) the participant put in order (drag to sort). extras: "order": "best_first" (default) or "worst_first".
   "option"   a single choice that is not between images (yes/no, category, condition). extras: "options": { "<value>": "<label>" } if the page has labels.
   "tags"     a multi-select list (reasons, keywords). extras: "image": <image field it describes> (if any), "measure": <shared name for the same tag list on different images>.
+  "point"    one coordinate of a place the participant clicked or marked ON AN IMAGE. Mark BOTH fields of the click "point", with "axis": "x" or "y".
+             extras: "image": <field naming the image clicked on> (leave out when it is the one image shown), "unit": "percent" when the numbers run 0–100
+             (0–1 needs nothing), or "width" and "height": <fields holding the size of the image as shown> when they are pixels. The platform draws the points on the image.
   "group"    a participant attribute or design condition (grade, gender, age, occupation, AB order). The platform lists these in ONE background table (counts, or mean for numbers).
              Add "compare": true ONLY when RESEARCHER NOTES ask to compare results by it (e.g. 按年级比较); never on your own. Context fields (@grade) are answers to the other questions of the same submission.
   "duration" time spent, in ms or s. extras: "unit": "ms" | "s".
   "time"     a time stamp (startedAt, savedAt).
   "text"     free text.
   "skip"     bookkeeping that is not an answer: ids, seeds, hashes, order/round numbers, version flags, lists of what was shown, containers whose fields are listed separately. extras: "why".
-  "custom"   an answer the uses above cannot express (clicks/hotspot coordinates, drawn shapes, nested branching). extras: "why". The platform will ask you for code for these afterwards.
+  "custom"   an answer the uses above cannot express (drawn shapes, paths, nested branching). extras: "why". The platform will ask you for code for these afterwards.
 
 Rules:
 - EVERY path in FIELDS gets an entry (containers may be covered by their own fields). Nothing may be left out: a field you do not list will be sent back to you.

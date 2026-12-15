@@ -183,8 +183,9 @@ describe('runPlan on the children page', () => {
     expect(bar.items).toEqual([{ label: '二年级', value: 3.17 }, { label: '五年级', value: 2.67 }]);
     const table = compare.blocks.find((b) => /^按年级分组$/.test(b.title));
     expect(compare.blocks.some((b) => /^参与者背景$/.test(b.title))).toBe(false);
-    expect(table.columns).toEqual(['组', '人数', '作答次数', '安全感评分 平均', 'A 更安全 %', 'B 更安全 %', '差不多 %', '说不清 %']);
-    expect(table.rows[0]).toEqual(['二年级', 1, 3, 3.17, 33.3, 33.3, 33.3, 0]);
+    // Few images: how often each one won where it took part (not which side was pressed), and the answers that pick no side.
+    expect(table.columns).toEqual(['组', '人数', '作答次数', '安全感评分 平均', 's1.jpg 胜出 %', 's2.jpg 胜出 %', 's3.jpg 胜出 %', '差不多 %', '说不清 %']);
+    expect(table.rows[0]).toEqual(['二年级', 1, 3, 3.17, 100, 0, 0, 33.3, 0]);
     expect(table.note).toMatch(/来自同一份答卷里的另一道题/);
   });
 
@@ -698,5 +699,245 @@ describe('rankings', () => {
     expect(run.blocks[0].type).toBe('pairwise');
     expect(run.blocks[0].matches).toEqual(expect.arrayContaining([{ winner: 'c.jpg', loser: 'a.jpg' }, { winner: 'a.jpg', loser: 'd.jpg' }]));
     expect(run.blocks[0].matches).toHaveLength(4);
+  });
+});
+
+describe('a page that stores every earlier round again with each round', () => {
+  // Three rounds; the page sends the whole list so far each time, with the condition beside it.
+  const CONDS = ['lit_people', 'lit_empty', 'dark_people', 'dark_empty'];
+  const round = (i, choice, confidence) => ({ trial: i + 1, choice, confidence, left_condition: CONDS[i % 4], right_condition: CONDS[(i + 1) % 4] });
+  const person = (id, condition, gender, rounds) => ({
+    id,
+    participant_id: id,
+    responses: {
+      gender,
+      main: { trials: rounds.map((_, i) => ({ key: `t${i + 1}`, value: { trials: rounds.slice(0, i + 1), condition }, shown_images: [`s${i + 1}.jpg`] })) },
+    },
+  });
+  const rows = [
+    person('p1', 'alone', 'f', [round(0, 'left', 5), round(1, 'left', 4), round(2, 'right', 3)]),
+    person('p2', 'friends', 'm', [round(0, 'right', 2), round(1, 'left', 1), round(2, 'tie', 3)]),
+  ];
+  const question = { name: 'main', type: 'custom' };
+  const plan = {
+    fields: [
+      { path: 'trials', use: 'skip', why: '容器' },
+      { path: 'trials[].trial', use: 'skip', why: '轮次' },
+      { path: 'trials[].left_condition', use: 'image', meaning: '左边的条件' },
+      { path: 'trials[].right_condition', use: 'image', meaning: '右边的条件' },
+      { path: 'trials[].choice', use: 'pick', meaning: '哪边更安全', images: ['trials[].left_condition', 'trials[].right_condition'], options: { left: { label: '左', picks: 'trials[].left_condition' }, right: { label: '右', picks: 'trials[].right_condition' }, tie: { label: '差不多', picks: null } } },
+      { path: 'trials[].confidence', use: 'score', meaning: '把握程度', measure: '把握程度' },
+      { path: 'condition', use: 'group', compare: true, meaning: '说明分组' },
+      { path: '@gender', use: 'option', meaning: '性别' },
+    ],
+  };
+
+  test('each round counts once: the last list of a participant, one row per round, with the files of that round', () => {
+    const read = answerRows(buildAnalysisRecords(rows, question));
+    expect(read).toHaveLength(6);
+    expect(read.every((r) => r.fromSnapshot && r.value.trials.length === 1)).toBe(true);
+    expect(read.map((r) => r.value.trials[0].confidence)).toEqual([5, 4, 3, 2, 1, 3]);
+    expect(read[1]).toMatchObject({ participant: 'p1', shown: ['s2.jpg'], value: { condition: 'alone' } });
+  });
+
+  test('scores and choices are counted once per round, and the plan says what was done', () => {
+    const records = buildAnalysisRecords(rows, question);
+    const { plan: checked } = checkPlan(plan, fieldInventory(records));
+    const run = runPlan(records, checked);
+    expect(run.snapshots).toBe(true);
+    expect(run.rows).toBe(6);
+    const scores = run.blocks.find((b) => /把握程度/.test(b.title) && Array.isArray(b.values));
+    expect(scores.values).toHaveLength(6);
+    expect(planBlock(checked, run).note).toMatch(/只按每位参与者最后一份计算/);
+  });
+
+  test('an answer to another question is counted once per participant, not once per round', () => {
+    const records = buildAnalysisRecords(rows, question).map((record, i) => ({ ...record, context: { gender: rows[i].responses.gender } }));
+    const { plan: checked } = checkPlan(plan, fieldInventory(records));
+    const gender = runPlan(records, checked).blocks.find((b) => b.type === 'choice' && /性别/.test(b.title));
+    expect(gender.total).toBe(2);
+  });
+
+  test('the group table gives, per group, how often each condition won where it took part', () => {
+    const records = buildAnalysisRecords(rows, question);
+    const { plan: checked } = checkPlan(plan, fieldInventory(records));
+    const table = runPlan(records, checked).blocks.find((b) => b.type === 'table' && /分组/.test(b.title));
+    expect(table.columns).toEqual(expect.arrayContaining(['组', '把握程度 平均', 'lit_people 胜出 %', 'dark_people 胜出 %', '差不多 %']));
+    expect(table.columns).not.toContain('左 %');
+    const alone = table.rows.find((r) => r[0] === 'alone');
+    const at = (name) => alone[table.columns.indexOf(name)];
+    expect(alone.slice(1, 3)).toEqual([1, 3]);
+    // p1: lit_people beat lit_empty, lit_empty beat dark_people, dark_empty beat dark_people.
+    expect(Number(at('lit_people 胜出 %'))).toBe(100);
+    expect(Number(at('lit_empty 胜出 %'))).toBe(50);
+    expect(Number(at('dark_people 胜出 %'))).toBe(0);
+    expect(Number(at('dark_empty 胜出 %'))).toBe(100);
+  });
+
+  test('the same when the page sends the bare list as the value', () => {
+    const bare = [{ id: 'b', participant_id: 'b', responses: { main: { trials: [0, 1, 2].map((i) => ({ key: `t${i}`, value: [0, 1, 2].slice(0, i + 1).map((k) => round(k, 'left', k + 1)), shown_images: [] })) } } }];
+    const read = answerRows(buildAnalysisRecords(bare, question));
+    expect(read).toHaveLength(3);
+    expect(read.map((r) => r.value.value[0].confidence)).toEqual([1, 2, 3]);
+  });
+
+  test('lists that do not grow from one entry to the next are left as they are', () => {
+    const apart = [{
+      id: 'x',
+      participant_id: 'x',
+      responses: { main: { trials: [
+        { key: 'a', value: { trials: [round(0, 'left', 5)], condition: 'alone' }, shown_images: [] },
+        { key: 'b', value: { trials: [round(1, 'right', 2)], condition: 'alone' }, shown_images: [] },
+      ] } },
+    }];
+    const read = answerRows(buildAnalysisRecords(apart, question));
+    expect(read).toHaveLength(2);
+    expect(read.some((r) => r.fromSnapshot)).toBe(false);
+  });
+});
+
+describe('a group when the question has only choices', () => {
+  const rows = ['often', 'often', 'never', 'never', 'never'].map((visits, i) => ({
+    id: `r${i}`,
+    participant_id: `p${i}`,
+    responses: { task: { trials: [0, 1, 2].map((k) => ({ key: `k${k}`, value: { level: (i + k) % 2 ? 'high' : 'low' }, shown_images: [] })) } },
+    visits,
+  }));
+  const question = { name: 'task', type: 'custom' };
+  const records = () => buildAnalysisRecords(rows, question).map((record, i) => ({ ...record, context: { visits: rows[i].visits } }));
+
+  test('the share of each answer is given per group', () => {
+    const plan = { fields: [{ path: 'level', use: 'option', meaning: '树木水平' }, { path: '@visits', use: 'group', compare: true, meaning: '去公园次数' }] };
+    const { plan: checked } = checkPlan(plan, fieldInventory(records()));
+    const table = runPlan(records(), checked).blocks.find((b) => b.type === 'table' && /分组/.test(b.title));
+    expect(table.columns).toEqual(['组', '人数', '作答次数', '树木水平：high %', '树木水平：low %']);
+    expect(table.rows.find((r) => r[0] === 'never').slice(1, 3)).toEqual([3, 9]);
+  });
+
+  test('with nothing to compare, the group is counted in people, not in rounds', () => {
+    const plan = { fields: [{ path: 'level', use: 'skip', why: '不分析' }, { path: '@visits', use: 'group', compare: true, meaning: '去公园次数' }] };
+    const { plan: checked } = checkPlan(plan, fieldInventory(records()));
+    const counted = runPlan(records(), checked).blocks.find((b) => b.type === 'choice' && /各组人数/.test(b.title));
+    expect(counted.total).toBe(5);
+    expect(counted.values.filter((v) => v === 'never')).toHaveLength(3);
+  });
+});
+
+describe('statements of one scale stored as fields of one answer', () => {
+  // Five people answer four statements on 1–5; "tense" and "tired" are worded the other way round.
+  const answers = [
+    { calm: 5, clear: 4, tense: 1, tired: 2 },
+    { calm: 4, clear: 4, tense: 2, tired: 2 },
+    { calm: 2, clear: 3, tense: 4, tired: 5 },
+    { calm: 3, clear: 3, tense: 3, tired: 3 },
+    { calm: 5, clear: 5, tense: 1, tired: 1 },
+  ];
+  const records = answers.map((answer, i) => ({ participant_id: `p${i + 1}`, answer, context: { gender: i % 2 ? 'm' : 'f' } }));
+  const raw = { fields: [
+    { path: 'calm', use: 'score', meaning: '我感到平静', measure: '恢复感', range: [1, 5] },
+    { path: 'clear', use: 'score', meaning: '我头脑清醒', measure: '恢复感', range: [1, 5] },
+    { path: 'tense', use: 'score', meaning: '我感到紧张', measure: '恢复感', range: [1, 5], reverse: true },
+    { path: 'tired', use: 'score', meaning: '我感到疲惫', measure: '恢复感', range: [1, 5], reverse: 'true' },
+    { path: '@gender', use: 'group', meaning: '性别', compare: true },
+  ] };
+  const inventory = fieldInventory(records);
+  const checked = checkPlan(raw, inventory);
+
+  test('the plan keeps the reverse mark and the range', () => {
+    expect(checked.problems).toEqual([]);
+    expect(checked.plan.fields.filter((f) => f.reverse).map((f) => f.path)).toEqual(['tense', 'tired']);
+    expect(checked.plan.fields[0].range).toEqual([1, 5]);
+    expect(checkPlan({ fields: [{ path: 'calm', use: 'score', range: [5, 1] }, { path: 'clear', use: 'option', reverse: true }] }, inventory).plan.fields.map((f) => [f.range, f.reverse])).toEqual([[undefined, undefined], [undefined, undefined]]);
+  });
+
+  test('one score per person: reversed statements turned round, then the mean of all four', () => {
+    const run = runPlan(records, checked.plan);
+    const table = run.blocks.find((b) => b.title === '恢复感：各条目');
+    expect(table.rows.map((r) => [r[0], r[1], r[3]])).toEqual([['我感到平静', '', 3.8], ['我头脑清醒', '', 3.8], ['我感到紧张', '是', 3.8], ['我感到疲惫', '是', 3.4]]);
+    const score = run.blocks.find((b) => b.title === '恢复感：量表得分');
+    // p1: (5 + 4 + 5 + 4) / 4, p2: (4 + 4 + 4 + 4) / 4, p3: (2 + 3 + 2 + 1) / 4, p4: 3, p5: 5
+    expect(score).toMatchObject({ type: 'rating', values: [4.5, 4, 2, 3, 5], min: 1, max: 5 });
+    expect(score.note).toContain('只算 4 条都答了的 5 人');
+    expect(run.blocks.some((b) => /数值分布/.test(b.title))).toBe(false);
+    expect(run.coverage.find((c) => c.field === 'tense').what).toBe('量表条目（反向计分）：4 条合成一个量表得分');
+    // The group table compares the scored values, not the raw ones: women p1, p3, p5 → (18 + 8 + 20) / 12.
+    const groups = run.blocks.find((b) => b.title === '按性别分组');
+    expect(groups.rows).toEqual([['f', 3, 3, 3.83], ['m', 2, 2, 3.5]]);
+  });
+
+  test('without a range the scale labels give it; with neither, the answers seen do and the note says so', () => {
+    const labelled = { fields: raw.fields.map((f) => (f.use === 'score' ? { ...f, range: undefined, scale: { 1: '完全不同意', 5: '完全同意' } } : f)) };
+    expect(runPlan(records, checkPlan(labelled, inventory).plan).blocks.find((b) => /量表得分/.test(b.title)).values).toEqual([4.5, 4, 2, 3, 5]);
+    const bare = { fields: raw.fields.map((f) => (f.use === 'score' ? { ...f, range: undefined } : f)) };
+    const score = runPlan(records, checkPlan(bare, inventory).plan).blocks.find((b) => /量表得分/.test(b.title));
+    expect(score.values).toEqual([4.5, 4, 2, 3, 5]);
+    expect(score.note).toContain('没有给出分值范围，反向计分按实际出现的最低分 1 和最高分 5 计');
+  });
+
+  test('scores of different measures stay separate questions, and one field alone is no scale', () => {
+    const apart = { fields: raw.fields.map((f, i) => (f.use === 'score' ? { ...f, measure: `m${i}`, reverse: undefined } : f)) };
+    const run = runPlan(records, checkPlan(apart, inventory).plan);
+    expect(run.blocks.filter((b) => /量表/.test(b.title))).toEqual([]);
+    expect(run.blocks.filter((b) => b.type === 'rating')).toHaveLength(4);
+  });
+
+  test('a scale answered once per image gives a scale score per image', () => {
+    const perImage = ['a.jpg', 'b.jpg'].flatMap((img, k) => answers.slice(0, 3).map((answer, i) => ({ participant_id: `p${i + 1}`, answer: { trials: [{ value: { ...answer, calm: Math.max(1, answer.calm - k) }, shown_images: [img] }] } })));
+    // One record per participant with two rounds.
+    const merged = [0, 1, 2].map((i) => ({ participant_id: `p${i + 1}`, answer: { trials: [perImage[i].answer.trials[0], perImage[3 + i].answer.trials[0]] } }));
+    const run = runPlan(merged, checkPlan({ fields: raw.fields.slice(0, 4) }, fieldInventory(merged)).plan);
+    const block = run.blocks.find((b) => b.type === 'per_item');
+    expect(block.title).toBe('恢复感：每张图的量表得分');
+    expect(block.values.filter((v) => v.item === 'a.jpg').map((v) => v.value)).toEqual([4.5, 4, 2]);
+    expect(block.values.filter((v) => v.item === 'b.jpg').map((v) => v.value)).toEqual([4.25, 3.75, 1.75]);
+  });
+});
+
+describe('a place clicked on an image', () => {
+  const clicks = [[0.25, 0.5], [0.3, 0.55], [0.8, 0.1], [0.3, 0.55]];
+  const records = clicks.map(([x, y], i) => ({ participant_id: `p${i === 3 ? 2 : i + 1}`, answer: { trials: [{ value: { x, y, plan: 'site.jpg' }, shown_images: ['https://m/x/site__6f1d2c3a-0b1c-4d2e-8f3a-9b8c7d6e5f4a.jpg'] }] } }));
+  const raw = { fields: [{ path: 'x', use: 'point', meaning: '最想坐的位置', image: 'plan' }, { path: 'y', use: 'point', meaning: '最想坐的位置', image: 'plan' }, { path: 'plan', use: 'image', meaning: '平面图' }] };
+
+  test('x and y of the same click become one point on the image it names; a click saved twice counts once', () => {
+    const checked = checkPlan(raw, fieldInventory(records));
+    expect(checked.problems).toEqual([]);
+    expect(checked.plan.fields.slice(0, 2).map((f) => f.axis)).toEqual(['x', 'y']);
+    const run = runPlan(records, checked.plan);
+    const block = run.blocks.find((b) => b.type === 'points');
+    expect(block.title).toBe('最想坐的位置');
+    expect(block.points).toEqual([{ image: 'site.jpg', x: 0.25, y: 0.5, rater: 'p1' }, { image: 'site.jpg', x: 0.3, y: 0.55, rater: 'p2' }, { image: 'site.jpg', x: 0.8, y: 0.1, rater: 'p3' }]);
+    expect(block.note).toContain('3 人的 3 个点');
+    expect(block.note).toContain('1 个点是同一次点击存了两遍，只算一次');
+    expect(run.coverage.map((c) => c.status)).toEqual(['analysed', 'analysed', 'skipped']);
+    const [computed] = computeAnalysisBlocks([{ note: '', ...block }]);
+    expect(computed.images).toEqual([{ image: 'site.jpg', n: 3, points: block.points }]);
+    expect(computed.table).toEqual({ columns: ['image', 'x', 'y', 'participant'], rows: [['site.jpg', 0.25, 0.5, 'p1'], ['site.jpg', 0.3, 0.55, 'p2'], ['site.jpg', 0.8, 0.1, 'p3']] });
+  });
+
+  test('no image field: the point belongs to the one image shown', () => {
+    const plain = records.map((r) => ({ ...r, answer: { trials: [{ value: { px: r.answer.trials[0].value.x, py: r.answer.trials[0].value.y }, shown_images: ['plan.jpg'] }] } }));
+    const run = runPlan(plain, checkPlan({ fields: [{ path: 'px', use: 'point' }, { path: 'py', use: 'point' }] }, fieldInventory(plain)).plan);
+    expect(run.blocks[0].points.map((p) => p.image)).toEqual(['plan.jpg', 'plan.jpg', 'plan.jpg']);
+  });
+
+  test('percent and pixels with a stored size are converted; pixels without a size are listed, not drawn', () => {
+    const percent = [{ participant_id: 'p1', answer: { left: 25, top: 50 } }, { participant_id: 'p2', answer: { left: 80, top: 10 } }];
+    const pc = runPlan(percent, checkPlan({ fields: [{ path: 'left', use: 'point', unit: 'percent' }, { path: 'top', use: 'point', unit: 'percent' }] }, fieldInventory(percent)).plan);
+    expect(pc.blocks[0].points.map((p) => [p.x, p.y])).toEqual([[0.25, 0.5], [0.8, 0.1]]);
+    const pixels = [{ participant_id: 'p1', answer: { x: 200, y: 150, w: 800, h: 600 } }, { participant_id: 'p2', answer: { x: 640, y: 60, w: 800, h: 600 } }];
+    const sized = runPlan(pixels, checkPlan({ fields: [{ path: 'x', use: 'point', width: 'w', height: 'h' }, { path: 'y', use: 'point' }, { path: 'w', use: 'skip' }, { path: 'h', use: 'skip' }] }, fieldInventory(pixels)).plan);
+    expect(sized.blocks[0].points.map((p) => [p.x, p.y])).toEqual([[0.25, 0.25], [0.8, 0.1]]);
+    const unsized = runPlan(pixels, checkPlan({ fields: [{ path: 'x', use: 'point' }, { path: 'y', use: 'point' }, { path: 'w', use: 'skip' }, { path: 'h', use: 'skip' }] }, fieldInventory(pixels)).plan);
+    expect(unsized.blocks[0]).toMatchObject({ type: 'table', title: 'x：点击坐标', rows: [['', 200, 150, 'p1'], ['', 640, 60, 'p2']] });
+    expect(unsized.blocks[0].note).toContain('存成占图片宽、高的比例（0 到 1）');
+  });
+
+  test('a size field that does not exist is reported; an x without its y is skipped with the reason', () => {
+    const recordsXY = [{ participant_id: 'p1', answer: { x: 0.2, y: 0.4 } }];
+    const checked = checkPlan({ fields: [{ path: 'x', use: 'point', width: 'nope' }, { path: 'y', use: 'skip' }] }, fieldInventory(recordsXY));
+    expect(checked.broken).toEqual(['x: width "nope" is not a field in FIELDS.']);
+    const run = runPlan(recordsXY, checked.plan);
+    expect(run.blocks).toEqual([]);
+    expect(run.coverage[0]).toMatchObject({ field: 'x', status: 'skipped', what: '只有横坐标，没有找到同一个点的纵坐标' });
   });
 });

@@ -371,3 +371,23 @@ function finish() {
     expect(analysisCodeExcerpt('', records)).toBe('');
   });
 });
+
+describe('points on an image from model code', () => {
+  test('points are kept when x and y are shares of the image; others are sent back with what to do', () => {
+    const ok = normalizeAnalysisResult({ blocks: [{ type: 'points', title: 'Clicks', image: 'plan.jpg', points: [{ x: 0.2, y: 0.4, rater: 'p1' }, { x: '0.5', y: 0.5, image: 'other.jpg' }, { x: 2, y: 0.1 }, null] }] });
+    expect(ok.problems).toEqual([]);
+    expect(ok.blocks[0].points).toEqual([{ image: 'plan.jpg', x: 0.2, y: 0.4, rater: 'p1' }, { image: 'other.jpg', x: 0.5, y: 0.5 }]);
+    const pixels = normalizeAnalysisResult({ blocks: [{ type: 'points', title: 'Clicks', points: [{ x: 320, y: 200, image: 'plan.jpg' }] }] });
+    expect(pixels.blocks).toEqual([]);
+    expect(pixels.problems[0]).toMatch(/between 0 and 1.*divide pixel positions by the size of the image/);
+  });
+
+  test('computed: one picture per image, most points first, and a table for the export', () => {
+    const { blocks } = normalizeAnalysisResult({ blocks: [{ type: 'points', title: 'Clicks', points: [{ image: 'b.jpg', x: 0.1, y: 0.1 }, { image: 'a.jpg', x: 0.2, y: 0.2, rater: 'p1' }, { image: 'a.jpg', x: 0.3, y: 0.3, rater: 'p2' }] }] });
+    const [block] = computeAnalysisBlocks(blocks);
+    expect(block.images.map((i) => [i.image, i.n])).toEqual([['a.jpg', 2], ['b.jpg', 1]]);
+    expect(block.table.rows).toEqual([['b.jpg', 0.1, 0.1, ''], ['a.jpg', 0.2, 0.2, 'p1'], ['a.jpg', 0.3, 0.3, 'p2']]);
+    const files = aiAnalysisExportFiles({ name: 'plan_click' }, { code: '' }, [{ ...block, platform: true }]);
+    expect(files[0].path).toBe('questions/plan_click__ai__1_platform_points.csv');
+  });
+});
