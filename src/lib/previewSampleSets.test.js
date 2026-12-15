@@ -27,3 +27,15 @@ test('a night page is previewed with night samples, a day folder of the same pag
   // A page with its own empty image list keeps the general samples.
   expect(sitePreviewMediaFolders(pool, { spSite: { html: '<script>const PHOTO_URLS = [];</script>' } })[''].map((m) => m.url)).toEqual(['https://m/skill-preview/a.jpg']);
 });
+
+test('street pictures stay the general samples; street sounds come from the street set', () => {
+  const pool = [
+    { url: 'https://m/skill-preview/a.jpg', name: 'a.jpg', type: 'image', folder: '' },
+    { url: 'https://m/skill-preview/s.mp3', name: 's.mp3', type: 'audio', folder: '' },
+    { url: 'https://m/skill-preview/street/t.mp3', name: 't.mp3', type: 'audio', folder: 'street' },
+  ];
+  const images = sitePreviewMediaFolders(pool, { spSite: { html: "<title>Street safety</title><img><script>SPSite.getMedia('streets')</script>" } });
+  expect(images.streets[0].url).toBe('https://m/skill-preview/a.jpg');
+  const sounds = sitePreviewMediaFolders(pool, { spSite: { html: "<title>城市声景</title><script>new Audio(SPSite.getMedia('sounds')[0].url)</script>" } });
+  expect(sounds.sounds[0].url).toBe('https://m/skill-preview/street/t.mp3');
+});

@@ -9,6 +9,8 @@
 
 /** Words (English and Chinese) that point to each set; a set's own folder name always counts too. */
 export const SAMPLE_SET_WORDS = {
+  // Only themed sounds and videos are kept under street: street pictures are the general samples at the root.
+  street: ['street', 'streets', 'urban', 'city', 'traffic', 'road', '街', '街道', '街景', '城市', '交通', '道路'],
   night: ['night', 'nighttime', 'nightscape', 'evening', 'dark', 'lighting', '夜', '夜间', '夜景', '夜晚', '晚上', '照明'],
   window: ['window', 'windows', '窗', '窗景', '窗外'],
   park: ['park', 'parks', 'garden', 'gardens', 'greenspace', 'playground', '公园', '绿地', '花园', '游园'],
