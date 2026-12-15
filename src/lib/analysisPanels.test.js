@@ -315,6 +315,20 @@ describe('what the researcher wrote is answered by the model, whatever the quest
     expect(panelAskRecords([{ name: 'q' }], [{ id: 'r1', responses: { q: { type: 'rating', answer: 4, shown_images: ['a.jpg'] } } }])[0].answer.q).toEqual({ value: 4, shown: ['a.jpg'] });
   });
 
+  test('a page that stored every earlier round again with each round: the model gets each round once', () => {
+    const round = (n) => ({ trial: n, choice: n % 2 ? 'left' : 'right' });
+    const stored = { trials: [1, 2, 3].map((n) => ({ trial_index: n - 1, value: { condition: 'alone', trials: [1, 2, 3].slice(0, n).map(round) }, shown_images: [`s${n}a.jpg`, `s${n}b.jpg`] })) };
+    const [record] = panelAskRecords([{ name: 'main' }], [{ id: 'r1', participant_id: 'p1', responses: { main: stored } }]);
+    expect(record.answer.main).toEqual([
+      { value: { condition: 'alone', trials: [round(1)] }, shown: ['s1a.jpg', 's1b.jpg'] },
+      { value: { condition: 'alone', trials: [round(2)] }, shown: ['s2a.jpg', 's2b.jpg'] },
+      { value: { condition: 'alone', trials: [round(3)] }, shown: ['s3a.jpg', 's3b.jpg'] },
+    ]);
+    // Rounds stored one by one are left as they are.
+    const plain = { trials: [1, 2].map((n) => ({ trial_index: n - 1, value: { trials: [round(n)] }, shown_images: [] })) };
+    expect(panelAskRecords([{ name: 'main' }], [{ id: 'r2', responses: { main: plain } }])[0].answer.main.map((r) => r.value.trials.length)).toEqual([1, 1]);
+  });
+
   test('native questions with a request: the fixed results stand, and the model is asked once for the rest', async () => {
     const asked = [];
     const request = async (body) => { asked.push(body); return { code: CODE, model: 'm1', provider: 'p1' }; };
