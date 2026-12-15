@@ -22,6 +22,45 @@ const PRESET_QUERIES = {
   urban_aesthetics: 'urban aesthetics visual quality streetscape',
 };
 
+/**
+ * Journals whose new articles the weekly scan lists in full (by the date
+ * Crossref registered them), so a new paper is found even when its title does
+ * not rank high in a keyword search. Focused journals only: mega-journals
+ * (PLOS ONE, Scientific Reports, Sustainability…) are left to the keyword
+ * search because they publish hundreds of unrelated papers a week.
+ */
+const CORE_JOURNALS = [
+  { name: 'Landscape and Urban Planning', issn: '0169-2046' },
+  { name: 'Urban Forestry & Urban Greening', issn: '1618-8667' },
+  { name: 'Cities', issn: '0264-2751' },
+  { name: 'Building and Environment', issn: '0360-1323' },
+  { name: 'Sustainable Cities and Society', issn: '2210-6707' },
+  { name: 'Computers, Environment and Urban Systems', issn: '0198-9715' },
+  { name: 'Journal of Environmental Psychology', issn: '0272-4944' },
+  { name: 'Environment and Planning B', issn: '2399-8083' },
+  { name: 'Buildings', issn: '2075-5309' },
+  { name: 'Land', issn: '2073-445X' },
+  { name: 'ISPRS International Journal of Geo-Information', issn: '2220-9964' },
+  { name: 'Frontiers of Architectural Research', issn: '2095-2635' },
+  { name: 'Health & Place', issn: '1353-8292' },
+  { name: 'Environment and Behavior', issn: '0013-9165' },
+  { name: 'Journal of Transport & Health', issn: '2214-1405' },
+  { name: 'Transportation Research Part D', issn: '1361-9209' },
+  { name: 'Transportation Research Part A', issn: '0965-8564' },
+  { name: 'Journal of Transport Geography', issn: '0966-6923' },
+  { name: 'Urban Climate', issn: '2212-0955' },
+];
+
+/**
+ * Title words that suggest people judged or felt something about a place.
+ * Used on journal articles, whose Crossref record often has no abstract.
+ */
+const PERCEPTION_TITLE = /percei|percept|preferen|aesthetic|scenic|beaut|attractiv|restorat|emotion|feel|well-?being|walkab|street ?view|streetscape|visual|soundscape|virtual reality|eye[- ]tracking/i;
+
+function looksLikePerceptionStudy(title) {
+  return PERCEPTION_TITLE.test(String(title || ''));
+}
+
 function normalizeDoi(raw) {
   if (!raw) return null;
   let s = String(raw).trim();
@@ -192,6 +231,39 @@ function crossrefItemToPaper(item) {
   };
 }
 
+/**
+ * Every journal article Crossref registered between two dates (YYYY-MM-DD,
+ * both included) in the given journals, paged with Crossref's cursor.
+ */
+async function listNewJournalArticles({ issns, fromDate, untilDate, mailto, maxItems = 5000 }) {
+  const headers = {
+    Accept: 'application/json',
+    'User-Agent': `SP-Survey-Platform/1.0 (mailto:${mailto || 'research@sp-survey.org'})`,
+  };
+  const filter = [
+    ...issns.map((issn) => `issn:${issn}`),
+    `from-created-date:${fromDate}`,
+    `until-created-date:${untilDate}`,
+    'type:journal-article',
+  ].join(',');
+  const papers = [];
+  let cursor = '*';
+  while (papers.length < maxItems) {
+    const params = new URLSearchParams({
+      filter,
+      rows: '1000',
+      cursor,
+      select: 'DOI,title,author,published-print,published-online,container-title,abstract,URL,subject,type',
+    });
+    const data = await fetchJson(`${CROSSREF_BASE}/works?${params}`, { headers, timeoutMs: 45000 });
+    const items = data?.message?.items || [];
+    papers.push(...items.map(crossrefItemToPaper));
+    cursor = data?.message?.['next-cursor'];
+    if (items.length < 1000 || !cursor) break;
+  }
+  return papers;
+}
+
 /** One work by DOI from Crossref (null when Crossref does not know it). */
 async function lookupCrossrefDoi(doi, { mailto } = {}) {
   const clean = normalizeDoi(doi);
@@ -316,6 +388,9 @@ async function searchBothProviders(opts = {}) {
 
 export {
   PRESET_QUERIES,
+  CORE_JOURNALS,
+  looksLikePerceptionStudy,
+  listNewJournalArticles,
   lookupCrossrefDoi,
   URBAN_PERCEPTION_TERMS,
   normalizeDoi,
