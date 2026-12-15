@@ -222,6 +222,28 @@ export const themes = {
 
 export const DEFAULT_THEME_KEY = 'default';
 
+/**
+ * Motion tokens (one place for the whole site). Rules we follow
+ * (Emil Kowalski's animation skill, MIT; Vercel Web Interface Guidelines):
+ * only transform/opacity move, UI motion stays under ~300 ms, strong
+ * ease-out for things entering, nothing for very frequent actions, and
+ * "reduce motion" turns movement off. The same curve is --sp-ease-out in
+ * index.css.
+ */
+export const MOTION = {
+  easeOut: 'cubic-bezier(0.23, 1, 0.32, 1)',
+  easeInOut: 'cubic-bezier(0.77, 0, 0.175, 1)',
+  press: 120,
+};
+
+const prefersReducedMotion = () => {
+  try {
+    return Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
+  } catch {
+    return false;
+  }
+};
+
 const FONT_STACK = [
   '-apple-system',
   'BlinkMacSystemFont',
@@ -240,7 +262,29 @@ export function createCustomTheme(themeKey = DEFAULT_THEME_KEY) {
   const cfg = themes[themeKey] || themes.default;
   const isDark = cfg.mode === 'dark';
 
+  const reduceMotion = prefersReducedMotion();
+
   return createTheme({
+    // Shorter, decisive transitions for dialogs, menus, tooltips, accordions.
+    // With "reduce motion" on, MUI transitions are switched off entirely.
+    transitions: {
+      easing: {
+        easeOut: MOTION.easeOut,
+        easeInOut: MOTION.easeInOut,
+        sharp: MOTION.easeOut,
+        easeIn: 'cubic-bezier(0.4, 0, 1, 1)',
+      },
+      duration: {
+        shortest: 120,
+        shorter: 160,
+        short: 200,
+        standard: 240,
+        complex: 280,
+        enteringScreen: 220,
+        leavingScreen: 160,
+      },
+      ...(reduceMotion ? { create: () => 'none' } : {}),
+    },
     palette: {
       mode: cfg.mode,
       primary: { main: cfg.primary },
@@ -286,6 +330,9 @@ export function createCustomTheme(themeKey = DEFAULT_THEME_KEY) {
             textTransform: 'none',
             fontWeight: 600,
             borderRadius: 8,
+            // Press feedback: a small scale-down, transform only (no layout).
+            transition: `background-color 200ms ${MOTION.easeOut}, box-shadow 200ms ${MOTION.easeOut}, border-color 200ms ${MOTION.easeOut}, color 200ms ${MOTION.easeOut}, transform ${MOTION.press}ms ${MOTION.easeOut}`,
+            '&:active:not(.Mui-disabled)': reduceMotion ? {} : { transform: 'scale(0.97)' },
             '&.Mui-focusVisible': {
               outline: `3px solid ${cfg.primary}55`,
               outlineOffset: 2,

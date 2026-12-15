@@ -474,6 +474,8 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
       >
         <StudioCard
           title={L('What participants see', '参与者看到的样子')}
+          className="sp-enter"
+          style={{ '--sp-i': 0 }}
           data-testid="studio-preview"
           action={kind !== 'empty' ? (
             <ToggleButtonGroup
@@ -552,7 +554,7 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
           )}
         </StudioCard>
 
-        <Box sx={{ display: 'flex', flexDirection: 'column', gap: { xs: 2, sm: 2.25 }, minWidth: 0 }}>
+        <Box className="sp-enter" style={{ '--sp-i': 1 }} sx={{ display: 'flex', flexDirection: 'column', gap: { xs: 2, sm: 2.25 }, minWidth: 0 }}>
           {aiChat && (
             <StudioAssistant
               key={project.id}
