@@ -8,17 +8,21 @@
  * what such a field means needs the question text, so the Assistant model
  * writes a PLAN: one entry per field with its meaning in the survey's own
  * words, the image it belongs to and how to analyse it (score, pick between
- * images, option, tags, group, duration, text, skip, or custom code). The plan
+ * images, option, tags, a point on an image, group, duration, text, skip, or
+ * custom code). The plan
  * must cover every field; what is missing is sent back once. The platform
  * then runs the plan with its own algorithms, so the result is the same every
  * time and the researcher can read the plan to check the understanding.
  */
 
+import { growingLists } from './roundSnapshots.js';
+import { scaleBlocks, scaleSummary } from './scaleScore.js';
+
 const isPlainObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 const fileName = (v) => String(v ?? '').split(/[?#]/)[0].split('/').pop();
 const MAX_INVENTORY = 120;
 
-export const PLAN_USES = ['image', 'score', 'pick', 'rank', 'option', 'tags', 'group', 'duration', 'time', 'text', 'skip', 'custom'];
+export const PLAN_USES = ['image', 'score', 'pick', 'rank', 'option', 'tags', 'point', 'group', 'duration', 'time', 'text', 'skip', 'custom'];
 export const PLAN_VERSION = 2;
 // A pick or ranking read from the images shown with the answer needs this share of its values to name one of them.
 const SHOWN_MATCH_SHARE = 0.5;
@@ -27,6 +31,23 @@ const folderFile = (v) => String(v ?? '').split(/[?#]/)[0].split('/').filter(Boo
 // A pick whose chosen image scored lower in this share of at least this many rounds is reported as probably reversed.
 const OPPOSITE_SHARE = 0.6;
 const OPPOSITE_MIN_ROUNDS = 5;
+
+/**
+ * A page that stores, with every round, all the rounds before it again (see roundSnapshots): the last list
+ * is the answer. One entry per element, each with the fields stored beside the list (a condition) and the
+ * files shown when that element was added. Paths stay as they are (`trials[].choice`); the list of each
+ * entry now holds one element.
+ */
+function unrollSnapshots(entries) {
+  const growing = growingLists(entries.map((e) => e.value));
+  if (!growing) return null;
+  const { key, lists } = growing;
+  const last = entries[entries.length - 1];
+  return lists[lists.length - 1].map((el, k) => {
+    const owner = entries[lists.findIndex((list) => list.length > k)] || last;
+    return { value: key == null ? [el] : { ...last.value, [key]: [el] }, shown: owner.shown, fromSnapshot: true };
+  });
+}
 
 /**
  * One row per stored entry: each trial of a { trials: [...] } answer or the
@@ -62,10 +83,11 @@ export function answerRows(records) {
     } else if (present(answer)) {
       entries = [{ value: answer, shown: ownShown }];
     }
+    entries = unrollSnapshots(entries) || entries;
     entries.forEach((entry, trial) => {
       const value = asObject(entry.value);
       if (!value) return;
-      found.push({ participant, trial, value, shown: (entry.shown || []).filter(Boolean).map(String), context: isPlainObject(record?.context) ? record.context : {} });
+      found.push({ participant, trial, value, shown: (entry.shown || []).filter(Boolean).map(String), context: isPlainObject(record?.context) ? record.context : {}, ...(entry.fromSnapshot ? { fromSnapshot: true } : {}) });
     });
   });
   // Names that sit in more than one folder keep the folder.
@@ -194,7 +216,22 @@ export function checkPlan(raw, inventory) {
     if (Array.isArray(entry.images)) e.images = entry.images.filter((x) => typeof x === 'string' && x.trim()).map((x) => x.trim());
     if (typeof entry.item === 'string' && entry.item.trim()) e.item = entry.item.trim();
     if (typeof entry.measure === 'string' && entry.measure.trim()) e.measure = entry.measure.trim().slice(0, 80);
-    if (typeof entry.unit === 'string') e.unit = /ms|milli/i.test(entry.unit) ? 'ms' : 's';
+    if (typeof entry.unit === 'string' && use !== 'point') e.unit = /ms|milli/i.test(entry.unit) ? 'ms' : 's';
+    // A statement worded the other way round is reverse-scored; the range says what "the other way" is (1–5: a 2 becomes a 4).
+    if (use === 'score') {
+      if (entry.reverse === true || /^(true|yes|1)$/i.test(String(entry.reverse ?? ''))) e.reverse = true;
+      const range = Array.isArray(entry.range) ? entry.range.map(Number) : [Number(entry.min), Number(entry.max)];
+      if (range.length === 2 && range.every(Number.isFinite) && range[1] > range[0]) e.range = range;
+    }
+    // A point on an image: the x field and the y field of the same click, as a share of the image unless told otherwise.
+    if (use === 'point') {
+      const tail = path.split(/[.\]]/).filter(Boolean).pop() || path;
+      const said = String(entry.axis || '').toLowerCase().trim();
+      e.axis = said === 'x' || said === 'y' ? said : /^y|y$|top|lat/i.test(tail) && !/^x|x$|left|lon/i.test(tail) ? 'y' : 'x';
+      if (/percent|%/i.test(String(entry.unit || ''))) e.unit = 'percent';
+      else if (/px|pixel/i.test(String(entry.unit || ''))) e.unit = 'pixel';
+      ['width', 'height'].forEach((k) => { if (typeof entry[k] === 'string' && entry[k].trim()) e[k] = entry[k].trim(); });
+    }
     if (typeof entry.why === 'string' && !e.why) e.why = entry.why.slice(0, 200);
     if (isPlainObject(entry.scale)) { e.scale = {}; Object.entries(entry.scale).slice(0, 30).forEach(([k, v]) => { e.scale[String(k)] = String(v).slice(0, 80); }); }
     if (isPlainObject(entry.options)) {
@@ -208,6 +245,7 @@ export function checkPlan(raw, inventory) {
     const exists = (p) => known.has(p);
     if (e.image && !exists(e.image)) { broken.push(`${path}: image "${e.image}" is not a field in FIELDS.`); delete e.image; }
     if (e.item && !exists(e.item)) { broken.push(`${path}: item "${e.item}" is not a field in FIELDS.`); delete e.item; }
+    ['width', 'height'].forEach((k) => { if (e[k] && !exists(e[k])) { broken.push(`${path}: ${k} "${e[k]}" is not a field in FIELDS.`); delete e[k]; } });
     if (e.images) {
       const gone = e.images.filter((f) => !exists(f));
       if (gone.length) { broken.push(`${path}: images ${gone.map((f) => `"${f}"`).join(', ')} are not fields in FIELDS.`); e.images = e.images.filter(exists); }
@@ -313,6 +351,13 @@ export function runPlan(records, plan, { imageItemTable = false } = {}) {
   const skip = (e, why) => { covered.add(e.path); coverage.push({ field: e.path, meaning: e.meaning || '', status: 'skipped', what: why }); };
   if (!rows.length) return { blocks, coverage, warnings, rows: 0, participants: 0 };
   const byUse = (use) => fields.filter((e) => e.use === use);
+  // "@name" is the answer to another question of the same submission: the same on every round of a participant,
+  // so it is counted once per participant, not once per round.
+  const rowsFor = (path) => {
+    if (!String(path).startsWith('@')) return rows;
+    const seen = new Set();
+    return rows.filter((r) => (seen.has(r.participant) ? false : (seen.add(r.participant), true)));
+  };
   const imageOf = (row, entry, elements) => { const v = siblingValue(row, entry.path, entry.image, elements); return v ? fileName(v) : (row.shown.length === 1 ? row.shown[0] : ''); };
 
   // Scores: per image (and per item) or a plain distribution. Scores sharing a measure are one block.
@@ -334,6 +379,19 @@ export function runPlan(records, plan, { imageItemTable = false } = {}) {
   };
   const measures = new Map();
   scores.forEach((e) => { const key = e.measure || e.path; if (!measures.has(key)) measures.set(key, []); measures.get(key).push(e); });
+  // Reverse-worded statements are scored the other way round before anything is computed: lowest + highest − answer.
+  // The range is the plan's ("range": [1, 5]), else the scale labels' numbers, else the lowest and highest answer of the measure.
+  const reversedBy = new Map(); // measure key -> { lo, hi, observed }
+  measures.forEach((entries, key) => {
+    if (!entries.some((e) => e.reverse)) return;
+    const labelled = (e) => { const nums = Object.keys(e.scale || {}).map(Number).filter(Number.isFinite); return nums.length >= 2 ? [Math.min(...nums), Math.max(...nums)] : null; };
+    const given = entries.map((e) => e.range || labelled(e)).find(Boolean);
+    const all = entries.flatMap((e) => (scoreObs.get(e.path) || []).map((o) => o.value));
+    if (!all.length) return;
+    const [lo, hi] = given || [Math.min(...all), Math.max(...all)];
+    entries.filter((e) => e.reverse).forEach((e) => (scoreObs.get(e.path) || []).forEach((o) => { o.value = lo + hi - o.value; }));
+    reversedBy.set(key, { lo, hi, observed: !given });
+  });
   // Several score fields of one measure about the same image field (scenes[].ratings.A1, .M1, …): each field is one item.
   measures.forEach((entries) => {
     const byImage = new Map();
@@ -358,6 +416,35 @@ export function runPlan(records, plan, { imageItemTable = false } = {}) {
     if (seenMeasures.has(signature)) { entries.forEach((e) => skip(e, `和「${seenMeasures.get(signature)}」是同一批分数的另一份存法，只算一次`)); return; }
     seenMeasures.set(signature, entries.length > 1 ? key : title(entries[0]));
     const heading = entries.length > 1 ? key : title(entries[0]);
+    // Several statements of one measure, each its own field and none tied to an image field: a scale. One score per
+    // answer = the mean of its statements (reversed ones already turned round), per image when one image was on screen.
+    const statements = entries.length >= 2 && entries.every((e) => !e.image && !e.item && !e.itemFromPath);
+    const oneEach = statements && entries.every((e) => { const seen = new Set(); return (scoreObs.get(e.path) || []).every((o) => { const k = `${o.row.participant}|${o.row.trial}`; return seen.has(k) ? false : (seen.add(k), true); }); });
+    if (oneEach) {
+      const turned = reversedBy.get(key);
+      const rowOf = new Map();
+      const summary = scaleSummary(entries.map((e) => {
+        const values = new Map();
+        // The values are already scored, so the summary is told nothing is left to reverse; the mark is put back below.
+        (scoreObs.get(e.path) || []).forEach((o) => { const k = `${o.row.participant}|${o.row.trial}`; values.set(k, o.value); rowOf.set(k, o); });
+        return { key: e.path, label: e.meaning || e.path, reverse: false, min: (e.range || [])[0], max: (e.range || [])[1], values };
+      }));
+      summary.items.forEach((item) => { item.reverse = Boolean(entries.find((e) => e.path === item.key)?.reverse); if (turned) { item.lo = turned.lo; item.hi = turned.hi; } });
+      summary.observedRange = Boolean(turned?.observed);
+      const perPerson = new Set(rows.map((r) => r.participant)).size === rows.length;
+      const made = scaleBlocks(summary, { heading, unitWord: perPerson ? '人' : '次作答' });
+      if (made.length) {
+        const [table, score] = made;
+        if (scaleNote(entries)) score.note += scaleNote(entries);
+        blocks.push(table);
+        const withPicture = summary.units.filter((u) => rowOf.get(u.unit)?.image);
+        if (withPicture.length >= summary.units.length * 0.8 && withPicture.length) {
+          blocks.push({ type: 'per_item', platform: true, title: `${heading}：每张图的量表得分`, note: score.note, values: withPicture.map((u) => ({ item: rowOf.get(u.unit).image, value: Math.round(u.mean * 1000) / 1000, rater: rowOf.get(u.unit).row.participant })), measure: 'number', labels: {} });
+        } else blocks.push(score);
+        entries.forEach((e) => done(e, `量表条目${e.reverse ? '（反向计分）' : ''}：${entries.length} 条合成一个量表得分`));
+        return;
+      }
+    }
     const itemLegend = entries[0].itemFromPath ? `条目：${entries.map((e) => `${pathTail(e.path)}=${e.meaning || e.path}`).join('；')}。` : '';
     const withImage = obs.filter((o) => o.image);
     const withItem = withImage.filter((o) => o.item);
@@ -562,9 +649,59 @@ export function runPlan(records, plan, { imageItemTable = false } = {}) {
     done(e, `在 ${e.images.join('、')} 之间的选择：TrueSkill 排名 + 各选项比例${compared ? ' + 和打分是否一致' : ''}${ties ? `（${ties} 次平局不进排名）` : ''}`);
   });
 
+  // Points on an image (where people clicked): the x field with the y field beside it, drawn on the picture.
+  const pointFields = byUse('point');
+  const parentOf = (path) => path.slice(0, Math.max(path.lastIndexOf('.'), path.lastIndexOf(']')) + 1);
+  pointFields.filter((e) => e.axis === 'x').forEach((ex) => {
+    const ey = pointFields.find((e) => e.axis === 'y' && parentOf(e.path) === parentOf(ex.path)) || pointFields.find((e) => e.axis === 'y' && !covered.has(e.path));
+    if (!ey) { skip(ex, '只有横坐标，没有找到同一个点的纵坐标'); return; }
+    const imageField = ex.image || ey.image;
+    const raw = [];
+    rows.forEach((row) => readPath(row.value, ex.path).forEach(({ value, elements }) => {
+      const x = Number(value);
+      const y = Number(siblingValue(row, ex.path, ey.path, elements));
+      if (!present(value) || !Number.isFinite(x) || !Number.isFinite(y)) return;
+      const named = imageField ? siblingValue(row, ex.path, imageField, elements) : undefined;
+      const image = named ? (shownFile(row, named) || fileName(named)) : (row.shown.length === 1 ? row.shown[0] : '');
+      const size = (field) => { const v = Number(field ? siblingValue(row, ex.path, field, elements) : NaN); return Number.isFinite(v) && v > 0 ? v : null; };
+      raw.push({ x, y, image, rater: row.participant, w: size(ex.width || ey.width), h: size(ex.height || ey.height) });
+    }));
+    if (!raw.length) { skip(ex, '没有坐标'); skip(ey, '没有坐标'); return; }
+    const name = title(ex).replace(/[（(]?\s*(横坐标|x\s*坐标|x)\s*[)）]?$/i, '').trim() || title(ex);
+    const within = (max) => raw.every((p) => p.x >= 0 && p.x <= max && p.y >= 0 && p.y <= max);
+    const unit = ex.unit || ey.unit;
+    let points = null;
+    let how = '';
+    if (raw.every((p) => p.w && p.h)) { points = raw.map((p) => ({ ...p, x: p.x / p.w, y: p.y / p.h })); how = '坐标按存下的图片宽高换算成了位置比例。'; }
+    else if (unit !== 'pixel' && unit !== 'percent' && within(1)) points = raw;
+    else if (unit === 'percent' && within(100)) { points = raw.map((p) => ({ ...p, x: p.x / 100, y: p.y / 100 })); how = '坐标是百分比，已换算。'; }
+    if (!points) {
+      blocks.push({
+        type: 'table', platform: true, title: `${name}：点击坐标`,
+        note: '坐标是像素，页面没有存图片显示时的宽和高，所以没法画到图上。让页面把位置存成占图片宽、高的比例（0 到 1）就能画出来。',
+        columns: ['图片', 'x', 'y', '参与者'], rows: raw.map((p) => [p.image, p.x, p.y, p.rater]),
+      });
+      done(ex, '点击坐标：只能列表（像素坐标，缺图片宽高）'); done(ey, '点击坐标：和横坐标一起列出');
+      return;
+    }
+    // The same person, image and position twice is one click saved twice (a screen answered again), not two clicks.
+    const once = new Set();
+    const distinct = points.filter((p) => { const k = `${p.rater}|${p.image}|${p.x}|${p.y}`; return once.has(k) ? false : (once.add(k), true); });
+    const inside = distinct.filter((p) => p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1);
+    const images = new Set(inside.map((p) => p.image));
+    const people = new Set(inside.map((p) => p.rater)).size;
+    blocks.push({
+      type: 'points', platform: true, title: /位置|点击/.test(name) ? name : `${name}：点击位置`,
+      note: `${people} 人的 ${inside.length} 个点${images.size > 1 ? `，${images.size} 张图` : ''}。每个点是一次点击，颜色越深的地方点得越多。${how}${distinct.length < points.length ? `${points.length - distinct.length} 个点是同一次点击存了两遍，只算一次。` : ''}${inside.length < distinct.length ? `${distinct.length - inside.length} 个点落在图片外，没有画。` : ''}`,
+      points: inside.map((p) => ({ image: p.image, x: Math.round(p.x * 10000) / 10000, y: Math.round(p.y * 10000) / 10000, rater: p.rater })),
+    });
+    done(ex, `点击位置：画在${imageField ? `「${imageField}」那张图` : '当时显示的图'}上`); done(ey, '点击位置：和横坐标一起画');
+  });
+  pointFields.filter((e) => !covered.has(e.path)).forEach((e) => skip(e, '只有纵坐标，没有找到同一个点的横坐标'));
+
   // Single options.
   byUse('option').forEach((e) => {
-    const raw = rows.map((r) => rowFieldValue(r, e.path)).filter((v) => present(v) && typeof v !== 'object');
+    const raw = rowsFor(e.path).map((r) => rowFieldValue(r, e.path)).filter((v) => present(v) && typeof v !== 'object');
     if (!raw.length) { skip(e, '没有作答'); return; }
     blocks.push({ type: 'choice', platform: true, title: `${title(e)}：各选项次数`, note: '', values: raw.map((v) => optionLabel(e, v)), codes: raw.map(String), total: raw.length, multi: false });
     done(e, '选项：次数和比例（Wilson 95% CI）');
@@ -625,7 +762,7 @@ export function runPlan(records, plan, { imageItemTable = false } = {}) {
 
   // Free text.
   byUse('text').forEach((e) => {
-    const values = rows.map((r) => rowFieldValue(r, e.path)).filter((v) => typeof v === 'string' && v.trim());
+    const values = rowsFor(e.path).map((r) => rowFieldValue(r, e.path)).filter((v) => typeof v === 'string' && v.trim());
     if (!values.length) { skip(e, '没有文字'); return; }
     // A plan saved before the container rule: a JSON string is not free text.
     if (values.every((v) => jsonInString(v) !== undefined)) { skip(e, 'JSON 字符串，里面的字段已单独列出'); return; }
@@ -682,8 +819,16 @@ export function runPlan(records, plan, { imageItemTable = false } = {}) {
     const levels = [...new Set(rows.map(levelOf).filter(Boolean))].sort();
     if (levels.length < 2) { skip(g, levels.length === 1 ? `所有人都是“${levels[0]}”，没法分组比较；人多了有不同取值会自动分组` : '没有值'); return; }
     if (levels.length > 8) { skip(g, `取值有 ${levels.length} 种，太多了没法逐组比较；在说明里给出分段（如 18–30、31–45）再生成`); return; }
-    if (!scores.length && !picks.length) {
-      blocks.push({ type: 'choice', platform: true, title: `${title(g)}：各组人数`, note: '', values: rows.map(levelOf).filter(Boolean), total: rows.length, multi: false });
+    // Single options of this question, each value as a share per group (a few values only, or the table gets too wide).
+    const optionCols = [];
+    byUse('option').filter((e) => e.path !== g.path).forEach((e) => {
+      const labels = [...new Set(rowsFor(e.path).map((r) => rowFieldValue(r, e.path)).filter((v) => present(v) && typeof v !== 'object').map((v) => optionLabel(e, v)))].sort();
+      if (labels.length < 2 || labels.length > 6 || optionCols.length + labels.length > 12) return;
+      labels.forEach((label) => optionCols.push({ e, label }));
+    });
+    if (!scores.length && !picks.length && !optionCols.length) {
+      const perPerson = [...personValue(g).values()].map((v) => optionLabel(g, v));
+      blocks.push({ type: 'choice', platform: true, title: `${title(g)}：各组人数`, note: '', values: perPerson, total: perPerson.length, multi: false });
       done(g, '各组人数（这道题没有分数或选择可按组比较）');
       return;
     }
@@ -691,10 +836,28 @@ export function runPlan(records, plan, { imageItemTable = false } = {}) {
     const scoreKeys = [...measures.keys()];
     scoreKeys.forEach((k) => columns.push(`${k} 平均`));
     const pickValues = picks.length ? [...new Set(rows.map((r) => rowFieldValue(r, picks[0].path)).filter((v) => present(v) && typeof v !== 'object').map((v) => optionLabel(picks[0], v)))] : [];
-    pickValues.forEach((v) => columns.push(`${v} %`));
+    // What was chosen between: a few things (four conditions) get their share of wins per group; with many
+    // (every image its own name) the table keeps the answer options (left / right).
+    const duel = (r) => {
+      if (!picks.length) return null;
+      const v = rowFieldValue(r, picks[0].path);
+      if (!present(v) || typeof v === 'object') return null;
+      const sides = picks[0].images.map((f) => fileName(rowFieldValue(r, f))).filter(Boolean);
+      const field = pickedImageField(v, picks[0], r);
+      return { sides, winner: field ? fileName(rowFieldValue(r, field)) : '' };
+    };
+    const duels = new Map(rows.map((r) => [r, duel(r)]));
+    const pickItems = [...new Set([...duels.values()].filter(Boolean).flatMap((d) => d.sides))].sort();
+    const byItem = pickItems.length >= 2 && pickItems.length <= 8;
+    // Answers that pick neither side ("about the same") keep their own column.
+    const noSide = byItem ? pickValues.filter((v) => rows.some((r) => { const d = duels.get(r); return d && !d.winner && optionLabel(picks[0], rowFieldValue(r, picks[0].path)) === v; })) : [];
+    if (byItem) { pickItems.forEach((item) => columns.push(`${item} 胜出 %`)); noSide.forEach((v) => columns.push(`${v} %`)); }
+    else pickValues.forEach((v) => columns.push(`${v} %`));
+    optionCols.forEach((c) => columns.push(`${title(c.e)}：${c.label} %`));
     const bars = [];
     const tableRows = levels.map((level) => {
       const inGroup = rows.filter((r) => levelOf(r) === level);
+      const inSet = new Set(inGroup);
       const people = new Set(inGroup.map((r) => r.participant)).size;
       const row = [level, people, inGroup.length];
       scoreKeys.forEach((k) => {
@@ -703,15 +866,28 @@ export function runPlan(records, plan, { imageItemTable = false } = {}) {
         row.push(fmt(m));
         if (k === scoreKeys[0] && m != null) bars.push({ label: level, value: fmt(m) });
       });
-      if (picks.length) {
+      if (picks.length && byItem) {
+        const decided = inGroup.map((r) => duels.get(r)).filter((d) => d && d.winner);
+        pickItems.forEach((item) => {
+          const games = decided.filter((d) => d.sides.includes(item));
+          row.push(games.length ? fmt(games.filter((d) => d.winner === item).length / games.length * 100, 1) : '');
+        });
+        const answered = inGroup.map((r) => rowFieldValue(r, picks[0].path)).filter((v) => present(v) && typeof v !== 'object').map((v) => optionLabel(picks[0], v));
+        noSide.forEach((v) => row.push(answered.length ? fmt(answered.filter((x) => x === v).length / answered.length * 100, 1) : ''));
+      } else if (picks.length) {
         const answered = inGroup.map((r) => rowFieldValue(r, picks[0].path)).filter((v) => present(v) && typeof v !== 'object').map((v) => optionLabel(picks[0], v));
         pickValues.forEach((v) => row.push(answered.length ? fmt(answered.filter((x) => x === v).length / answered.length * 100, 1) : ''));
       }
+      optionCols.forEach((c) => {
+        const once = rowsFor(c.e.path).filter((r) => inSet.has(r));
+        const answered = once.map((r) => rowFieldValue(r, c.e.path)).filter((v) => present(v) && typeof v !== 'object').map((v) => optionLabel(c.e, v));
+        row.push(answered.length ? fmt(answered.filter((x) => x === c.label).length / answered.length * 100, 1) : '');
+      });
       return row;
     });
     if (bars.length) blocks.push({ type: 'bar', platform: true, title: `按${title(g)}分组：${scoreKeys[0]} 平均分`, note: '每组人数少时差异不可靠。', items: bars, unit: '' });
-    blocks.push({ type: 'table', platform: true, title: `按${title(g)}分组`, note: `${g.path.startsWith('@') ? `${title(g)} 来自同一份答卷里的另一道题。` : ''}每组人数少时差异不可靠。`, columns, rows: tableRows });
-    done(g, `分组：${levels.length} 组，各组的平均分${picks.length ? '和选择比例' : ''}`);
+    blocks.push({ type: 'table', platform: true, title: `按${title(g)}分组`, note: `${g.path.startsWith('@') ? `${title(g)} 来自同一份答卷里的另一道题。` : ''}${byItem ? '胜出 % = 这一项被选中的次数 ÷ 它参与比较且选了其中一边的次数。' : ''}每组人数少时差异不可靠。`, columns, rows: tableRows });
+    done(g, `分组：${levels.length} 组，各组的${[scoreKeys.length ? '平均分' : '', picks.length ? (byItem ? '胜出比例' : '选择比例') : '', optionCols.length ? '选项比例' : ''].filter(Boolean).join('、')}`);
   });
 
   // Everything else.
@@ -725,7 +901,7 @@ export function runPlan(records, plan, { imageItemTable = false } = {}) {
   });
   const order = new Map(fields.map((e, i) => [e.path, i]));
   coverage.sort((a, b) => (order.get(a.field) ?? 999) - (order.get(b.field) ?? 999));
-  return { blocks, coverage, warnings, rows: rows.length, participants };
+  return { blocks, coverage, warnings, rows: rows.length, participants, snapshots: rows.some((r) => r.fromSnapshot) };
 }
 
 /** The plan as a block shown first and exported as a CSV. */
@@ -739,7 +915,8 @@ export function planBlock(plan, run) {
     title: '分析方案',
     warnings: run.warnings || [],
     summary: plan?.summary || '',
-    note: `${run.participants} 人 · ${run.rows} 条作答。模型读题后写出每个字段的含义和分析方式；数字由平台按方案算出，每次一样。已分析 ${analysed.length} 个字段${custom.length ? `，${custom.length} 个由模型代码补充` : ''}，跳过 ${skipped.length} 个。`,
+    snapshots: Boolean(run.snapshots),
+    note: `${run.participants} 人 · ${run.rows} 条作答。模型读题后写出每个字段的含义和分析方式；数字由平台按方案算出，每次一样。已分析 ${analysed.length} 个字段${custom.length ? `，${custom.length} 个由模型代码补充` : ''}，跳过 ${skipped.length} 个。${run.snapshots ? '页面在每一轮都把前面各轮重复存了一遍，这里只按每位参与者最后一份计算，每轮算一次。' : ''}`,
     analysed: [...analysed, ...custom],
     skipped,
     columns: ['field', 'meaning', 'status', 'analysis'],

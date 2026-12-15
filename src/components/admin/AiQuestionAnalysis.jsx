@@ -13,6 +13,7 @@ import { computeAnalysisBlocks, evaluateAnalysis, generateQuestionAnalysis, page
 import { runAnalysisInSandbox } from '../../lib/aiAnalysisSandbox';
 import { writeQuestionAnalysis } from '../../lib/agentApi';
 import { ImageResolverContext } from './imageResolverContext';
+import { withoutStoredId } from '../../lib/mediaIdentity';
 import { DensityHistogramChart, DescriptiveStatsLine, WordFrequencyChart } from './analysisCharts';
 import { RANKING_EXTRA_COLUMNS, TrueSkillBoardStack, TrueSkillMuChart, TrueSkillTable } from './trueSkillAnalysisUi';
 
@@ -32,6 +33,8 @@ function useLenientResolver(extra) {
     // The media library lists the page was given: the images the page really showed.
     if (extra) extra.forEach((url, name) => { if (!byName.has(name)) byName.set(name, url); });
     if (map && typeof map.forEach === 'function') map.forEach((url, key) => { const name = baseName(key); if (name && !byName.has(name)) byName.set(name, url); });
+    // A page names a file as it was uploaded ("plan.jpg"); the library stores it with an id ("plan__<uuid>.jpg").
+    [...byName.entries()].forEach(([name, url]) => { const uploaded = withoutStoredId(name); if (uploaded !== name && !byName.has(uploaded)) byName.set(uploaded, url); });
     // Pages often name an image without its extension ("IMG0395").
     const byStem = new Map();
     byName.forEach((url, name) => { const stem = name.replace(/\.[a-z0-9]+$/i, ''); if (!byStem.has(stem)) byStem.set(stem, url); });
@@ -74,6 +77,39 @@ function ItemThumb({ item }) {
   return <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
     {url && <Box component="img" src={url} alt={baseName(item)} loading="lazy" sx={{ width: 40, height: 40, objectFit: 'cover', borderRadius: 0.5, flexShrink: 0 }} />}
     <Typography variant="caption" noWrap title={item} sx={{ maxWidth: 240 }}>{baseName(item) || item}</Typography>
+  </Box>;
+}
+
+const POINTS_MAX_IMAGES = 12;
+
+/**
+ * Where people clicked on an image. Each click is a soft red spot with a small dot in the middle; spots that
+ * overlap darken, so the busy places stand out without any smoothing that would move a point.
+ */
+function PointsView({ block, zh, head }) {
+  const resolver = useContext(ImageResolverContext);
+  const images = block.images || [];
+  return <Box sx={{ mb: 3 }} data-testid="ai-points">
+    {head}
+    {images.slice(0, POINTS_MAX_IMAGES).map(({ image, n, points }) => {
+      const url = image ? resolver?.get?.(image) : null;
+      return <Box key={image || 'image'} sx={{ mb: 2, maxWidth: 640 }}>
+        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5, overflowWrap: 'anywhere' }}>
+          {image ? `${baseName(image)} · ` : ''}{zh ? `${n} 个点` : `${n} point${n === 1 ? '' : 's'}`}
+          {!url && (zh ? ' · 媒体库里找不到这张图，只画出点的位置' : ' · this image is not in the media library: only the positions are drawn')}
+        </Typography>
+        <Box sx={{ position: 'relative', lineHeight: 0, borderRadius: 1, overflow: 'hidden', border: '1px solid', borderColor: 'divider', bgcolor: 'grey.100', ...(url ? null : { aspectRatio: '4 / 3' }) }}>
+          {url && <Box component="img" src={url} alt={baseName(image)} sx={{ width: '100%', display: 'block' }} />}
+          {points.map((p, i) => <Box key={i} data-testid="ai-point" style={{ left: `${p.x * 100}%`, top: `${p.y * 100}%` }} sx={{ position: 'absolute', width: 0, height: 0, pointerEvents: 'none' }}>
+            <Box sx={{ position: 'absolute', left: -26, top: -26, width: 52, height: 52, borderRadius: '50%', background: 'radial-gradient(circle, rgba(229,57,53,0.38) 0%, rgba(229,57,53,0.16) 45%, rgba(229,57,53,0) 70%)' }} />
+            <Box sx={{ position: 'absolute', left: -4, top: -4, width: 8, height: 8, borderRadius: '50%', bgcolor: '#c62828', border: '1.5px solid #fff', boxSizing: 'border-box' }} />
+          </Box>)}
+        </Box>
+      </Box>;
+    })}
+    {images.length > POINTS_MAX_IMAGES && <Typography variant="caption" color="text.secondary">
+      {zh ? `还有 ${images.length - POINTS_MAX_IMAGES} 张图的点在导出文件里。` : `Points on ${images.length - POINTS_MAX_IMAGES} more images are in the export.`}
+    </Typography>}
   </Box>;
 }
 
@@ -153,7 +189,7 @@ function PlanView({ block, zh }) {
     </Alert>)}
     {block.summary && <Typography variant="body2" sx={{ mb: 0.5 }}>{block.summary}</Typography>}
     <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
-      {zh ? block.note : `${block.analysed.length} fields analysed, ${block.skipped.length} skipped. The model read what each field means; the platform computed the numbers from that plan, the same every time.`}
+      {zh ? block.note : `${block.analysed.length} fields analysed, ${block.skipped.length} skipped. The model read what each field means; the platform computed the numbers from that plan, the same every time.${block.snapshots ? ' The page stored all earlier rounds again with every round; only the last copy of each participant is counted, each round once.' : ''}`}
     </Typography>
     <TableContainer sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 1 }}>
       <Table size="small">
@@ -230,6 +266,7 @@ function BlockView({ block, zh }) {
       <WordFrequencyChart words={block.words.slice(0, 20)} totalResponses={block.values.length} />
     </Box>;
   }
+  if (block.type === 'points') return <PointsView block={block} zh={zh} head={head} />;
   if (block.type === 'bar') return <Box sx={{ mb: 3 }}>{head}<Bars items={block.items} unit={block.unit} showCount={false} /></Box>;
   if (block.type === 'table') return <Box sx={{ mb: 3 }}>{head}<SimpleTable columns={block.columns} rows={block.rows} /></Box>;
   if (block.type === 'note') return <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>{block.text}</Typography>;

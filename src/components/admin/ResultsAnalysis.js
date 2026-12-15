@@ -52,10 +52,12 @@ import PaperMethodsPanel, { PairwiseAnalysis } from './PaperMethodsPanel';
 import ConditionWordingSummary from './ConditionWordingSummary';
 import { tf } from '../../contexts/adminI18n';
 import AiQuestionAnalysis from './AiQuestionAnalysis';
+import AiAnalysisPanels from './AiAnalysisPanels';
 import PerImageAnswers from './PerImageAnswers';
 import { aiAnalysisExportFiles, buildAnalysisRecords, evaluateAnalysis, readSavedAnalyses } from '../../lib/aiQuestionAnalysis';
 import { runAnalysisInSandbox } from '../../lib/aiAnalysisSandbox';
-import { saveQuestionAnalysis } from '../../lib/aiQuestionAnalysisStore';
+import { saveAnalysisPanels, saveQuestionAnalysis } from '../../lib/aiQuestionAnalysisStore';
+import { evaluatePanel, panelExportFiles, readSavedPanels } from '../../lib/analysisPanels';
 import DatasetPackageDialog from './DatasetPackageDialog';
 import FigureDownloadButton from './FigureDownloadButton';
 import { figureSvgFiles, figureZipFiles, figuresForSurvey } from '../../lib/journalFigures';
@@ -2716,6 +2718,16 @@ export default function ResultsAnalysis({
     setSavedAnalyses(readSavedAnalyses({ metadata }));
     onProjectUpdated?.({ metadata });
   }, [currentProject?.id, onProjectUpdated]);
+  // Analysis panels (several questions together), saved the same way.
+  const [savedPanels, setSavedPanels] = useState(() => readSavedPanels(currentProject));
+  useEffect(() => {
+    setSavedPanels(readSavedPanels(currentProject));
+  }, [currentProject]);
+  const handleChangePanels = useCallback(async (change) => {
+    const metadata = await saveAnalysisPanels(currentProject?.id, change);
+    setSavedPanels(readSavedPanels({ metadata }));
+    onProjectUpdated?.({ metadata });
+  }, [currentProject?.id, onProjectUpdated]);
   const [loading, setLoading] = useState(false);
   const [loadProgress, setLoadProgress] = useState(null);
   const [preparedCards, setPreparedCards] = useState(null);
@@ -3236,6 +3248,8 @@ export default function ResultsAnalysis({
   }, [heavyQuestionPrep, allQuestions, filteredResponses, answerableNumberByName, surveyConfig]);
   const readyQuestionCards = heavyQuestionPrep ? preparedCards : questionCardProps;
   const exportBlocked = exporting || loading || !filteredResponses.length;
+  const panelPageHtml = useCallback((question) => analysisPageHtml(question, surveyConfig), [surveyConfig]);
+  const panelNumberOf = useCallback((name) => answerableNumberByName.get(name) || null, [answerableNumberByName]);
   const buildAiAnalysisFiles = async () => {
     const files = [];
     const questions = [...allQuestions, ...sitePageCards];
@@ -3246,6 +3260,10 @@ export default function ResultsAnalysis({
       if (!records.length) continue;
       const run = await evaluateAnalysis(saved, records, runAnalysisInSandbox, { pageHtml: await analysisPageHtml(question, surveyConfig) });
       if (run.ok) files.push(...aiAnalysisExportFiles(question, saved, run.error ? run.platformBlocks : run.blocks));
+    }
+    for (let i = 0; i < savedPanels.length; i += 1) {
+      const evaluated = await evaluatePanel(savedPanels[i], { questions: answerableQuestions, rows: filteredResponses, site: siteConverted, pageHtmlOf: panelPageHtml, runner: runAnalysisInSandbox });
+      files.push(...panelExportFiles(savedPanels[i], evaluated, i));
     }
     return files;
   };
@@ -3828,6 +3846,8 @@ export default function ResultsAnalysis({
             </Button>
           </Box>
           {perceptionOpen && <ImagePerceptionPanel onOpenMedia={onOpenMedia} currentProject={currentProject} responses={filteredResponses} questions={allQuestions} />}
+
+          {!siteConverted && answerableQuestions.length > 0 && <AiAnalysisPanels questions={answerableQuestions} rows={filteredResponses} panels={savedPanels} onChange={handleChangePanels} pageHtmlOf={panelPageHtml} numberOf={panelNumberOf} />}
 
           {compactLayout ? <TextField select size="small" label={t.resultsSelectQuestion} value={selectedQuestion?.name || ''} onChange={e => setSelectedQuestionName(e.target.value)} SelectProps={{
               native: true

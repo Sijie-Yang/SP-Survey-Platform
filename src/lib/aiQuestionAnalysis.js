@@ -20,7 +20,9 @@ export const AI_ANALYSIS_VERSION = PLAN_VERSION;
 const SP_SITE_REQUESTS_KEY = '__sp_requests';
 const SP_SITE_STATE_KEY = '__sp_page_state';
 
-export const AI_ANALYSIS_BLOCK_TYPES = ['per_item', 'pairwise', 'ranking', 'choice', 'rating', 'text', 'table', 'bar', 'note'];
+export const AI_ANALYSIS_BLOCK_TYPES = ['per_item', 'pairwise', 'ranking', 'choice', 'rating', 'text', 'points', 'table', 'bar', 'note'];
+/** A points block draws at most this many points (the export keeps the same ones). */
+export const AI_ANALYSIS_MAX_POINTS = 5000;
 /** At most this many data blocks per question: one question, one focused analysis. */
 export const AI_ANALYSIS_MAX_DATA_BLOCKS = 3;
 
@@ -278,6 +280,15 @@ export function normalizeAnalysisResult(result) {
       const values = (Array.isArray(block.values) ? block.values : []).map((v) => String(v ?? '').trim()).filter(Boolean).map((v) => v.slice(0, 5000));
       if (!values.length) { problems.push(`${at} (text) has no non-empty strings.`); return; }
       blocks.push({ type, title, note, values });
+    } else if (type === 'points') {
+      // Where people clicked on an image: x and y as a share of its width and height (0–1, from the top left).
+      const listed = (Array.isArray(block.points) ? block.points : []).filter((p) => p && typeof p === 'object');
+      const points = listed
+        .map((p) => ({ image: p.image != null && p.image !== '' ? keyOf(p.image) : (block.image != null ? keyOf(block.image) : ''), x: Number(p.x), y: Number(p.y), ...(p.rater != null && p.rater !== '' ? { rater: clean(p.rater, 120) } : {}) }))
+        .filter((p) => p.x !== null && Number.isFinite(p.x) && Number.isFinite(p.y) && p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1)
+        .slice(0, AI_ANALYSIS_MAX_POINTS);
+      if (!points.length) { problems.push(`${at} (points) needs points: [{ image, x, y, rater }] with x and y between 0 and 1 (the share of the image's width and height); ${listed.length ? 'the values given are outside 0–1: divide pixel positions by the size of the image as it was shown' : 'none were given'}.`); return; }
+      blocks.push({ type, title, note, points });
     } else if (type === 'table') {
       const columns = (Array.isArray(block.columns) ? block.columns : []).map((c) => clean(c, 80)).slice(0, 30);
       const rows = (Array.isArray(block.rows) ? block.rows : []).slice(0, 2000)
@@ -435,6 +446,13 @@ export function computeAnalysisBlocks(blocks) {
     }
     if (block.type === 'bar') {
       return { ...block, table: { columns: ['label', block.unit || 'value'], rows: block.items.map((item) => [item.label, round(item.value, 4)]) } };
+    }
+    if (block.type === 'points') {
+      // One picture per image, its points in the order they were given; the table is what the export holds.
+      const byImage = new Map();
+      block.points.forEach((p) => { if (!byImage.has(p.image)) byImage.set(p.image, []); byImage.get(p.image).push(p); });
+      const images = [...byImage.entries()].map(([image, points]) => ({ image, n: points.length, points })).sort((a, b) => b.n - a.n || a.image.localeCompare(b.image));
+      return { ...block, images, table: { columns: ['image', 'x', 'y', 'participant'], rows: block.points.map((p) => [p.image, p.x, p.y, p.rater || '']) } };
     }
     if (block.type === 'table' || block.type === 'coverage') return { ...block, table: { columns: block.columns, rows: block.rows } };
     return { ...block, table: null };
@@ -781,6 +799,7 @@ export function platformAnalysis(records, { pageHtml = '', plan = null } = {}) {
     ...(block.type === 'rating' ? { items: block.items || [], values: block.values || [], min: block.min ?? null, max: block.max ?? null } : null),
     ...(block.type === 'choice' ? { values: block.values.map(String), multi: Boolean(block.multi), total: block.total || null } : null),
     ...(block.type === 'per_item' ? { labels: block.labels || {}, measure: block.measure || 'number' } : null),
+    ...(block.type === 'points' ? { points: block.points || [] } : null),
   }));
   return { run, blocks: [...(keepSummary ? summary : []), ...(coverage ? [coverage] : []), ...shaped] };
 }
@@ -795,6 +814,7 @@ function blockSignature(block) {
   // Platform choice values read "label (code)"; a model copy may use either the code or the label.
   if (block.type === 'choice') return `choice:${sorted(block.values.map((v) => { const m = String(v).match(/^(.*) \(([^()]*)\)$/); return m ? m[2] : String(v); }))}`;
   if (block.type === 'rating') return `rating:${sorted((block.items?.length ? block.items.flatMap((i) => i.values) : block.values).map(Number))}`;
+  if (block.type === 'points') return `points:${sorted(block.points.map((p) => `${file(p.image)}|${p.x}|${p.y}`))}`;
   return null;
 }
 
@@ -881,6 +901,8 @@ export const AI_ANALYSIS_README_LINES = [
   '                                       question SP-Survey does not analyse by itself.',
   'questions/{name}__ai__{n}_platform_{type}.csv   Computed by SP-Survey itself from the answer fields, no model',
   '                                       involved (the _coverage file lists every field: analysed or skipped and why).',
+  'questions/{name}__ai__{n}_platform_points.csv   Where people clicked on an image: x and y as a share of its width and',
+  '                                       height (0–1, from the top left), one row per click.',
   'questions/{name}__ai__analyze.js       The code it wrote. The question type was inferred by the model;',
   '                                       check it. Statistics are SP-Survey\'s own (TrueSkill, Borda,',
   '                                       Kendall W, Wilson 95% CI, descriptive stats, word frequency).',
