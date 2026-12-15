@@ -8,15 +8,24 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  IconButton,
   Link,
+  ListItemIcon,
+  Menu,
+  MenuItem,
+  Tab,
+  Tabs,
   TextField,
   ToggleButton,
   ToggleButtonGroup,
   Tooltip,
   Typography,
+  useMediaQuery,
 } from '@mui/material';
-import { Check, EditOutlined, History, PhoneIphone, SettingsOutlined, SwapHoriz, ViewListOutlined, DesktopWindowsOutlined } from '@mui/icons-material';
-import { Link as RouterLink, useNavigate } from 'react-router-dom';
+import { useTheme } from '@mui/material/styles';
+import { AutoAwesome, Check, EditOutlined, GavelOutlined, History, MoreHoriz, PhoneIphone, SettingsOutlined, SwapHoriz, ViewListOutlined, DesktopWindowsOutlined } from '@mui/icons-material';
+import EthicsPackDialog from '../admin/EthicsPackDialog';
+import { Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
 import SurveyPreview from '../admin/SurveyPreview';
 import StudioWalkCheck from './StudioWalkCheck';
 import { useOptionalAuth } from '../../contexts/AuthContext';
@@ -34,7 +43,6 @@ import {
   writeStudioProject,
 } from '../../lib/studioData';
 import {
-  libraryFolders,
   pageForAiText,
   pageHtmlForAi,
   projectConfig,
@@ -44,16 +52,26 @@ import {
 import { studioPublishProblems } from '../../lib/studioPublish';
 import { classicHasUnsavedEdits } from '../../lib/studioState';
 import StudioImportFlow, { CopySpecButton } from './StudioImport';
-import StudioMediaCard from './StudioMediaCard';
-import StudioImageUseCard from './StudioImageUseCard';
+import StudioMediaTab from './StudioMediaTab';
 import StudioAssistant from './StudioAssistant';
 import StudioLinkCard from './StudioLinkCard';
 import { imageDrawPlan } from '../../lib/imageDrawPlan';
-import StudioResultsCard from './StudioResultsCard';
-import StudioEthicsCard from './StudioEthicsCard';
+import StudioResultsTab, { useStudioResponseCounts } from './StudioResultsTab';
 import StudioSettingsDialog from './StudioSettingsDialog';
 import StudioVersionsDialog from './StudioVersionsDialog';
 import { StatusChip, StudioCard, useL, useWriteQueue } from './studioUi';
+
+
+const STUDIO_TABS = ['survey', 'media', 'results'];
+const AI_PANEL_WIDTH = 400;
+// The site header above Studio.
+const HEADER_HEIGHT = 64;
+
+/** The tab a link asks for (?tab=media|results), else the survey. */
+function studioTabFrom(search) {
+  const asked = new URLSearchParams(search || '').get('tab');
+  return STUDIO_TABS.includes(asked) ? asked : 'survey';
+}
 
 function timeAgo(value, L) {
   const t = Date.parse(value || '');
@@ -196,6 +214,11 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
   // A message another card sends to the AI assistant for the researcher.
   const [assistantAsk, setAssistantAsk] = useState(null);
   const [assistantDraft, setAssistantDraft] = useState(null);
+  const location = useLocation();
+  const [tab, setTab] = useState(() => studioTabFrom(location.search));
+  const [menuAnchor, setMenuAnchor] = useState(null);
+  const theme = useTheme();
+  const wide = useMediaQuery(theme.breakpoints.up('lg'), { noSsr: true });
   const savedRef = useRef(onProjectSaved);
   savedRef.current = onProjectSaved;
 
@@ -217,6 +240,7 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
   }, [refresh]);
 
   const config = useMemo(() => projectConfig(project), [project]);
+  const counts = useStudioResponseCounts(project, config);
   const kind = projectKind(config);
   const status = projectStatus(project, release || null);
   // A live study that shows images while its library is empty: the link shows the platform's sample images.
@@ -229,6 +253,8 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
   const classicUnsaved = classicHasUnsavedEdits(projectId);
   // The built-in Assistant: one conversation per study, the same one the classic editor shows.
   const aiChat = Boolean(auth?.user?.id) && !localMode;
+  // On a phone the assistant is a tab of its own; on a wide screen it is always beside the tabs.
+  useEffect(() => { if (wide && tab === 'ai') setTab('survey'); }, [wide, tab]);
 
   /** Apply one change to a fresh read and show the result. Run it inside `queue`. */
   const applyWrite = useCallback(async (change) => {
@@ -333,10 +359,9 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
     );
   }
 
-  const folderCount = libraryFolders(project).length;
+  const libraryCount = (project.preloadedImages || []).length;
   const meta = [
     { page: L('AI page', 'AI 页面'), classic: L('Question by question', '逐题问卷'), empty: L('No survey yet', '还没有问卷') }[kind],
-    L(`${folderCount} image folder(s)`, `${folderCount} 个图片文件夹`),
     project.lastModified ? L(`changed ${timeAgo(project.lastModified, L)}`, `上次修改 ${timeAgo(project.lastModified, L)}`) : '',
   ].filter(Boolean).join(' · ');
 
@@ -350,134 +375,110 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
     }[status.state] || L('Publish and get the link', '发布并获取链接');
   const publishHelp = status.state === 'live'
     ? L('After you publish, participants see only this version. Later changes take effect when you publish again.', '发布后参与者只看到这个版本，之后的修改要再发布才生效。')
-    : '';
+    : status.state === 'pending'
+      ? L(`Participants now see v${status.version}. Your changes take effect after you publish.`, `参与者现在看到的是 v${status.version}；你的修改发布后才生效。`)
+      : '';
   const publishButton = localMode ? (
     <Typography variant="body2" color="text.secondary" data-testid="studio-local-note">
       {L('Local mode: saved changes are live right away.', '本地模式：保存后即上线。')}
     </Typography>
   ) : upToDate ? (
-    <Button variant="contained" disabled startIcon={<Check />} data-testid="studio-publish">{L('Published', '已发布')}</Button>
+    <Button variant="contained" disabled startIcon={<Check />} data-testid="studio-publish" sx={{ whiteSpace: 'nowrap' }}>{L('Published', '已发布')}</Button>
   ) : (
     <Tooltip title={publishHelp}>
       <span>
-        <Button variant="contained" onClick={publish} disabled={busy} data-testid="studio-publish" sx={{ px: 2.5 }}>
+        <Button variant="contained" disableElevation onClick={publish} disabled={busy} data-testid="studio-publish" sx={{ px: 2.25, whiteSpace: 'nowrap' }}>
           {publishLabel}
         </Button>
       </span>
     </Tooltip>
   );
 
-  return (
-    <Box data-testid="studio-project" sx={{ minHeight: '100%', display: 'flex', flexDirection: 'column' }}>
-      <Box
-        sx={{
-          px: { xs: 2, sm: 3.5 },
-          py: { xs: 2, sm: 2.25 },
-          bgcolor: 'background.paper',
-          borderBottom: '1px solid',
-          borderColor: 'divider',
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          gap: { xs: 1.5, sm: 2 },
-        }}
-      >
-        <Box sx={{ flex: '1 1 260px', minWidth: 0 }}>
-          <ProjectName name={project.name} disabled={busy} onRename={(name) => saveFields({ name })} />
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>{meta}</Typography>
-        </Box>
-        <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
-          {!localMode && <StatusChip status={status} long size="medium" />}
-          <Button
-            variant="outlined"
-            startIcon={<SettingsOutlined />}
-            onClick={() => setDialog('settings')}
-            disabled={busy}
-            sx={{ color: 'text.primary', borderColor: 'divider' }}
-          >
-            {L('Settings', '设置')}
-          </Button>
-          {!localMode && project.releaseManaged && status.version > 0 && (
-            <Button
-              variant="outlined"
-              startIcon={<History />}
-              onClick={() => setDialog('versions')}
-              disabled={busy}
-              data-testid="studio-versions-button"
-              sx={{ color: 'text.primary', borderColor: 'divider' }}
-            >
-              {L('Versions', '历史版本')}
-            </Button>
+  // A message for the assistant from another part of the study; on a phone the AI tab opens to show it.
+  const askAi = aiChat ? (text) => { setAssistantAsk({ id: Date.now(), text }); if (!wide) setTab('ai'); } : null;
+  const draftAi = aiChat ? (text) => { setAssistantDraft({ id: Date.now(), text }); if (!wide) setTab('ai'); } : null;
+  const reloadStudy = async () => {
+    const next = await refresh();
+    if (next) savedRef.current(next);
+  };
+
+  const countLabel = (n) => (Number.isFinite(n) ? (
+    <Box component="span" sx={{ ml: 0.75, px: 0.75, minWidth: 20, borderRadius: '10px', fontSize: 12, fontWeight: 700, lineHeight: '20px', bgcolor: 'action.selected', color: 'text.secondary', display: 'inline-block', textAlign: 'center' }}>
+      {n}
+    </Box>
+  ) : null);
+
+  const tabs = (
+    <Tabs
+      value={tab}
+      onChange={(_, value) => setTab(value)}
+      variant="scrollable"
+      scrollButtons={false}
+      aria-label={L('Study sections', '研究的几个部分')}
+      sx={{
+        minHeight: 44,
+        '& .MuiTab-root': { minHeight: 44, textTransform: 'none', fontWeight: 600, fontSize: 15, px: { xs: 1.25, sm: 2 }, minWidth: 0 },
+        '& .MuiTabs-indicator': { height: 3, borderRadius: '3px 3px 0 0' },
+      }}
+    >
+      {!wide && aiChat && <Tab value="ai" label={L('AI', 'AI')} icon={<AutoAwesome sx={{ fontSize: 18 }} />} iconPosition="start" data-testid="studio-tab-ai" />}
+      <Tab value="survey" label={L('Survey', '问卷')} data-testid="studio-tab-survey" />
+      <Tab value="media" label={<span>{L('Images', '图片库')}{countLabel(libraryCount)}</span>} data-testid="studio-tab-media" />
+      <Tab value="results" label={<span>{L('Results', '结果')}{countLabel(counts.count)}</span>} data-testid="studio-tab-results" />
+    </Tabs>
+  );
+
+  const previewPane = (
+    <StudioCard data-testid="studio-preview" sx={{ p: { xs: 1.5, sm: 2 } }}>
+      {kind === 'empty' ? (
+        <Box sx={{ p: { xs: 0.5, sm: 1 } }}>
+          {aiChat && (
+            <Alert icon={<AutoAwesome fontSize="inherit" />} severity="info" sx={{ mb: 2 }} data-testid="studio-empty-ask-ai">
+              {wide
+                ? L('Describe the study you want to the AI assistant on the left: it writes the first version here. Or use your own AI:', '在左边的 AI 助手里说说你想做的研究，它会把第一版写在这里。也可以用你自己的 AI：')
+                : (
+                  <>
+                    {L('Describe the study you want in the ', '在 ')}
+                    <Link component="button" type="button" onClick={() => setTab('ai')} sx={{ verticalAlign: 'baseline', fontSize: 'inherit' }}>{L('AI tab', 'AI 页')}</Link>
+                    {L(': it writes the first version here. Or use your own AI:', ' 里说说你想做的研究，它会把第一版写在这里。也可以用你自己的 AI：')}
+                  </>
+                )}
+            </Alert>
           )}
-          {publishButton}
+          <StudioImportFlow
+            project={project}
+            dense
+            runImport={runImport}
+            onImported={(result) => toastSuccess(importedText(result, false, L))}
+          />
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
+            {L('Or build it question by question: ', '也可以一题一题地搭：')}
+            <Link component="button" type="button" onClick={() => openClassic('builder')} sx={{ verticalAlign: 'baseline' }}>
+              {L('open the classic editor', '打开经典编辑器')}
+            </Link>
+          </Typography>
         </Box>
-      </Box>
-
-      {/* The bar under the name: what a researcher looks at on every visit, the link and how many answered. */}
-      <Box
-        data-testid="studio-bar"
-        sx={{
-          px: { xs: 2, sm: 3.5 },
-          py: { xs: 1.5, sm: 1.75 },
-          bgcolor: 'background.paper',
-          borderBottom: '1px solid',
-          borderColor: 'divider',
-          display: 'grid',
-          gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'minmax(0, 1fr) fit-content(460px)' },
-          alignItems: 'start',
-          columnGap: { md: 4, lg: 5 },
-          rowGap: 1.5,
-        }}
-      >
-        <StudioLinkCard
-          project={project}
-          config={config}
-          status={status}
-          localMode={localMode}
-          onSaveConfig={saveConfigPatch}
-          onProjectPatched={(patch) => setProject((prev) => (prev ? { ...prev, ...patch } : prev))}
-        />
-        <StudioResultsCard
-          project={project}
-          config={config}
-          onProjectUpdated={(patch) => setProject((prev) => (prev ? { ...prev, ...patch } : prev))}
-        />
-        {linkShowsSamples && (
-          <Alert severity="warning" sx={{ gridColumn: '1 / -1', py: 0, '& .MuiAlert-message': { py: 0.75 } }} data-testid="studio-link-no-images">
-            {L(
-              'The image library is empty: the link now shows the platform\'s sample images, and a fill is kept only as a test fill, not counted in the results. Fills count as responses once you have uploaded your images.',
-              '图片库还是空的：现在打开链接看到的是平台示例图片，这时填的只算试填，不计入结果。上传自己的图片后，填的才算正式回答。',
+      ) : (
+        <>
+          <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center', mb: 1.25 }}>
+            {kind === 'page' ? (
+              <>
+                <Button variant="outlined" size="small" startIcon={<SwapHoriz />} onClick={() => setDialog('replace')} disabled={busy}>
+                  {L('Use another page', '换一个页面')}
+                </Button>
+                <CopySpecButton
+                  size="small"
+                  text={() => pageForAiText(buildSpSchemeText(), pageHtmlForAi(config.spSite))}
+                  filename="sp-scheme-and-page.md"
+                  label={L('Copy for your AI to edit', '复制给 AI 修改')}
+                />
+              </>
+            ) : (
+              <Button variant="outlined" size="small" startIcon={<ViewListOutlined />} onClick={() => openClassic('builder')}>
+                {L('Edit in the classic editor', '在经典编辑器里编辑')}
+              </Button>
             )}
-          </Alert>
-        )}
-      </Box>
-
-      {classicUnsaved && (
-        <Alert severity="warning" sx={{ mx: { xs: 2, sm: 3.5 }, mt: { xs: 2, sm: 2.5 } }} data-testid="studio-classic-unsaved">
-          {L('The classic editor still has changes that are not saved. ', '经典编辑器里还有未保存的修改，')}
-          <Link component="button" type="button" onClick={() => openClassic()} sx={{ verticalAlign: 'baseline' }}>
-            {L('Open the classic editor', '打开经典编辑器')}
-          </Link>
-          {L(' to save or drop them.', '保存或放弃。')}
-        </Alert>
-      )}
-
-      <Box
-        sx={{
-          flex: 1,
-          p: { xs: 2, sm: 3.5 },
-          display: 'grid',
-          gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: 'minmax(0, 1fr) 360px' },
-          gap: { xs: 2, sm: 2.75 },
-          alignItems: 'start',
-        }}
-      >
-        <StudioCard
-          title={L('What participants see', '参与者看到的样子')}
-          className="sp-enter"
-          style={{ '--sp-i': 0 }}
-          data-testid="studio-preview"
-          action={kind !== 'empty' ? (
+            <Box sx={{ flex: 1 }} />
             <ToggleButtonGroup
               size="small"
               exclusive
@@ -492,106 +493,199 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
                 <PhoneIphone sx={{ fontSize: 16 }} />{L('Phone', '手机')}
               </ToggleButton>
             </ToggleButtonGroup>
-          ) : null}
-        >
-          {kind === 'empty' ? (
-            <Box>
-              <StudioImportFlow
-                project={project}
-                dense
-                runImport={runImport}
-                onImported={(result) => toastSuccess(importedText(result, false, L))}
-              />
-              <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
-                {L('Or build it question by question: ', '也可以一题一题地搭：')}
-                <Link component="button" type="button" onClick={() => openClassic('builder')} sx={{ verticalAlign: 'baseline' }}>
-                  {L('open the classic editor', '打开经典编辑器')}
-                </Link>
-              </Typography>
-            </Box>
-          ) : (
-            <>
-              <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mb: 1 }}>
-                {kind === 'page' ? (
-                  <>
-                    <Button variant="outlined" size="small" startIcon={<SwapHoriz />} onClick={() => setDialog('replace')} disabled={busy}>
-                      {L('Use another page', '换一个页面')}
-                    </Button>
-                    <CopySpecButton
-                      size="small"
-                      text={() => pageForAiText(buildSpSchemeText(), pageHtmlForAi(config.spSite))}
-                      filename="sp-scheme-and-page.md"
-                      label={L('Copy for your AI to edit', '复制给 AI 修改')}
-                    />
-                  </>
-                ) : (
-                  <Button variant="outlined" size="small" startIcon={<ViewListOutlined />} onClick={() => openClassic('builder')}>
-                    {L('Edit in the classic editor', '在经典编辑器里编辑')}
-                  </Button>
-                )}
-              </Box>
-              {kind === 'page' && (
-                <StudioWalkCheck
-                  project={project}
-                  config={config}
-                  onAskAi={aiChat ? (text) => setAssistantAsk({ id: Date.now(), text }) : null}
-                />
-              )}
-              <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-                {L('Try it yourself. Nothing you enter here is saved as a response.', '自己填一遍试试。在这里填的内容不会算作回答。')}
-              </Typography>
-              <Box sx={{ minWidth: 0 }}>
-                <SurveyPreview
-                  config={config}
-                  currentProject={project}
-                  interactive
-                  viewport={viewport}
-                  showMediaAssignment={false}
-                  hideSiteImportNotice
-                />
-              </Box>
-            </>
+          </Box>
+          {kind === 'page' && (
+            <StudioWalkCheck project={project} config={config} onAskAi={askAi} />
           )}
-        </StudioCard>
-
-        <Box className="sp-enter" style={{ '--sp-i': 1 }} sx={{ display: 'flex', flexDirection: 'column', gap: { xs: 2, sm: 2.25 }, minWidth: 0 }}>
-          {aiChat && (
-            <StudioAssistant
-              key={project.id}
-              project={project}
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 1.25 }}>
+            {L('Try it yourself. Nothing you enter here is saved as a response.', '自己填一遍试试。在这里填的内容不会算作回答。')}
+          </Typography>
+          <Box sx={{ minWidth: 0 }}>
+            <SurveyPreview
               config={config}
-              defaultMode={kind === 'classic' ? 'agent' : 'spscheme'}
-              onSaved={() => queue(async () => {
-                const next = await refresh();
-                if (next) savedRef.current(next);
-              })}
-              onSaveConfig={(next) => write(() => ({ config: next }))}
-              ask={assistantAsk}
-              draft={assistantDraft}
+              currentProject={project}
+              interactive
+              viewport={viewport}
+              showMediaAssignment={false}
+              hideSiteImportNotice
             />
-          )}
-          <StudioMediaCard
-            project={project}
-            config={config}
-            busy={busy}
-            queue={queue}
-            applyWrite={applyWrite}
-            onAskAi={aiChat && kind === 'page' ? (text) => setAssistantAsk({ id: Date.now(), text }) : null}
-            onReload={async () => {
-              const next = await refresh();
-              if (next) savedRef.current(next);
-            }}
-          />
-          <StudioImageUseCard
-            project={project}
-            config={config}
-            busy={busy}
-            onSaveConfig={saveConfigPatch}
-            onDraftAi={aiChat ? (text) => setAssistantDraft({ id: Date.now(), text }) : null}
-          />
-          {kind !== 'empty' && <StudioEthicsCard project={project} config={config} onSaveConfig={saveConfigPatch} />}
+          </Box>
+        </>
+      )}
+    </StudioCard>
+  );
+
+  const assistant = aiChat ? (
+    <StudioAssistant
+      key={project.id}
+      project={project}
+      config={config}
+      defaultMode={kind === 'classic' ? 'agent' : 'spscheme'}
+      onSaved={() => queue(reloadStudy)}
+      onSaveConfig={(next) => write(() => ({ config: next }))}
+      ask={assistantAsk}
+      draft={assistantDraft}
+      bare
+      hideTitle={!wide}
+    />
+  ) : null;
+
+  const tabBody = (
+    <>
+      <Box hidden={tab !== 'survey'} sx={{ minWidth: 0 }}>{previewPane}</Box>
+      {tab === 'media' && (
+        <StudioMediaTab
+          project={project}
+          config={config}
+          busy={busy}
+          queue={queue}
+          applyWrite={applyWrite}
+          onSaveConfig={saveConfigPatch}
+          onAskAi={kind === 'page' ? askAi : null}
+          onDraftAi={draftAi}
+          onReload={reloadStudy}
+        />
+      )}
+      {tab === 'results' && (
+        <StudioResultsTab
+          project={project}
+          config={config}
+          counts={counts}
+          published={localMode || status.state !== 'draft'}
+          onProjectUpdated={(patch) => setProject((prev) => (prev ? { ...prev, ...patch } : prev))}
+        />
+      )}
+    </>
+  );
+
+  const header = (
+    <Box
+      sx={{
+        px: { xs: 2, sm: 3 },
+        pt: { xs: 1.5, sm: 2 },
+        bgcolor: 'background.paper',
+        borderBottom: '1px solid',
+        borderColor: 'divider',
+      }}
+    >
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 2, rowGap: 1 }}>
+        <Box sx={{ flex: '1 1 240px', minWidth: 0 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+            <ProjectName name={project.name} disabled={busy} onRename={(name) => saveFields({ name })} />
+            {!localMode && <StatusChip status={status} long size="small" />}
+          </Box>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>{meta}</Typography>
+        </Box>
+        <Box sx={{ display: 'flex', gap: 0.75, alignItems: 'center' }}>
+          <Tooltip title={L('Settings', '设置')}>
+            <span>
+              <IconButton onClick={() => setDialog('settings')} disabled={busy} aria-label={L('Settings', '设置')}>
+                <SettingsOutlined />
+              </IconButton>
+            </span>
+          </Tooltip>
+          <Tooltip title={L('More', '更多')}>
+            <IconButton onClick={(e) => setMenuAnchor(e.currentTarget)} aria-label={L('More', '更多')} data-testid="studio-more">
+              <MoreHoriz />
+            </IconButton>
+          </Tooltip>
+          {publishButton}
         </Box>
       </Box>
+      <Box
+        data-testid="studio-bar"
+        sx={{ display: 'flex', alignItems: 'center', columnGap: 2, rowGap: 1, flexWrap: { xs: 'wrap', md: 'nowrap' }, mt: 1 }}
+      >
+        <Box sx={{ order: { xs: 2, md: 1 }, flex: { xs: '1 1 100%', md: '0 0 auto' }, minWidth: 0, mb: '-1px' }}>{tabs}</Box>
+        <Box sx={{ order: { xs: 1, md: 2 }, flex: '1 1 auto', minWidth: 0, display: 'flex', justifyContent: 'flex-end', pb: { md: 0.5 } }}>
+          <StudioLinkCard
+            project={project}
+            config={config}
+            status={status}
+            localMode={localMode}
+            compact
+            onSaveConfig={saveConfigPatch}
+            onProjectPatched={(patch) => setProject((prev) => (prev ? { ...prev, ...patch } : prev))}
+          />
+        </Box>
+      </Box>
+    </Box>
+  );
+
+  const alerts = (
+    <>
+      {linkShowsSamples && (
+        <Alert severity="warning" data-testid="studio-link-no-images" sx={{ mb: 2 }}>
+          {L(
+            'The image library is empty: the link now shows the platform\'s sample images, and a fill is kept only as a test fill, not counted in the results. Fills count as responses once you have uploaded your images.',
+            '图片库还是空的：现在打开链接看到的是平台示例图片，这时填的只算试填，不计入结果。上传自己的图片后，填的才算正式回答。',
+          )}
+        </Alert>
+      )}
+      {classicUnsaved && (
+        <Alert severity="warning" data-testid="studio-classic-unsaved" sx={{ mb: 2 }}>
+          {L('The classic editor still has changes that are not saved. ', '经典编辑器里还有未保存的修改，')}
+          <Link component="button" type="button" onClick={() => openClassic()} sx={{ verticalAlign: 'baseline' }}>
+            {L('Open the classic editor', '打开经典编辑器')}
+          </Link>
+          {L(' to save or drop them.', '保存或放弃。')}
+        </Alert>
+      )}
+    </>
+  );
+
+  const content = (
+    <Box sx={{ p: { xs: 2, sm: 3 }, minWidth: 0 }}>
+      {alerts}
+      {!wide && tab === 'ai' ? assistant : tabBody}
+    </Box>
+  );
+
+  // Wide screens: the assistant on the left for the whole height, the study on the right.
+  // Narrower screens: one column, the assistant is the first tab.
+  const layoutBody = wide && aiChat ? (
+    <Box sx={{ display: 'grid', gridTemplateColumns: `${AI_PANEL_WIDTH}px minmax(0, 1fr)`, minHeight: '100%' }}>
+      <Box
+        component="aside"
+        aria-label={L('AI assistant', 'AI 助手')}
+        sx={{ borderRight: '1px solid', borderColor: 'divider', bgcolor: 'background.paper', position: 'sticky', top: HEADER_HEIGHT, height: `calc(100vh - ${HEADER_HEIGHT}px)`, display: 'flex', flexDirection: 'column', minHeight: 0 }}
+      >
+        {assistant}
+      </Box>
+      <Box sx={{ minWidth: 0 }}>{header}{content}</Box>
+    </Box>
+  ) : (<>{header}{content}</>);
+
+  return (
+    <Box data-testid="studio-project" sx={{ minHeight: '100%', display: 'flex', flexDirection: 'column' }}>
+      {layoutBody}
+
+      <Menu anchorEl={menuAnchor} open={Boolean(menuAnchor)} onClose={() => setMenuAnchor(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}>
+        {!localMode && project.releaseManaged && status.version > 0 && (
+          <MenuItem onClick={() => { setMenuAnchor(null); setDialog('versions'); }} disabled={busy} data-testid="studio-versions-button">
+            <ListItemIcon><History fontSize="small" /></ListItemIcon>
+            {L('Versions', '历史版本')}
+          </MenuItem>
+        )}
+        {kind !== 'empty' && (
+          <MenuItem onClick={() => { setMenuAnchor(null); setDialog('ethics'); }} data-testid="studio-ethics">
+            <ListItemIcon><GavelOutlined fontSize="small" /></ListItemIcon>
+            {L('Ethics application documents', '伦理审批材料')}
+          </MenuItem>
+        )}
+        <MenuItem onClick={() => { setMenuAnchor(null); openClassic(); }}>
+          <ListItemIcon><ViewListOutlined fontSize="small" /></ListItemIcon>
+          {L('Open in the classic editor', '在经典编辑器中打开')}
+        </MenuItem>
+      </Menu>
+
+      <EthicsPackDialog
+        open={dialog === 'ethics'}
+        onClose={() => setDialog('')}
+        project={project}
+        config={config}
+        onSaveApproval={(value) => saveConfigPatch({ ethics: value }, { quiet: true })}
+      />
 
       <StudioSettingsDialog
         open={dialog === 'settings'}

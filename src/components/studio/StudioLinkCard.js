@@ -19,6 +19,10 @@ import CustomSurveyLink from '../admin/CustomSurveyLink';
 import { legacySurveyShareUrl, surveyShareUrl } from '../../lib/publicSlug';
 import { BAR_CONTROL_HEIGHT, StudioBarLabel, StudioBarNote, StudioBarRow, useL } from './studioUi';
 
+function CompactRow({ children }) {
+  return <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0, minHeight: BAR_CONTROL_HEIGHT, justifyContent: 'flex-end' }}>{children}</Box>;
+}
+
 /**
  * The link half of the bar under the study's name: the participant link, its
  * QR code, recruitment platforms and a short link.
@@ -26,7 +30,7 @@ import { BAR_CONTROL_HEIGHT, StudioBarLabel, StudioBarNote, StudioBarRow, useL }
  * the survey (live, published or with changes waiting).
  * `onSaveConfig(patch)` saves fields of the survey config (queued by the project screen).
  */
-export default function StudioLinkCard({ project, config, status, localMode = false, onSaveConfig, onProjectPatched = () => {} }) {
+export default function StudioLinkCard({ project, config, status, localMode = false, compact = false, onSaveConfig, onProjectPatched = () => {} }) {
   const L = useL();
   const [copied, setCopied] = useState(false);
   const [dialog, setDialog] = useState('');
@@ -61,19 +65,23 @@ export default function StudioLinkCard({ project, config, status, localMode = fa
   };
 
   const control = { height: BAR_CONTROL_HEIGHT, whiteSpace: 'nowrap', flexShrink: 0 };
+  // In the study's header the link stays on one line with its icons.
+  const Row = compact ? CompactRow : StudioBarRow;
 
   return (
     <Box data-testid="studio-link" sx={{ minWidth: 0 }}>
-      <StudioBarLabel>{L('Link', '链接')}</StudioBarLabel>
-      <StudioBarRow>
+      {!compact && <StudioBarLabel>{L('Link', '链接')}</StudioBarLabel>}
+      <Row>
         {!hasLink ? (
-          <Typography variant="body2" color="text.secondary">
-            {L('After you publish, the participant link and QR code appear here.', '发布后这里出现参与者链接和二维码。')}
+          <Typography variant="body2" color="text.secondary" noWrap={compact}>
+            {compact
+              ? L('The participant link appears after you publish.', '发布后这里会有参与者链接')
+              : L('After you publish, the participant link and QR code appear here.', '发布后这里出现参与者链接和二维码。')}
           </Typography>
         ) : (
           <>
             {/* One line whatever the length: the whole link is in the tooltip and on the copy button. */}
-            <Box sx={{ flex: { xs: '1 1 100%', sm: '1 1 220px' }, minWidth: 0, height: BAR_CONTROL_HEIGHT, display: 'flex', alignItems: 'center', bgcolor: 'action.hover', borderRadius: '8px', pl: 1.5, pr: 0.25 }}>
+            <Box sx={{ flex: compact ? '1 1 auto' : { xs: '1 1 100%', sm: '1 1 220px' }, maxWidth: compact ? 440 : 'none', minWidth: 0, height: BAR_CONTROL_HEIGHT, display: 'flex', alignItems: 'center', bgcolor: 'action.hover', borderRadius: '8px', pl: 1.5, pr: 0.25 }}>
               <Typography
                 component="a"
                 href={url}
@@ -97,18 +105,26 @@ export default function StudioLinkCard({ project, config, status, localMode = fa
                 </IconButton>
               </Tooltip>
             </Box>
-            <Button size="small" variant="outlined" startIcon={<GroupAddOutlined />} onClick={openMore} sx={control}>
-              {L('Recruitment and short link', '招募与短链接')}
-            </Button>
+            {compact ? (
+              <Tooltip title={L('Recruitment and short link', '招募与短链接')}>
+                <IconButton size="small" onClick={openMore} aria-label={L('Recruitment and short link', '招募与短链接')} data-testid="studio-recruit">
+                  <GroupAddOutlined fontSize="small" />
+                </IconButton>
+              </Tooltip>
+            ) : (
+              <Button size="small" variant="outlined" startIcon={<GroupAddOutlined />} onClick={openMore} sx={control}>
+                {L('Recruitment and short link', '招募与短链接')}
+              </Button>
+            )}
           </>
         )}
-      </StudioBarRow>
-      {hasLink && !localMode && state === 'live' && (
+      </Row>
+      {!compact && hasLink && !localMode && state === 'live' && (
         <StudioBarNote data-testid="studio-link-live">
           {L('Participants see the latest saved version.', '参与者打开链接看到的是最新保存的版本。')}
         </StudioBarNote>
       )}
-      {hasLink && !localMode && state === 'pending' && (
+      {!compact && hasLink && !localMode && state === 'pending' && (
         <StudioBarNote tone="warning.dark" data-testid="studio-link-pending">
           {L(`Participants now see v${status.version}. Your changes take effect after you publish.`, `参与者现在看到的是 v${status.version}；你的修改发布后才生效。`)}
         </StudioBarNote>

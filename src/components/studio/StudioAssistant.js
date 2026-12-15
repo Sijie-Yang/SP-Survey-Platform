@@ -3,6 +3,7 @@ import { Box, Button, LinearProgress, Typography } from '@mui/material';
 import { AutoAwesome } from '@mui/icons-material';
 import ChatAssistant from '../admin/ChatAssistant';
 import useSurveyAssistant, { chatPropsFromAssistant } from '../../hooks/useSurveyAssistant';
+import { chatHeaderSx } from '../../lib/chatLook';
 import { StudioCard, useL } from './studioUi';
 
 const PENDING_KEY = 'sp-studio-assistant-prompt:';
@@ -106,7 +107,7 @@ export function StudioFirstRun({ project, request, onDone, config = null, mode =
  * `draft` ({ id, text }) only fills the message box, for the researcher to
  * finish and send ("Change it" under how images are drawn).
  */
-export default function StudioAssistant({ project, config, defaultMode = 'spscheme', onSaved, onSaveConfig, ask = null, draft = null }) {
+export default function StudioAssistant({ project, config, defaultMode = 'spscheme', onSaved, onSaveConfig, ask = null, draft = null, bare = false, hideTitle = false }) {
   const L = useL();
   const assistant = useSurveyAssistant({
     currentProject: project,
@@ -160,6 +161,35 @@ export default function StudioAssistant({ project, config, defaultMode = 'spsche
       window.requestAnimationFrame?.(() => { try { box.setSelectionRange(box.value.length, box.value.length); } catch { /* not a text box */ } });
     }
   }, [draftId, draftText, setUserMessage]);
+
+  if (bare) {
+    // A panel of the study screen: the chat fills the height it is given.
+    return (
+      <Box
+        ref={cardRef}
+        data-testid="studio-assistant"
+        sx={{
+          flex: 1,
+          minHeight: 0,
+          display: 'flex',
+          flexDirection: 'column',
+          bgcolor: 'background.paper',
+          // As a tab (no title row) the chat is a card of its own, like on the try page.
+          ...(hideTitle ? { border: '1px solid', borderColor: 'divider', borderRadius: '14px', overflow: 'hidden' } : {}),
+        }}
+      >
+        {!hideTitle && (
+          <Box sx={chatHeaderSx}>
+            <AutoAwesome color="primary" fontSize="small" />
+            <Typography sx={{ fontWeight: 700, flex: 1 }}>{L('AI assistant', 'AI 助手')}</Typography>
+          </Box>
+        )}
+        <Box sx={{ flex: 1, minHeight: { xs: 480, lg: 0 }, display: 'flex', flexDirection: 'column' }}>
+          <ChatAssistant variant="content" fillHeight {...chatPropsFromAssistant(assistant)} />
+        </Box>
+      </Box>
+    );
+  }
 
   return (
     <Box ref={cardRef}>

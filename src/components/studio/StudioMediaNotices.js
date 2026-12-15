@@ -9,19 +9,15 @@ import {
   DialogContent,
   DialogTitle,
   LinearProgress,
-  Link,
   TextField,
   Typography,
 } from '@mui/material';
-import { AutoAwesome, CloudUploadOutlined, FolderOutlined } from '@mui/icons-material';
-import { Link as RouterLink } from 'react-router-dom';
+import { AutoAwesome } from '@mui/icons-material';
 import { useOptionalAuth } from '../../contexts/AuthContext';
 import { MEDIA_ACCEPT } from '../../lib/mediaUtils';
 import { pickUploadMedia, uploadMediaBatch } from '../../lib/mediaUploadBatch';
-import { setActiveProject } from '../../lib/projectManager';
 import { uploadImageToR2 } from '../../lib/r2';
 import { newUploadId, prepareUpload, uploadedMediaChange } from '../../lib/studioUpload';
-import { adminProjectPath } from '../../lib/adminDeepLink';
 import { importStudioTemplateMedia, isStudioLocalMode } from '../../lib/studioData';
 import { pageMediaGaps, unusedLibraryFiles } from '../../lib/spSchemeMediaBrief';
 import { imageDrawPlan } from '../../lib/imageDrawPlan';
@@ -29,16 +25,12 @@ import {
   cleanFolderName,
   defaultUploadFolder,
   libraryFolders,
-  libraryThumbnails,
   linkUploadFolder,
-  looseFileCount,
   missingPageFolders,
   pageFolders,
   pageUsesFolders,
 } from '../../lib/studioProject';
-import { StudioCard, useL } from './studioUi';
-
-const MAX_FOLDERS_SHOWN = 6;
+import { useL } from './studioUi';
 
 
 /**
@@ -49,7 +41,7 @@ const MAX_FOLDERS_SHOWN = 6;
  * @param {(task) => Promise} queue runs the upload after the study's other writes
  * @param {(change) => Promise} applyWrite one write on a fresh read (used inside the queue)
  */
-export function StudioUploadDialog({ open, project, config, initialFolder = '', queue, applyWrite, onClose }) {
+export function StudioUploadDialog({ open, project, config, initialFolder = '', initialFiles = null, queue, applyWrite, onClose }) {
   const L = useL();
   const auth = useOptionalAuth();
   const inputRef = useRef(null);
@@ -59,8 +51,9 @@ export function StudioUploadDialog({ open, project, config, initialFolder = '', 
     [config, project],
   );
   const [folder, setFolder] = useState(initialFolder || defaultUploadFolder(config));
-  const [files, setFiles] = useState([]);
-  const [skipped, setSkipped] = useState(0);
+  // Files dropped on the library come in already picked.
+  const [files, setFiles] = useState(() => (initialFiles ? pickUploadMedia(initialFiles).files : []));
+  const [skipped, setSkipped] = useState(() => (initialFiles ? pickUploadMedia(initialFiles).skipped : 0));
   const [progress, setProgress] = useState(null);
   const [error, setError] = useState('');
   const uploading = progress !== null;
@@ -236,20 +229,19 @@ function gapText(gap, L) {
 }
 
 /**
- * Image library: thumbnails, folders with counts, and what the survey still
- * needs. `busy` while another write of the study runs. `onAskAi(text)` sends
- * a message to the study's AI assistant (absent when there is no assistant);
- * `onReload` reads the study again after the server changed its library.
+ * What the image library still needs for the survey, above the files in the
+ * library tab: missing folders, files the page cannot use, the template's
+ * images, and the AI buttons. Renders nothing when all is well.
+ * `busy` while another write of the study runs. `onUpload(folder)` opens the
+ * upload window; `onAskAi(text)` sends a message to the study's AI assistant
+ * (absent when there is no assistant); `onReload` reads the study again after
+ * the server changed its library.
  */
-export default function StudioMediaCard({ project, config, busy = false, queue, applyWrite, onAskAi = null, onReload = null }) {
+export default function StudioMediaNotices({ project, config, busy = false, queue, applyWrite, onUpload, onAskAi = null, onReload = null }) {
   const L = useL();
   const auth = useOptionalAuth();
-  const [upload, setUpload] = useState(null);
   const [copying, setCopying] = useState(null);
   const [copyError, setCopyError] = useState('');
-  const folders = useMemo(() => libraryFolders(project), [project]);
-  const thumbs = useMemo(() => libraryThumbnails(project, 4), [project]);
-  const loose = useMemo(() => looseFileCount(project), [project]);
   const missing = useMemo(() => missingPageFolders(project, config), [project, config]);
   const total = (project?.preloadedImages || []).length;
   const pageHtml = config?.spSite?.html || '';
@@ -286,38 +278,9 @@ export default function StudioMediaCard({ project, config, busy = false, queue, 
   const link = (folder) => queue(() => applyWrite((_, current) => ({ config: linkUploadFolder(current, folder) })));
 
   return (
-    <StudioCard
-      title={L('Image library', '图片库')}
-      data-testid="studio-media"
-      action={(
-        <Button size="small" startIcon={<CloudUploadOutlined />} onClick={() => setUpload({ folder: '' })} disabled={busy}>
-          {L('Upload images', '上传图片')}
-        </Button>
-      )}
-    >
-      {thumbs.length > 0 && (
-        <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 0.75, mb: 1 }}>
-          {thumbs.map((entry) => (
-            <Box
-              key={entry.url}
-              component="img"
-              src={entry.url}
-              alt={entry.name}
-              loading="lazy"
-              sx={{ width: '100%', aspectRatio: '1 / 1', objectFit: 'cover', borderRadius: '8px', bgcolor: 'action.hover', display: 'block' }}
-            />
-          ))}
-        </Box>
-      )}
-
-      {total === 0 && (
-        <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-          {L('No images yet.', '还没有图片。')}
-        </Typography>
-      )}
-
+    <Box data-testid="studio-media" sx={{ display: 'flex', flexDirection: 'column', gap: 1, '&:empty': { display: 'none' } }}>
       {total === 0 && plan.usesImages && pageHtml && (
-        <Alert severity="info" sx={{ mb: 1 }} data-testid="studio-media-samples">
+        <Alert severity="info" data-testid="studio-media-samples">
           {L(
             'Upload your own images before you publish (the preview uses sample pictures until then). What to upload is in the "How images are drawn" box below.',
             '发布前请上传你自己的图片（在这之前预览用的是示例图）。要上传什么见下面的“抽图说明”。',
@@ -334,7 +297,7 @@ export default function StudioMediaCard({ project, config, busy = false, queue, 
       )}
 
       {(canUseTemplateImages || copying) && (
-        <Box sx={{ mb: 1 }} data-testid="studio-template-images">
+        <Box data-testid="studio-template-images">
           <Button size="small" variant="outlined" onClick={useTemplateImages} disabled={busy || Boolean(copying)}>
             {copying
               ? L(`Copying the template's images… ${copying.copied}`, `正在复制模板的图片… ${copying.copied}`)
@@ -344,36 +307,17 @@ export default function StudioMediaCard({ project, config, busy = false, queue, 
         </Box>
       )}
       {copyError && (
-        <Alert severity="warning" sx={{ mb: 1 }}>
+        <Alert severity="warning">
           {L(`The template's images were not all copied (${copyError}). Click the button again to copy the rest.`, `模板的图片没有全部复制过来（${copyError}）。再点一次按钮可以接着复制。`)}
         </Alert>
-      )}
-
-      {folders.slice(0, MAX_FOLDERS_SHOWN).map(({ folder, count }) => (
-        <Box key={folder} sx={{ display: 'flex', alignItems: 'center', gap: 1, py: 0.75, borderBottom: '1px solid', borderColor: 'divider' }}>
-          <FolderOutlined fontSize="small" color="action" />
-          <Typography variant="body2" sx={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>{folder}</Typography>
-          <Typography variant="body2" color="text.secondary" sx={{ flexShrink: 0 }}>{L(`${count} files`, `${count} 个文件`)}</Typography>
-        </Box>
-      ))}
-      {folders.length > MAX_FOLDERS_SHOWN && (
-        <Typography variant="body2" color="text.secondary" sx={{ py: 0.75 }}>
-          {L(`${folders.length - MAX_FOLDERS_SHOWN} more folders`, `还有 ${folders.length - MAX_FOLDERS_SHOWN} 个文件夹`)}
-        </Typography>
-      )}
-      {loose > 0 && (
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, py: 0.75 }}>
-          <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }}>{L('Not in a folder', '不在文件夹里')}</Typography>
-          <Typography variant="body2" color="text.secondary">{L(`${loose} files`, `${loose} 个文件`)}</Typography>
-        </Box>
       )}
 
       {plan.need > 0 && (total === 0 || plan.short) && (
         <Alert
           severity="warning"
-          sx={{ mt: 1, alignItems: 'center' }}
+          sx={{ alignItems: 'center' }}
           data-testid="studio-image-need"
-          action={<Button color="inherit" size="small" onClick={() => setUpload({ folder: '' })} disabled={busy}>{L('Upload', '上传')}</Button>}
+          action={<Button color="inherit" size="small" onClick={() => onUpload('')} disabled={busy}>{L('Upload', '上传')}</Button>}
         >
           {total === 0
             ? L(`One question of this survey shows one participant ${plan.need} different images. The image library is still empty.`, `这份问卷里有一道题，一位参与者要看 ${plan.need} 张不同的图片，图片库还是空的。`)
@@ -388,12 +332,12 @@ export default function StudioMediaCard({ project, config, busy = false, queue, 
         <Alert
           key={`${item.reason}-${item.folder}`}
           severity="warning"
-          sx={{ mt: 1, alignItems: 'center' }}
+          sx={{ alignItems: 'center' }}
           data-testid="studio-missing-folder"
           action={item.reason === 'unlinked' ? (
             <Button color="inherit" size="small" onClick={() => link(item.folder)} disabled={busy}>{L('Link', '连接')}</Button>
           ) : (
-            <Button color="inherit" size="small" onClick={() => setUpload({ folder: item.folder })} disabled={busy}>{L('Upload', '上传')}</Button>
+            <Button color="inherit" size="small" onClick={() => onUpload(item.folder)} disabled={busy}>{L('Upload', '上传')}</Button>
           )}
         >
           {missingText(item, L)}
@@ -403,7 +347,7 @@ export default function StudioMediaCard({ project, config, busy = false, queue, 
       {gaps.length > 0 && (
         <Alert
           severity="warning"
-          sx={{ mt: 1, alignItems: 'center' }}
+          sx={{ alignItems: 'center' }}
           data-testid="studio-media-gaps"
           action={canAskAi ? (
             <Button color="inherit" size="small" startIcon={<AutoAwesome />} onClick={askAi} disabled={busy}>{L('Let AI fit the page', '让 AI 调整页面')}</Button>
@@ -415,7 +359,7 @@ export default function StudioMediaCard({ project, config, busy = false, queue, 
       {unused.length > 0 && (
         <Alert
           severity="warning"
-          sx={{ mt: 1, alignItems: 'center' }}
+          sx={{ alignItems: 'center' }}
           data-testid="studio-media-unused"
           action={canAskAi ? (
             <Button color="inherit" size="small" startIcon={<AutoAwesome />} onClick={askAi} disabled={busy}>{L('Let AI fit the page', '让 AI 调整页面')}</Button>
@@ -430,7 +374,7 @@ export default function StudioMediaCard({ project, config, busy = false, queue, 
       {canAskAi && uncheckedLibrary && gaps.length === 0 && (
         <Alert
           severity="info"
-          sx={{ mt: 1, alignItems: 'center' }}
+          sx={{ alignItems: 'center' }}
           data-testid="studio-media-unchecked"
           action={<Button color="inherit" size="small" startIcon={<AutoAwesome />} onClick={() => onAskAi(checkLibraryRequest(L))} disabled={busy}>{L('Let AI check', '让 AI 核对')}</Button>}
         >
@@ -441,36 +385,13 @@ export default function StudioMediaCard({ project, config, busy = false, queue, 
         </Alert>
       )}
       {canAskAi && !uncheckedLibrary && gaps.length === 0 && unused.length === 0 && (
-        <Box sx={{ mt: 1 }}>
+        <Box>
           <Button size="small" startIcon={<AutoAwesome />} onClick={askAi} disabled={busy} data-testid="studio-media-fit">
             {L('Let AI fit the page to these images', '让 AI 按这些图片调整页面')}
           </Button>
         </Box>
       )}
 
-      <Link
-        component={RouterLink}
-        to={adminProjectPath(project.id, 'media')}
-        onClick={() => setActiveProject(project.id)}
-        variant="caption"
-        underline="hover"
-        color="text.secondary"
-        sx={{ display: 'inline-block', mt: 1.25 }}
-      >
-        {L('Advanced image management', '高级图片管理')}
-      </Link>
-
-      {upload && (
-        <StudioUploadDialog
-          open
-          project={project}
-          config={config}
-          initialFolder={upload.folder}
-          queue={queue}
-          applyWrite={applyWrite}
-          onClose={() => setUpload(null)}
-        />
-      )}
-    </StudioCard>
+    </Box>
   );
 }

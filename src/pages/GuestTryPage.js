@@ -9,6 +9,7 @@ import { useL } from '../components/studio/studioUi';
 import { useAuth } from '../contexts/AuthContext';
 import { guestGenerateSpScheme } from '../lib/agentApi';
 import { GUEST_SIGNUP_PATH, peekGuestStudy, saveGuestStudy } from '../lib/guestStudy';
+import { CHAT_GAP, chatBubbleSx, chatComposerRowSx, chatComposerSx, chatHeaderSx, chatInputSx, chatListSx } from '../lib/chatLook';
 import { prepareGuestPage } from '../lib/guestStudyImport';
 
 /**
@@ -118,7 +119,7 @@ export default function GuestTryPage() {
       data-testid="guest-try-chat"
       sx={{ borderRadius: '14px', border: '1px solid', borderColor: 'divider', display: 'flex', flexDirection: 'column', minHeight: 0, maxHeight: { md: 'calc(100vh - 120px)' }, position: { md: 'sticky' }, top: { md: 88 } }}
     >
-      <Box sx={{ px: 2, py: 1.5, borderBottom: '1px solid', borderColor: 'divider', display: 'flex', alignItems: 'center', gap: 1 }}>
+      <Box sx={chatHeaderSx}>
         <AutoAwesome color="primary" fontSize="small" />
         <Typography sx={{ fontWeight: 700, flex: 1 }}>{L('AI Assistant', 'AI 助手')}</Typography>
         {triesLeft !== null && (
@@ -127,7 +128,7 @@ export default function GuestTryPage() {
           </Typography>
         )}
       </Box>
-      <Box ref={chatEnd} sx={{ flex: 1, overflowY: 'auto', maxHeight: { xs: 360, md: 'none' }, p: 1.5, display: 'flex', flexDirection: 'column', gap: 1 }}>
+      <Box ref={chatEnd} sx={{ flex: 1, overflowY: 'auto', maxHeight: { xs: 360, md: 'none' }, ...chatListSx, display: 'flex', flexDirection: 'column', gap: CHAT_GAP }}>
         {turns.map((turn, i) => (
           <Box
             // eslint-disable-next-line react/no-array-index-key
@@ -136,14 +137,8 @@ export default function GuestTryPage() {
             sx={{
               alignSelf: turn.role === 'user' ? 'flex-end' : 'flex-start',
               maxWidth: '88%',
-              px: 1.5,
-              py: 1,
-              borderRadius: '12px',
-              bgcolor: turn.role === 'user' ? 'primary.main' : 'action.hover',
-              color: turn.role === 'user' ? '#fff' : 'text.primary',
+              ...chatBubbleSx(turn.role === 'user'),
               whiteSpace: 'pre-wrap',
-              fontSize: 14,
-              lineHeight: 1.5,
             }}
           >
             {turn.text}
@@ -173,7 +168,7 @@ export default function GuestTryPage() {
       <Box
         component="form"
         onSubmit={(e) => { e.preventDefault(); if (canSend) send(draft); }}
-        sx={{ m: 1.5, mt: 0, display: 'flex', alignItems: 'flex-end', gap: 1, p: 1, pl: 1.5, borderRadius: '14px', border: '1px solid', borderColor: 'divider' }}
+        sx={{ m: 1.5, mt: 0, ...chatComposerSx, ...chatComposerRowSx }}
       >
         <InputBase
           multiline
@@ -192,7 +187,7 @@ export default function GuestTryPage() {
             ? L('Sign up free to keep changing it', '免费注册后可以继续修改')
             : page ? L('Tell the AI what to change…', '告诉 AI 要怎么改…') : L('Describe your study…', '描述你的研究…')}
           inputProps={{ maxLength: 4000, 'aria-label': L('Message to the AI', '发给 AI 的消息'), 'data-testid': 'guest-try-input' }}
-          sx={{ fontSize: 14 }}
+          sx={chatInputSx}
         />
         <Tooltip title={L('Send', '发送')}>
           <span>

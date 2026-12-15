@@ -1,6 +1,6 @@
 import React from 'react';
-import { Box, Button, CircularProgress, Divider, List, ListItemButton, ListItemIcon, ListItemText, Typography } from '@mui/material';
-import { Add, ViewListOutlined } from '@mui/icons-material';
+import { Box, Button, CircularProgress, Divider, IconButton, List, ListItemButton, ListItemIcon, ListItemText, Tooltip, Typography } from '@mui/material';
+import { Add, ViewListOutlined, ViewSidebarOutlined } from '@mui/icons-material';
 import { Link as RouterLink } from 'react-router-dom';
 import { projectKind, projectStatus } from '../../lib/studioProject';
 import { adminProjectPath, studioPathForProject } from '../../lib/adminDeepLink';
@@ -16,7 +16,7 @@ function listStatus(project) {
 }
 
 /** New study, the researcher's studies (newest first), and the classic editor. */
-export default function StudioSidebar({ projects, selectedId = null, localMode = false, onNavigate = () => {} }) {
+export default function StudioSidebar({ projects, selectedId = null, localMode = false, onNavigate = () => {}, onCollapse = null }) {
   const L = useL();
   return (
     <Box
@@ -24,6 +24,7 @@ export default function StudioSidebar({ projects, selectedId = null, localMode =
       aria-label={L('My studies', '我的研究')}
       sx={{ display: 'flex', flexDirection: 'column', height: '100%', px: 1.5, py: 2, minHeight: 0 }}
     >
+      <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', mb: 2 }}>
       <Button
         component={RouterLink}
         to={studioPathForProject(null)}
@@ -38,12 +39,20 @@ export default function StudioSidebar({ projects, selectedId = null, localMode =
           borderRadius: '10px',
           py: 1.1,
           px: 1.5,
-          mb: 2,
+          flex: 1,
           '&:hover': { borderColor: 'text.secondary', bgcolor: 'background.paper' },
         }}
       >
         {L('New study', '新建研究')}
       </Button>
+      {onCollapse && (
+        <Tooltip title={L('Fold the list', '收起列表')}>
+          <IconButton onClick={onCollapse} aria-label={L('Fold the list', '收起列表')} data-testid="studio-sidebar-close" sx={{ borderRadius: '10px' }}>
+            <ViewSidebarOutlined />
+          </IconButton>
+        </Tooltip>
+      )}
+      </Box>
 
       <Typography variant="caption" color="text.secondary" sx={{ px: 1.25, pb: 0.5 }}>
         {L('My studies', '我的研究')}

@@ -24,14 +24,15 @@ import {
 } from './projectManager';
 import { countOwnerResponses } from './adminResults';
 import { TEST_FILL_REASON } from './practiceRows';
-import { deleteImagesFromR2, isR2Configured, listImagesFromR2 } from './r2';
+import { deleteImagesFromR2, isR2Configured, listImagesFromR2, projectR2Prefix } from './r2';
+import { filesInFolder, libraryFiles, moveFiles, objectsToDelete, withFolder, withoutFiles, withoutFolder } from './studioMedia';
 import { importTemplateMediaViaApi } from './agentApi';
 import { sanitizeMediaFolderConfig } from './mediaUtils';
 import { loadSurveyConfig } from './surveyStorage';
 import { checkIsAdmin } from './templateManager';
 import { sameReleaseValue } from './releaseComparison';
 import { forgetClassicEditingState } from './studioState';
-import { projectConfig, sortProjectsNewestFirst } from './studioProject';
+import { linkUploadFolder, projectConfig, sortProjectsNewestFirst } from './studioProject';
 import { loadStudioResponses, studioExportRows } from './studioResults';
 
 const LOCAL_API = 'http://localhost:3001/api';
@@ -331,4 +332,79 @@ export async function restoreStudioVersion(projectId, version) {
     if (/conflict/i.test(message)) return { success: false, code: 'conflict', error: message };
     return { success: false, error: message };
   }
+}
+
+/**
+ * Take files out of the study's image library (`refs`: libraryRef of each).
+ * Run it inside the study's write queue. The list is saved first on a fresh
+ * read; the stored objects are removed afterwards, only the study's own and
+ * never one the published version still shows. A left-over object is
+ * harmless: the library no longer lists it.
+ * @returns {Promise<{ success: boolean, project?: object, error?: string, removed?: number }>}
+ */
+export async function deleteStudioMedia(projectId, refs = []) {
+  const gone = [...new Set((refs || []).filter(Boolean))];
+  if (!gone.length) return { success: true, removed: 0 };
+  const saved = await writeStudioProject(projectId, (fresh) => ({
+    fields: {
+      preloadedImages: withoutFiles(fresh.preloadedImages, gone),
+      preloadedAt: new Date().toISOString(),
+    },
+  }));
+  if (!saved.success) return saved;
+  if (!isStudioLocalMode() && isR2Configured()) {
+    const release = await loadStudioRelease(projectId, saved.project);
+    const keys = objectsToDelete(gone, saved.project, release);
+    const prefix = projectR2Prefix(saved.project.userId, projectId);
+    for (let i = 0; i < keys.length; i += 50) {
+      // eslint-disable-next-line no-await-in-loop
+      await deleteImagesFromR2(keys.slice(i, i + 50), { allowedPrefix: prefix }).catch(() => null);
+    }
+  }
+  return { ...saved, removed: gone.length };
+}
+
+/**
+ * Put library files into `folder` ('' = no folder). Nothing is copied or
+ * renamed in storage: only where the library lists the files changes, so
+ * links and collected answers stay valid. A folder the page reads is linked
+ * to it in the same save, as on upload.
+ * @returns {Promise<{ success: boolean, project?: object, error?: string, moved?: number }>}
+ */
+export async function moveStudioMedia(projectId, refs = [], folder = '') {
+  let moved = 0;
+  const saved = await writeStudioProject(projectId, (fresh, current) => {
+    const next = moveFiles(fresh.preloadedImages, refs, folder, fresh);
+    moved = next.moved;
+    if (!next.moved) return null;
+    return {
+      fields: {
+        preloadedImages: next.preloadedImages,
+        preloadedAt: new Date().toISOString(),
+        imageDatasetConfig: withFolder(fresh.imageDatasetConfig, folder),
+      },
+      config: linkUploadFolder(current, folder),
+    };
+  });
+  return saved.success ? { ...saved, moved } : saved;
+}
+
+/** Add an empty folder to the library, to upload or move files into. */
+export async function addStudioMediaFolder(projectId, folder) {
+  return writeStudioProject(projectId, (fresh) => {
+    const next = withFolder(fresh.imageDatasetConfig, folder);
+    return next === (fresh.imageDatasetConfig || {}) || next === fresh.imageDatasetConfig ? null : { fields: { imageDatasetConfig: next } };
+  });
+}
+
+/** Take a folder out of the library. Only an empty one: a folder that holds files is left alone. */
+export async function removeStudioMediaFolder(projectId, folder) {
+  let holdsFiles = false;
+  const saved = await writeStudioProject(projectId, (fresh) => {
+    holdsFiles = filesInFolder(libraryFiles(fresh), folder).length > 0;
+    if (holdsFiles) return null;
+    return { fields: { imageDatasetConfig: withoutFolder(fresh.imageDatasetConfig, folder) } };
+  });
+  if (saved.success && holdsFiles) return { success: false, error: 'The folder is not empty.' };
+  return saved;
 }
