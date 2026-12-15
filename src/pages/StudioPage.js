@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Box, Button, Drawer, IconButton, Tooltip, useMediaQuery } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
-import { Close, MenuOpen } from '@mui/icons-material';
+import { Add, Close, MenuOpen, ViewListOutlined, ViewSidebarOutlined } from '@mui/icons-material';
+import { Link as RouterLink } from 'react-router-dom';
 import { useParams } from 'react-router-dom';
 import PublicHeader from '../components/layout/PublicHeader';
 import StudioSidebar, { STUDIO_SIDEBAR_WIDTH } from '../components/studio/StudioSidebar';
@@ -10,8 +11,56 @@ import StudioProject from '../components/studio/StudioProject';
 import { useL } from '../components/studio/studioUi';
 import { isStudioLocalMode, listStudioProjects } from '../lib/studioData';
 import { sortProjectsNewestFirst } from '../lib/studioProject';
+import { adminProjectPath, studioPathForProject } from '../lib/adminDeepLink';
+import { setActiveProject } from '../lib/projectManager';
 
 const HEADER_HEIGHT = 64;
+const RAIL_WIDTH = 60;
+const SIDEBAR_KEY = 'sp-studio-sidebar';
+
+/** Whether the list of studies is open: what the researcher chose last, else open only on the new-study screen. */
+function sidebarStartsOpen(projectId) {
+  try {
+    const saved = window.localStorage.getItem(SIDEBAR_KEY);
+    if (saved === 'open') return true;
+    if (saved === 'closed') return false;
+  } catch {
+    // no storage: use the default
+  }
+  return !projectId;
+}
+
+/** The folded list of studies: open it, start a new study, or go to the classic editor. */
+function StudioRail({ selectedId, onOpen }) {
+  const L = useL();
+  const item = { width: 40, height: 40, borderRadius: '10px' };
+  return (
+    <Box component="nav" aria-label={L('My studies', '我的研究')} sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1, py: 2, height: '100%' }}>
+      <Tooltip title={L('Show my studies', '展开我的研究')} placement="right">
+        <IconButton onClick={onOpen} sx={item} aria-label={L('Show my studies', '展开我的研究')} data-testid="studio-sidebar-open">
+          <ViewSidebarOutlined />
+        </IconButton>
+      </Tooltip>
+      <Tooltip title={L('New study', '新建研究')} placement="right">
+        <IconButton component={RouterLink} to={studioPathForProject(null)} sx={{ ...item, border: '1px solid', borderColor: 'divider', bgcolor: 'background.paper' }} aria-label={L('New study', '新建研究')}>
+          <Add />
+        </IconButton>
+      </Tooltip>
+      <Box sx={{ flex: 1 }} />
+      <Tooltip title={L('Classic editor', '经典编辑器')} placement="right">
+        <IconButton
+          component={RouterLink}
+          to={adminProjectPath(selectedId)}
+          onClick={() => { if (selectedId) setActiveProject(selectedId); }}
+          sx={item}
+          aria-label={L('Classic editor', '经典编辑器')}
+        >
+          <ViewListOutlined />
+        </IconButton>
+      </Tooltip>
+    </Box>
+  );
+}
 
 /**
  * Studio: the simple workspace. A list of studies on the left, and either the
@@ -26,6 +75,11 @@ export default function StudioPage() {
   const localMode = isStudioLocalMode();
   const [projects, setProjects] = useState(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(() => sidebarStartsOpen(projectId));
+  const toggleSidebar = (open) => {
+    setSidebarOpen(open);
+    try { window.localStorage.setItem(SIDEBAR_KEY, open ? 'open' : 'closed'); } catch { /* not kept */ }
+  };
 
   const reloadProjects = useCallback(async () => {
     try {
@@ -50,6 +104,7 @@ export default function StudioPage() {
       selectedId={projectId}
       localMode={localMode}
       onNavigate={() => setDrawerOpen(false)}
+      onCollapse={desktop ? () => toggleSidebar(false) : null}
     />
   );
 
@@ -61,7 +116,7 @@ export default function StudioPage() {
           <Box
             component="aside"
             sx={{
-              width: STUDIO_SIDEBAR_WIDTH,
+              width: sidebarOpen ? STUDIO_SIDEBAR_WIDTH : RAIL_WIDTH,
               flexShrink: 0,
               position: 'sticky',
               top: HEADER_HEIGHT,
@@ -72,7 +127,7 @@ export default function StudioPage() {
               bgcolor: 'background.default',
             }}
           >
-            {sidebar}
+            {sidebarOpen ? sidebar : <StudioRail selectedId={projectId} onOpen={() => toggleSidebar(true)} />}
           </Box>
         )}
         <Box component="main" sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>

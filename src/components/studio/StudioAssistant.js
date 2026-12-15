@@ -106,7 +106,7 @@ export function StudioFirstRun({ project, request, onDone, config = null, mode =
  * `draft` ({ id, text }) only fills the message box, for the researcher to
  * finish and send ("Change it" under how images are drawn).
  */
-export default function StudioAssistant({ project, config, defaultMode = 'spscheme', onSaved, onSaveConfig, ask = null, draft = null }) {
+export default function StudioAssistant({ project, config, defaultMode = 'spscheme', onSaved, onSaveConfig, ask = null, draft = null, bare = false, hideTitle = false }) {
   const L = useL();
   const assistant = useSurveyAssistant({
     currentProject: project,
@@ -160,6 +160,23 @@ export default function StudioAssistant({ project, config, defaultMode = 'spsche
       window.requestAnimationFrame?.(() => { try { box.setSelectionRange(box.value.length, box.value.length); } catch { /* not a text box */ } });
     }
   }, [draftId, draftText, setUserMessage]);
+
+  if (bare) {
+    // A panel of the study screen: the chat fills the height it is given.
+    return (
+      <Box ref={cardRef} data-testid="studio-assistant" sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+        {!hideTitle && (
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, px: 2, pt: 1.5, pb: 0.5 }}>
+            <AutoAwesome color="primary" sx={{ fontSize: 20 }} />
+            <Typography sx={{ fontWeight: 700 }}>{L('AI assistant', 'AI 助手')}</Typography>
+          </Box>
+        )}
+        <Box sx={{ flex: 1, minHeight: { xs: 480, lg: 0 }, display: 'flex', flexDirection: 'column' }}>
+          <ChatAssistant variant="content" fillHeight {...chatPropsFromAssistant(assistant)} />
+        </Box>
+      </Box>
+    );
+  }
 
   return (
     <Box ref={cardRef}>

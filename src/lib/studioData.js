@@ -24,7 +24,8 @@ import {
 } from './projectManager';
 import { countOwnerResponses } from './adminResults';
 import { TEST_FILL_REASON } from './practiceRows';
-import { deleteImagesFromR2, isR2Configured, listImagesFromR2 } from './r2';
+import { deleteImagesFromR2, isR2Configured, listImagesFromR2, projectR2Prefix } from './r2';
+import { objectsToDelete, withoutFiles } from './studioMedia';
 import { importTemplateMediaViaApi } from './agentApi';
 import { sanitizeMediaFolderConfig } from './mediaUtils';
 import { loadSurveyConfig } from './surveyStorage';
@@ -331,4 +332,34 @@ export async function restoreStudioVersion(projectId, version) {
     if (/conflict/i.test(message)) return { success: false, code: 'conflict', error: message };
     return { success: false, error: message };
   }
+}
+
+/**
+ * Take files out of the study's image library (`refs`: libraryRef of each).
+ * Run it inside the study's write queue. The list is saved first on a fresh
+ * read; the stored objects are removed afterwards, only the study's own and
+ * never one the published version still shows. A left-over object is
+ * harmless: the library no longer lists it.
+ * @returns {Promise<{ success: boolean, project?: object, error?: string, removed?: number }>}
+ */
+export async function deleteStudioMedia(projectId, refs = []) {
+  const gone = [...new Set((refs || []).filter(Boolean))];
+  if (!gone.length) return { success: true, removed: 0 };
+  const saved = await writeStudioProject(projectId, (fresh) => ({
+    fields: {
+      preloadedImages: withoutFiles(fresh.preloadedImages, gone),
+      preloadedAt: new Date().toISOString(),
+    },
+  }));
+  if (!saved.success) return saved;
+  if (!isStudioLocalMode() && isR2Configured()) {
+    const release = await loadStudioRelease(projectId, saved.project);
+    const keys = objectsToDelete(gone, saved.project, release);
+    const prefix = projectR2Prefix(saved.project.userId, projectId);
+    for (let i = 0; i < keys.length; i += 50) {
+      // eslint-disable-next-line no-await-in-loop
+      await deleteImagesFromR2(keys.slice(i, i + 50), { allowedPrefix: prefix }).catch(() => null);
+    }
+  }
+  return { ...saved, removed: gone.length };
 }

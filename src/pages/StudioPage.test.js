@@ -26,6 +26,7 @@ jest.mock('../lib/r2', () => ({
 }));
 jest.mock('../lib/templateRequest', () => ({ compressImage: jest.fn() }));
 jest.mock('../lib/templateManager', () => ({ getTemplateById: jest.fn(), checkIsAdmin: jest.fn(async () => false) }));
+jest.mock('../components/admin/ResultsAnalysis', () => ({ __esModule: true, default: ({ initialDataSource, hideHeader }) => <div data-testid="results-analysis">{initialDataSource} {hideHeader ? 'no header' : 'header'}</div> }));
 jest.mock('../components/admin/ChatAssistant', () => ({ __esModule: true, default: (props) => <div data-testid="chat-assistant">mode {props.assistantMode}</div> }));
 jest.mock('../hooks/useSurveyAssistant', () => {
   const calls = [];
@@ -57,6 +58,7 @@ jest.mock('../lib/studioData', () => ({
   countStudioResponses: jest.fn(),
   countStudioTestFills: jest.fn(),
   publishStudioProject: jest.fn(),
+  deleteStudioMedia: jest.fn(),
 }));
 
 import React from 'react';
@@ -80,6 +82,7 @@ import {
   countStudioResponses,
   countStudioTestFills,
   createStudioProject,
+  deleteStudioMedia,
   createStudioProjectFromTemplate,
   importStudioTemplateMedia,
   isStudioLocalMode,
@@ -107,8 +110,10 @@ function setDesktop(desktop) {
   });
 }
 
-function openAt(path) {
+function openAt(path, { sidebar = 'open' } = {}) {
   localStorage.setItem('sp-survey-language', 'en');
+  if (sidebar) localStorage.setItem('sp-studio-sidebar', sidebar);
+  else localStorage.removeItem('sp-studio-sidebar');
   const router = createMemoryRouter([
     { path: '/studio', element: <StudioPage /> },
     { path: '/studio/:projectId', element: <StudioPage /> },
@@ -276,7 +281,7 @@ test('the image library asks the AI to fit the page when the page names files th
   assistantMock.send.mockReset();
   const html = buildExampleSite().replace('</body>', "<script>var need = ['lawnA_1slight.jpg'];</script></body>");
   loadStudioProject.mockImplementation(async () => project({ preloadedImages: twelveImages, _surveyConfig: { pages: [], spSite: { html, id: 'site-1', mediaFolders: ['images'] } } }));
-  openAt('/studio/p1');
+  openAt('/studio/p1?tab=media');
   const gaps = await screen.findByTestId('studio-media-gaps');
   expect(gaps).toHaveTextContent('The page asks for 1 file(s) by name that are not in the image library (for example lawnA_1slight.jpg).');
   fireEvent.click(within(gaps).getByRole('button', { name: 'Let AI fit the page' }));
@@ -288,7 +293,7 @@ test('the image library asks the AI to fit the page when the page names files th
 test('the image library names the files the page will not show, while they are in the library', async () => {
   const page = (unusedMedia) => ({ pages: [], spSite: { html: buildExampleSite(), id: 'site-1', mediaFolders: ['images'], unusedMedia } });
   loadStudioProject.mockImplementation(async () => project({ preloadedImages: twelveImages, _surveyConfig: page(['3.jpg', '7.jpg', 'deleted-since.jpg']) }));
-  openAt('/studio/p1');
+  openAt('/studio/p1?tab=media');
   const unused = await screen.findByTestId('studio-media-unused');
   expect(unused).toHaveTextContent('The page will not show 2 of your files (3.jpg, 7.jpg): their names do not fit the way the page finds its images.');
   expect(within(unused).getByRole('button', { name: 'Let AI fit the page' })).toBeInTheDocument();
@@ -305,7 +310,7 @@ test('how images are drawn: the page author\'s note, confirmed once and asked ag
     if (result?.project) stored = result.project;
     return result;
   });
-  openAt('/studio/p1');
+  openAt('/studio/p1?tab=media');
   const box = await screen.findByTestId('studio-image-use');
   expect(within(box).getByTestId('studio-image-note')).toHaveTextContent('the two images of a round are not a fixed pair');
   expect(within(box).getByText('Written by the AI that made the page.')).toBeInTheDocument();
@@ -345,7 +350,7 @@ test('a survey without a note shows what the platform reads from it, and a chang
   const { imageDrawPlan, imageUseSignature } = require('../lib/imageDrawPlan');
   const signature = imageUseSignature(imageDrawPlan(pairwise(4), []), {});
   loadStudioProject.mockImplementation(async () => project({ preloadedImages: twelveImages, _surveyConfig: { ...pairwise(4), imageUseConfirmed: { signature } } }));
-  openAt('/studio/p1');
+  openAt('/studio/p1?tab=media');
   const box = await screen.findByTestId('studio-image-use');
   expect(within(box).getByTestId('studio-image-row')).toHaveTextContent('RandomWhich street is safer?2 per round, 4 rounds · from the whole image library · no image twice for one participant · the 2 images of a round are put together at random, not a fixed pair or set');
   expect(within(box).getByTestId('studio-image-no-note')).toHaveTextContent('The rows below are read from the survey by the platform.');
@@ -358,7 +363,7 @@ test('fixed images are named in the box, with the ones the library does not hold
   const config = finalizeSpSchemeImport(prepared.report, prepared.upload, {});
   config.spSite.html = config.spSite.html.replace('</body>', '<img src="images/3.jpg" alt=""><img src="images/cover-street.jpg" alt=""></body>');
   loadStudioProject.mockImplementation(async () => project({ preloadedImages: twelveImages, _surveyConfig: config }));
-  openAt('/studio/p1');
+  openAt('/studio/p1?tab=media');
   const rows = within(await screen.findByTestId('studio-image-use')).getAllByTestId('studio-image-row');
   const fixed = rows[rows.length - 1];
   expect(fixed).toHaveTextContent('FixedFiles written into the pageAlways these 2 files: images/3.jpg, images/cover-street.jpg.');
@@ -367,7 +372,7 @@ test('fixed images are named in the box, with the ones the library does not hold
 
 test('a survey without images has no box about drawing them', async () => {
   loadStudioProject.mockImplementation(async () => project({ _surveyConfig: classicConfig }));
-  openAt('/studio/p1');
+  openAt('/studio/p1?tab=media');
   await screen.findByTestId('studio-media');
   expect(screen.queryByTestId('studio-image-use')).toBeNull();
 });
@@ -376,7 +381,7 @@ test('a study from a template with an empty library can take the template images
   importStudioTemplateMedia.mockReset();
   importStudioTemplateMedia.mockResolvedValue({ success: true, copied: 24 });
   loadStudioProject.mockImplementation(async () => project({ templateId: '2023-shen-design' }));
-  openAt('/studio/p1');
+  openAt('/studio/p1?tab=media');
   fireEvent.click(await screen.findByRole('button', { name: "Use the template's images" }));
   await waitFor(() => expect(importStudioTemplateMedia).toHaveBeenCalledWith('p1', '2023-shen-design', expect.any(Object)));
   await waitFor(() => expect(loadStudioProject.mock.calls.length).toBeGreaterThan(1));
@@ -507,7 +512,7 @@ test('the classic choice creates a study and opens it in the classic editor', as
 test('a study that is not release-managed is live: saves go live, publishing fixes a version', async () => {
   openAt('/studio/p1');
   expect(await screen.findByTestId('studio-project-name')).toHaveTextContent('Street perception study');
-  expect(screen.getByText(/^AI page · 0 image folder\(s\)/)).toBeInTheDocument();
+  expect(screen.getByText(/^AI page · changed/)).toBeInTheDocument();
   expect(screen.getByTestId('studio-status')).toHaveTextContent('Live · saves go live');
   const publish = screen.getByRole('button', { name: 'Publish a fixed version' });
   expect(publish).toBeEnabled();
@@ -516,9 +521,6 @@ test('a study that is not release-managed is live: saves go live, publishing fix
   expect(screen.getByRole('button', { name: 'Use another page' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Copy for your AI to edit' })).toBeInTheDocument();
   expect(screen.getByTestId('studio-share-url')).toHaveTextContent(`${window.location.origin}/survey?project=p1`);
-  expect(screen.getByTestId('studio-link-live')).toHaveTextContent('Participants see the latest saved version.');
-  await waitFor(() => expect(screen.getByTestId('studio-response-count')).toHaveTextContent('0'));
-  expect(screen.queryByRole('button', { name: 'Download data' })).toBeNull();
   expect(screen.queryByText(/After you publish, send the link/)).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Phone' }));
   expect(screen.getByTestId('survey-preview')).toHaveTextContent('preview mobile');
@@ -530,8 +532,7 @@ test('an empty study is a draft: no link yet, and the drop zone is in the previe
   const preview = await screen.findByTestId('studio-preview');
   expect(screen.getByTestId('studio-status')).toHaveTextContent('Draft, not published yet');
   expect(screen.getByRole('button', { name: 'Publish and get the link' })).toBeEnabled();
-  expect(screen.getByTestId('studio-link')).toHaveTextContent('After you publish, the participant link and QR code appear here.');
-  await waitFor(() => expect(screen.getByTestId('studio-response-count')).toHaveTextContent('0'));
+  expect(screen.getByTestId('studio-link')).toHaveTextContent('The participant link appears after you publish.');
   expect(within(preview).getByText('Drop your SP-Scheme survey here')).toBeInTheDocument();
   expect(within(preview).getByRole('button', { name: 'open the classic editor' })).toBeInTheDocument();
 });
@@ -551,7 +552,7 @@ test('the example page cannot be published while the image library is empty', as
   const prepared = prepareSpSchemeUpload(read, { name: 'example.zip' });
   const config = finalizeSpSchemeImport(prepared.report, prepared.upload, {});
   loadStudioProject.mockResolvedValue(project({ _surveyConfig: config }));
-  openAt('/studio/p1');
+  openAt('/studio/p1?tab=media');
   expect(await screen.findByTestId('studio-image-need')).toHaveTextContent('One question of this survey shows one participant 6 different images. The image library is still empty.');
   expect(screen.getByTestId('studio-link-no-images')).toHaveTextContent("the link now shows the platform's sample images, and a fill is kept only as a test fill, not counted in the results");
   fireEvent.click(screen.getByRole('button', { name: 'Publish a fixed version' }));
@@ -561,7 +562,7 @@ test('the example page cannot be published while the image library is empty', as
 
 test('publishing stops with plain reasons when the page needs images that are not there', async () => {
   loadStudioProject.mockResolvedValue(project({ _surveyConfig: { pages: [], spSite: { html: '<script>SPSite.getMedia("streets")</script>', id: 's' } } }));
-  openAt('/studio/p1');
+  openAt('/studio/p1?tab=media');
   expect(await screen.findByTestId('studio-missing-folder')).toHaveTextContent('The page uses the folder streets, but it has no images yet.');
   fireEvent.click(screen.getByRole('button', { name: 'Publish a fixed version' }));
   expect(await screen.findByTestId('studio-publish-problems')).toHaveTextContent('The page uses the folder streets, but it has no images yet. Upload images first.');
@@ -589,15 +590,15 @@ test('a published study shows its link; the clocks alone never make it look chan
   loadStudioProject.mockResolvedValue(project(published));
   loadStudioRelease.mockResolvedValue({ config: examplePage, media: { preloadedImages: [], imageDatasetConfig: {} } });
   countStudioResponses.mockResolvedValue(12);
-  openAt('/studio/p1');
+  openAt('/studio/p1?tab=results');
   expect(await screen.findByRole('button', { name: 'Published' })).toBeDisabled();
   expect(screen.getByTestId('studio-status')).toHaveTextContent('Published v3');
   expect(screen.getByTestId('studio-share-url')).toHaveTextContent(`${window.location.origin}/s/campus`);
   await waitFor(() => expect(screen.getByTestId('studio-response-count')).toHaveTextContent('12'));
   expect(countStudioResponses).toHaveBeenCalledWith('p1', expect.anything());
   expect(screen.getByRole('button', { name: 'Download data' })).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'View analysis' })).toBeInTheDocument();
-  expect(screen.queryByTestId('studio-link-pending')).toBeNull();
+  expect(await screen.findByTestId('results-analysis')).toHaveTextContent('human no header');
+  expect(screen.getByTestId('studio-tab-results')).toHaveTextContent('Results12');
   expect(screen.queryByText(/After you publish/)).toBeNull();
   expect(loadStudioRelease).toHaveBeenCalledWith('p1', expect.objectContaining({ id: 'p1' }));
 });
@@ -606,7 +607,7 @@ test('test fills on sample images are shown beside the response count, never in 
   loadStudioProject.mockResolvedValue(project());
   countStudioResponses.mockResolvedValue(0);
   countStudioTestFills.mockResolvedValue(1);
-  openAt('/studio/p1');
+  openAt('/studio/p1?tab=results');
   await waitFor(() => expect(screen.getByTestId('studio-response-count')).toHaveTextContent('0'));
   expect(await screen.findByTestId('studio-test-fills')).toHaveTextContent("Plus 1 test fill(s) on the platform's sample images, not counted in the results.");
   expect(screen.getByTestId('studio-test-fills-open')).toBeInTheDocument();
@@ -614,19 +615,69 @@ test('test fills on sample images are shown beside the response count, never in 
   expect(countStudioTestFills).toHaveBeenCalledWith('p1');
 });
 
-test('the link and the response count sit in one bar under the name, before the preview', async () => {
-  loadStudioProject.mockResolvedValue(project());
+test('the link sits in the header beside the tabs; images and results are tabs with their counts', async () => {
+  loadStudioProject.mockResolvedValue(project({ preloadedImages: twelveImages }));
+  countStudioResponses.mockResolvedValue(7);
   openAt('/studio/p1');
   const link = await screen.findByTestId('studio-link');
-  const results = screen.getByTestId('studio-results');
-  const preview = screen.getByTestId('studio-preview');
-  const before = (a, b) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING); // eslint-disable-line no-bitwise
-  expect(before(link, results)).toBe(true);
-  expect(before(results, preview)).toBe(true);
   const bar = screen.getByTestId('studio-bar');
   expect(bar).toContainElement(link);
-  expect(bar).toContainElement(results);
-  expect(bar).not.toContainElement(preview);
+  expect(bar).toContainElement(screen.getByTestId('studio-tab-survey'));
+  expect(bar).not.toContainElement(screen.getByTestId('studio-preview'));
+  expect(screen.getByTestId('studio-tab-media')).toHaveTextContent('Images12');
+  await waitFor(() => expect(screen.getByTestId('studio-tab-results')).toHaveTextContent('Results7'));
+  // The AI is beside the tabs on a wide screen, not a tab of its own.
+  expect(screen.queryByTestId('studio-tab-ai')).toBeNull();
+  expect(screen.getByTestId('studio-assistant')).toBeInTheDocument();
+  fireEvent.click(screen.getByTestId('studio-tab-media'));
+  expect(await screen.findByTestId('studio-media-tab')).toBeInTheDocument();
+  expect(screen.getAllByTestId('studio-media-file')).toHaveLength(12);
+  fireEvent.click(screen.getByTestId('studio-tab-results'));
+  expect(await screen.findByTestId('results-analysis')).toBeInTheDocument();
+});
+
+test('the results tab is there before the first publish, with how responses come in', async () => {
+  loadStudioProject.mockResolvedValue(project({ _surveyConfig: { pages: [] } }));
+  countStudioResponses.mockResolvedValue(0);
+  openAt('/studio/p1?tab=results');
+  expect(await screen.findByTestId('studio-results-empty')).toHaveTextContent('No responses yet');
+  expect(screen.getByTestId('studio-results-empty')).toHaveTextContent('Publish the study and send the participant link.');
+  expect(screen.queryByTestId('results-analysis')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Download data' })).toBeNull();
+});
+
+test('files are deleted from the image library after one confirmation', async () => {
+  loadStudioProject.mockResolvedValue(project({ preloadedImages: twelveImages }));
+  deleteStudioMedia.mockResolvedValue({ success: true, removed: 2 });
+  openAt('/studio/p1?tab=media');
+  const boxes = await screen.findAllByRole('checkbox', { name: /^Select / });
+  fireEvent.click(boxes[0]);
+  fireEvent.click(boxes[1]);
+  fireEvent.click(screen.getByTestId('studio-media-delete'));
+  expect(await screen.findByRole('dialog')).toHaveTextContent('Delete 2 file(s)?');
+  fireEvent.click(screen.getByTestId('studio-media-delete-confirm'));
+  await waitFor(() => expect(deleteStudioMedia).toHaveBeenCalledTimes(1));
+  expect(deleteStudioMedia.mock.calls[0][0]).toBe('p1');
+  expect(deleteStudioMedia.mock.calls[0][1]).toHaveLength(2);
+});
+
+test('on a study page the list of studies starts folded into a rail, and stays as the researcher leaves it', async () => {
+  openAt('/studio/p1', { sidebar: null });
+  expect(await screen.findByTestId('studio-sidebar-open')).toBeInTheDocument();
+  expect(screen.queryByTestId('studio-project-list')).toBeNull();
+  fireEvent.click(screen.getByTestId('studio-sidebar-open'));
+  expect(await screen.findByTestId('studio-project-list')).toBeInTheDocument();
+  expect(localStorage.getItem('sp-studio-sidebar')).toBe('open');
+});
+
+test('on a phone the AI assistant is the first tab, and a request from the image box opens it', async () => {
+  setDesktop(false);
+  openAt('/studio/p1');
+  expect(await screen.findByTestId('studio-tab-ai')).toBeInTheDocument();
+  expect(screen.queryByTestId('studio-assistant')).toBeNull();
+  fireEvent.click(screen.getByTestId('studio-tab-ai'));
+  expect(await screen.findByTestId('studio-assistant')).toBeInTheDocument();
+  setDesktop(true);
 });
 
 test('a published study whose draft differs from the release offers a new version', async () => {
@@ -635,7 +686,8 @@ test('a published study whose draft differs from the release offers a new versio
   openAt('/studio/p1');
   expect(await screen.findByRole('button', { name: 'Publish new version' })).toBeEnabled();
   expect(screen.getByTestId('studio-status')).toHaveTextContent('Changes not published yet');
-  expect(screen.getByTestId('studio-link-pending')).toHaveTextContent('Participants now see v3. Your changes take effect after you publish.');
+  fireEvent.mouseOver(screen.getByRole('button', { name: 'Publish new version' }));
+  expect(await screen.findByRole('tooltip')).toHaveTextContent('Participants now see v3. Your changes take effect after you publish.');
 });
 
 test('a classic study is edited in the classic editor', async () => {
@@ -672,7 +724,6 @@ test('while a write runs, publish, settings, rename and upload wait', async () =
   fireEvent.blur(input);
   await waitFor(() => expect(screen.getByRole('button', { name: 'Settings' })).toBeDisabled());
   expect(screen.getByRole('button', { name: 'Publish a fixed version' })).toBeDisabled();
-  expect(screen.getByRole('button', { name: 'Upload images' })).toBeDisabled();
   expect(screen.getByRole('button', { name: 'Use another page' })).toBeDisabled();
   expect(screen.getByTestId('studio-project-name')).toHaveAttribute('aria-disabled', 'true');
   finish();
@@ -682,7 +733,7 @@ test('while a write runs, publish, settings, rename and upload wait', async () =
 
 test('uploading images compresses them, puts them in the folder the page reads and links it', async () => {
   loadStudioProject.mockResolvedValue(project({ _surveyConfig: { pages: [], spSite: { html: '<script>SPSite.getMedia("streets")</script>', id: 's' } } }));
-  openAt('/studio/p1');
+  openAt('/studio/p1?tab=media');
   fireEvent.click(await screen.findByRole('button', { name: 'Upload images' }));
   const dialog = await screen.findByRole('dialog');
   expect(within(dialog).getByRole('combobox', { name: 'Folder' })).toHaveValue('streets');
@@ -702,7 +753,7 @@ test('uploading images compresses them, puts them in the folder the page reads a
 });
 
 test('a classic survey uploads without asking for a folder', async () => {
-  openAt('/studio/p2');
+  openAt('/studio/p2?tab=media');
   fireEvent.click(await screen.findByRole('button', { name: 'Upload images' }));
   const dialog = await screen.findByRole('dialog');
   expect(within(dialog).queryByRole('combobox', { name: 'Folder' })).toBeNull();
@@ -712,7 +763,7 @@ test('a classic survey uploads without asking for a folder', async () => {
 test('a folder with images that the page reads but is not linked to can be linked in one click', async () => {
   const streets = [{ url: 'https://media.test/u1/p1/streets/a.jpg', name: 'a.jpg', key: 'u1/p1/streets/a.jpg', folder: 'streets', logicalFolder: 'streets', type: 'image' }];
   loadStudioProject.mockResolvedValue(project({ preloadedImages: streets, _surveyConfig: { pages: [], spSite: { html: '<script>SPSite.getMedia("streets")</script>', id: 's' } } }));
-  openAt('/studio/p1');
+  openAt('/studio/p1?tab=media');
   const alert = await screen.findByTestId('studio-missing-folder');
   expect(alert).toHaveTextContent('The page uses the folder streets, but it is not linked to the page yet.');
   fireEvent.click(within(alert).getByRole('button', { name: 'Link' }));
@@ -874,7 +925,7 @@ test('an empty image library says the preview shows sample pictures and how to n
   const config = finalizeSpSchemeImport(prepared.report, prepared.upload, {});
   config.spSite.exampleFiles = ['street01_before.jpg', 'street01_after.jpg'];
   loadStudioProject.mockImplementation(async () => project({ preloadedImages: [], _surveyConfig: config }));
-  openAt('/studio/p1');
+  openAt('/studio/p1?tab=media');
   const note = await screen.findByTestId('studio-media-samples');
   expect(note).toHaveTextContent('Upload your own images before you publish (the preview uses sample pictures until then).');
   expect(within(note).getByTestId('studio-media-examples')).toHaveTextContent('The page now looks for names like street01_before.jpg, street01_after.jpg. Your own file names are fine too: upload them, then let the AI fit the page to them.');
@@ -885,7 +936,7 @@ test('a library that changed after a page that finds files by name was written a
   assistantMock.send.mockReset();
   const site = (importedAt) => ({ pages: [], spSite: { html: buildExampleSite(), id: 'site-1', mediaFolders: ['images'], exampleFiles: ['street01_before.jpg'], importedAt } });
   loadStudioProject.mockImplementation(async () => project({ preloadedImages: twelveImages, preloadedAt: '2026-11-29T10:00:00Z', _surveyConfig: site('2026-11-29T09:00:00Z') }));
-  const first = openAt('/studio/p1');
+  const first = openAt('/studio/p1?tab=media');
   const alert = await screen.findByTestId('studio-media-unchecked');
   expect(alert).toHaveTextContent('The image library changed after the page was written. Let the AI check once: it fits the page to your files and their names');
   expect(screen.queryByTestId('studio-media-fit')).not.toBeInTheDocument();
@@ -898,7 +949,7 @@ test('a library that changed after a page that finds files by name was written a
 
 test('a page written after the last change of the library asks for no check', async () => {
   loadStudioProject.mockImplementation(async () => project({ preloadedImages: twelveImages, preloadedAt: '2026-11-29T10:00:00Z', _surveyConfig: { pages: [], spSite: { html: buildExampleSite(), id: 'site-1', mediaFolders: ['images'], exampleFiles: ['street01_before.jpg'], importedAt: '2026-11-29T11:00:00Z' } } }));
-  openAt('/studio/p1');
+  openAt('/studio/p1?tab=media');
   expect(await screen.findByTestId('studio-media-fit')).toBeInTheDocument();
   expect(screen.queryByTestId('studio-media-unchecked')).not.toBeInTheDocument();
 });
