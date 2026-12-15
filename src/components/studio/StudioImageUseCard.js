@@ -191,12 +191,12 @@ export default function StudioImageUseCard({ project, config, busy = false, onSa
   const sentences = useMemo(() => drawPlanSentences(plan, L), [plan, L]);
   const signature = useMemo(() => imageUseSignature(plan, { note, siteId: config?.spSite?.id }), [plan, note, config]);
   const rows = useMemo(() => drawPlanRows(plan, L), [plan, L]);
+  const staleNames = useMemo(() => noteNamesMissing(note, project?.preloadedImages || [], mediaPrefix), [note, project, mediaPrefix]);
   if (!plan.usesImages) return null;
 
   const confirmed = config?.imageUseConfirmed?.signature === signature;
   const shownRows = rows.slice(0, MAX_PLAN_LINES);
   const text = note || sentences.join(' ');
-  const staleNames = useMemo(() => noteNamesMissing(note, project?.preloadedImages || [], mediaPrefix), [note, project, mediaPrefix]);
   const confirm = () => onSaveConfig({ imageUseConfirmed: { signature, at: new Date().toISOString() } });
   const change = () => onDraftAi(L(
     `How images are drawn now: ${text}\nPlease change it to: `,

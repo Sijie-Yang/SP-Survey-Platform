@@ -139,6 +139,8 @@ export function certainRefusal(kind, reason) {
   return (kind === 'refused' || kind === 'halt' || kind === 'loop') && Boolean(reason) && CERTAIN_REFUSAL.test(String(reason));
 }
 
+const AUTOPLAY_REFUSED = /play\(\) failed|NotAllowedError|didn't interact|autoplay/i;
+
 const noWalk = (reason) => ({ ran: false, finished: false, steps: 0, stuck: null, problems: [], imagesSeen: 0, reason });
 
 /**
@@ -147,7 +149,7 @@ const noWalk = (reason) => ({ ran: false, finished: false, steps: 0, stuck: null
  *   ran: boolean, finished: boolean, steps: number, problems: string[], imagesSeen: number,
  *   stuck: null | { kind: 'loop'|'mismatch'|'broken'|'refused'|'halt'|'long', screen: string, button: string, answered: string[], error: string },
  *   mismatch = the page recorded a value its question does not accept (certain: the declaration and the page disagree);
- *   broken  = a script error on the page and the walk could not reach the end;
+ *   broken  = a script error before the page recorded any answer, and the walk could not reach the end;
  * }>}
  *   loop    = press after press the page records an answer and still comes back to a screen-and-answers state
  *             seen before: it takes the screen as answered and has no way forward;
@@ -193,7 +195,8 @@ export function walkSite(html, {
       } else if (data.type === 'problem' && data.kind !== 'resource') {
         const text = String(data.message || '');
         if (text && !problems.includes(text)) problems.push(text);
-        if (text && data.kind === 'script' && !scriptErrors.includes(text)) scriptErrors.push(text);
+        // Autoplay refused in the hidden frame (no user gesture) is the walk's doing, not the page's.
+        if (text && data.kind === 'script' && !AUTOPLAY_REFUSED.test(text) && !scriptErrors.includes(text)) scriptErrors.push(text);
       } else if (data.type === 'preview-skip-done') {
         const done = pending[data.requestId];
         delete pending[data.requestId];
@@ -258,8 +261,9 @@ export function walkSite(html, {
         onPress?.({ ...press, screen: result.screen, button: result.button, kind });
         if (kind) { stuck = at(certainRefusal(kind, refusal) ? 'mismatch' : kind, refusal); break; }
       }
-      // A page whose script failed and that could not be walked to the end is broken, whatever the helper saw.
-      if (!finished && stuck && stuck.kind !== 'long' && stuck.kind !== 'mismatch' && scriptErrors.length) stuck = { ...stuck, kind: 'broken', error: scriptErrors[0] };
+      // A page whose script failed before it recorded anything did not really start ("Loading…"):
+      // broken, whatever the helper saw. Later errors can come from the helper's own fast presses.
+      if (!finished && stuck && stuck.kind !== 'long' && stuck.kind !== 'mismatch' && scriptErrors.length && accepted === 0) stuck = { ...stuck, kind: 'broken', error: scriptErrors[0] };
       close({ ran: true, finished, steps, stuck: finished ? null : stuck, imagesSeen: seenPics.size });
     };
     window.addEventListener('message', onMessage);
