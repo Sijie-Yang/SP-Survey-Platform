@@ -22,6 +22,7 @@ import {
 import {
   CONCEPT_GROUPS, conceptGroup, dimensionLabel, facetCounts, facetLabel, parseFacets, templateSource, upgradeFacetTag,
 } from '../lib/templateFacets';
+import { fairDefaultOrder } from '../lib/fairOrder';
 
 export const PAGE_SIZE = 50;
 
@@ -164,7 +165,8 @@ const scrollToRow = (id) => {
 };
 
 /**
- * /templates — every published template, newest first: one search box, a
+ * /templates — every published template, newest first (the two latest years
+ * rotate daily in the default view, see src/lib/fairOrder.js): one search box, a
  * row of source buttons and a few dropdowns (see src/lib/templateFacets.js).
  * The homepage shows only the newest few.
  */
@@ -206,7 +208,14 @@ export default function TemplatesPage() {
 
   const sourceLabel = (key) => (key === 'all' ? (t.tplAll || 'All') : facetLabel('source', key, zh));
   const countFor = (source) => filterTemplates(templates, { ...filters, source, q: filters.q }).length;
-  const shown = filterTemplates(templates, filters);
+  // Default view (All tab, no search, no dropdown): the two latest years are
+  // shuffled once a day so no template keeps the top spot (src/lib/fairOrder.js).
+  // A search, a tab or a dropdown shows plain newest first.
+  const defaultView = filters.source === 'all' && !filters.q && !FILTER_DIMENSIONS.some((k) => filters[k]);
+  // The day is fixed when the page opens, so the list never reshuffles under the reader.
+  const [openedAt] = useState(() => new Date());
+  const filteredList = filterTemplates(templates, filters);
+  const shown = defaultView ? fairDefaultOrder(filteredList, { now: openedAt }) : filteredList;
   // Dropdown options: values used by templates of the chosen source, most used first.
   const inSource = filterTemplates(templates, { source: filters.source });
   // Long lists render in pages of PAGE_SIZE; a new filter starts from the top again.

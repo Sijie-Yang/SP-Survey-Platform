@@ -25,6 +25,7 @@ import { revealRef } from '../lib/motion';
 import {
   isSpSchemeTemplate, SchemeExampleCard, TemplateCard, useTemplateLibrary,
 } from '../components/templates/TemplateLibrary';
+import { fairDefaultOrder } from '../lib/fairOrder';
 
 const CLAMP = (lines) => ({
   display: '-webkit-box',
@@ -51,6 +52,7 @@ export default function LandingPage() {
   const [onlineLiveCount, setOnlineLiveCount] = useState(0);
   const [benchSummary, setBenchSummary] = useState(null);
   const heroBgRef = useRef(null);
+  const [openedAt] = useState(() => new Date());
   const heroContentRef = useRef(null);
 
   useEffect(() => {
@@ -109,9 +111,10 @@ export default function LandingPage() {
     };
   }, []);
 
-  // The homepage shows only the newest few; /templates lists all of them.
-  const schemeExamples = templates.filter(isSpSchemeTemplate);
-  const libraryTemplates = templates.filter((tpl) => !isSpSchemeTemplate(tpl));
+  // The homepage shows only a few; /templates lists all of them. Same fair
+  // order as /templates: the two latest years rotate daily (src/lib/fairOrder.js).
+  const schemeExamples = fairDefaultOrder(templates.filter(isSpSchemeTemplate), { now: openedAt });
+  const libraryTemplates = fairDefaultOrder(templates.filter((tpl) => !isSpSchemeTemplate(tpl)), { now: openedAt });
   const homeTemplates = libraryTemplates.filter((tpl) => tpl.show_on_landing !== false).slice(0, HOME_TEMPLATE_COUNT);
   const homeSchemes = schemeExamples.slice(0, HOME_SCHEME_COUNT);
 
