@@ -5,6 +5,8 @@ import ChatAssistant from '../admin/ChatAssistant';
 import ConfirmDialog from '../layout/ConfirmDialog';
 import useSurveyAssistant, { chatPropsFromAssistant } from '../../hooks/useSurveyAssistant';
 import { chatHeaderSx } from '../../lib/chatLook';
+import { localizeLoadingStatus } from '../../lib/assistantStatus';
+import { useRegion } from '../../contexts/RegionContext';
 import { StudioCard, useL } from './studioUi';
 
 const PENDING_KEY = 'sp-studio-assistant-prompt:';
@@ -45,6 +47,7 @@ const MODEL_WAIT_MS = 15000;
  */
 export function StudioFirstRun({ project, request, onDone, config = null, mode = 'spscheme', title = '' }) {
   const L = useL();
+  const { t } = useRegion();
   const assistant = useSurveyAssistant({
     currentProject: project,
     surveyConfig: config || project?.survey_config_draft || project?.survey_config || {},
@@ -87,7 +90,7 @@ export function StudioFirstRun({ project, request, onDone, config = null, mode =
       </Typography>
       <LinearProgress />
       <Typography variant="body2" color="text.secondary">
-        {loadingStatus || L('This usually takes one to three minutes. The study opens when it is ready.', '一般需要一到三分钟，写好后会自动打开研究。')}
+        {localizeLoadingStatus(loadingStatus, t) || L('This usually takes one to three minutes. The study opens when it is ready.', '一般需要一到三分钟，写好后会自动打开研究。')}
       </Typography>
       <Box>
         <Button size="small" onClick={() => finish(false)}>
