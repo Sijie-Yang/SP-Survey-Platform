@@ -299,6 +299,32 @@ export function pageDrawnAnswerNames(html) {
   return [...names];
 }
 
+/**
+ * Names the page records answers under that no question declares:
+ * SPSite.answer('name', …) with the name written out. The platform refuses
+ * such an answer ("Unknown question"), so a page that waits for it never moves
+ * on. Names built in code ('duel_' + i) or held in a variable cannot be read
+ * here and are left out; comments are not code.
+ * @param {string} html
+ * @param {string[]} declaredNames every question name in the sp-scheme block
+ * @returns {string[]}
+ */
+export function pageUndeclaredAnswerNames(html, declaredNames = []) {
+  const declared = new Set((declaredNames || []).map(String));
+  const text = stripSitePreviewShim(html)
+    .replace(/<script\b[^>]*id=["']sp-scheme["'][^>]*>[\s\S]*?<\/script>/i, '')
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/(^|[^:'"`\\])\/\/[^\n]*/g, '$1');
+  const names = [];
+  const re = /SPSite\s*\.\s*answer\s*\(\s*(['"`])([\w.-]+)\1\s*[,)]/g;
+  let m;
+  while ((m = re.exec(text))) {
+    if (!declared.has(m[2]) && !names.includes(m[2])) names.push(m[2]);
+  }
+  return names;
+}
+
 const CHOICES_ARE_FILES = new Set(['imagepicker', 'imageranking', 'mediaranking', 'mediapicker']);
 
 /** A question in hand-picked mode that really carries picked files, not just the mode. */

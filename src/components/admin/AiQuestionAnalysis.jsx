@@ -25,6 +25,13 @@ function baseName(key) {
   return s.slice(s.lastIndexOf('/') + 1);
 }
 
+/** What to call an image: its file name, with the folder when the stored id carries one ("day/s06.jpg"), because the folder is then what tells two files of the same name apart. */
+function itemLabel(key) {
+  const s = String(key || '').split(/[?#]/)[0];
+  if (!s.includes('/') || /^[a-z][a-z0-9+.-]*:|^\/\//i.test(s) || /(^|\/)proj_[^/]+\//.test(s) || /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(s)) return baseName(s);
+  return s.split('/').filter(Boolean).slice(-2).join('/');
+}
+
 /** Look images up by full key, then by file name, so model keys like "IMG1.jpg" find the media. */
 function useLenientResolver(extra) {
   const map = useContext(ImageResolverContext);
@@ -76,7 +83,7 @@ function ItemThumb({ item }) {
   const url = resolver?.get?.(item);
   return <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
     {url && <Box component="img" src={url} alt={baseName(item)} loading="lazy" sx={{ width: 40, height: 40, objectFit: 'cover', borderRadius: 0.5, flexShrink: 0 }} />}
-    <Typography variant="caption" noWrap title={item} sx={{ maxWidth: 240 }}>{baseName(item) || item}</Typography>
+    <Typography variant="caption" noWrap title={item} sx={{ maxWidth: 240 }}>{itemLabel(item) || item}</Typography>
   </Box>;
 }
 
@@ -95,7 +102,7 @@ function PointsView({ block, zh, head }) {
       const url = image ? resolver?.get?.(image) : null;
       return <Box key={image || 'image'} sx={{ mb: 2, maxWidth: 640 }}>
         <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5, overflowWrap: 'anywhere' }}>
-          {image ? `${baseName(image)} · ` : ''}{zh ? `${n} 个点` : `${n} point${n === 1 ? '' : 's'}`}
+          {image ? `${itemLabel(image)} · ` : ''}{zh ? `${n} 个点` : `${n} point${n === 1 ? '' : 's'}`}
           {!url && (zh ? ' · 媒体库里找不到这张图，只画出点的位置' : ' · this image is not in the media library: only the positions are drawn')}
         </Typography>
         <Box sx={{ position: 'relative', lineHeight: 0, borderRadius: 1, overflow: 'hidden', border: '1px solid', borderColor: 'divider', bgcolor: 'grey.100', ...(url ? null : { aspectRatio: '4 / 3' }) }}>

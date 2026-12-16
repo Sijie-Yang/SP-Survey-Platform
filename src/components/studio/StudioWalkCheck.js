@@ -6,8 +6,42 @@ import { useL } from './studioUi';
 
 // One walk per page and library, kept for the session (a walk takes a few seconds).
 const walked = new Map();
+// Walks that are under way now, by the same key.
+const walking = new Set();
 /** Tests reset the kept results. */
-export function forgetWalks() { walked.clear(); }
+export function forgetWalks() { walked.clear(); walking.clear(); }
+
+/** One page on one media library: a walk's result holds for exactly this. */
+function walkKey(project, config) {
+  const site = config?.spSite;
+  const poolCount = Array.isArray(project?.preloadedImages) ? project.preloadedImages.length : 0;
+  return site?.html ? `${project?.id}:${site.id || site.html.length}:${poolCount}` : '';
+}
+
+/**
+ * What the walk-through says about this page right now, for a step that should
+ * not go ahead silently (publishing): 'running' while the walk is under way,
+ * 'stuck' when it could not reach the end, 'ok' when it did, 'none' when there
+ * is nothing to say (no page, not walked in this visit, a walk the platform
+ * could not judge).
+ * @returns {'running'|'stuck'|'ok'|'none'}
+ */
+export function walkVerdict(project, config) {
+  const key = walkKey(project, config);
+  if (!key) return 'none';
+  if (walking.has(key)) return 'running';
+  const found = walked.get(key);
+  if (!found?.ran) return 'none';
+  if (found.finished) return 'ok';
+  // screened: both passes were screened out; long: still going at the time limit. Neither is a verdict.
+  return found.stuck?.kind === 'screened' || found.stuck?.kind === 'long' ? 'none' : 'stuck';
+}
+
+/** The name in a refusal "Unknown question "x"": the page records under a name no question declares. */
+export function undeclaredAnswerName(stuck) {
+  const hit = /Unknown question "([^"]+)"/.exec(String(stuck?.error || ''));
+  return hit ? hit[1] : '';
+}
 
 // Certain dead ends: going in circles, a value the question refuses, a script error. A plain
 // refusal or halt can also be a screen the helper cannot work, so those only advise.
@@ -80,6 +114,13 @@ export function walkFixRequest(result, L) {
   const errors = (result?.problems || []).length && stuck.kind !== 'broken'
     ? L(` Script errors on the page: ${result.problems.slice(0, 3).join(' | ')}.`, `页面的脚本错误：${result.problems.slice(0, 3).join(' | ')}。`)
     : '';
+  const undeclared = undeclaredAnswerName(stuck);
+  if (undeclared) {
+    return L(
+      `The platform walked through the page and could not reach the end. At ${screen}${button} the page calls SPSite.answer("${undeclared}", …), but the sp-scheme block declares no question named "${undeclared}", so the platform refuses the answer and the page stays on this screen. Every participant would be stuck here. Please fix it: if "${undeclared}" is something to keep (for example the group the page assigned), declare a question with exactly this name in the sp-scheme block ("type": "custom" stores the value as the page records it); if it is only the page's own state (for example "intro shown"), keep it in a variable and remove the SPSite.answer call. Then check every other SPSite.answer call in the page the same way: each name must be declared. Change nothing else.`,
+      `平台自动把页面走了一遍，没能走到提交。在${screen}${button}，页面调用了 SPSite.answer("${undeclared}", …)，但 sp-scheme 里没有声明名叫 "${undeclared}" 的题，平台拒绝了这次记录，页面就停在这一屏。每位参与者都会卡在这里。请修好：如果 "${undeclared}" 是要保留的数据（比如页面分配的组别），就在 sp-scheme 里用完全相同的名字声明一道题（"type": "custom" 会按页面记录的样子保存）；如果它只是页面自己的状态（比如“说明已显示”），就用变量记住，删掉这次 SPSite.answer 调用。然后用同样的办法检查页面里其他每一处 SPSite.answer：每个名字都必须声明过。其他内容不要改。`,
+    );
+  }
   const what = stuck.kind === 'mismatch'
     ? L(
       `The platform walked through the page and tried the lowest and highest answer of each slider. At ${screen}${button} the page records a value its own question does not accept (${stuck.error}), so participants who give that answer are stuck. Make the page and the question in the sp-scheme block agree: give the question the same range as the page (rateMin / rateMax for a rating), or record the value in the shape the question expects.`,
@@ -115,9 +156,7 @@ export function walkFixRequest(result, L) {
  */
 export default function StudioWalkCheck({ project, config, onAskAi = null, walk = walkStudyPage }) {
   const L = useL();
-  const site = config?.spSite;
-  const poolCount = Array.isArray(project?.preloadedImages) ? project.preloadedImages.length : 0;
-  const key = site?.html ? `${project?.id}:${site.id || site.html.length}:${poolCount}` : '';
+  const key = walkKey(project, config);
   const [result, setResult] = useState(() => (key ? walked.get(key) || null : null));
   const [running, setRunning] = useState(false);
   const [autoAsked, setAutoAsked] = useState(false);
@@ -131,6 +170,7 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
     let live = true;
     setResult(null);
     setRunning(true);
+    walking.add(key);
     // After the preview has started, so the two do not compete.
     const timer = setTimeout(async () => {
       const { config: c, project: p } = latest.current;
@@ -138,6 +178,7 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
       let found;
       try { found = await walk(c, p?.preloadedImages || [], prefix); } catch { found = { ran: false, finished: false, steps: 0, stuck: null, problems: [] }; }
       walked.set(key, found);
+      walking.delete(key);
       if (!live) return;
       setRunning(false);
       setResult(found);
@@ -151,7 +192,7 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
         latest.current.onAskAi(walkFixRequest(found, latest.current.L));
       }
     }, 1200);
-    return () => { live = false; clearTimeout(timer); setRunning(false); };
+    return () => { live = false; clearTimeout(timer); if (!walked.has(key)) walking.delete(key); setRunning(false); };
   }, [key, walk]);
 
   if (!key) return null;
@@ -234,6 +275,7 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
     );
   }
   const dead = DEAD_KINDS.has(stuck.kind);
+  const undeclared = undeclaredAnswerName(stuck);
   const screen = stuck.screen ? L(`the screen "${stuck.screen}"`, `「${stuck.screen}」这一屏`) : L('one screen', '某一屏');
   const fix = askButton(stuck.kind === 'halt' ? L('Let AI check it', '让 AI 检查') : L('Let AI fix it', '让 AI 修好'));
   if (stuck.kind === 'refused') {
@@ -261,7 +303,11 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
   return (
     <Alert severity="error" sx={{ mb: 1.5 }} data-testid="studio-walk-stuck">
       <AlertTitle>{stuck.kind === 'early_end' ? (stuck.silent ? L('Some participants\' answers are not saved', '有一部分参与者的回答存不下来') : L('Some participants cannot submit', '有一部分参与者交不了卷')) : L('This page cannot be finished', '这个页面走不到最后')}</AlertTitle>
-      {stuck.kind === 'mismatch' && L(
+      {stuck.kind === 'mismatch' && undeclared && L(
+        `The automatic walk-through stops at ${screen}: the page records an answer named "${undeclared}", but no question with that name is declared, so the platform refuses it and the page does not go on. Every participant would be stuck here.`,
+        `自动试走停在${screen}：页面在这里记录了一个名叫“${undeclared}”的答案，但问卷里没有声明这道题，平台不接受，页面就走不下去。每位参与者都会卡在这里。`,
+      )}
+      {stuck.kind === 'mismatch' && !undeclared && L(
         `The walk-through tried the lowest and highest answer at ${screen}, and the platform refused what the page recorded (${stuck.error}). Participants who give that answer would be stuck here.`,
         `自动试走在${screen}试了最低和最高的答案，平台拒绝了页面记录的值（${stuck.error}）。给出这个答案的参与者会卡在这里。`,
       )}

@@ -314,3 +314,43 @@ test('example file names are dropped when the page never reads a folder itself',
   expect(report.ok).toBe(true);
   expect(applySpSchemePackage(report, {}).spSite.exampleFiles).toBeUndefined();
 });
+
+describe('a page that records under a name no question declares', () => {
+  const pkg = { format: 'sp-scheme', spScheme: '2.0', survey: { pages: [{ name: 'p', elements: [
+    { type: 'custom', name: 'duel_1' }, { type: 'custom', name: 'group' }, { type: 'text', name: 'city' },
+  ] }] } };
+  const page = (code) => `<html><body><script>SPSite.onReady(function(ctx){ start(ctx); });
+    ${code}
+    function end(){ SPSite.complete(); }</script></body></html>`;
+
+  test('is refused, naming the names and the two ways out', () => {
+    const report = validateSpSchemePackage(pkg, { siteHtml: page(`
+      SPSite.answer('intro_shown', true).then(next);
+      SPSite.answer("practice_done", true);
+      SPSite.answer('intro_shown', true);
+      SPSite.answer('group', g); SPSite.answer('city', v);`) });
+    expect(report.ok).toBe(false);
+    const message = report.errors.map((e) => e.message).join(' ');
+    expect(message).toMatch(/names that no question declares: "intro_shown", "practice_done"\./);
+    expect(message).not.toMatch(/"group"|"city"/);
+    expect(message).toMatch(/declare it as a question/);
+    expect(message).toMatch(/remove the SPSite\.answer call/);
+  });
+
+  test('names built in code, names in variables and comments are left alone', () => {
+    const report = validateSpSchemePackage(pkg, { siteHtml: page(`
+      // SPSite.answer('old_flag', true);
+      /* SPSite.answer('older_flag', true); */
+      var url = 'https://example.org/a'; SPSite.answer('city', url);
+      SPSite.answer('duel_' + i, pick, { key: 'k' + i, shown: [a, b] });
+      SPSite.answer(name, value);
+      SPSite.answer(\`duel_\${i}\`, pick);`) });
+    expect(report.errors.map((e) => e.message).join(' ')).not.toMatch(/no question declares/);
+    expect(report.ok).toBe(true);
+  });
+
+  test('pageUndeclaredAnswerNames lists each name once', () => {
+    const { pageUndeclaredAnswerNames } = require('./spSiteCore');
+    expect(pageUndeclaredAnswerNames("<script>SPSite.answer('a',1);SPSite . answer( 'b' ,2);SPSite.answer('b',3);SPSite.answer('c')</script>", ['a'])).toEqual(['b', 'c']);
+  });
+});

@@ -194,7 +194,7 @@ describe('AiAssistantSidebar', () => {
     expect(screen.getByText('survey_get_draft')).toBeInTheDocument();
     expect(screen.getByText('survey_apply_operations')).toBeInTheDocument();
     expect(screen.getByText('running')).toBeInTheDocument();
-    expect(screen.getByText('Using survey_apply_operations…')).toBeInTheDocument();
+    expect(screen.getByText('Changing the survey…')).toBeInTheDocument();
   });
 
   test('keeps composer at the bottom of the sidebar', () => {

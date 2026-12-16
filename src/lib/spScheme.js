@@ -29,6 +29,7 @@ import {
   extractEmbeddedScheme,
   normalizeAllowedHosts,
   pageDrawnAnswerNames,
+  pageUndeclaredAnswerNames,
   settleUnpickedMedia,
   siteMatchLevel,
   stripSitePreviewShim,
@@ -1040,6 +1041,14 @@ export function validateSpSchemePackage(pkg, { siteHtml = null, allowedHosts = [
         if (!pageDrawn.has(element.name) || !PLATFORM_IMAGE_CHOICE_TYPES.has(element.type)) return;
         issue(errors, `${path}.type`, `${element.name}: the page picks the images for this question itself (it records with { key, shown }), but the question is declared as ${element.type}. For that type the platform draws its own images and accepts only the answers image_0, image_1 …, so the participant's answer would be refused. Declare it with "type": "custom" (the value is stored as the page records it), or show the platform's images from SPSite.getQuestion('${element.name}') and record with { trial }.`);
       });
+    }
+    // A page that records under a name no question declares: the platform
+    // refuses that answer, and a page that waits for it stays on that screen
+    // for every participant. Seen from AI-written pages (a group, a "shown" flag).
+    const undeclared = answerable.length ? pageUndeclaredAnswerNames(html, names) : [];
+    if (undeclared.length) {
+      const list = undeclared.slice(0, 8).map((name) => `"${name}"`).join(', ');
+      issue(errors, 'index.html', `index.html records answers under ${undeclared.length === 1 ? 'a name' : 'names'} that no question declares: ${list}. SPSite.answer refuses a name that is not in the sp-scheme block, so the participant would be stuck on that screen. For each one: if it is something to keep (for example the group the page assigned), declare it as a question in the sp-scheme block ("type": "custom" stores the value as the page records it); if it is only the page's own state (for example "intro shown"), keep it in a variable and remove the SPSite.answer call.`);
     }
     if (pkg.__embeddedNames && pkg.__embeddedNames.join(',') !== [...names].sort().join(',')) {
       issue(warnings, 'index.html', 'The questions embedded in index.html differ from sp-scheme.json; sp-scheme.json is used.');

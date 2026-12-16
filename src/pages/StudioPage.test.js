@@ -84,6 +84,7 @@ import { compressImage } from '../lib/templateRequest';
 import { __mock as assistantMock } from '../hooks/useSurveyAssistant';
 import { getTemplateById } from '../lib/templateManager';
 import { peekGuestStudy, saveGuestStudy } from '../lib/guestStudy';
+import { forgetWalks } from '../components/studio/StudioWalkCheck';
 import {
   countStudioResponses,
   countStudioTestFills,
@@ -166,6 +167,7 @@ async function applyChange(id, change) {
 
 beforeEach(() => {
   setDesktop(true);
+  forgetWalks();
   isStudioLocalMode.mockReturnValue(false);
   listStudioProjects.mockResolvedValue([project(), project({ id: 'p2', name: 'Classic one', _surveyConfig: classicConfig })]);
   loadStudioProject.mockImplementation(async (id) => (id === 'p2' ? project({ id: 'p2', name: 'Classic one', _surveyConfig: classicConfig }) : project()));
@@ -206,7 +208,7 @@ test('the new-study screen is one AI box; the classic editor is only a link in t
   const list = await screen.findByTestId('studio-project-list');
   expect(within(list).getByText('Street perception study')).toBeInTheDocument();
   // Not release-managed, with a page or questions: participants already get the latest save.
-  expect(within(list).getAllByText('Live')).toHaveLength(2);
+  expect(within(list).getAllByText('Not published')).toHaveLength(2);
   expect(screen.getByRole('link', { name: /Classic editor/ })).toHaveAttribute('href', '/admin');
   // "Use" on a template in the library comes back to this screen with the template chosen.
   expect(screen.getByRole('link', { name: 'Start from a paper template' })).toHaveAttribute('href', '/templates');
@@ -523,7 +525,7 @@ test('a study that is not release-managed is live: saves go live, publishing fix
   openAt('/studio/p1');
   expect(await screen.findByTestId('studio-project-name')).toHaveTextContent('Street perception study');
   expect(screen.getByText(/^AI page · changed/)).toBeInTheDocument();
-  expect(screen.getByTestId('studio-status')).toHaveTextContent('Live · saves go live');
+  expect(screen.getByTestId('studio-status')).toHaveTextContent('Not published · the link shows the latest draft');
   const publish = screen.getByRole('button', { name: 'Publish a fixed version' });
   expect(publish).toBeEnabled();
   fireEvent.mouseOver(publish);
@@ -547,10 +549,27 @@ test('an empty study is a draft: no link yet, and the drop zone is in the previe
   expect(within(preview).getByRole('button', { name: 'open the classic editor' })).toBeInTheDocument();
 });
 
-test('publishing checks what is stored now, releases it once and reloads the study', async () => {
+// The walk-through has just started on a freshly opened study, so publishing asks first.
+async function publishAnyway(name = 'Publish a fixed version') {
+  fireEvent.click(await screen.findByRole('button', { name }));
+  expect(await screen.findByTestId('studio-publish-ask')).toHaveTextContent('The platform is walking through the page');
+  fireEvent.click(screen.getByRole('button', { name: 'Publish anyway' }));
+}
+
+test('publishing while the walk-through is still running asks first; waiting publishes nothing', async () => {
   loadStudioProject.mockResolvedValue(project({ preloadedImages: twelveImages, _surveyConfig: readyPage }));
   openAt('/studio/p1');
   fireEvent.click(await screen.findByRole('button', { name: 'Publish a fixed version' }));
+  expect(await screen.findByTestId('studio-publish-ask')).toHaveTextContent('you can wait for the result and publish then');
+  fireEvent.click(screen.getByRole('button', { name: 'Wait for the check' }));
+  await waitFor(() => expect(screen.queryByTestId('studio-publish-ask')).toBeNull());
+  expect(publishStudioProject).not.toHaveBeenCalled();
+});
+
+test('publishing checks what is stored now, releases it once and reloads the study', async () => {
+  loadStudioProject.mockResolvedValue(project({ preloadedImages: twelveImages, _surveyConfig: readyPage }));
+  openAt('/studio/p1');
+  await publishAnyway();
   await waitFor(() => expect(publishStudioProject).toHaveBeenCalledWith('p1'));
   expect(publishStudioProject).toHaveBeenCalledTimes(1);
   // First open, the fresh read before checking, and the reload after publishing.
@@ -565,7 +584,7 @@ test('the example page cannot be published while the image library is empty', as
   openAt('/studio/p1?tab=media');
   expect(await screen.findByTestId('studio-image-need')).toHaveTextContent('One question of this survey shows one participant 6 different images. The image library is still empty.');
   expect(screen.getByTestId('studio-link-no-images')).toHaveTextContent("the link now shows the platform's sample images, and a fill is kept only as a test fill, not counted in the results");
-  fireEvent.click(screen.getByRole('button', { name: 'Publish a fixed version' }));
+  await publishAnyway();
   expect(await screen.findByTestId('studio-publish-problems')).toHaveTextContent(/does not have enough images/);
   expect(publishStudioProject).not.toHaveBeenCalled();
 });
@@ -574,7 +593,7 @@ test('publishing stops with plain reasons when the page needs images that are no
   loadStudioProject.mockResolvedValue(project({ _surveyConfig: { pages: [], spSite: { html: '<script>SPSite.getMedia("streets")</script>', id: 's' } } }));
   openAt('/studio/p1?tab=media');
   expect(await screen.findByTestId('studio-missing-folder')).toHaveTextContent('The page uses the folder streets, but it has no images yet.');
-  fireEvent.click(screen.getByRole('button', { name: 'Publish a fixed version' }));
+  await publishAnyway();
   expect(await screen.findByTestId('studio-publish-problems')).toHaveTextContent('The page uses the folder streets, but it has no images yet. Upload images first.');
   expect(publishStudioProject).not.toHaveBeenCalled();
 });
@@ -583,12 +602,15 @@ test('the database setup message is for admins; others are told to contact the a
   loadStudioProject.mockResolvedValue(project({ preloadedImages: twelveImages, _surveyConfig: readyPage }));
   publishStudioProject.mockResolvedValue({ success: false, code: 'site-pages-sql', error: 'draft has no pages' });
   openAt('/studio/p1');
-  fireEvent.click(await screen.findByRole('button', { name: 'Publish a fixed version' }));
+  await publishAnyway();
   expect(await screen.findByTestId('studio-publish-problems')).toHaveTextContent('run supabase/release_site_pages.sql once in Supabase');
   fireEvent.click(screen.getByRole('button', { name: 'OK' }));
   await waitFor(() => expect(screen.queryByTestId('studio-publish-problems')).toBeNull());
   publishStudioProject.mockResolvedValue({ success: false, code: 'site-pages-unsupported', error: 'draft has no pages' });
+  // By now the walk-through may or may not have ended.
   fireEvent.click(screen.getByRole('button', { name: 'Publish a fixed version' }));
+  const again = screen.queryByRole('button', { name: 'Publish anyway' });
+  if (again) fireEvent.click(again);
   const problems = await screen.findByTestId('studio-publish-problems');
   expect(problems).toHaveTextContent('This kind of page cannot be published yet. Please contact the administrator.');
   expect(problems).not.toHaveTextContent('supabase');

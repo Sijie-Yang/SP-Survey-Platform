@@ -27,7 +27,8 @@ import { AutoAwesome, Check, EditOutlined, GavelOutlined, History, MoreHoriz, Ph
 import EthicsPackDialog from '../admin/EthicsPackDialog';
 import { Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
 import SurveyPreview from '../admin/SurveyPreview';
-import StudioWalkCheck from './StudioWalkCheck';
+import StudioWalkCheck, { walkVerdict } from './StudioWalkCheck';
+import ConfirmDialog from '../layout/ConfirmDialog';
 import { useOptionalAuth } from '../../contexts/AuthContext';
 import { useToast } from '../layout/ToastProvider';
 import { buildSpSchemeText } from '../../lib/spScheme';
@@ -211,6 +212,8 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
   const [dialog, setDialog] = useState('');
   const [publishing, setPublishing] = useState(false);
   const [publishIssue, setPublishIssue] = useState(null);
+  // '' | 'running' | 'stuck': the walk-through has not passed, so publishing asks first.
+  const [publishAsk, setPublishAsk] = useState('');
   // A message another card sends to the AI assistant for the researcher.
   const [assistantAsk, setAssistantAsk] = useState(null);
   const [assistantDraft, setAssistantDraft] = useState(null);
@@ -320,6 +323,14 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
     }
   });
 
+  // The walk-through is the only check that a participant can reach the end: while it
+  // runs, or after it failed, publishing asks once instead of going ahead silently.
+  const askPublish = () => {
+    const verdict = walkVerdict(project, config);
+    if (verdict === 'running' || verdict === 'stuck') setPublishAsk(verdict);
+    else publish();
+  };
+
   // Publish an earlier version again; it also replaces the draft, page and media list.
   const restoreVersion = (version) => queue(async () => {
     const result = await restoreStudioVersion(projectId, version);
@@ -387,7 +398,7 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
   ) : (
     <Tooltip title={publishHelp}>
       <span>
-        <Button variant="contained" disableElevation onClick={publish} disabled={busy} data-testid="studio-publish" sx={{ px: 2.25, whiteSpace: 'nowrap' }}>
+        <Button variant="contained" disableElevation onClick={askPublish} disabled={busy} data-testid="studio-publish" sx={{ px: 2.25, whiteSpace: 'nowrap' }}>
           {publishLabel}
         </Button>
       </span>
@@ -725,6 +736,25 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
           <Button onClick={() => setDialog('')} color="inherit" disabled={busy}>{L('Close', '关闭')}</Button>
         </DialogActions>
       </Dialog>
+
+      <ConfirmDialog
+        open={Boolean(publishAsk)}
+        title={publishAsk === 'running'
+          ? L('The page is still being checked', '页面还在自动检查')
+          : L('The walk-through did not reach the end', '自动试走没有走到提交')}
+        message={(
+          <span data-testid="studio-publish-ask">
+            {publishAsk === 'running'
+              ? L('The platform is walking through the page to see whether a participant can reach the end. It usually takes about a minute; you can wait for the result and publish then.', '平台正在把页面走一遍，检查参与者能不能走到提交，一般一分钟左右就有结果。可以等它结束再发布。')
+              : L('The platform walked through the page and could not reach the end; the note above the page on the Survey tab says where it stopped. If you publish now, participants may get stuck there.', '平台自动把页面走了一遍，没能走到提交；停在哪里见“问卷”页上方的提示。现在发布，参与者可能会卡在那里。')}
+          </span>
+        )}
+        confirmLabel={L('Publish anyway', '仍然发布')}
+        cancelLabel={publishAsk === 'running' ? L('Wait for the check', '等检查结束') : L('Not now', '先不发布')}
+        confirmColor="warning"
+        onConfirm={() => { setPublishAsk(''); publish(); }}
+        onCancel={() => setPublishAsk('')}
+      />
 
       <Dialog open={Boolean(publishIssue)} onClose={() => setPublishIssue(null)} maxWidth="sm" fullWidth>
         <DialogTitle sx={{ fontWeight: 700 }}>{L('Not ready to publish yet', '还不能发布')}</DialogTitle>

@@ -28,6 +28,8 @@ export const PLAN_VERSION = 2;
 const SHOWN_MATCH_SHARE = 0.5;
 /** Last two parts of a path or URL ("after/st01.jpg"); a bare name stays as it is. */
 const folderFile = (v) => String(v ?? '').split(/[?#]/)[0].split('/').filter(Boolean).slice(-2).join('/');
+/** A media id of the form "folder/name" (not a URL, not a storage key that starts with the account and project). */
+const isFolderId = (v) => { const t = String(v ?? ''); return t.includes('/') && !/^[a-z][a-z0-9+.-]*:|^\/\//i.test(t) && !/(^|\/)proj_[^/]+\//.test(t) && !/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(t); };
 // A pick whose chosen image scored lower in this share of at least this many rounds is reported as probably reversed.
 const OPPOSITE_SHARE = 0.6;
 const OPPOSITE_MIN_ROUNDS = 5;
@@ -100,7 +102,15 @@ export function answerRows(records) {
     folders.get(name).add(full);
   }));
   const shared = new Set([...folders.entries()].filter(([, set]) => set.size > 1).map(([name]) => name));
-  const label = (ref) => { const name = fileName(ref); const full = folderFile(ref); return shared.has(name) && full.includes('/') ? full : name; };
+  const label = (ref) => {
+    const name = fileName(ref);
+    const full = folderFile(ref);
+    // "folder/name" as a stored media id: the folder was added when the answer was recorded, because the
+    // whole library holds that name in more than one folder. It stays, even when this question's rows
+    // happen to show the name from one folder only (one image per person), or two files would become one.
+    if (isFolderId(ref)) return full;
+    return shared.has(name) && full.includes('/') ? full : name;
+  };
   return found.map((row) => ({ ...row, shown: row.shown.map(label).filter(Boolean) }));
 }
 
@@ -112,6 +122,20 @@ function shownFile(row, value) {
   const name = fileName(text);
   if (!name) return '';
   return row.shown.find((s) => s === text || s === full) || row.shown.find((s) => fileName(s) === name) || '';
+}
+
+/**
+ * A stored ranking that holds positions (0 … n−1 or 1 … n, each once) while n image files were shown with
+ * it and no value names one of them. Rankings of things that are not files (codes of options) are not this.
+ */
+function positionsOnly(list, row) {
+  const n = list.length;
+  if (n < 2 || row.shown.length !== n) return false;
+  const numbers = list.map((x) => (typeof x === 'number' ? x : typeof x === 'string' && /^\d+$/.test(x.trim()) ? Number(x) : NaN));
+  if (numbers.some((x) => !Number.isInteger(x))) return false;
+  if (list.some((x) => shownFile(row, x))) return false;
+  const sorted = [...numbers].sort((a, b) => a - b);
+  return sorted.every((x, i) => x === i) || sorted.every((x, i) => x === i + 1);
 }
 
 function jsonInString(value) {
@@ -564,14 +588,28 @@ export function runPlan(records, plan, { imageItemTable = false } = {}) {
   // Rankings: a list in order (first = top unless the plan says worst first).
   byUse('rank').forEach((e) => {
     const orders = [];
+    const positions = [];
     rows.forEach((row) => {
       let v = rowFieldValue(row, e.path);
       if (typeof v === 'string') v = jsonInString(v) ?? v.split(/[,;>|\n]+/).map((x) => x.trim()).filter(Boolean);
       if (!Array.isArray(v)) return;
+      if (positionsOnly(v, row)) { positions.push([row.participant, v.join(', '), row.shown.join(', ')]); return; }
       const list = v.filter((x) => typeof x === 'string' || typeof x === 'number').map((x) => shownFile(row, x) || fileName(x) || String(x));
       const order = [...new Set(e.order === 'worst_first' ? list.reverse() : list)];
       if (order.length >= 2) orders.push(order);
     });
+    // The page stored 0, 1, 2 … instead of file names. Whether that is "the files in ranked order" or "the
+    // rank each file got", and against which order of the files, cannot be told from the data, so no
+    // ranking of images is made from a guess.
+    if (positions.length && positions.length >= orders.length) {
+      blocks.push({
+        type: 'table', platform: true, title: `${title(e)}：排序没法对应到图片`,
+        note: '这道题存下的是序号（0、1、2…），不是图片文件名。平台没法确定每个序号指的是哪张图，所以不出图片排名。让页面改成按排好的顺序存图片文件名，之后收到的回答就能分析；已经收到的回答列在下面。',
+        columns: ['参与者', '存下的排序', '这一屏显示的图片'], rows: positions.slice(0, 200),
+      });
+      skip(e, '排序存的是序号，不是图片文件名，没法对应到图片');
+      return;
+    }
     if (!orders.length) { skip(e, '没有至少两项的排序'); return; }
     const sameItems = orders.every((o) => o.length === orders[0].length && o.every((x) => orders[0].includes(x)));
     if (sameItems) {
@@ -670,10 +708,13 @@ export function runPlan(records, plan, { imageItemTable = false } = {}) {
     const name = title(ex).replace(/[（(]?\s*(横坐标|x\s*坐标|x)\s*[)）]?$/i, '').trim() || title(ex);
     const within = (max) => raw.every((p) => p.x >= 0 && p.x <= max && p.y >= 0 && p.y <= max);
     const unit = ex.unit || ey.unit;
+    const fractions = raw.some((p) => !Number.isInteger(p.x) || !Number.isInteger(p.y));
     let points = null;
     let how = '';
     if (raw.every((p) => p.w && p.h)) { points = raw.map((p) => ({ ...p, x: p.x / p.w, y: p.y / p.h })); how = '坐标按存下的图片宽高换算成了位置比例。'; }
-    else if (unit !== 'pixel' && unit !== 'percent' && within(1)) points = raw;
+    // Positions that all lie between 0 and 1 and are not whole numbers are shares of the image, whatever unit
+    // the plan names: clicks in percent or pixels never all fall inside the first 1.
+    else if (within(1) && (fractions || (unit !== 'pixel' && unit !== 'percent'))) points = raw;
     else if (unit === 'percent' && within(100)) { points = raw.map((p) => ({ ...p, x: p.x / 100, y: p.y / 100 })); how = '坐标是百分比，已换算。'; }
     if (!points) {
       blocks.push({

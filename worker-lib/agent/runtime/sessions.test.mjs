@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   createRunCancellationCheck,
   deriveModelHistory,
+  findActiveProjectSession,
   isRunCancellationRequested,
   nextSessionSelection,
 } from './sessions.mjs';
@@ -108,6 +109,67 @@ describe('session pinning', () => {
       }, 'run-1', { signal: controller.signal });
       assert.equal(await check(), true);
       assert.equal(requests, 0);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+});
+
+describe('one study, one conversation', () => {
+  const env = { SUPABASE_URL: 'https://example.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'service-role' };
+  const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+
+  it("finds the study's latest active conversation", async () => {
+    const originalFetch = globalThis.fetch;
+    const urls = [];
+    globalThis.fetch = async (url) => {
+      urls.push(String(url));
+      return json([{ id: 's-new', project_id: 'p1', status: 'active' }]);
+    };
+    try {
+      const session = await findActiveProjectSession(env, 'u1', 'p1');
+      assert.equal(session.id, 's-new');
+      assert.equal(urls.length, 1);
+      assert.match(urls[0], /ai_sessions\?user_id=eq\.u1&project_id=eq\.p1&mode=eq\.designer&status=eq\.active/);
+      assert.match(urls[0], /order=updated_at\.desc&limit=1/);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('starts a new conversation when there is none, no study, or the lookup fails', async () => {
+    const originalFetch = globalThis.fetch;
+    let requests = 0;
+    try {
+      globalThis.fetch = async () => { requests += 1; return json([]); };
+      assert.equal(await findActiveProjectSession(env, 'u1', 'p1'), null);
+      assert.equal(await findActiveProjectSession(env, 'u1', null), null);
+      assert.equal(requests, 1);
+      globalThis.fetch = async () => new Response('boom', { status: 500 });
+      assert.equal(await findActiveProjectSession(env, 'u1', 'p1'), null);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('a message sent without a session id continues that conversation', async () => {
+    const { runDesignerChat } = await import('./designerChat.mjs');
+    const originalFetch = globalThis.fetch;
+    const calls = [];
+    globalThis.fetch = async (url, init = {}) => {
+      const text = String(url);
+      calls.push(`${init.method || 'GET'} ${text}`);
+      // A conversation of another study: the run must stop here, which shows the
+      // looked-up conversation is the one the run goes on with.
+      if (/ai_sessions\?user_id=eq\.u1&project_id=eq\.p1/.test(text)) return json([{ id: 's-old', project_id: 'other', status: 'active' }]);
+      return json([]);
+    };
+    try {
+      await assert.rejects(
+        runDesignerChat(env, 'u1', { message: 'Change the title', projectId: 'p1', assistantMode: 'agent' }),
+        (error) => error.code === 'SESSION_PROJECT_MISMATCH',
+      );
+      assert.equal(calls.some((call) => /^POST .*\/ai_sessions/.test(call)), false);
     } finally {
       globalThis.fetch = originalFetch;
     }

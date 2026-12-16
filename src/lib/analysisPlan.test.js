@@ -627,6 +627,20 @@ describe('files of the same name in two folders stay two files', () => {
     const read = answerRows(buildAnalysisRecords(rows, { name: 'rate', type: 'custom' }));
     expect(read.map((r) => r.shown[0])).toEqual(['before/st01.jpg', 'after/st01.jpg', 'st02.jpg']);
   });
+  test('a stored folder/name id keeps its folder even when this question shows the name from one folder only', () => {
+    // One image per person: st06 was only ever drawn from "day" here, but the library holds it in three folders.
+    const one = (id, ref) => ({ id, participant_id: id, responses: { spot: { trials: [{ value: { x: 0.2, y: 0.7 }, key: 'k', shown_images: [`${U}/${ref}`], shown_media_ids: [ref] }] } } });
+    const read = answerRows(buildAnalysisRecords([one('a', 'day/st06.jpg'), one('b', 'night/st03.jpg'), one('c', 'retrofit/st03.jpg')], { name: 'spot', type: 'custom' }));
+    expect(read.map((r) => r.shown[0])).toEqual(['day/st06.jpg', 'night/st03.jpg', 'retrofit/st03.jpg']);
+  });
+  test('storage keys and URLs still lose a folder that no other file shares', () => {
+    const one = (id, ref) => ({ id, participant_id: id, responses: { spot: { trials: [{ value: { x: 0.2, y: 0.7 }, key: 'k', shown_images: [`${U}/${ref}`], shown_media_ids: [ref] }] } } });
+    const read = answerRows(buildAnalysisRecords([
+      one('a', '0f4c2a1e-1111-2222-3333-444455556666/proj_1_abc/streets/a.jpg'),
+      one('b', 'https://media.example.org/u1/p1/streets/b.jpg'),
+    ], { name: 'spot', type: 'custom' }));
+    expect(read.map((r) => r.shown[0])).toEqual(['a.jpg', 'b.jpg']);
+  });
   test('per-image scores are not merged', () => {
     const records = buildAnalysisRecords(rows, { name: 'rate', type: 'custom' });
     const { plan } = checkPlan({ fields: [{ path: 'score', use: 'score' }] }, fieldInventory(records));
@@ -699,6 +713,35 @@ describe('rankings', () => {
     expect(run.blocks[0].type).toBe('pairwise');
     expect(run.blocks[0].matches).toEqual(expect.arrayContaining([{ winner: 'c.jpg', loser: 'a.jpg' }, { winner: 'a.jpg', loser: 'd.jpg' }]));
     expect(run.blocks[0].matches).toHaveLength(4);
+  });
+});
+
+describe('a ranking stored as positions instead of file names', () => {
+  const question = { name: 'rank', type: 'custom' };
+  const person = (id, order, shown) => ({ id, participant_id: id, responses: { rank: { trials: [{ value: order, key: 'ranking', shown_images: shown, shown_media_ids: shown }] } } });
+  const plan = (records) => checkPlan({ fields: [{ path: 'value', use: 'rank', meaning: '安全感排序' }] }, fieldInventory(records)).plan;
+
+  test('no ranking of images is made: the stored values are listed with what was shown', () => {
+    const records = buildAnalysisRecords([
+      person('p1', [2, 1, 3, 0], ['day/s01.jpg', 'day/s04.jpg', 'day/s06.jpg', 'day/s08.jpg']),
+      person('p2', ['3', '0', '2', '1'], ['night/s02.jpg', 'night/s03.jpg', 'night/s05.jpg', 'night/s07.jpg']),
+    ], question);
+    const run = runPlan(records, plan(records));
+    expect(run.blocks).toHaveLength(1);
+    expect(run.blocks[0]).toMatchObject({ type: 'table', title: '安全感排序：排序没法对应到图片', columns: ['参与者', '存下的排序', '这一屏显示的图片'] });
+    expect(run.blocks[0].rows[0]).toEqual(['p1', '2, 1, 3, 0', 'day/s01.jpg, day/s04.jpg, day/s06.jpg, day/s08.jpg']);
+    expect(run.blocks[0].note).toContain('存下的是序号');
+    expect(run.coverage).toEqual([expect.objectContaining({ field: 'value', status: 'skipped', what: '排序存的是序号，不是图片文件名，没法对应到图片' })]);
+  });
+
+  test('1 … n counts as positions too; file names and rankings without images are ranked as before', () => {
+    const oneBased = buildAnalysisRecords([person('p1', [1, 3, 2], ['a.jpg', 'b.jpg', 'c.jpg']), person('p2', [3, 2, 1], ['a.jpg', 'b.jpg', 'c.jpg'])], question);
+    expect(runPlan(oneBased, plan(oneBased)).blocks[0].type).toBe('table');
+    const names = buildAnalysisRecords([person('p1', ['b.jpg', 'a.jpg', 'c.jpg'], ['a.jpg', 'b.jpg', 'c.jpg']), person('p2', ['a.jpg', 'b.jpg', 'c.jpg'], ['a.jpg', 'b.jpg', 'c.jpg'])], question);
+    expect(runPlan(names, plan(names)).blocks[0]).toMatchObject({ type: 'ranking', orders: [['b.jpg', 'a.jpg', 'c.jpg'], ['a.jpg', 'b.jpg', 'c.jpg']] });
+    // Codes of options that are not files (nothing was shown): still a ranking of those codes.
+    const codes = buildAnalysisRecords([person('p1', [2, 1, 3], []), person('p2', [1, 2, 3], [])], question);
+    expect(runPlan(codes, plan(codes)).blocks[0]).toMatchObject({ type: 'ranking', orders: [['2', '1', '3'], ['1', '2', '3']] });
   });
 });
 
@@ -930,6 +973,19 @@ describe('a place clicked on an image', () => {
     const unsized = runPlan(pixels, checkPlan({ fields: [{ path: 'x', use: 'point' }, { path: 'y', use: 'point' }, { path: 'w', use: 'skip' }, { path: 'h', use: 'skip' }] }, fieldInventory(pixels)).plan);
     expect(unsized.blocks[0]).toMatchObject({ type: 'table', title: 'x：点击坐标', rows: [['', 200, 150, 'p1'], ['', 640, 60, 'p2']] });
     expect(unsized.blocks[0].note).toContain('存成占图片宽、高的比例（0 到 1）');
+  });
+
+  test('positions between 0 and 1 are shares of the image, even when the plan calls them percent or pixels', () => {
+    const shares = [{ participant_id: 'p1', answer: { x: 0.2488, y: 0.748 } }, { participant_id: 'p2', answer: { x: 0.25, y: 0.75 } }];
+    ['percent', 'pixel'].forEach((unit) => {
+      const run = runPlan(shares, checkPlan({ fields: [{ path: 'x', use: 'point', unit }, { path: 'y', use: 'point', unit }] }, fieldInventory(shares)).plan);
+      expect(run.blocks[0].type).toBe('points');
+      expect(run.blocks[0].points.map((p) => [p.x, p.y])).toEqual([[0.2488, 0.748], [0.25, 0.75]]);
+    });
+    // Whole numbers 0 and 1 could be percent: the plan's unit stands.
+    const corner = [{ participant_id: 'p1', answer: { x: 1, y: 0 } }, { participant_id: 'p2', answer: { x: 0, y: 1 } }];
+    const run = runPlan(corner, checkPlan({ fields: [{ path: 'x', use: 'point', unit: 'percent' }, { path: 'y', use: 'point', unit: 'percent' }] }, fieldInventory(corner)).plan);
+    expect(run.blocks[0].points.map((p) => [p.x, p.y])).toEqual([[0.01, 0], [0, 0.01]]);
   });
 
   test('a size field that does not exist is reported; an x without its y is skipped with the reason', () => {

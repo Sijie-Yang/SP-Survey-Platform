@@ -41,7 +41,7 @@ import { methodsFacts } from '../../lib/journalMethods';
 import { DensityHistogramChart, DescriptiveStatsLine, SemanticProfileChart, WordFrequencyChart } from './analysisCharts';
 import { getPresetSkillAnalysis } from './skillAnalysis';
 import { TrueSkillMuChart, TrueSkillTable, TrueSkillBoardStack, TRUESKILL_SORT_COLUMNS, RANKING_EXTRA_COLUMNS } from './trueSkillAnalysisUi';
-import { enrichSkillAnswers, buildResponseMediaUrlMap, stripSkillAnswerContext, formatSkillAnswerForDisplay, filterAnswersForSkill, imageStimulusKey, mediaFilenameKey } from '../../lib/skillMediaUtils';
+import { enrichSkillAnswers, buildResponseMediaUrlMap, buildShownIdUrlMap, stripSkillAnswerContext, formatSkillAnswerForDisplay, filterAnswersForSkill, imageStimulusKey, mediaFilenameKey } from '../../lib/skillMediaUtils';
 import SkillArchetypeFieldSummary from './SkillArchetypeFieldSummary';
 import { ARCHETYPE_SKILL_RESULT_TYPES, canonicalizeSkillResultType, checkAnswerAgainstResultSchema } from '../../lib/skillResultTypes';
 import { getSkillById } from '../../lib/skillManager';
@@ -3106,6 +3106,10 @@ export default function ResultsAnalysis({
     }
     for (const [key, url] of buildResponseMediaUrlMap(filteredResponses)) {
       if (!map.has(key)) map.set(key, url);
+    }
+    // "folder/name" ids (a name that sits in two folders) point at the file that was shown under them.
+    for (const [id, url] of buildShownIdUrlMap(filteredResponses)) {
+      if (id.includes('/') && !map.has(id)) map.set(id, url);
     }
     return map;
   }, [currentProject?.preloadedImages, filteredResponses]);

@@ -82,6 +82,7 @@ import ChatMarkdown from './ChatMarkdown';
 import { CHAT_GAP, chatBubbleSx, chatComposerRowSx, chatComposerSx, chatInputSx, chatListSx } from '../../lib/chatLook';
 import { ReviewCard, ReviewComposerOptions } from './ReviewPanel';
 import { reviewRoleEmoji, reviewRoleLabel } from '../../lib/reviewMode';
+import { localizeLoadingStatus } from '../../lib/assistantStatus';
 
 function messageTools(msg) {
   const tools = msg?.tools || msg?.metadata?.tools;
@@ -126,39 +127,6 @@ function approvalPreviewText(approval) {
   return parts.join(' · ');
 }
 
-function localizeLoadingStatus(status, t) {
-  if (!status) return '';
-  const using = String(status).match(/^Using (.+)[.…]$/);
-  if (using) return (t.aiSidebarStatusUsingTool || 'Using {tool}…').replace('{tool}', using[1]);
-  const reviewRevising = String(status).match(/^Review round (\d+): revising…$/);
-  if (reviewRevising) return (t.aiReviewStatusRevising || status).replace('{round}', reviewRevising[1]);
-  const reviewRole = String(status).match(/^Review round (\d+): ([a-z]+)…$/);
-  if (reviewRole) {
-    return (t.aiReviewStatusRound || status)
-      .replace('{round}', reviewRole[1])
-      .replace('{role}', reviewRoleLabel(reviewRole[2], t));
-  }
-  const step = String(status).match(/^Working on step (\d+)[.…]$/);
-  if (step) return (t.aiSidebarStatusStep || 'Working on step {step}…').replace('{step}', step[1]);
-  const map = {
-    'Thinking…': t.aiSidebarStatusThinking,
-    'Thinking...': t.aiSidebarStatusThinking,
-    'Queued…': t.aiSidebarStatusQueued,
-    'Continuing survey generation…': t.aiSidebarStatusRunning,
-    'Looking up the current settings…': t.aiSidebarStatusLookup || status,
-    'Preparing the edit…': t.aiSidebarStatusAdjust || status,
-    'Designing the survey…': t.aiSidebarStatusGenerate || status,
-    'Working on your request…': t.aiSidebarStatusAgent || status,
-    'Current mode is read-only…': t.aiSidebarStatusReadOnly || status,
-    'Waiting for your approval…': t.aiSidebarStatusApproval,
-    'Retrying model request…': t.aiSidebarStatusRetrying,
-    'Compacting context and continuing…': t.aiSidebarStatusCompacting,
-    'Verifying saved draft…': t.aiSidebarStatusVerifying,
-  };
-  if (/^Repairing configuration/.test(status)) return status;
-  return map[status] || status;
-}
-
 /**
  * ChatAssistant Component
  * A ChatGPT-style interface for survey generation/adjustment
@@ -183,7 +151,6 @@ export default function ChatAssistant({
   multiAgentReviewEnabled = false,
   reviewMode = '1v1',
   maxReviewRounds = 3,
-  recommendations = [],
   currentProject,
   conversationHistoryRef,
   workingMemoryRef,
@@ -694,20 +661,6 @@ export default function ChatAssistant({
                 ))}
               </Box>
             ) : null}
-            {contextEnabled && recommendations.length > 0 && (
-              <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
-                {recommendations.slice(0, 3).map((rec, index) => (
-                  <Chip
-                    key={index}
-                    label={rec.message}
-                    size="small"
-                    variant="outlined"
-                    icon={<TipsAndUpdates sx={{ fontSize: 14 }} />}
-                    sx={{ maxWidth: '100%', borderRadius: 2 }}
-                  />
-                ))}
-              </Box>
-            )}
             {messages.map((msg, index) => {
               const isUser = msg.role === 'user';
               const isSystem = msg.role === 'system';

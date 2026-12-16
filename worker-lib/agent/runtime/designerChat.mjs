@@ -18,6 +18,7 @@ import {
   createSession,
   finishRun,
   getRunStatus,
+  findActiveProjectSession,
   getSession,
   listEvents,
   markRunRunning,
@@ -152,7 +153,7 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
 
   let session = body?.sessionId
     ? await getSession(env, userId, body.sessionId)
-    : null;
+    : await findActiveProjectSession(env, userId, projectId);
   if (body?.sessionId && !session) {
     throw Object.assign(new Error('Assistant session not found'), {
       status: 404,
