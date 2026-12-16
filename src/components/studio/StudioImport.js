@@ -3,7 +3,9 @@ import {
   Alert,
   Box,
   Button,
+  ButtonBase,
   Checkbox,
+  Collapse,
   FormControlLabel,
   LinearProgress,
   Link,
@@ -11,7 +13,7 @@ import {
   Typography,
 } from '@mui/material';
 import { alpha } from '@mui/material/styles';
-import { AddPhotoAlternateOutlined, AutoAwesome, Check, ContentCopy, FileUploadOutlined } from '@mui/icons-material';
+import { AddPhotoAlternateOutlined, AutoAwesome, Check, ContentCopy, ExpandMore, FileUploadOutlined } from '@mui/icons-material';
 import { useOptionalAuth } from '../../contexts/AuthContext';
 import { SP_SCHEME_VERSION, buildSpSchemeText } from '../../lib/spScheme';
 import { spSchemeProblems, spSchemeProblemsText, summarizeSpSchemeImport } from '../../lib/spSchemeImport';
@@ -511,6 +513,10 @@ export default function StudioImportFlow({ project = null, onImported, runImport
   const hasPage = Boolean(spSite?.html);
   // One filled button per card: beside the built-in AI's button the copy button is outlined.
   const primaryCopy = !canUseAi;
+  // Beside the built-in AI box the "your own AI" steps start folded; a file dragged
+  // over the card opens them, so the drop zone is there to drop on.
+  const [ownAiOpen, setOwnAiOpen] = useState(false);
+  const ownAiShown = !canUseAi || ownAiOpen;
 
   const doImport = async () => {
     const result = await runImport(() => importer.runImport({ project, userId, fallbackName: L('New study', '新研究') }));
@@ -525,6 +531,7 @@ export default function StudioImportFlow({ project = null, onImported, runImport
       if (!Array.from(e.dataTransfer?.types || []).includes('Files')) return;
       e.preventDefault();
       setDragging(true);
+      setOwnAiOpen(true);
     },
     onDragLeave: (e) => {
       if (!e.currentTarget.contains(e.relatedTarget)) setDragging(false);
@@ -556,14 +563,35 @@ export default function StudioImportFlow({ project = null, onImported, runImport
           {canUseAi && (
             <>
               <StudioAiWriter dense={dense} onStarted={(result) => onImported?.(result)} initialText={initialPrompt} autoStart={autoStart} />
-              <Typography
-                variant="subtitle2"
-                sx={{ mt: 2.5, pt: 2, mb: 1.25, borderTop: '1px solid', borderColor: 'divider', fontWeight: 700 }}
-              >
-                {L('Or use your own AI (ChatGPT, Claude, …)', '或者用你自己的 AI（ChatGPT、Claude 等）')}
-              </Typography>
+              {/* The second way stays one line until it is asked for: the box above is the main way. */}
+              <Box sx={{ mt: 2.5, pt: 1, borderTop: '1px solid', borderColor: 'divider' }}>
+                <ButtonBase
+                  onClick={() => setOwnAiOpen((open) => !open)}
+                  aria-expanded={ownAiShown}
+                  aria-controls="studio-own-ai"
+                  data-testid="studio-own-ai-toggle"
+                  sx={{
+                    width: '100%',
+                    justifyContent: 'space-between',
+                    gap: 1,
+                    py: 1,
+                    px: 0.75,
+                    mx: -0.75,
+                    borderRadius: '8px',
+                    textAlign: 'left',
+                    '&:hover': { bgcolor: 'action.hover' },
+                  }}
+                >
+                  <Typography variant="subtitle2" component="span" sx={{ fontWeight: 700 }}>
+                    {L('Or use your own AI (ChatGPT, Claude, …)', '或者用你自己的 AI（ChatGPT、Claude 等）')}
+                  </Typography>
+                  <ExpandMore sx={{ color: 'text.secondary', transition: 'transform .2s', transform: ownAiShown ? 'rotate(180deg)' : 'none' }} />
+                </ButtonBase>
+              </Box>
             </>
           )}
+          <Collapse in={ownAiShown} id="studio-own-ai" unmountOnExit={canUseAi}>
+          {canUseAi && <Box sx={{ height: 6 }} />}
           <Box component="ol" data-testid="studio-own-ai-steps" sx={{ listStyle: 'none', p: 0, m: 0, mb: 1.25, display: 'grid', gap: 1 }}>
             <StepRow n={1} text={hasPage
               ? L('Copy the SP-Scheme instructions and your current page, and paste them to your AI', '复制 SP-Scheme 说明和当前页面，粘贴给你的 AI')
@@ -594,6 +622,7 @@ export default function StudioImportFlow({ project = null, onImported, runImport
               {L('Start from the example', '从示例开始')}
             </Link>
           </Typography>
+          </Collapse>
         </>
       )}
     </Box>

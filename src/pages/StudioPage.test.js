@@ -27,21 +27,22 @@ jest.mock('../lib/r2', () => ({
 jest.mock('../lib/templateRequest', () => ({ compressImage: jest.fn() }));
 jest.mock('../lib/templateManager', () => ({ getTemplateById: jest.fn(), checkIsAdmin: jest.fn(async () => false) }));
 jest.mock('../components/admin/ResultsAnalysis', () => ({ __esModule: true, default: ({ initialDataSource, hideHeader }) => <div data-testid="results-analysis">{initialDataSource} {hideHeader ? 'no header' : 'header'}</div> }));
-jest.mock('../components/admin/ChatAssistant', () => ({ __esModule: true, default: (props) => <div data-testid="chat-assistant">mode {props.assistantMode}</div> }));
+jest.mock('../components/admin/ChatAssistant', () => ({ __esModule: true, default: (props) => <div data-testid="chat-assistant">mode {props.assistantMode}{props.settingsOpen ? ' settings open' : ''}</div> }));
 jest.mock('../hooks/useSurveyAssistant', () => {
   const calls = [];
   const send = jest.fn();
   const setUserMessage = jest.fn();
-  const state = { apiKeyValid: true };
+  const clear = jest.fn();
+  const state = { apiKeyValid: true, messages: [] };
   const hook = (options) => {
     calls.push(options);
-    return { assistantMode: options.defaultMode || 'agent', apiKeyValid: state.apiKeyValid, credentialsChecked: true, isLoading: false, loadingStatus: '', handleSendMessage: send, setUserMessage };
+    return { assistantMode: options.defaultMode || 'agent', apiKeyValid: state.apiKeyValid, credentialsChecked: true, isLoading: false, loadingStatus: '', messages: state.messages, handleClearHistory: clear, handleSendMessage: send, setUserMessage };
   };
   return {
     __esModule: true,
     default: hook,
     chatPropsFromAssistant: (a) => ({ assistantMode: a.assistantMode }),
-    __mock: { calls, send, setUserMessage, state },
+    __mock: { calls, send, setUserMessage, clear, state },
   };
 });
 jest.mock('../lib/studioData', () => ({
@@ -190,6 +191,14 @@ test('the new-study screen is one AI box; the classic editor is only a link in t
   expect(screen.getByRole('heading', { name: 'What are we researching today?' })).toBeInTheDocument();
   expect(screen.getByRole('heading', { name: 'Let AI make the survey' })).toBeInTheDocument();
   expect(screen.queryByRole('heading', { name: 'Build it question by question' })).not.toBeInTheDocument();
+  // "Your own AI" is one line until it is opened.
+  const ownAi = screen.getByTestId('studio-own-ai-toggle');
+  expect(ownAi).toHaveTextContent('Or use your own AI (ChatGPT, Claude, …)');
+  expect(ownAi).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.queryByTestId('studio-own-ai-steps')).toBeNull();
+  expect(screen.queryByText('Drop your SP-Scheme survey here')).toBeNull();
+  fireEvent.click(ownAi);
+  expect(ownAi).toHaveAttribute('aria-expanded', 'true');
   expect(screen.getByText('Drop your SP-Scheme survey here')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Copy SP-Scheme instructions' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Start from the example' })).toBeInTheDocument();
@@ -475,6 +484,7 @@ test('copying the instructions puts SP-Scheme on the clipboard', async () => {
   const writeText = jest.fn(() => Promise.resolve());
   Object.assign(navigator, { clipboard: { writeText } });
   openAt('/studio');
+  fireEvent.click(screen.getByTestId('studio-own-ai-toggle'));
   fireEvent.click(screen.getByRole('button', { name: 'Copy SP-Scheme instructions' }));
   expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument();
   expect(writeText.mock.calls[0][0]).toContain('SPSite.answer');
@@ -482,6 +492,7 @@ test('copying the instructions puts SP-Scheme on the clipboard', async () => {
 
 test('starting from the example imports it as a new study and opens it', async () => {
   const router = openAt('/studio');
+  fireEvent.click(screen.getByTestId('studio-own-ai-toggle'));
   fireEvent.click(screen.getByRole('button', { name: 'Start from the example' }));
   expect(await screen.findByTestId('studio-import-verdict')).toHaveTextContent('Matches SP-Scheme: the platform records and analyses 3 question(s).');
   expect(screen.queryByTestId('studio-import-hosts')).toBeNull();
@@ -495,6 +506,7 @@ test('starting from the example imports it as a new study and opens it', async (
 
 test('a page with a broken SP-Scheme block is not imported, and lists what the AI must fix and the sites it uses', async () => {
   openAt('/studio');
+  fireEvent.click(screen.getByTestId('studio-own-ai-toggle'));
   const broken = LEGACY_SURVEY_HTML.replace('<head>', '<head><script id="sp-scheme" type="application/json">{"format":"sp-scheme-package","spScheme":"2.0","survey":{"pages":[{"name":"p","elements":[{"type":"imagepicker","name":"q","choices":[{"value":"a","imageLink":"https://x.org/a.jpg"}]}]}]}}</script>');
   fireEvent.change(screen.getByTestId('studio-file'), { target: { files: [new File([broken], 'survey.html', { type: 'text/html' })] } });
   expect(await screen.findByTestId('studio-import-verdict')).toHaveTextContent('This file cannot be imported yet');
@@ -706,6 +718,31 @@ test('on a study page the list of studies starts folded into a rail, and stays a
   fireEvent.click(screen.getByTestId('studio-sidebar-open'));
   expect(await screen.findByTestId('studio-project-list')).toBeInTheDocument();
   expect(localStorage.getItem('sp-studio-sidebar')).toBe('open');
+});
+
+test('the assistant in Studio has its settings and, once there is a conversation, a way to clear it', async () => {
+  openAt('/studio/p1');
+  await screen.findByTestId('studio-assistant');
+  // Nothing said yet: nothing to clear.
+  expect(screen.queryByTestId('studio-assistant-clear')).toBeNull();
+  fireEvent.click(screen.getByTestId('studio-assistant-settings'));
+  expect(screen.getByTestId('chat-assistant')).toHaveTextContent('settings open');
+});
+
+test('clearing the conversation asks once and then clears it', async () => {
+  assistantMock.state.messages = [{ role: 'user', content: 'Make it shorter' }];
+  try {
+    openAt('/studio/p1');
+    fireEvent.click(await screen.findByTestId('studio-assistant-clear'));
+    expect(assistantMock.clear).not.toHaveBeenCalled();
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('The survey itself does not change.');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Clear' }));
+    expect(assistantMock.clear).toHaveBeenCalledTimes(1);
+  } finally {
+    assistantMock.state.messages = [];
+    assistantMock.clear.mockReset();
+  }
 });
 
 test('on a phone the AI assistant is the first tab, and a request from the image box opens it', async () => {
