@@ -93,11 +93,48 @@ test('a refused answer is shown with the reason', async () => {
   expect(await screen.findByTestId('studio-walk-refused')).toHaveTextContent('rank: Rank all 12 items');
 });
 
-test('a page too long to judge shows nothing', async () => {
-  const { container } = show({ walk: async () => ({ ran: true, finished: false, steps: 150, problems: [], stuck: { kind: 'long', screen: '', button: '', answered: [], error: '' } }) });
+test('a walk still pressing at its limit says so and offers to let the AI check, but asks nothing by itself', async () => {
+  const onAskAi = jest.fn();
+  const long = { ran: true, finished: false, steps: 150, problems: [], stuck: { kind: 'long', screen: 'Consent', button: 'Start', answered: ['consent'], error: '' } };
+  show({ walk: async () => long, onAskAi, config: config(new Date().toISOString()) });
   await afterWalk();
-  await waitFor(() => expect(screen.queryByTestId('studio-walk-running')).not.toBeInTheDocument());
-  expect(container).toBeEmptyDOMElement();
+  expect(await screen.findByTestId('studio-walk-long')).toHaveTextContent('pressed 150 times and had not reached the end (it was at "Consent")');
+  expect(onAskAi).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByTestId('studio-walk-fix'));
+  expect(onAskAi.mock.calls[0][0]).toContain('pressed through the page 150 times and had not reached the end; it was at the screen "Consent"');
+  expect(onAskAi.mock.calls[0][0]).toContain('If the study is simply that long, tell me so and change nothing.');
+});
+
+test('a question answered again on screen after screen: named, and the AI is told to record one entry per screen', async () => {
+  const onAskAi = jest.fn();
+  const found = { ran: true, finished: false, steps: 20, problems: [], stuck: { kind: 'overwrites', questions: ['route_nervous', 'route_turnback'], screen: '', button: '', answered: [], error: '' } };
+  show({ walk: async () => found, onAskAi, config: config(new Date().toISOString()) });
+  await afterWalk();
+  expect(await screen.findByTestId('studio-walk-overwrites')).toHaveTextContent('route_nervous, route_turnback is answered on several screens and holds one answer');
+  // Written by the AI a moment ago: asked by itself, once.
+  expect(onAskAi).toHaveBeenCalledTimes(1);
+  expect(onAskAi.mock.calls[0][0]).toContain('pass { key: <the file or step this screen is about>, shown: [<the file on screen>] }');
+});
+
+test('several questions that refuse what the page records are listed together, each with what to change', () => {
+  const found = {
+    ran: true, finished: false, steps: 6, problems: [],
+    stuck: {
+      kind: 'mismatch', screen: 'How much better?', button: 'Next', answered: ['consent'],
+      error: 'improvement_score trial 0: Expected an object { dimensionId: number }',
+      others: [{ name: 'seen', error: 'seen trial 0: Expected true or false' }, { name: 'comfort', error: 'comfort: Expected a number from 1 to 5' }],
+    },
+  };
+  const sent = walkFixRequest(found, L);
+  expect(sent).toContain('3 questions disagree with what the page records');
+  expect(sent).toContain('1. improvement_score: Expected an object { dimensionId: number }. To do: the question is declared as several ratings on one screen');
+  expect(sent).toContain('2. seen: Expected true or false. To do: the question is declared as yes/no and the page records a text value');
+  expect(sent).toContain('3. comfort: Expected a number from 1 to 5. To do: the page records a number outside the declared range');
+  expect(sent).toContain("Leave the page's own controls (sliders, buttons, options) as they are.");
+  // One question only: no count, the same advice.
+  const one = walkFixRequest({ ...found, stuck: { ...found.stuck, others: [] } }, L);
+  expect(one).not.toContain('questions disagree');
+  expect(one).toContain('1. improvement_score:');
 });
 
 test('a walk that could not run shows nothing', async () => {
@@ -267,6 +304,12 @@ test('walkVerdict: a walk that left before finishing, or that could not be judge
 
   forgetWalks();
   show({ walk: jest.fn(async () => ({ ran: true, finished: false, steps: 150, problems: [], stuck: { kind: 'long', screen: '', button: '', answered: [], error: '' } })), onAskAi: jest.fn() });
+  await afterWalk();
+  // Still pressing at the limit: its own word, so publishing can ask in milder terms.
+  await waitFor(() => expect(walkVerdict(project, config())).toBe('long'));
+
+  forgetWalks();
+  show({ walk: jest.fn(async () => ({ ran: true, finished: false, steps: 4, problems: [], stuck: { kind: 'screened', screen: '', button: '', answered: [], error: '' } })), onAskAi: jest.fn() });
   await afterWalk();
   await waitFor(() => expect(walkVerdict(project, config())).toBe('none'));
 });

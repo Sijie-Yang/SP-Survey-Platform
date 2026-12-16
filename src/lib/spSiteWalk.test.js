@@ -247,3 +247,74 @@ describe('walkStudyPage: which walks are made, and what they say together', () =
     expect((await walkStudyPage(config, pool, 'u1/p1/', { walker: both })).stuck.kind).toBe('screened');
   });
 });
+
+describe('walkJudge: the same screen again and again while the recorded values keep changing', () => {
+  const press = (over = {}) => ({ moved: true, recorded: true, refused: false, state: 'a', screen: 's1', fresh: false, ...over });
+
+  test('a page that sends a new time with each answer and comes back to the same screen is a loop', () => {
+    const judge = walkJudge(15);
+    let kind = null;
+    let presses = 0;
+    // Every press changes the stored answer (a time), so no state is ever seen twice.
+    while (!kind && presses < 100) { kind = judge(press({ state: `consent|{"rt":${presses}}` })); presses += 1; }
+    expect(kind).toBe('loop');
+    expect(presses).toBe(31);
+  });
+
+  test('a new round, key or question on the way is progress, however alike the screens look', () => {
+    const judge = walkJudge(15);
+    for (let round = 0; round < 140; round += 1) expect(judge(press({ state: `fix|${round}`, fresh: true }))).toBeNull();
+  });
+
+  test('another screen in between starts the count again', () => {
+    const judge = walkJudge(2);
+    for (let i = 0; i < 4; i += 1) expect(judge(press({ state: `x${i}` }))).toBeNull();
+    expect(judge(press({ state: 'y', screen: 's2' }))).toBeNull();
+    for (let i = 0; i < 4; i += 1) expect(judge(press({ state: `z${i}`, screen: 's2' }))).toBe(i === 3 ? 'loop' : null);
+  });
+
+  test('going back and forth between two screens while one more record is added each time is a loop too', () => {
+    const judge = walkJudge(15);
+    let kind = null;
+    let presses = 0;
+    while (!kind && presses < 100) { kind = judge(press({ state: `consent|${presses}`, screen: presses % 2 ? 's2' : 's1' })); presses += 1; }
+    expect(kind).toBe('loop');
+    expect(presses).toBe(32);
+  });
+
+  test('presses without the screen information are judged as before', () => {
+    const judge = walkJudge(3);
+    for (let i = 0; i < 40; i += 1) expect(judge({ moved: true, recorded: true, refused: false, state: `n${i}` })).toBeNull();
+  });
+});
+
+describe('walkStudyPage: what it adds to a walk (stress test, round 3)', () => {
+  const config = { title: 't', spSite: { html: page() }, pages: [{ name: 'p', elements: [{ type: 'rating', name: 'a' }, { type: 'rating', name: 'b' }] }] };
+  const done = { ran: true, finished: true, steps: 9, stuck: null, problems: [], imagesSeen: 0 };
+
+  test('a question answered again on screen after screen is reported once the page can be finished', async () => {
+    const walker = jest.fn(async () => ({ ...done, overwritten: ['a'] }));
+    const result = await walkStudyPage(config, [], 'u1/p1/', { walker });
+    expect(result.finished).toBe(false);
+    expect(result.stuck).toEqual(expect.objectContaining({ kind: 'overwrites', questions: ['a'] }));
+  });
+
+  test('a value its question refuses: one more walk lets it through and names every other such question', async () => {
+    const stuck = { kind: 'mismatch', screen: 'S', button: 'Next', answered: [], error: 'a trial 0: Expected an object { dimensionId: number }' };
+    const walker = jest.fn(async (html, options) => (options.lenient
+      ? { ...done, mismatches: [{ name: 'a', error: stuck.error }, { name: 'b', error: 'b: Expected true or false' }] }
+      : { ran: true, finished: false, steps: 5, stuck, problems: [], imagesSeen: 0 }));
+    const result = await walkStudyPage(config, [], 'u1/p1/', { walker });
+    expect(walker).toHaveBeenCalledTimes(2);
+    expect(walker.mock.calls[1][1].lenient).toBe(true);
+    expect(result.finished).toBe(false);
+    expect(result.stuck.kind).toBe('mismatch');
+    expect(result.stuck.others).toEqual([{ name: 'b', error: 'b: Expected true or false' }]);
+  });
+
+  test('a walk stuck for another reason is not walked again', async () => {
+    const walker = jest.fn(async () => ({ ran: true, finished: false, steps: 5, stuck: { kind: 'loop', screen: 'S', button: '', answered: [], error: '' }, problems: [], imagesSeen: 0 }));
+    await walkStudyPage(config, [], 'u1/p1/', { walker });
+    expect(walker).toHaveBeenCalledTimes(1);
+  });
+});
