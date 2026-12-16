@@ -78,7 +78,7 @@ jest.mock('../lib/agentApi', () => ({
   getAiSession: (...args) => mockGetAiSession(...args),
   listAiInbox: jest.fn(async () => ({ success: true, inbox: [] })),
   discardAiInbox: jest.fn(async () => ({ success: true })),
-  archiveAiSession: jest.fn(),
+  archiveAiSession: (...args) => mockArchiveAiSession(...args),
   cancelAiRun: jest.fn(),
   listAiRunApprovals: jest.fn(),
   steerAiSession: jest.fn(),
@@ -86,6 +86,7 @@ jest.mock('../lib/agentApi', () => ({
   switchSpSchemeEditor: (...args) => mockSwitchSpSchemeEditor(...args),
 }));
 const mockSwitchSpSchemeEditor = jest.fn();
+const mockArchiveAiSession = jest.fn(async () => ({ success: true }));
 const mockLoadSurveyConfigForProject = jest.fn(async () => null);
 jest.mock('../lib/projectManager', () => ({
   loadSurveyConfigForProject: (...args) => mockLoadSurveyConfigForProject(...args),
@@ -118,6 +119,7 @@ describe('useSurveyAssistant', () => {
     mockSaveAiSettings.mockReset();
     mockListAiSessions.mockReset();
     mockGetAiSession.mockReset();
+    mockArchiveAiSession.mockClear();
     sessionStorage.clear();
     localStorage.clear();
     process.env.REACT_APP_SUPABASE_URL = 'https://example.supabase.co';
@@ -286,6 +288,55 @@ describe('useSurveyAssistant', () => {
       ]);
     });
     expect(mockGetAiSession).toHaveBeenCalledWith('sess-p1');
+  });
+
+  test('a cleared conversation stays cleared after a refresh', async () => {
+    sessionStorage.setItem('ai_session_p1', 'sess-p1');
+    sessionStorage.setItem('ai_pending_run_p1', JSON.stringify({ status: 'completed', sessionId: 'sess-p1', runId: 'run-1' }));
+    mockGetAiSession.mockResolvedValue({
+      session: { id: 'sess-p1', status: 'active' },
+      events: [{ type: 'run.status', payload: { status: 'completed' } }],
+      messages: [
+        { id: 'event-1', role: 'user', content: 'Design a survey' },
+        { id: 'event-2', role: 'assistant', content: 'Survey saved.' },
+      ],
+    });
+    const props = { currentProject: project('p1'), surveyConfig: { title: 'Live' }, onSurveyConfigChange: jest.fn() };
+    const first = renderHook(() => useSurveyAssistant(props));
+    await waitFor(() => expect(first.result.current.messages).toHaveLength(2));
+
+    act(() => first.result.current.handleClearHistory());
+    expect(first.result.current.messages).toEqual([]);
+    expect(mockArchiveAiSession).toHaveBeenCalledWith('sess-p1');
+    // Nothing is left for a refresh to restore from.
+    expect(sessionStorage.getItem('ai_session_p1')).toBeNull();
+    expect(sessionStorage.getItem('ai_pending_run_p1')).toBeNull();
+    first.unmount();
+
+    // The refresh: no stored id, and the server lists no active conversation.
+    mockGetAiSession.mockClear();
+    mockListAiSessions.mockResolvedValue({ sessions: [] });
+    const second = renderHook(() => useSurveyAssistant(props));
+    await waitFor(() => expect(mockListAiSessions).toHaveBeenCalledWith('p1'));
+    expect(mockGetAiSession).not.toHaveBeenCalled();
+    expect(second.result.current.messages).toEqual([]);
+  });
+
+  test('a conversation cleared elsewhere is not restored from a stored id', async () => {
+    sessionStorage.setItem('ai_session_p1', 'sess-p1');
+    mockGetAiSession.mockResolvedValue({
+      session: { id: 'sess-p1', status: 'archived' },
+      events: [{ type: 'run.status', payload: { status: 'completed' } }],
+      messages: [{ id: 'event-1', role: 'user', content: 'Design a survey' }],
+    });
+    const { result } = renderHook(() => useSurveyAssistant({
+      currentProject: project('p1'),
+      surveyConfig: { title: 'Live' },
+      onSurveyConfigChange: jest.fn(),
+    }));
+    await waitFor(() => expect(mockGetAiSession).toHaveBeenCalledWith('sess-p1'));
+    await waitFor(() => expect(sessionStorage.getItem('ai_session_p1')).toBeNull());
+    expect(result.current.messages).toEqual([]);
   });
 
   test('one conversation per study: opening it in the other editor keeps the chosen mode', async () => {
