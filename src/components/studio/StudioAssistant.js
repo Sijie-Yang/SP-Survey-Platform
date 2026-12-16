@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Box, Button, LinearProgress, Typography } from '@mui/material';
-import { AutoAwesome } from '@mui/icons-material';
+import { Box, Button, IconButton, LinearProgress, Tooltip, Typography } from '@mui/material';
+import { AutoAwesome, DeleteSweepOutlined, SettingsOutlined } from '@mui/icons-material';
 import ChatAssistant from '../admin/ChatAssistant';
+import ConfirmDialog from '../layout/ConfirmDialog';
 import useSurveyAssistant, { chatPropsFromAssistant } from '../../hooks/useSurveyAssistant';
 import { chatHeaderSx } from '../../lib/chatLook';
 import { StudioCard, useL } from './studioUi';
@@ -107,8 +108,10 @@ export function StudioFirstRun({ project, request, onDone, config = null, mode =
  * `draft` ({ id, text }) only fills the message box, for the researcher to
  * finish and send ("Change it" under how images are drawn).
  */
-export default function StudioAssistant({ project, config, defaultMode = 'spscheme', onSaved, onSaveConfig, ask = null, draft = null, bare = false, hideTitle = false }) {
+export default function StudioAssistant({ project, config, defaultMode = 'spscheme', onSaved, onSaveConfig, ask = null, draft = null, bare = false, card = false }) {
   const L = useL();
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
   const assistant = useSurveyAssistant({
     currentProject: project,
     surveyConfig: config,
@@ -162,6 +165,63 @@ export default function StudioAssistant({ project, config, defaultMode = 'spsche
     }
   }, [draftId, draftText, setUserMessage]);
 
+  // The two things the classic editor's assistant keeps in its title row: start
+  // the conversation over, and the assistant's settings.
+  const hasChat = (assistant.messages?.length || 0) > 0;
+  const titleActions = (
+    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.25, flexShrink: 0, my: -0.5, mr: -0.5 }}>
+      {hasChat && (
+        <Tooltip title={L('Clear the conversation', '清空对话')}>
+          <span>
+            <IconButton
+              size="small"
+              onClick={() => setConfirmClear(true)}
+              disabled={Boolean(assistant.isLoading)}
+              aria-label={L('Clear the conversation', '清空对话')}
+              data-testid="studio-assistant-clear"
+            >
+              <DeleteSweepOutlined fontSize="small" />
+            </IconButton>
+          </span>
+        </Tooltip>
+      )}
+      <Tooltip title={L('Assistant settings', '助手设置')}>
+        <IconButton
+          size="small"
+          onClick={() => setSettingsOpen(true)}
+          aria-label={L('Assistant settings', '助手设置')}
+          data-testid="studio-assistant-settings"
+        >
+          <SettingsOutlined fontSize="small" />
+        </IconButton>
+      </Tooltip>
+    </Box>
+  );
+  const chat = (
+    <ChatAssistant
+      variant="content"
+      fillHeight
+      {...chatPropsFromAssistant(assistant)}
+      settingsOpen={settingsOpen}
+      onSettingsOpenChange={setSettingsOpen}
+    />
+  );
+  const clearDialog = (
+    <ConfirmDialog
+      open={confirmClear}
+      title={L('Clear the conversation?', '清空对话？')}
+      message={L(
+        'The messages of this study are removed and the assistant starts fresh. The survey itself does not change.',
+        '这个研究的对话记录会被清掉，助手从头开始。问卷本身不会变。',
+      )}
+      confirmLabel={L('Clear', '清空')}
+      cancelLabel={L('Cancel', '取消')}
+      confirmColor="error"
+      onConfirm={() => { setConfirmClear(false); assistant.handleClearHistory?.(); }}
+      onCancel={() => setConfirmClear(false)}
+    />
+  );
+
   if (bare) {
     // A panel of the study screen: the chat fills the height it is given.
     return (
@@ -174,19 +234,19 @@ export default function StudioAssistant({ project, config, defaultMode = 'spsche
           display: 'flex',
           flexDirection: 'column',
           bgcolor: 'background.paper',
-          // As a tab (no title row) the chat is a card of its own, like on the try page.
-          ...(hideTitle ? { border: '1px solid', borderColor: 'divider', borderRadius: '14px', overflow: 'hidden' } : {}),
+          // As a tab (phone) the chat is a card of its own, like on the try page.
+          ...(card ? { border: '1px solid', borderColor: 'divider', borderRadius: '14px', overflow: 'hidden' } : {}),
         }}
       >
-        {!hideTitle && (
-          <Box sx={chatHeaderSx}>
-            <AutoAwesome color="primary" fontSize="small" />
-            <Typography sx={{ fontWeight: 700, flex: 1 }}>{L('AI assistant', 'AI 助手')}</Typography>
-          </Box>
-        )}
-        <Box sx={{ flex: 1, minHeight: { xs: 480, lg: 0 }, display: 'flex', flexDirection: 'column' }}>
-          <ChatAssistant variant="content" fillHeight {...chatPropsFromAssistant(assistant)} />
+        <Box sx={chatHeaderSx}>
+          <AutoAwesome color="primary" fontSize="small" />
+          <Typography sx={{ fontWeight: 700, flex: 1, minWidth: 0 }} noWrap>{L('AI assistant', 'AI 助手')}</Typography>
+          {titleActions}
         </Box>
+        <Box sx={{ flex: 1, minHeight: { xs: 480, lg: 0 }, display: 'flex', flexDirection: 'column' }}>
+          {chat}
+        </Box>
+        {clearDialog}
       </Box>
     );
   }
@@ -195,6 +255,7 @@ export default function StudioAssistant({ project, config, defaultMode = 'spsche
     <Box ref={cardRef}>
     <StudioCard
       data-testid="studio-assistant"
+      action={titleActions}
       title={(
         <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75 }}>
           <AutoAwesome color="primary" sx={{ fontSize: 20 }} />
@@ -203,9 +264,10 @@ export default function StudioAssistant({ project, config, defaultMode = 'spsche
       )}
     >
       <Box sx={{ height: { xs: 520, lg: 600 }, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-        <ChatAssistant variant="content" fillHeight {...chatPropsFromAssistant(assistant)} />
+        {chat}
       </Box>
     </StudioCard>
+    {clearDialog}
     </Box>
   );
 }

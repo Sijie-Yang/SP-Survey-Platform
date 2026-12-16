@@ -526,7 +526,7 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
       ask={assistantAsk}
       draft={assistantDraft}
       bare
-      hideTitle={!wide}
+      card={!wide}
     />
   ) : null;
 
