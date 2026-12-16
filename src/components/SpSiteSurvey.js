@@ -2,7 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import EthicsApprovalNote from './EthicsApprovalNote';
 import SpSiteFrame from './SpSiteFrame';
 import { buildSiteQuestions, siteMatchLevel, siteMediaFolders, sitePreviewMediaFolders } from '../lib/spSite';
-import { SP_TRIALS_ANSWER_KEY, clearStoredTrialsAnswer, collectSurveyDataWithTrials, isTrialsAnswer, persistTrialsAnswer } from '../lib/trialNavigation';
+import { clearStoredTrialsAnswer, collectSurveyDataWithTrials, forgetTrialsAnswer, isTrialsAnswer, persistTrialsAnswer } from '../lib/trialNavigation';
 
 /** Response key holding every request the page sent with data, exactly as sent. */
 export const SP_SITE_REQUESTS_KEY = '__sp_requests';
@@ -116,7 +116,7 @@ export default function SpSiteSurvey({ model, surveyJson, language, mediaPool = 
     if (stored == null) {
       // The rounds kept beside the question go too, or submit would bring them back.
       clearStoredTrialsAnswer(name);
-      if (question) { try { delete question[SP_TRIALS_ANSWER_KEY]; } catch { /* ignore */ } }
+      forgetTrialsAnswer(question);
       model.clearValue(name);
       return;
     }
@@ -132,12 +132,13 @@ export default function SpSiteSurvey({ model, surveyJson, language, mediaPool = 
       // The page's own records (one per image or screen). After "continue" on a
       // refreshed page the trials store holds the records of the saved draft, and
       // submit reads that store first: keep it equal to what the page recorded last.
-      if (question) { try { delete question[SP_TRIALS_ANSWER_KEY]; } catch { /* ignore */ } }
       clearStoredTrialsAnswer(name);
+      forgetTrialsAnswer(question);
       model.setValue(name, stored);
       return;
     }
     clearStoredTrialsAnswer(name);
+    forgetTrialsAnswer(question);
     model.setValue(name, stored);
   };
 

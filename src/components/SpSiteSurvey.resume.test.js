@@ -1,9 +1,15 @@
 import React from 'react';
 import { render } from '@testing-library/react';
-import { Model } from 'survey-core';
+import { Model, Serializer } from 'survey-core';
 import SpSiteSurvey from './SpSiteSurvey';
 import { applySiteAnswer, buildSiteQuestions } from '../lib/spSite';
 import { clearTrialsAnswerStore, collectSurveyDataWithTrials, rehydrateTrialsAnswerStoreFromSurvey } from '../lib/trialNavigation';
+
+// As in the app (SurveyCustomComponents): the rounds kept beside a question are a registered
+// SurveyJS property, so `delete question.spTrialsAnswer` leaves them where they are.
+if (!Serializer.findProperty('question', 'spTrialsAnswer')) {
+  Serializer.addProperty('question', { name: 'spTrialsAnswer', default: null, category: 'general', visible: false, isSerializable: false });
+}
 
 const frameProps = {};
 jest.mock('./SpSiteFrame', () => ({ __esModule: true, default: (props) => { Object.assign(frameProps, props); return <div data-testid="sp-site-frame" />; } }));

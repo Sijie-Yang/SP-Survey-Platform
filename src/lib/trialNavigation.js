@@ -333,6 +333,18 @@ export function clearStoredTrialsAnswer(questionName) {
   trialsAnswerStore.delete(questionName);
 }
 
+/**
+ * Forget the rounds kept for a question in both places: the module store and the
+ * copy beside the question. In the app that copy is a registered SurveyJS property,
+ * so it is set to null; `delete` would leave it where it is.
+ */
+export function forgetTrialsAnswer(question) {
+  if (!question) return;
+  if (question.name) trialsAnswerStore.delete(question.name);
+  try { question[SP_TRIALS_ANSWER_KEY] = null; } catch { /* ignore */ }
+  try { delete question[SP_TRIALS_ANSWER_KEY]; } catch { /* ignore */ }
+}
+
 export function getStoredTrialsAnswer(questionName) {
   const entry = trialsAnswerStore.get(questionName);
   return entry?.answer || null;
