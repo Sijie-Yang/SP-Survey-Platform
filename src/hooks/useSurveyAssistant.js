@@ -9,7 +9,7 @@ import { withoutSiteHtml } from '../lib/spSite';
 import { runSurveyQualityChecks } from '../lib/surveyQualityChecks';
 import { answerAiRunApproval, applyAgentReview, archiveAiSession, estimateAgentReview, cancelAiRun, discardAiInbox, listAiInbox, listAiRunApprovals, steerAiSession, switchSpSchemeEditor } from '../lib/agentApi';
 import { loadSurveyConfigForProject } from '../lib/projectManager';
-import { buildAssistantModelOptions, clearPendingRun, clearUndoSnapshot, credentialConfigured, hasAppliedSurveyChange, isPlatformMode as detectPlatformMode, isStaleAssistantRequest, latestRunStatus, loadingStatusFromEvents, parseRoute, readPendingRun, readSessionId, readStoredRoute, shouldReplaceAssistantTranscript, readUndoSnapshot, resolveAssistantRoute, sendBlockReason, writePendingRun, writeSessionId, writeStoredRoute, writeUndoSnapshot, undoBlockedByNewerEdits, summarizeDraftDiff } from './surveyAssistantUtils';
+import { buildAssistantModelOptions, clearPendingRun, clearSessionId, clearUndoSnapshot, credentialConfigured, hasAppliedSurveyChange, isPlatformMode as detectPlatformMode, isStaleAssistantRequest, latestRunStatus, loadingStatusFromEvents, parseRoute, readPendingRun, readSessionId, readStoredRoute, shouldReplaceAssistantTranscript, readUndoSnapshot, resolveAssistantRoute, sendBlockReason, writePendingRun, writeSessionId, writeStoredRoute, writeUndoSnapshot, undoBlockedByNewerEdits, summarizeDraftDiff } from './surveyAssistantUtils';
 import { classifyUserIntent, initialLoadingStatus, shouldPrepareWrite } from './taskIntent';
 import { RegionContext } from '../contexts/RegionContext';
 import { DEFAULT_REVIEW_SETTINGS, cacheReviewSettings, normalizeClientReviewOptions, normalizeReviewSettings, readCachedReviewSettings, reviewDefaultMessage, reviewOptionsFromSettings } from '../lib/reviewMode';
@@ -267,6 +267,17 @@ export default function useSurveyAssistant({
         }
         const detail = await getAiSession(sessionId);
         if (cancelled) return;
+        // A conversation the user cleared (here or in another tab) stays cleared.
+        if (detail?.session?.status === 'archived') {
+          if (readSessionId(storage, projectId) === sessionId) clearSessionId(storage, projectId);
+          if (pending?.sessionId === sessionId) clearPendingRun(storage, projectId);
+          setAiSessionId(current => current === sessionId ? '' : current);
+          if (pending) {
+            setIsLoading(false);
+            setLoadingStatus('');
+          }
+          return;
+        }
         // The mode is the researcher's own choice for this study: restoring the
         // conversation (here or in the other editor) never switches it.
         if (sessionId !== storedSessionId) {
@@ -670,9 +681,15 @@ export default function useSurveyAssistant({
       : uiPair(language, 'Switched to SP-Scheme and brought back the saved page.', '已切换到 SP-Scheme，并恢复了之前保存的页面。'));
   }, [handleAssistantModeChange, hasUnsavedChanges, language, modeSwitch, refreshConversation]);
   const handleClearHistory = useCallback(() => {
-    if (platformMode && aiSessionId) {
-      archiveAiSession(aiSessionId).catch(() => null);
-      writeSessionId(typeof window !== 'undefined' ? window.sessionStorage : null, projectIdRef.current, '');
+    const storage = typeof window !== 'undefined' ? window.sessionStorage : null;
+    if (platformMode) {
+      // The id kept for a refresh may be the only copy (state not set yet).
+      const sessionId = aiSessionId || readSessionId(storage, projectIdRef.current);
+      if (sessionId) Promise.resolve(archiveAiSession(sessionId)).catch(() => null);
+      // Forget it here too, or a refresh restores the cleared conversation.
+      clearSessionId(storage, projectIdRef.current);
+      const pending = readPendingRun(storage, projectIdRef.current);
+      if (pending && pending.status !== 'running' && pending.status !== 'queued') clearPendingRun(storage, projectIdRef.current);
       setAiSessionId('');
     }
     conversationHistoryRef.current?.clear();

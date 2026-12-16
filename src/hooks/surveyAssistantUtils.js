@@ -132,6 +132,12 @@ export function writeSessionId(storage, projectId, sessionId) {
   if (!projectId || !storage || !sessionId) return;
   storage.setItem(`${AI_SESSION_PREFIX}${projectId}`, sessionId);
 }
+// Forget the stored conversation of a study (the user cleared it): without this
+// a refresh reads the old id and brings the cleared messages back.
+export function clearSessionId(storage, projectId) {
+  if (!projectId || !storage) return;
+  storage.removeItem(`${AI_SESSION_PREFIX}${projectId}`);
+}
 export function readPendingRun(storage, projectId) {
   if (!projectId || !storage) return null;
   try {

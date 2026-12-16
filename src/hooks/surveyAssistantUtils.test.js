@@ -26,6 +26,7 @@ import {
   workspaceChromeWidths,
   writePendingRun,
   writeSessionId,
+  clearSessionId,
   writeStoredRoute,
   writeUndoSnapshot,
   processHeadline,
@@ -127,6 +128,12 @@ describe('surveyAssistantUtils', () => {
     expect(readUndoSnapshot(api, 'p1')).toEqual({ title: 'Before' });
     expect(readSessionId(api, 'p2')).toBe('');
     expect(readUndoSnapshot(api, 'p2')).toBeNull();
+
+    // Writing an empty id keeps the old one; clearing is its own call.
+    writeSessionId(api, 'p1', '');
+    expect(readSessionId(api, 'p1')).toBe('sess-1');
+    clearSessionId(api, 'p1');
+    expect(readSessionId(api, 'p1')).toBe('');
   });
 
   test('persists pending runs per project and reads the latest run status', () => {
