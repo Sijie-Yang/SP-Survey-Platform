@@ -30,6 +30,7 @@ import {
   writeStoredRoute,
   writeUndoSnapshot,
   processHeadline,
+  pageWriteFacts,
   readProcessExpanded,
   writeProcessExpanded,
   writeResultFromTools,
@@ -337,6 +338,21 @@ describe('surveyAssistantUtils', () => {
     expect(processHeadline([
       { name: 'survey_submit_generated_draft', status: 'done', result: { pageCount: 6, verified: true } },
     ])).toBe('已生成 6 页问卷，保存已核对');
+    // SP-Scheme page writer: the platform says whether the page changed and what the library holds.
+    const check = { name: 'survey_get_draft', status: 'done', verification: true, result: { pageCount: 4, verified: true } };
+    expect(processHeadline([
+      { name: 'sp_scheme_write_page', status: 'done', result: { saved: true, unchanged: true, changed: 'page_unchanged', libraryFiles: 22 } },
+      check,
+    ])).toBe('AI 这次没有改动页面');
+    expect(processHeadline([
+      { name: 'sp_scheme_write_page', status: 'done', result: { saved: true, changed: 'page_changed', libraryFiles: 22 } },
+      check,
+    ])).toBe('页面已改动，保存已核对 · 图片库现有 22 个文件');
+    expect(processHeadline([
+      { name: 'sp_scheme_write_page', status: 'done', result: { saved: true, changed: 'page_created', libraryFiles: 0 } },
+      check,
+    ], { language: 'en' })).toBe('Made 4 pages, saved and checked · media library: no files yet');
+    expect(pageWriteFacts([{ name: 'survey_get_draft', status: 'done', result: {} }])).toBeNull();
     expect(processHeadline([
       { name: 'survey_validate', status: 'done', result: { pageCount: 3 } },
     ], { running: true })).toBe('已完成 3 页，正在检查题目设置');

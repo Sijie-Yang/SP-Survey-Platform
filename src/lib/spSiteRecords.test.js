@@ -98,3 +98,46 @@ describe('files of the same name in two folders', () => {
     expect(record(['st02.jpg'], { screen: [0] }).screen_order).toBeUndefined();
   });
 });
+
+describe('ways a page reports what it showed and answered (stress test, round 3)', () => {
+  const { missingRequired } = require('./spSite');
+  const questions = buildSiteQuestions(site([
+    { type: 'custom', name: 'best' },
+    { type: 'rating', name: 'safety', rateMin: 1, rateMax: 7 },
+    { type: 'boolean', name: 'turn_back', isRequired: true },
+    { type: 'text', name: 'why', isRequired: true },
+  ]));
+  const [best, safety, turnBack] = questions;
+  const stored = (n) => `https://media.example/u/p/streets/${n}__0f1e2d3c-aaaa-bbbb-cccc-1234567890ab.jpg`;
+  const media = { streets: ['g0w0_10', 'g0w1_07', 'g1w1_01', 'g1w0_04'].map((n) => ({ url: stored(n), name: `${n}.jpg`, type: 'image', folder: 'streets' })) };
+
+  test('a shown list wrapped once more is the same list', () => {
+    const r = applySiteAnswer(best, undefined, 'g1w1_01.jpg', { key: 'round0', shown: [['g0w0_10.jpg', 'g0w1_07.jpg', 'g1w1_01.jpg', 'g1w0_04.jpg']] }, media);
+    expect(r.ok).toBe(true);
+    expect(r.stored.trials[0].shown_media_ids).toEqual(['g0w0_10.jpg', 'g0w1_07.jpg', 'g1w1_01.jpg', 'g1w0_04.jpg']);
+    expect(r.stored.trials[0].shown_images).toEqual(['g0w0_10', 'g0w1_07', 'g1w1_01', 'g1w0_04'].map(stored));
+  });
+
+  test('the stored file name without its extension still means the library file', () => {
+    const r = applySiteAnswer(safety, undefined, 6, { key: 'a', shown: ['g1w1_01__0f1e2d3c-aaaa-bbbb-cccc-1234567890ab'] }, media);
+    expect(r.stored.trials[0]).toEqual(expect.objectContaining({ shown_images: [stored('g1w1_01')], shown_media_ids: ['g1w1_01.jpg'] }));
+    const bare = applySiteAnswer(safety, undefined, 6, { key: 'a', shown: ['g1w1_01'] }, media);
+    expect(bare.stored.trials[0].shown_media_ids).toEqual(['g1w1_01.jpg']);
+  });
+
+  test('a name that two files answer to is kept as given, not guessed', () => {
+    const twice = { a: [{ url: 'https://m/a/x__1.jpg', name: 'x.jpg', type: 'image', folder: 'a' }], b: [{ url: 'https://m/b/x__2.png', name: 'x.png', type: 'image', folder: 'b' }] };
+    const r = applySiteAnswer(safety, undefined, 3, { key: 'a', shown: ['x'] }, twice);
+    expect(r.stored.trials[0].shown_images).toEqual(['x']);
+  });
+
+  test('a required yes/no question recorded once per image counts as answered', () => {
+    let value;
+    ['step01', 'step02'].forEach((key, i) => { value = applySiteAnswer(turnBack, value, i === 1, { key, shown: [`${key}.jpg`] }).stored; });
+    expect(missingRequired(questions, { turn_back: value, why: 'x' })).toEqual([]);
+    expect(missingRequired(questions, { why: 'x' })).toEqual(['turn_back']);
+    expect(missingRequired(questions, { turn_back: { trials: [] }, why: 'x' })).toEqual(['turn_back']);
+    expect(missingRequired(questions, { turn_back: { trials: [{ value: 'yes' }] }, why: 'x' })).toEqual(['turn_back']);
+    expect(missingRequired(questions, { turn_back: false, why: { trials: [{ value: '' }] } })).toEqual(['why']);
+  });
+});

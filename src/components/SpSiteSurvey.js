@@ -2,7 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import EthicsApprovalNote from './EthicsApprovalNote';
 import SpSiteFrame from './SpSiteFrame';
 import { buildSiteQuestions, siteMatchLevel, siteMediaFolders, sitePreviewMediaFolders } from '../lib/spSite';
-import { collectSurveyDataWithTrials, isTrialsAnswer, persistTrialsAnswer } from '../lib/trialNavigation';
+import { clearStoredTrialsAnswer, collectSurveyDataWithTrials, forgetTrialsAnswer, isTrialsAnswer, persistTrialsAnswer } from '../lib/trialNavigation';
 
 /** Response key holding every request the page sent with data, exactly as sent. */
 export const SP_SITE_REQUESTS_KEY = '__sp_requests';
@@ -79,13 +79,17 @@ export default function SpSiteSurvey({ model, surveyJson, language, mediaPool = 
   const match = useMemo(() => siteMatchLevel(surveyJson), [surveyJson]);
   const initialAnswers = useMemo(() => {
     const names = new Set(questions.map((q) => q.name));
-    return Object.fromEntries(Object.entries(collectSurveyDataWithTrials(model) || {}).filter(([name]) => names.has(name)));
+    // Plain data only: SurveyJS hands out arrays that carry functions (a multi-select
+    // value), which cannot be sent to the page's frame.
+    return JSON.parse(JSON.stringify(Object.fromEntries(Object.entries(collectSurveyDataWithTrials(model) || {}).filter(([name]) => names.has(name)))));
     // Read once per model; later answers flow from the site.
   }, [model]); // eslint-disable-line react-hooks/exhaustive-deps
   // Fixed for the life of the page: a changed seed would reload the frame.
   const seed = useMemo(() => randomSeed, [model]); // eslint-disable-line react-hooks/exhaustive-deps
   const [captured, setCaptured] = useState(() => (Array.isArray(model.getValue(SP_SITE_REQUESTS_KEY)) ? model.getValue(SP_SITE_REQUESTS_KEY).length : 0));
   const done = useRef(false);
+  // Titles of the required questions a refused submit still lacked (null: nothing to say).
+  const [refused, setRefused] = useState(null);
 
   // SurveyJS drops values that are not among a question's rendered choices when it
   // completes; nothing is rendered here and SpSiteFrame has already validated them.
@@ -98,9 +102,21 @@ export default function SpSiteSurvey({ model, surveyJson, language, mediaPool = 
     model.doComplete();
   };
 
+  const onRefused = (missing) => {
+    const titles = (missing || []).map((name) => {
+      const title = String(questions.find((q) => q.name === name)?.title || '').replace(/<[^>]*>/g, '').trim();
+      return title || name;
+    });
+    setRefused(titles.length ? titles : null);
+  };
+
   const onAnswer = (name, stored, { trial } = {}) => {
+    if (refused) setRefused(null);
     const question = model.getQuestionByName(name);
     if (stored == null) {
+      // The rounds kept beside the question go too, or submit would bring them back.
+      clearStoredTrialsAnswer(name);
+      forgetTrialsAnswer(question);
       model.clearValue(name);
       return;
     }
@@ -112,6 +128,17 @@ export default function SpSiteSurvey({ model, surveyJson, language, mediaPool = 
       model.setValue(name, stored.trials[index]?.value ?? null);
       return;
     }
+    if (isTrialsAnswer(stored)) {
+      // The page's own records (one per image or screen). After "continue" on a
+      // refreshed page the trials store holds the records of the saved draft, and
+      // submit reads that store first: keep it equal to what the page recorded last.
+      clearStoredTrialsAnswer(name);
+      forgetTrialsAnswer(question);
+      model.setValue(name, stored);
+      return;
+    }
+    clearStoredTrialsAnswer(name);
+    forgetTrialsAnswer(question);
     model.setValue(name, stored);
   };
 
@@ -146,6 +173,13 @@ export default function SpSiteSurvey({ model, surveyJson, language, mediaPool = 
 
   return (
     <div style={{ position: 'fixed', inset: 0, zIndex: 1, background: '#fff', display: 'flex', flexDirection: 'column' }} data-testid="sp-site-survey">
+      {refused && status === 'active' && (
+        <div role="alert" data-testid="sp-site-refused" style={{ padding: '10px 16px', background: '#fdecea', color: '#611a15', borderBottom: '1px solid #f5c6cb', fontSize: 14, lineHeight: 1.5 }}>
+          {zh
+            ? `还没有提交成功：有必答的题没有记录到答案（${refused.slice(0, 3).join('；')}${refused.length > 3 ? ` 等 ${refused.length} 题` : ''}）。请回到这些题补答后再提交；如果都已经答过，请把这句话告诉研究者。`
+            : `Not submitted yet: a required question has no recorded answer (${refused.slice(0, 3).join('; ')}${refused.length > 3 ? `, ${refused.length} in all` : ''}). Please answer and submit again; if you already answered everything, tell the researcher what this says.`}
+        </div>
+      )}
       <div style={{ flex: 1, minHeight: 0 }}>
         <SpSiteFrame
           html={surveyJson.spSite.html}
@@ -161,6 +195,7 @@ export default function SpSiteSurvey({ model, surveyJson, language, mediaPool = 
           onAnswer={onAnswer}
           onCapture={onCapture}
           onState={onState}
+          onRefused={onRefused}
           onComplete={complete}
           title={model.title || 'Survey'}
           randomSeed={seed}

@@ -23,8 +23,9 @@ function walkKey(project, config) {
  * not go ahead silently (publishing): 'running' while the walk is under way,
  * 'stuck' when it could not reach the end, 'ok' when it did, 'none' when there
  * is nothing to say (no page, not walked in this visit, a walk the platform
- * could not judge).
- * @returns {'running'|'stuck'|'ok'|'none'}
+ * could not judge). 'long' when it was still pressing at its limit: the study
+ * may simply be long, or the page goes round somewhere.
+ * @returns {'running'|'stuck'|'long'|'ok'|'none'}
  */
 export function walkVerdict(project, config) {
   const key = walkKey(project, config);
@@ -33,8 +34,10 @@ export function walkVerdict(project, config) {
   const found = walked.get(key);
   if (!found?.ran) return 'none';
   if (found.finished) return 'ok';
-  // screened: both passes were screened out; long: still going at the time limit. Neither is a verdict.
-  return found.stuck?.kind === 'screened' || found.stuck?.kind === 'long' ? 'none' : 'stuck';
+  // screened: both passes were screened out, which says nothing about the main part.
+  if (found.stuck?.kind === 'screened') return 'none';
+  // long: still pressing at the limit. Not proof of a dead end, but the end was not seen.
+  return found.stuck?.kind === 'long' ? 'long' : 'stuck';
 }
 
 /** The name in a refusal "Unknown question "x"": the page records under a name no question declares. */
@@ -47,7 +50,45 @@ export function undeclaredAnswerName(stuck) {
 // refusal or halt can also be a screen the helper cannot work, so those only advise.
 // early_end: on another path the page ends the survey with required questions unanswered (the page said so itself).
 // repeats: the page can be finished, but with every round it stores all earlier rounds again (seen in what it sent).
-const DEAD_KINDS = new Set(['loop', 'mismatch', 'broken', 'early_end', 'repeats']);
+// overwrites: the page can be finished, but a question that holds one answer is answered again on screen after screen.
+const DEAD_KINDS = new Set(['loop', 'mismatch', 'broken', 'early_end', 'repeats', 'overwrites']);
+
+/**
+ * What a refused value says to do, by the kind of refusal. The declaration is
+ * put right, not the page: the researcher has seen the page's controls, and an
+ * AI told only "use rateMin / rateMax" once replaced a 0–100 slider by buttons.
+ */
+export function mismatchAdvice(error, L) {
+  const text = String(error || '');
+  if (/Expected an object \{ dimensionId|must be a number from|Unknown dimension/.test(text)) {
+    return L(
+      'the question is declared as several ratings on one screen (one number per dimension) and the page records something else: if the page records one number, declare a "rating" with the page\'s rateMin and rateMax',
+      '题目声明成了“一屏多个维度各打一个分”，页面记录的不是这样：如果页面只记录一个数字，就声明成 "rating"，rateMin 和 rateMax 用页面上的范围',
+    );
+  }
+  if (/Expected a number from|Expected a number [≥≤]/.test(text)) {
+    return L('the page records a number outside the declared range: give the question the page\'s range (rateMin / rateMax, or min / max)', '页面记录的数字超出了声明的范围：把题目的范围改成和页面一样（rateMin / rateMax，或 min / max）');
+  }
+  if (/Expected true or false/.test(text)) {
+    return L('the question is declared as yes/no and the page records a text value: declare a "radiogroup" whose choices are the values the page records', '题目声明成了“是/否”，页面记录的是文字：改成 "radiogroup"，choices 写页面实际记录的那几个值');
+  }
+  if (/Expected one of|Every item must be one of/.test(text)) {
+    return L('the page records a value that is not among the declared choices: list every value the page records in choices', '页面记录的值不在声明的选项里：把页面会记录的每个值都写进 choices');
+  }
+  if (/Expected a number/.test(text)) {
+    return L('the question expects a number and the page records something else: declare the type the page really records ("text", "radiogroup", or "custom" for an object)', '题目要的是数字，页面记录的不是：按页面实际记录的内容声明题型（"text"、"radiogroup"，对象用 "custom"）');
+  }
+  if (/repeats \d+ times/.test(text)) {
+    return L('the question repeats and the page does not say which round: pass { trial: i } with each answer, or { key } for a page that draws its own files', '这道题会重复多轮，页面没有说是第几轮：每次记录带上 { trial: i }；页面自己取图的，带上 { key }');
+  }
+  return L('declare the question as the type the page really records', '按页面实际记录的内容声明题型');
+}
+
+/** "name (reason): what to do" for every question whose recorded value was refused. */
+function mismatchList(stuck, L) {
+  const first = { name: /^([^\s:]+)( trial \d+)?:/.exec(String(stuck?.error || ''))?.[1] || '', error: String(stuck?.error || '') };
+  return [first, ...(stuck?.others || [])].map((m, i) => `${i + 1}. ${m.name ? `${m.name}: ` : ''}${m.error.replace(/^[^\s:]+( trial \d+)?: /, '')}${L('. To do: ', '。改法：')}${mismatchAdvice(m.error, L)}`).join('\n');
+}
 
 /** "streets 10, parks 6": what each folder holds now. */
 const folderCounts = (stuck, L) => (stuck?.folders || []).map((f) => `${f.folder || L('library', '图片库')} ${f.count}`).join(L(', ', '、'));
@@ -60,6 +101,18 @@ function autoFixCount(projectId) {
 }
 function countAutoFix(projectId) {
   try { window.sessionStorage.setItem(`sp_walk_autofix:${projectId}`, String(autoFixCount(projectId) + 1)); } catch { /* no storage: no automatic request */ }
+}
+
+// What the AI was last asked to fix and on which page: the same dead end on a later page means that fix did not work.
+const stuckMark = (found) => (found?.stuck ? `${found.stuck.kind}|${found.stuck.screen || ''}|${found.stuck.button || ''}` : '');
+function noteAsked(projectId, key, found) {
+  try { window.sessionStorage.setItem(`sp_walk_asked:${projectId}`, JSON.stringify({ key, mark: stuckMark(found) })); } catch { /* no storage: nothing to compare with later */ }
+}
+/** The AI was asked to fix this very dead end, the page has changed since, and the walk stops at the same place. */
+export function notFixedYet(projectId, key, found) {
+  let before = null;
+  try { before = JSON.parse(window.sessionStorage.getItem(`sp_walk_asked:${projectId}`) || 'null'); } catch { before = null; }
+  return Boolean(before?.mark && before.key !== key && found?.ran && !found.finished && before.mark === stuckMark(found));
 }
 
 /** The walk reached the end and none of the study's images was ever on screen. */
@@ -102,10 +155,24 @@ export function walkFixRequest(result, L) {
       `平台把页面走到了提交，并检查了它记录的内容。${names} 这道题每次调用 SPSite.answer 都把到目前为止的所有轮次一起发了过来，第 1 轮会跟着第 2、3……轮被重复存下，这道题的所有统计都会偏大。请改成每次只发当前这一轮（这一轮自己的选择、评分、用时，带上它的 key 和显示的文件）；各轮都一样的内容（分组、条件）可以留在每条记录里，或者单独记成一道题。其他内容不要改。`,
     );
   }
+  if (stuck.kind === 'overwrites') {
+    const names = (stuck.questions || []).join(L(', ', '、'));
+    return L(
+      `The platform walked through the page to the end and looked at what it records. ${names}: the page records this on several screens in a row with a plain SPSite.answer(name, value), and the question is declared to hold one answer, so each screen replaces the answer of the screen before and only the last one is saved. Record one entry per screen: pass { key: <the file or step this screen is about>, shown: [<the file on screen>] } with each call (or declare trialCount and pass { trial: i }). Change nothing else.`,
+      `平台把页面走到了提交，并检查了它记录的内容。${names}：页面连着好几屏都用 SPSite.answer(名字, 值) 记录这道题，而这道题声明的是只存一个答案，所以每一屏都把上一屏的答案盖掉，最后只存下最后一屏的。请改成每一屏记一条：每次调用带上 { key: 这一屏对应的文件或步骤, shown: [这一屏显示的文件] }（或者声明 trialCount，并带上 { trial: i }）。其他内容不要改。`,
+    );
+  }
   if (stuck.kind === 'few_files') {
     return L(
       `With the files now in the media library (${folderCounts(stuck, L)}) the page cannot run: it stops at ${screen}. With more files it reaches the end. Please change the page so that it runs on the files the library has now (fewer rounds, or fewer files per round), and tell me how many it uses. Change nothing else.`,
       `按图片库现有的文件数（${folderCounts(stuck, L)}），页面走不下去：停在${screen}。文件多一些就能走完。请把页面改成用现有的文件就能运行（减少轮数，或每轮少用几个文件），并告诉我改完后用多少个。其他内容不要改。`,
+    );
+  }
+  if (stuck.kind === 'long') {
+    const so_far = (stuck.answered || []).length ? L(` Recorded up to there: ${stuck.answered.join(', ')}.`, `走到那里时已经记录的题目：${stuck.answered.join('、')}。`) : '';
+    return L(
+      `The platform pressed through the page ${result?.steps || 'many'} times and had not reached the end; it was at ${screen} then.${so_far} Please check whether the page can go round without end from there (a screen that comes back after it is answered, a part that starts again). If it does, fix it so that every screen leads on once it is answered and the last screen calls SPSite.complete(). If the study is simply that long, tell me so and change nothing.`,
+      `平台自动把页面点了 ${result?.steps || '很多'} 步还没有走到提交，当时在${screen}。${so_far}请检查页面从那里开始会不会一直打转（答完又回到同一屏，或者某一部分重新开始）。如果会，请修好：每一屏答完之后都要进入下一屏，最后一屏调用 SPSite.complete()。如果这份问卷本来就这么长，请告诉我，不要改动。`,
     );
   }
   const answered = (stuck.answered || []).length
@@ -123,8 +190,8 @@ export function walkFixRequest(result, L) {
   }
   const what = stuck.kind === 'mismatch'
     ? L(
-      `The platform walked through the page and tried the lowest and highest answer of each slider. At ${screen}${button} the page records a value its own question does not accept (${stuck.error}), so participants who give that answer are stuck. Make the page and the question in the sp-scheme block agree: give the question the same range as the page (rateMin / rateMax for a rating), or record the value in the shape the question expects.`,
-      `平台自动把页面走了一遍，并且对每个滑块分别试了最低和最高的答案。在${screen}${button}，页面记录的值不被它自己声明的题目接受（${stuck.error}），选这个答案的参与者会卡住。请让页面和 sp-scheme 里的题目一致：题目的范围要和页面一样（评分题用 rateMin / rateMax），或者按题目要求的格式记录。`,
+      `The platform walked through the page and tried the lowest and highest answer of each slider. At ${screen}${button} the page records a value its own question does not accept, so participants who give that answer are stuck. ${(stuck.others || []).length ? `It then let that value through and went on: ${stuck.others.length + 1} questions disagree with what the page records.` : ''}\n${mismatchList(stuck, L)}\nPut them right in the sp-scheme block (the declaration), so that each question accepts what the page records. Leave the page's own controls (sliders, buttons, options) as they are. Then check every other SPSite.answer call in the page against its question in the same way.`,
+      `平台自动把页面走了一遍，并且对每个滑块分别试了最低和最高的答案。在${screen}${button}，页面记录的值不被它自己声明的题目接受，选这个答案的参与者会卡住。${(stuck.others || []).length ? `平台放行这个值后继续往下走，一共发现 ${stuck.others.length + 1} 道题的声明和页面记录的不一致：` : ''}\n${mismatchList(stuck, L)}\n请在 sp-scheme 里把这些题的声明改对，让每道题接受页面实际记录的值。页面上的控件（滑块、按钮、选项）保持原样，不要改。然后用同样的办法把页面里其他每一处 SPSite.answer 和它的题目对一遍。`,
     )
     : stuck.kind === 'broken'
       ? L(
@@ -160,13 +227,14 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
   const [result, setResult] = useState(() => (key ? walked.get(key) || null : null));
   const [running, setRunning] = useState(false);
   const [autoAsked, setAutoAsked] = useState(false);
+  const [stillThere, setStillThere] = useState(false);
   const latest = useRef({});
   latest.current = { config, project, onAskAi, L };
 
   useEffect(() => {
     if (!key) { setResult(null); return undefined; }
     const kept = walked.get(key);
-    if (kept) { setResult(kept); return undefined; }
+    if (kept) { setResult(kept); setStillThere(notFixedYet(project?.id, key, kept)); return undefined; }
     let live = true;
     setResult(null);
     setRunning(true);
@@ -182,12 +250,14 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
       if (!live) return;
       setRunning(false);
       setResult(found);
+      setStillThere(notFixedYet(p?.id, key, found));
       // The AI wrote this page a moment ago and it is a dead end: ask it to fix it, once.
       const fresh = Date.now() - Date.parse(c?.spSite?.importedAt || 0) < AUTO_FIX_WINDOW_MS;
       // Only going in circles is certain; a refusal or a halt can also be a screen the helper cannot work.
       const dead = found.ran && !found.finished && DEAD_KINDS.has(found.stuck?.kind);
       if (dead && fresh && latest.current.onAskAi && autoFixCount(p.id) < AUTO_FIX_MAX) {
         countAutoFix(p.id);
+        noteAsked(p.id, key, found);
         setAutoAsked(true);
         latest.current.onAskAi(walkFixRequest(found, latest.current.L));
       }
@@ -208,11 +278,29 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
   // Under the text: beside it the button wraps into three lines on a phone.
   const askButton = (label) => (onAskAi ? (
     <Box sx={{ mt: 1 }}>
-      <Button color="inherit" variant="outlined" size="small" startIcon={<AutoAwesome />} onClick={() => onAskAi(walkFixRequest(result, L))} data-testid="studio-walk-fix">
-        {label}
+      <Button color="inherit" variant="outlined" size="small" startIcon={<AutoAwesome />} onClick={() => { noteAsked(project?.id, key, result); onAskAi(walkFixRequest(result, L)); }} data-testid="studio-walk-fix">
+        {stillThere ? L('Ask the AI once more', '再让 AI 修一次') : label}
       </Button>
     </Box>
   ) : null);
+  // Under a dead end: whether the last fix worked, and whether the AI has been asked (again).
+  const fixLines = (button) => (
+    <>
+      {stillThere && (
+        <Typography variant="body2" sx={{ mt: 0.5, fontWeight: 600 }} data-testid="studio-walk-still">
+          {L('The AI changed the page after the last request, but this problem is still in the same place: it is not fixed yet.', 'AI 上次改过页面了，但这个问题还在同一处，还没修好。')}
+        </Typography>
+      )}
+      {autoAsked && (
+        <Typography variant="body2" sx={{ mt: 0.5, fontWeight: 600 }} data-testid="studio-walk-auto">
+          {stillThere
+            ? L('It has been asked once more; see the assistant.', '已经再让它修一次，见 AI 助手里的对话。')
+            : L('The AI has been asked to fix it; see the assistant.', '已经自动让 AI 修复，见 AI 助手里的对话。')}
+        </Typography>
+      )}
+      {!autoAsked && button}
+    </>
+  );
   if (walkSawNoImage(result)) {
     return (
       <Alert severity="warning" sx={{ mb: 1.5 }} data-testid="studio-walk-noimage">
@@ -233,7 +321,17 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
     );
   }
   const stuck = result.stuck || {};
-  if (stuck.kind === 'long') return null;
+  if (stuck.kind === 'long') {
+    return (
+      <Alert severity="warning" sx={{ mb: 1.5 }} data-testid="studio-walk-long">
+        {L(
+          `The automatic walk-through pressed ${result.steps} times and had not reached the end${stuck.screen ? ` (it was at "${stuck.screen}")` : ''}. The study may simply be long, or the page may be going round at one place. Please click through the page below once and check that you reach the end.`,
+          `自动试走点了 ${result.steps} 步还没有走到提交${stuck.screen ? `（当时在「${stuck.screen}」）` : ''}。可能是问卷本来就长，也可能是页面在某个地方打转。请自己在下面点一遍，确认能走到提交。`,
+        )}
+        {askButton(L('Let AI check it', '让 AI 检查'))}
+      </Alert>
+    );
+  }
   if (stuck.kind === 'few_files') {
     return (
       <Alert severity="warning" sx={{ mb: 1.5 }} data-testid="studio-walk-fewfiles">
@@ -265,12 +363,20 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
           `The page can be finished, but for ${names} it sends all earlier rounds again with every round. Nothing is lost, yet counts made from these records would be too high. The page should send one round at a time.`,
           `页面能走到提交，但 ${names} 这道题每一轮都把前面各轮又发了一遍。数据不会丢，但照这些记录数出来的结果会偏大。页面应当每次只发一轮。`,
         )}
-        {autoAsked && (
-          <Typography variant="body2" sx={{ mt: 0.5, fontWeight: 600 }} data-testid="studio-walk-auto">
-            {L('The AI has been asked to fix it; see the assistant.', '已经自动让 AI 修复，见 AI 助手里的对话。')}
-          </Typography>
+        {fixLines(askButton(L('Let AI fix it', '让 AI 修好')))}
+      </Alert>
+    );
+  }
+  if (stuck.kind === 'overwrites') {
+    const names = (stuck.questions || []).join(L(', ', '、'));
+    return (
+      <Alert severity="error" sx={{ mb: 1.5 }} data-testid="studio-walk-overwrites">
+        <AlertTitle>{L('Only the last screen\'s answer is saved', '只存下了最后一屏的答案')}</AlertTitle>
+        {L(
+          `The page can be finished, but ${names} is answered on several screens and holds one answer, so each screen replaces the one before. The page should record one entry per screen.`,
+          `页面能走到提交，但 ${names} 在好几屏上都要回答，而它只存一个答案，每一屏都会把上一屏的盖掉。页面应当每一屏记一条。`,
         )}
-        {!autoAsked && askButton(L('Let AI fix it', '让 AI 修好'))}
+        {fixLines(askButton(L('Let AI fix it', '让 AI 修好')))}
       </Alert>
     );
   }
@@ -311,6 +417,14 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
         `The walk-through tried the lowest and highest answer at ${screen}, and the platform refused what the page recorded (${stuck.error}). Participants who give that answer would be stuck here.`,
         `自动试走在${screen}试了最低和最高的答案，平台拒绝了页面记录的值（${stuck.error}）。给出这个答案的参与者会卡在这里。`,
       )}
+      {stuck.kind === 'mismatch' && (stuck.others || []).length > 0 && (
+        <Typography variant="body2" sx={{ mt: 0.5 }} data-testid="studio-walk-others">
+          {L(
+            `The same kind of disagreement was found in ${stuck.others.length} more question${stuck.others.length > 1 ? 's' : ''}: ${stuck.others.map((m) => m.name).join(', ')}. They are sent to the AI together.`,
+            `另外还有 ${stuck.others.length} 道题有同样的问题：${stuck.others.map((m) => m.name).join('、')}。会一起交给 AI 修。`,
+          )}
+        </Typography>
+      )}
       {stuck.kind === 'broken' && L(
         `The page stops with a script error (${stuck.error}), so participants may see only "Loading…" or a screen that does not go on.`,
         `页面出了脚本错误（${stuck.error}），参与者可能只看到“Loading…”，或者停在某一屏走不下去。`,
@@ -331,12 +445,7 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
         `The automatic walk-through stops at ${screen}${stuck.button ? `: after pressing "${stuck.button}" the page stays on this screen` : ': the page stays on this screen'}, so nothing after it can be reached. Participants would be stuck here too.`,
         `自动试走停在${screen}${stuck.button ? `：按“${stuck.button}”之后页面一直留在这一屏` : '：页面一直留在这一屏'}，后面的内容到不了。参与者也会卡在这里。`,
       )}
-      {autoAsked && (
-        <Typography variant="body2" sx={{ mt: 0.5, fontWeight: 600 }} data-testid="studio-walk-auto">
-          {L('The AI has been asked to fix it; see the assistant.', '已经自动让 AI 修复，见 AI 助手里的对话。')}
-        </Typography>
-      )}
-      {!autoAsked && fix}
+      {fixLines(fix)}
     </Alert>
   );
 }

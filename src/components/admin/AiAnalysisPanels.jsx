@@ -79,6 +79,17 @@ function PanelView({ panel, questions, rows, site, pageHtmlOf, zh, busy, onRegen
         {result.sections.map((section) => <Box key={section.name} data-testid="ai-panel-section">
           <Divider sx={{ my: 1.5 }} />
           <SectionTitle>{section.title}</SectionTitle>
+          {!section.error && section.statements?.length > 0 && <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 0.75, mb: 1.5 }} data-testid="ai-panel-statements">
+            <Typography variant="caption" color="text.secondary" sx={{ flexBasis: '100%' }}>
+              {zh
+                ? '下面是问卷里的原句。哪几句是反着问的由你来定：点一下切换，反着问的会反向计分，结果马上重算。'
+                : 'These are the survey\'s own statements. You say which are worded the other way round: click to switch; those are reverse-scored and the results are computed again at once.'}
+            </Typography>
+            {section.statements.map((item) => <Chip key={item.name} size="small" clickable disabled={busy} data-testid="ai-panel-statement"
+              color={item.reverse ? 'primary' : 'default'} variant={item.reverse ? 'filled' : 'outlined'}
+              label={`${item.title}${item.reverse ? (zh ? ' · 反向' : ' · reversed') : ''}`}
+              onClick={() => onReverse(item.name, !item.reverse)} sx={{ maxWidth: 360 }} />)}
+          </Box>}
           {section.error
             ? <Alert severity="warning" sx={{ mb: 2 }}>{failureText(section.error, zh)}</Alert>
             : <AiAnalysisBlocks blocks={section.blocks} media={section.media} />}

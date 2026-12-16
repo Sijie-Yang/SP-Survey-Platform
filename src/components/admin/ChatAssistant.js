@@ -71,6 +71,7 @@ import {
   formatToolDiagnostics,
   isDraftWriteTool,
   processHeadline,
+  pageWriteFacts,
   processTranscriptKey,
   readProcessExpanded,
   shouldShowToolDiagnostics,
@@ -707,6 +708,8 @@ export default function ChatAssistant({
                           const running = tools.some((tool) => tool.status === 'running') || Boolean(isLoading && index === messages.length - 1);
                           const failed = tools.some((tool) => tool.status === 'error');
                           const writeDone = writeResultFromTools(tools);
+                          // The page writer ran and handed the page back as it was: no tick, and said in plain sight.
+                          const pageSame = !running && pageWriteFacts(tools)?.unchanged === true;
                           const processKey = processTranscriptKey(msg);
                           const storedOpen = readProcessExpanded(
                             typeof window !== 'undefined' ? window.sessionStorage : null,
@@ -744,8 +747,12 @@ export default function ChatAssistant({
                                     expandIcon={<ExpandMore sx={{ fontSize: 16 }} />}
                                     sx={{ minHeight: 24, px: 0, justifyContent: 'flex-start', '& .MuiAccordionSummary-content': { my: 0, flexGrow: 0, mr: 0.5 } }}
                                   >
-                                    <Typography variant="caption" sx={{ fontWeight: 500, color: failed && !running ? 'error.main' : 'text.secondary' }}>
-                                      {failed && !running ? '' : (running ? '' : '✓ ')}
+                                    <Typography
+                                      variant="caption"
+                                      data-testid={pageSame ? 'ai-msg-page-unchanged' : undefined}
+                                      sx={{ fontWeight: pageSame ? 700 : 500, color: failed && !running ? 'error.main' : (pageSame ? 'warning.dark' : 'text.secondary') }}
+                                    >
+                                      {(failed && !running) || pageSame ? '' : (running ? '' : '✓ ')}
                                       {processHeadline(tools, { running, language })}
                                     </Typography>
                                   </AccordionSummary>

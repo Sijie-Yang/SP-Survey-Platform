@@ -118,6 +118,57 @@ const choiceLabels = (question) => {
 };
 
 /**
+ * A table of statements (a matrix question) answered on number columns, as the survey declares it:
+ * { rows: [{ value, text }], range: [lo, hi], scale: { "1": "Strongly disagree", … } }, or null when the
+ * question is not one (no rows, columns that are not numbers).
+ */
+export function statementTable(question) {
+  if (String(question?.type || '') !== 'matrix') return null;
+  const item = (entry) => (isPlainObject(entry)
+    ? { value: String(entry.value ?? ''), text: String(localText(entry.text) ?? entry.value ?? '').replace(/\s+/g, ' ').trim().slice(0, 200) }
+    : { value: String(entry ?? ''), text: String(entry ?? '') });
+  const rows = (question.rows || []).map(item).filter((r) => r.value);
+  const columns = (question.columns || []).map(item).filter((c) => c.value !== '');
+  if (!rows.length || columns.length < 2 || !columns.every((c) => numeric(c.value))) return null;
+  const numbers = columns.map((c) => Number(c.value));
+  const scale = {};
+  columns.forEach((c) => { if (c.text && c.text !== c.value) scale[c.value] = c.text.slice(0, 80); });
+  return { rows, range: [Math.min(...numbers), Math.max(...numbers)], scale };
+}
+
+/** Where a panel keeps the researcher's own mark for one statement of a table: "question.row" in `panel.reverse`. */
+export const statementMarkKey = (questionName, row) => `${questionName}.${row}`;
+
+/**
+ * The plan of a statement table with what is not the model's to say put in: every statement is named by
+ * the survey's own wording, and it is reverse-scored when the researcher's mark on the panel says so
+ * (without a mark: what the plan already says, else a row name ending "_r").
+ */
+export function withStatements(plan, question, marks = null) {
+  const table = statementTable(question);
+  if (!table || !plan || !Array.isArray(plan.fields)) return plan;
+  const byRow = new Map(table.rows.map((r) => [r.value, r]));
+  const said = isPlainObject(marks) ? marks : {};
+  const fields = plan.fields.map((e) => {
+    const row = e.use === 'score' ? byRow.get(e.path) : null;
+    if (!row) return e;
+    const mark = said[statementMarkKey(question.name, row.value)];
+    const reverse = typeof mark === 'boolean' ? mark : Boolean(e.reverse);
+    const { reverse: dropped, ...rest } = e;
+    return { ...rest, meaning: row.text || e.meaning || e.path, range: table.range, ...(reverse ? { reverse: true } : {}) };
+  });
+  return { ...plan, fields };
+}
+
+/** The statements of a table as the panel shows them, with which are reverse-scored now. */
+export function statementMarks(plan, question) {
+  const table = statementTable(question);
+  if (!table || !plan || !Array.isArray(plan.fields)) return [];
+  const byPath = new Map(plan.fields.filter((e) => e.use === 'score').map((e) => [e.path, e]));
+  return table.rows.filter((r) => byPath.has(r.value)).map((r) => ({ name: statementMarkKey(question.name, r.value), title: r.text || r.value, reverse: Boolean(byPath.get(r.value).reverse) }));
+}
+
+/**
  * The plan for a question whose type already says what its answer is: a
  * rating is a score, free text is text, a multi-select is a tag list. Returns
  * null when the answer is in the page's own format (a custom question): then
@@ -134,6 +185,19 @@ export function typePlan(question, records) {
     const labels = choiceLabels(question);
     if (!own.length || !own.every((p) => p in labels)) return null;
     const fields = own.map((p) => ({ path: p, use: 'score', meaning: labels[p], measure: labels[p] }));
+    return checkPlan({ summary: '', fields: [...fields, ...others] }, inventory).plan;
+  }
+  const table = statementTable(question);
+  if (table) {
+    // Statements answered on number columns: one scale, each statement named as the survey words it. Which are
+    // reverse-worded is the researcher's to say on the panel; only a row name ending "_r" says it by itself.
+    const known = new Set(table.rows.map((r) => r.value));
+    if (own.length < 2 || !own.every((p) => known.has(p))) return null;
+    const title = questionTitle(question);
+    const fields = table.rows.filter((r) => own.includes(r.value)).map((r) => ({
+      path: r.value, use: 'score', meaning: r.text || r.value, measure: title, range: table.range,
+      ...(Object.keys(table.scale).length ? { scale: table.scale } : {}), ...(reverseByName(r.value) ? { reverse: true } : {}),
+    }));
     return checkPlan({ summary: '', fields: [...fields, ...others] }, inventory).plan;
   }
   const use = SCORE_TYPES.has(type) || numberBox ? 'score' : TAG_TYPES.has(type) ? 'tags' : TEXT_TYPES.has(type) ? 'text' : CHOICE_TYPES.has(type) ? 'option' : null;
@@ -552,11 +616,18 @@ export async function evaluatePanel(panel, { questions, rows, site = false, page
     const records = panelRecords(rows, question, groups, { site });
     // eslint-disable-next-line no-await-in-loop
     const pageHtml = await pageHtmlOf(question);
+    // A table of statements: the survey's own wording, and the researcher's marks for what is reverse-scored.
+    const plan = withStatements(saved.plan, question, panel.reverse);
+    const statements = statementMarks(plan, question);
     // eslint-disable-next-line no-await-in-loop
-    const run = await evaluateAnalysis(saved, records, runner, { pageHtml });
+    const run = await evaluateAnalysis(statements.length ? { ...saved, plan } : saved, records, runner, { pageHtml });
     // The panel lists its groups once, at the top: a question that has nothing to compare by group does not repeat the head count.
-    const blocks = (run.ok ? run.blocks : []).filter((b) => !(b.type === 'choice' && groups.length && /：各组人数$/.test(b.title || '')));
-    sections.push({ name: question.name, title, role: 'outcome', blocks, media: pageMediaUrls(records), error: run.ok ? '' : (run.error || 'failed'), records: records.length });
+    const blocks = (run.ok ? run.blocks : []).filter((b) => !(b.type === 'choice' && groups.length && /：各组人数$/.test(b.title || '')))
+      // The platform read this table from the survey itself: no model named the statements.
+      .map((b) => (statements.length && saved.provider === 'platform' && b.type === 'coverage' && typeof b.note === 'string'
+        ? { ...b, note: b.note.replace('模型读题后写出每个字段的含义和分析方式', '条目文字取自问卷原文，哪几条反向计分由你在上面标出') }
+        : b));
+    sections.push({ name: question.name, title, role: 'outcome', blocks, media: pageMediaUrls(records), error: run.ok ? '' : (run.error || 'failed'), records: records.length, ...(statements.length ? { statements } : {}) });
   }
   const groupBlocks = computeAnalysisBlocks((outcomes.length ? groups : crossOnly).map((q) => groupCountBlock(q, rows)).filter((b) => b.values.length));
   const tabs = [];

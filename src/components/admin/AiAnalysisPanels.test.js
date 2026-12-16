@@ -113,3 +113,21 @@ describe('scale and the researcher\'s own request', () => {
     expect(screen.queryByTestId('ai-panel-ask-answer')).toBeNull();
   });
 });
+
+test('a table of statements shows the survey\'s own wording; clicking a statement saves the researcher\'s mark', async () => {
+  runAnalysisInSandbox.mockImplementation(runner);
+  const table = {
+    name: 'alert', type: 'matrix', title: 'How alert are you',
+    rows: [{ value: 's1', text: 'I stay alert' }, { value: 's2', text: 'I feel fully relaxed' }, { value: 's3', text: 'I watch the exits' }],
+    columns: [{ value: '1', text: 'Disagree' }, { value: '2', text: 'Neutral' }, { value: '3', text: 'Agree' }],
+  };
+  const people = Array.from({ length: 6 }, (_, p) => ({ participant_id: `q${p + 1}`, responses: { alert: { type: 'matrix', answer: { s1: '3', s2: '1', s3: p % 2 ? '3' : '2' }, shown_images: [], shown_media_ids: [] } } }));
+  const made = await generatePanel({ questions: [table], picked: ['alert'], rows: people, site: true, runner });
+  const onChange = jest.fn(async () => {});
+  render(<RegionProvider><AiAnalysisPanels questions={[table]} rows={people} site panels={[made.panel]} onChange={onChange} pageHtmlOf={async () => ''} /></RegionProvider>);
+  const chips = await screen.findAllByTestId('ai-panel-statement');
+  expect(chips.map((c) => c.textContent)).toEqual(['I stay alert', 'I feel fully relaxed', 'I watch the exits']);
+  fireEvent.click(chips[1]);
+  await waitFor(() => expect(onChange).toHaveBeenCalled());
+  expect(onChange.mock.calls[0][0]([made.panel])[0].reverse).toEqual({ 'alert.s2': true });
+});

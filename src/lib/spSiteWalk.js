@@ -109,19 +109,31 @@ export function walkBoot(config, pool = [], projectPrefix = null, { pad = true }
  *            still did not go on: certain, whoever presses.
  *     `halt` when nothing was recorded (a message that comes and goes, a choice switched on and off): the
  *            helper may simply not manage this screen.
- * @returns {(press: { moved: boolean, recorded: boolean, refused: boolean, state: string }) => null|'loop'|'refused'|'halt'}
+ * - Twice `repeatLimit` presses in a row the page recorded an answer, came back to a screen shown before
+ *   (`screen`: what is shown, answers aside) and nothing in what it recorded was new (`fresh`: a question, a
+ *   round, a key or a set of shown files not recorded before): `loop`. A page that sends a changing time
+ *   with each answer, or adds one more record each time, never comes back to a state seen before, yet it
+ *   goes nowhere (also when it goes back and forth between two screens).
+ * @returns {(press: { moved: boolean, recorded: boolean, refused: boolean, state: string, screen?: string, fresh?: boolean }) => null|'loop'|'refused'|'halt'}
  */
 export function walkJudge(repeatLimit = 15) {
   const seen = new Set();
   let idle = 0;
   let repeats = 0;
   let recordedRepeats = 0;
-  return ({ moved, recorded, refused, state }) => {
+  const screens = new Set();
+  let sameScreen = 0;
+  return ({ moved, recorded, refused, state, screen, fresh }) => {
     if (!moved && !recorded) {
       idle += 1;
       return idle >= 2 ? (refused ? 'refused' : 'halt') : null;
     }
     idle = 0;
+    if (screen != null) {
+      sameScreen = recorded && fresh === false && screens.has(screen) ? sameScreen + 1 : 0;
+      screens.add(screen);
+      if (sameScreen >= repeatLimit * 2) return refused ? 'refused' : 'loop';
+    }
     if (seen.has(state)) {
       repeats += 1;
       if (recorded) recordedRepeats += 1;
@@ -169,7 +181,7 @@ const noWalk = (reason) => ({ ran: false, finished: false, steps: 0, stuck: null
  * `onPress` is told every press (for looking into a walk).
  */
 export function walkSite(html, {
-  questions = [], media = {}, survey = {}, allowedHosts = [], maxSteps = 150, maxMs = 60000, repeatLimit = 15, onPress = null, alt = false, edge = false,
+  questions = [], media = {}, survey = {}, allowedHosts = [], maxSteps = 150, maxMs = 60000, repeatLimit = 15, onPress = null, alt = false, edge = false, lenient = false,
 } = {}) {
   if (typeof document === 'undefined' || typeof window === 'undefined' || /jsdom/i.test(navigator?.userAgent || '')) {
     return Promise.resolve(noWalk('no browser'));
@@ -200,6 +212,23 @@ export function walkSite(html, {
     // (the page skipped them on this path): kept even when the page then sends the participant back.
     let skippedRequired = null;
     let last = { screen: '', button: '' };
+    // What was on screen after the last press (answers aside), and how many presses there were.
+    let lastState = '';
+    let presses = 0;
+    // Per question: the rounds and keys recorded so far (something new among them is progress).
+    const recordedMarks = new Map();
+    let freshThisPress = false;
+    // Per question recorded as one plain value: the screen it was last recorded on, and on how
+    // many other screens it was recorded again by itself (each time the earlier answer is gone).
+    // A page that sends everything answered so far again with each new question (`resent`) loses
+    // nothing: the same answers travel along.
+    const plainAt = new Map();
+    const overwrites = new Map();
+    const resent = new Set();
+    let againThisPress = [];
+    // lenient: values a question refuses are let through and listed, to find every such question in one walk.
+    const mismatches = [];
+    const forgiven = new Set();
     const order = new Map(questions.map((q, i) => [q.name, i]));
     const seenPics = new Set();
     const post = (message) => frame.contentWindow?.postMessage({ source: 'sp-site-host', ...message }, '*');
@@ -226,13 +255,37 @@ export function walkSite(html, {
         if (result.ok) {
           accepted += 1;
           if (result.stored == null) delete answers[data.name]; else answers[data.name] = result.stored;
+          const marks = recordedMarks.get(data.name) || new Set();
+          // Files the platform made out in what the page says it showed (not times or other notes put there).
+          const newest = result.stored?.trials?.[result.stored.trials.length - 1];
+          const shownMark = data.shown != null && newest?.shown_images?.length ? `s:${JSON.stringify(newest.shown_images)}` : '';
+          const mark = data.key != null ? `k:${data.key}` : (data.trial != null ? `t:${data.trial}` : shownMark);
+          if (!recordedMarks.has(data.name) || (mark && !marks.has(mark))) freshThisPress = true;
+          if (mark) marks.add(mark);
+          recordedMarks.set(data.name, marks);
+          // One plain value (no round, no key, no shown file) for a question that does not repeat.
+          const plain = data.value != null && data.key == null && data.trial == null && data.shown == null
+            && question.kind !== 'custom' && question.kind !== 'display' && !(question.trialCount > 1);
+          if (plain) {
+            const before = plainAt.get(data.name);
+            if (before && before.press !== presses && before.state !== lastState && !againThisPress.includes(data.name)) againThisPress.push(data.name);
+            plainAt.set(data.name, { press: presses, state: lastState });
+          }
+        } else if (lenient && certainRefusal('refused', result.reason)) {
+          // Let it through so the walk goes on to the next question that disagrees.
+          if (!mismatches.some((m) => m.name === data.name)) mismatches.push({ name: String(data.name || ''), error: String(result.reason) });
+          forgiven.add(data.name);
+          accepted += 1;
+          if (!recordedMarks.has(data.name)) { freshThisPress = true; recordedMarks.set(data.name, new Set()); }
+          post({ type: 'result', requestId: data.requestId, name: data.name, stored: data.value, result: { ok: true } });
+          return;
         } else refusal = String(result.reason || 'answer refused');
         post({ type: 'result', requestId: data.requestId, name: data.name, stored: result.ok ? result.stored : undefined, result: result.ok ? { ok: true } : { ok: false, error: result.reason } });
       } else if (data.type === 'complete') {
         completeCalls += 1;
         // The page ends the survey early on purpose (a participant who does not qualify).
         if (data.screenedOut === true) screenedOut = true;
-        const missing = screenedOut ? [] : missingRequired(questions, answers);
+        const missing = screenedOut ? [] : missingRequired(questions, answers).filter((name) => !forgiven.has(name));
         earlyMissing = missing.length ? missing : null;
         if (missing.length && !skippedRequired) {
           const reached = Math.max(-1, ...Object.keys(answers).map((name) => order.get(name) ?? -1));
@@ -277,13 +330,20 @@ export function walkSite(html, {
         if (steps >= maxSteps || Date.now() - started > maxMs) { stuck = at('long'); break; }
         const acceptedBefore = accepted;
         refusal = '';
+        freshThisPress = false;
+        againThisPress = [];
+        presses = steps;
         // eslint-disable-next-line no-await-in-loop
         const result = await skip();
         steps += 1;
         if (finished) break;
         (result.pics || []).forEach((pic) => seenPics.add(pic));
         if (result.screen || result.button) last = { screen: result.screen || last.screen, button: result.button || last.button };
-        const press = { moved: result.moved, recorded: accepted > acceptedBefore, refused: Boolean(refusal), state: `${result.state}|${JSON.stringify(answers)}` };
+        // Recorded again on another screen: alone it replaced the earlier answer; next to a
+        // question answered for the first time it is the page sending its answers along.
+        againThisPress.forEach((name) => { if (freshThisPress) resent.add(name); else overwrites.set(name, (overwrites.get(name) || 0) + 1); });
+        lastState = String(result.state || '');
+        const press = { moved: result.moved, recorded: accepted > acceptedBefore, refused: Boolean(refusal), state: `${result.state}|${JSON.stringify(answers)}`, screen: lastState, fresh: freshThisPress };
         const kind = judge(press);
         onPress?.({ ...press, screen: result.screen, button: result.button, kind });
         if (kind) {
@@ -300,7 +360,12 @@ export function walkSite(html, {
       // A page whose script failed before it recorded anything did not really start ("Loading…"):
       // broken, whatever the helper saw. Later errors can come from the helper's own fast presses.
       if (!finished && stuck && stuck.kind !== 'long' && stuck.kind !== 'mismatch' && stuck.kind !== 'early_end' && scriptErrors.length && accepted === 0) stuck = { ...stuck, kind: 'broken', error: scriptErrors[0] };
-      close({ ran: true, finished, steps, stuck: finished ? null : stuck, imagesSeen: seenPics.size, screenedOut: finished && screenedOut, skippedRequired: finished && !screenedOut ? skippedRequired : null, repeatedRounds: questionsWithRepeatedRounds(answers) });
+      close({
+        ran: true, finished, steps, stuck: finished ? null : stuck, imagesSeen: seenPics.size, screenedOut: finished && screenedOut, skippedRequired: finished && !screenedOut ? skippedRequired : null, repeatedRounds: questionsWithRepeatedRounds(answers),
+        // Recorded again on two or more other screens: every earlier answer of these questions was replaced.
+        overwritten: [...overwrites.entries()].filter(([name, times]) => times >= 2 && !resent.has(name)).map(([name]) => name),
+        mismatches,
+      });
     };
     window.addEventListener('message', onMessage);
     frame.srcdoc = prepareSiteDocument(html, {
@@ -347,10 +412,15 @@ export async function walkStudyPage(config, pool = [], projectPrefix = null, { w
   if (!padded.ready) return noWalk('needs files');
   // Questions for which the page sent, with every round, all the rounds before it again (any of the walks).
   const repeated = new Set();
-  // The page can be finished, and what it stores would be counted wrongly: said only when nothing else is wrong.
-  const storedTwice = (result) => (result.ran && result.finished && repeated.size
-    ? { ...result, finished: false, stuck: { kind: 'repeats', questions: [...repeated], screen: '', button: '', answered: [], error: '' } }
-    : result);
+  // Questions that hold one answer and were answered again on screen after screen (any of the walks).
+  const overwritten = new Set();
+  // The page can be finished, and what it stores would be counted wrongly or is lost: said only when nothing else is wrong.
+  const storedTwice = (result) => {
+    if (!(result.ran && result.finished)) return result;
+    if (repeated.size) return { ...result, finished: false, stuck: { kind: 'repeats', questions: [...repeated], screen: '', button: '', answered: [], error: '' } };
+    if (overwritten.size) return { ...result, finished: false, stuck: { kind: 'overwrites', questions: [...overwritten], screen: '', button: '', answered: [], error: '' } };
+    return result;
+  };
   const run = (boot, extra = {}) => walker(html, {
     questions: boot.questions,
     media: boot.media,
@@ -360,8 +430,20 @@ export async function walkStudyPage(config, pool = [], projectPrefix = null, { w
     ...extra,
   }).then((result) => {
     (result.repeatedRounds || []).forEach((name) => repeated.add(name));
+    (result.overwritten || []).forEach((name) => overwritten.add(name));
     return { ...result, imagesGiven: boot.images };
   });
+  // A value its own question refuses stops the walk at the first such question. One more walk
+  // that lets those values through names every question that disagrees (`stuck.others`), so
+  // they can be put right together instead of one per round of repair.
+  const allMismatches = async (result, boot) => {
+    if (!(result.ran && !result.finished && result.stuck?.kind === 'mismatch')) return result;
+    const first = /^([^\s:]+)( trial \d+)?:/.exec(String(result.stuck.error || ''))?.[1] || '';
+    let more = null;
+    try { more = await run(boot, { lenient: true, maxMs: Math.min(30000, options.maxMs || 30000) }); } catch { more = null; }
+    const others = (more?.mismatches || []).filter((m) => m.name && m.name !== first && m.error !== result.stuck.error);
+    return others.length ? { ...result, stuck: { ...result.stuck, others } } : result;
+  };
   // A walk that reached the end only because a refused submit sent it back to questions its path had skipped.
   const sentBack = (result) => (result.ran && result.finished && result.skippedRequired
     ? { ...result, finished: false, stuck: { kind: 'early_end', recovered: true, screen: result.skippedRequired.screen || '', button: '', answered: result.skippedRequired.answered, missing: result.skippedRequired.missing, error: `SPSite.complete() was refused: required questions are unanswered: ${result.skippedRequired.missing.join(', ')}` } }
@@ -395,7 +477,7 @@ export async function walkStudyPage(config, pool = [], projectPrefix = null, { w
     if (ended) return ended;
     return { ...first, finished: false, stuck: { kind: 'screened', screen: '', button: '', answered: [], error: '' } };
   };
-  if (!padded.padded) return storedTwice(await both(padded));
+  if (!padded.padded) return storedTwice(await allMismatches(await both(padded), padded));
   const real = walkBoot(config, pool, projectPrefix, { pad: false });
   const onReal = await both(real);
   const plainStuck = (result) => result.ran && !result.finished && !['early_end', 'screened'].includes(result.stuck?.kind);
@@ -406,5 +488,5 @@ export async function walkStudyPage(config, pool = [], projectPrefix = null, { w
       .map(([folder, items]) => ({ folder, count: Array.isArray(items) ? items.length : 0 }));
     return { ...onReal, stuck: { ...onReal.stuck, kind: 'few_files', was: onReal.stuck.kind, folders } };
   }
-  return storedTwice(onPadded);
+  return storedTwice(await allMismatches(onPadded, padded));
 }

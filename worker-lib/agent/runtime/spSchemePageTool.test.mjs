@@ -9,6 +9,7 @@ import { createToolRegistry } from './tools.mjs';
 import {
   createSpSchemePageTool,
   platformWriteCall,
+  samePage,
   SP_SCHEME_WRITE_TOOL,
 } from './spSchemePageTool.mjs';
 
@@ -57,9 +58,12 @@ describe('SP-Scheme assistant mode', () => {
   });
 
   it('saves a page that passes the check, with the draft stamp it read', async () => {
-    const { tool, saved } = setup({ answers: [`Changed the title.\n\`\`\`html\n${GOOD}\n\`\`\``], html: GOOD });
+    const before = GOOD.replace('<title>Street perception study</title>', '<title>Streets</title>');
+    const { tool, saved } = setup({ answers: [`Changed the title.\n\`\`\`html\n${GOOD}\n\`\`\``], html: before, media: [{ url: 'https://media.example/u1/proj_1/streets/a.jpg', name: 'a.jpg', folder: 'streets' }] });
     const out = await tool.execute({ request: 'Change the title' });
     assert.equal(out.saved, true);
+    assert.equal(out.unchanged, undefined);
+    assert.equal(out.libraryFiles, 1);
     assert.equal(out.note, 'Changed the title.');
     assert.equal(out.changed, 'page_changed');
     assert.equal(out.draftUpdatedAt, '2026-11-25T00:01:00Z');
@@ -72,6 +76,23 @@ describe('SP-Scheme assistant mode', () => {
     // How the saved page gets its images, read from the page, and the page's own note on it.
     assert.match(out.imagePlan[0], /"safety_duel".*draws 2 images at random/);
     assert.match(out.imageNote, /not a fixed pair/);
+  });
+
+  it('a page handed back exactly as it was is not saved again and is reported as unchanged', async () => {
+    // Stress test, round 3: asked to fix a page that could not be finished, the model returned the same
+    // page and wrote "fixed"; the chat then said "saved and checked".
+    const { tool, saved } = setup({ answers: [`已修复。\n\`\`\`html\n${GOOD.replace(/\n/g, '\r\n')}\n\n\`\`\``], html: GOOD });
+    const out = await tool.execute({ request: 'Fix the screen that does not go on' });
+    assert.equal(saved.length, 0);
+    assert.equal(out.unchanged, true);
+    assert.equal(out.changed, 'page_unchanged');
+    assert.equal(out.spSchemePageChanged, false);
+    assert.match(out.summary, /Nothing changed/);
+    assert.match(out.note, /NOT changed/);
+    // The draft as it stands goes back, so the run ends normally instead of as a failed save.
+    assert.ok(out.surveyConfig);
+    assert.equal(samePage('<p>a</p>\r\n', '\n<p>a</p>'), true);
+    assert.equal(samePage('<p>a</p>', '<p>b</p>'), false);
   });
 
   it('with an empty library tells the writer what the preview shows and says the researcher has to upload', async () => {

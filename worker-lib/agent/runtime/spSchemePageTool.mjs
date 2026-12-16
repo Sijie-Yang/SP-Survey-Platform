@@ -40,6 +40,12 @@ export function platformWriteCall(message, { continuesPrior = false, earlier = [
   };
 }
 
+/** The same page, line endings and outer blank space aside. */
+export function samePage(a, b) {
+  const plain = (html) => String(html || '').replace(/\r\n?/g, '\n').trim();
+  return plain(a) === plain(b);
+}
+
 function draftConfig(row) {
   return row?.survey_config_draft ?? row?.survey_config ?? {};
 }
@@ -76,7 +82,7 @@ export function createSpSchemePageTool({
     // text Qwen 3.6 Flash told the researcher the folder to upload into and asked them to confirm how
     // images are drawn in 3 runs of 3; with a short description and the same advice only in the mode
     // prompt, in 0 of 3. Both models called the tool in every run with either text.
-    description: 'Write or change the study\'s SP-Scheme page (the whole participant page). Pass request: what the page should be (for a new study) or exactly what to change, with every detail the researcher gave (topic, tasks, number of trials, questions, wording, language). The page writer already sees the study\'s media library (folders, file names, counts), so to fit the page to the uploaded images just say so; never ask the researcher to list files. The platform writes the page, checks it and saves it only when it passes. Returns saved, a short note on what changed, any problems, mediaNotes (folders or files the page asks for that the media library does not hold: tell the researcher) and imagePlan (how the saved page gets its images, read from the page by the platform). When it returns unusedMedia (files in the media library the page will never show, because their names do not fit the way the page finds its images), name those files to the researcher and say they can rename and upload them again or ask for the page to be changed. When it returns awaitsUpload (the folders the page takes images from hold no file yet), end your reply by telling the researcher what to upload, following imageNote: the folder (uploadInto), at least how many files, and the names the page looks for now (exampleFiles), offered as one way: they may also upload files under their own names and ask you to fit the page to them; say too that the preview shows the platform\'s sample pictures until they upload. Tell the researcher in one or two plain sentences how images are drawn, following imagePlan, and ask them to confirm it in the "How images are drawn" box on the study page. If imagePlan is not what the researcher asked for (for example they want fixed pairs and it says images are drawn independently), call this tool again and say exactly what to change.',
+    description: 'Write or change the study\'s SP-Scheme page (the whole participant page). Pass request: what the page should be (for a new study) or exactly what to change, with every detail the researcher gave (topic, tasks, number of trials, questions, wording, language). The page writer already sees the study\'s media library (folders, file names, counts), so to fit the page to the uploaded images just say so; never ask the researcher to list files. The platform writes the page, checks it and saves it only when it passes. Returns saved, a short note on what changed, any problems, mediaNotes (folders or files the page asks for that the media library does not hold: tell the researcher) and imagePlan (how the saved page gets its images, read from the page by the platform). When it returns unusedMedia (files in the media library the page will never show, because their names do not fit the way the page finds its images), name those files to the researcher and say they can rename and upload them again or ask for the page to be changed. When it returns awaitsUpload (the folders the page takes images from hold no file yet), end your reply by telling the researcher what to upload, following imageNote: the folder (uploadInto), at least how many files, and the names the page looks for now (exampleFiles), offered as one way: they may also upload files under their own names and ask you to fit the page to them; say too that the preview shows the platform\'s sample pictures until they upload. Tell the researcher in one or two plain sentences how images are drawn, following imagePlan, and ask them to confirm it in the "How images are drawn" box on the study page. When it returns unchanged: true, the page was NOT changed: tell the researcher so plainly and never say it is fixed or done. If imagePlan is not what the researcher asked for (for example they want fixed pairs and it says images are drawn independently), call this tool again and say exactly what to change.',
     minPermission: 'edit_draft',
     parameters: {
       type: 'object',
@@ -121,6 +127,21 @@ export function createSpSchemePageTool({
           note: written.reply,
         };
       }
+      // The writer handed the page back as it was: nothing is saved again, and the reply must not claim a change.
+      if (currentHtml && samePage(written.html, currentHtml)) {
+        const kept = await readDraft(env, accessToken, projectId, request, accessToken ? null : owner);
+        return {
+          summary: 'Nothing changed: the page writer returned the page exactly as it was',
+          saved: true,
+          unchanged: true,
+          note: 'The page was NOT changed this time. Tell the researcher plainly that nothing was changed and that what they asked for is still open; never say it is fixed, changed or done.',
+          changed: 'page_unchanged',
+          libraryFiles: mediaLibrary.length,
+          draftUpdatedAt: kept?.draftUpdatedAt || row.draft_updated_at,
+          surveyConfig: kept?.surveyConfig || draftConfig(row),
+          spSchemePageChanged: false,
+        };
+      }
       const imported = await save(env, ctx, {
         projectId,
         html: written.html,
@@ -141,6 +162,8 @@ export function createSpSchemePageTool({
         saved: true,
         note: written.reply,
         changed: currentHtml ? 'page_changed' : 'page_created',
+        // How many files the study's own library holds now (0: the preview shows sample pictures).
+        libraryFiles: mediaLibrary.length,
         questionCount: written.check.questionCount,
         matchLevel: written.check.matchLevel,
         ...(written.check.mediaNotes?.length ? { mediaNotes: written.check.mediaNotes } : {}),

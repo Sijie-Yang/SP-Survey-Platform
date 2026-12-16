@@ -327,7 +327,7 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
   // runs, or after it failed, publishing asks once instead of going ahead silently.
   const askPublish = () => {
     const verdict = walkVerdict(project, config);
-    if (verdict === 'running' || verdict === 'stuck') setPublishAsk(verdict);
+    if (verdict === 'running' || verdict === 'stuck' || verdict === 'long') setPublishAsk(verdict);
     else publish();
   };
 
@@ -746,6 +746,8 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
           <span data-testid="studio-publish-ask">
             {publishAsk === 'running'
               ? L('The platform is walking through the page to see whether a participant can reach the end. It usually takes about a minute; you can wait for the result and publish then.', '平台正在把页面走一遍，检查参与者能不能走到提交，一般一分钟左右就有结果。可以等它结束再发布。')
+              : publishAsk === 'long'
+                ? L('The platform pressed through the page many times and had not reached the end. The study may simply be long, or the page may be going round at one place. If you have not clicked through it to the end yourself, do that first.', '平台自动把页面点了很多步，还没有走到提交。可能是问卷本来就长，也可能是页面在某个地方打转。如果你还没有自己点到过提交，建议先点一遍。')
               : L('The platform walked through the page and could not reach the end; the note above the page on the Survey tab says where it stopped. If you publish now, participants may get stuck there.', '平台自动把页面走了一遍，没能走到提交；停在哪里见“问卷”页上方的提示。现在发布，参与者可能会卡在那里。')}
           </span>
         )}

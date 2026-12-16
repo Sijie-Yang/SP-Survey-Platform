@@ -90,6 +90,44 @@ describe('runtime tool loop', () => {
     }
   });
 
+  it('adds the note to every reply after the page writer handed the page back as it was', async () => {
+    const route = resolveModelRoute('qwen-dashscope', 'qwen3.6-flash');
+    const originalFetch = globalThis.fetch;
+    let turn = 0;
+    globalThis.fetch = async () => {
+      turn += 1;
+      return turn === 1 ? sseToolCalls([{ id: 'c1', name: 'sp_scheme_write_page', args: { request: 'Fix the stuck screen' } }]) : sseText('The stuck screen can be passed again.');
+    };
+    try {
+      const registry = createToolRegistry([
+        { name: 'sp_scheme_write_page', minPermission: 'ask', parameters: { type: 'object', properties: { request: { type: 'string' } } }, execute: async () => ({ saved: true, unchanged: true, surveyConfig: { pages: [] }, draftUpdatedAt: 'v1' }) },
+      ]);
+      const seen = [];
+      const result = await runToolLoop({
+        apiKey: 'test-key',
+        provider: 'qwen-dashscope',
+        baseUrl: route.baseUrl,
+        model: route.model.id,
+        modelRecord: route.model,
+        protocol: route.protocol,
+        compat: route.model.compat,
+        messages: [{ role: 'user', content: 'The second screen is stuck' }],
+        registry,
+        ctx: { permission: 'edit_draft' },
+        requireCapabilities: false,
+        requireDraftChange: true,
+        writeTools: ['sp_scheme_write_page'],
+        onEvent: async () => {},
+        replyWithoutChange: (text, facts) => { seen.push(facts); return `${text}\n\n(Platform check: the page is the same.)`; },
+      });
+      assert.deepEqual(seen, [{ unchanged: true }]);
+      assert.match(result.content, /passed again\.\n\n\(Platform check: the page is the same\.\)$/);
+      assert.equal(result.latestDraft.unchanged, true);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
   it('maps forced save-sequence tools to each web protocol', () => {
     assert.deepEqual(forcedToolChoice('openai-completions', 'survey_get_draft'), {
       type: 'function',

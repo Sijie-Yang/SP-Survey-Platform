@@ -25,3 +25,8 @@ test('the note follows the reply language', () => {
   assert.match(unchangedPageNote('The range is now set to 1–7.'), /nothing was saved/);
   assert.match(unchangedPageNote('已经改好了'), /没有保存/);
 });
+
+test('after the page writer handed the page back as it was, the note says so', () => {
+  assert.match(unchangedPageNote('已修复，现在可以继续了。', { writerReturnedSame: true }), /和之前完全一样，没有任何改动/);
+  assert.match(unchangedPageNote('Fixed: the button now goes on.', { writerReturnedSame: true }), /exactly the same as before/);
+});

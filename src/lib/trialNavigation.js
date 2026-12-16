@@ -328,6 +328,23 @@ export function setStoredTrialsAnswer(questionName, answer, activeIndex = 0) {
   });
 }
 
+/** Forget one question's rounds (its answer was cleared). */
+export function clearStoredTrialsAnswer(questionName) {
+  trialsAnswerStore.delete(questionName);
+}
+
+/**
+ * Forget the rounds kept for a question in both places: the module store and the
+ * copy beside the question. In the app that copy is a registered SurveyJS property,
+ * so it is set to null; `delete` would leave it where it is.
+ */
+export function forgetTrialsAnswer(question) {
+  if (!question) return;
+  if (question.name) trialsAnswerStore.delete(question.name);
+  try { question[SP_TRIALS_ANSWER_KEY] = null; } catch { /* ignore */ }
+  try { delete question[SP_TRIALS_ANSWER_KEY]; } catch { /* ignore */ }
+}
+
 export function getStoredTrialsAnswer(questionName) {
   const entry = trialsAnswerStore.get(questionName);
   return entry?.answer || null;
@@ -369,12 +386,14 @@ export function collectSurveyDataWithTrials(surveyModel) {
   questions.forEach((q) => {
     const name = q.name;
     if (!name) return;
-    const trialCount = Math.max(
-      getTrialCount(q),
+    const keptRounds = Math.max(
       getStoredTrialsAnswer(name)?.trials?.length || 0,
       isTrialsAnswer(q[SP_TRIALS_ANSWER_KEY]) ? q[SP_TRIALS_ANSWER_KEY].trials.length : 0,
     );
-    if (trialCount <= 1) return;
+    const trialCount = Math.max(getTrialCount(q), keptRounds);
+    // A single kept record (a page that recorded one image before the participant
+    // refreshed) is still a record: it keeps its shown image and key.
+    if (trialCount <= 1 && keptRounds < 1) return;
 
     let trials = getTrialsAnswer(q);
     if (!isTrialsAnswer(trials)) {
@@ -385,7 +404,10 @@ export function collectSurveyDataWithTrials(surveyModel) {
 
     // Fold the live flat SurveyJS value into the active trial slot
     const active = getStoredActiveTrialIndex(name);
-    const live = q.value;
+    // A multi-select question wraps whatever it holds in an array, so the rounds
+    // themselves can come back as [ { trials } ]: read the survey's own data first.
+    const raw = surveyModel?.data?.[name];
+    const live = isTrialsAnswer(raw) ? raw : q.value;
     if (!isTrialsAnswer(live)) {
       const mediaSet = q.trialMediaSets?.[active] || [];
       const prev = trials.trials[active] || {};
@@ -422,7 +444,7 @@ export function rehydrateTrialsAnswerStoreFromSurvey(surveyModel) {
     const normalized = normalizeTrialsAnswer(trials, trialCount);
     persistTrialsAnswer(q, normalized, 0);
     // Keep widget-compatible flat value on the question
-    if (isTrialsAnswer(q.value)) {
+    if (isTrialsAnswer(q.value) || isTrialsAnswer(raw)) {
       try {
         q.value = normalized.trials[0]?.value ?? null;
       } catch { /* ignore */ }

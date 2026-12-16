@@ -1,4 +1,4 @@
-import { crossQuestionBlocks, crossTabBlock, evaluatePanel, forceCompare, generatePanel, generatePanelAnswer, imageScoreSeries, makePanel, panelAskRecords, panelExportFiles, panelQuestions, panelRecords, panelScale, personValue, questionRole, readSavedPanels, scaleQuestions, typePlan, PANEL_ASK, PANEL_MAX_SAVED } from './analysisPanels';
+import { crossQuestionBlocks, crossTabBlock, evaluatePanel, forceCompare, generatePanel, generatePanelAnswer, imageScoreSeries, makePanel, panelAskRecords, panelExportFiles, panelQuestions, panelRecords, panelScale, personValue, questionRole, readSavedPanels, scaleQuestions, statementMarks, statementTable, typePlan, withStatements, PANEL_ASK, PANEL_MAX_SAVED } from './analysisPanels';
 import { runAnalysisUnsandboxed } from './aiQuestionAnalysis';
 
 const IMAGES = ['s1.jpg', 's2.jpg', 's3.jpg', 's4.jpg', 's5.jpg', 's6.jpg'];
@@ -388,5 +388,70 @@ describe('what the researcher wrote is answered by the model, whatever the quest
     const evaluated = await evaluatePanel(panel, { questions: QUESTIONS, rows, runner });
     expect(evaluated.extra.blocks).toEqual([]);
     expect(evaluated.extra.error).toMatch(/nothing/);
+  });
+});
+
+describe('a table of statements (matrix question) as a scale (stress test, round 3)', () => {
+  // Ten statements, 1–5, as the survey words them. Statements 2, 5, 7 and 9 are worded the other way round:
+  // women answer 4 (2 on the reversed ones), men 2 (4 on the reversed ones), so the true scores are 4 and 2.
+  const REVERSED = [2, 5, 7, 9];
+  const TABLE = {
+    name: 'alert', type: 'matrix', title: '请评价以下陈述',
+    rows: Array.from({ length: 10 }, (_, i) => ({ value: `s${i + 1}`, text: `问卷原句 ${i + 1}` })),
+    columns: [{ value: '1', text: '非常不同意' }, { value: '2', text: '不同意' }, { value: '3', text: '一般' }, { value: '4', text: '同意' }, { value: '5', text: '非常同意' }],
+  };
+  const GENDER = { name: 'gender', type: 'radiogroup', title: '性别', choices: [{ value: 'f', text: '女' }, { value: 'm', text: '男' }] };
+  const people = Array.from({ length: 12 }, (_, p) => {
+    const female = p < 7;
+    const answer = {};
+    TABLE.rows.forEach((r, i) => { const turned = REVERSED.includes(i + 1); answer[r.value] = String(female ? (turned ? 2 : 4) : (turned ? 4 : 2)); });
+    return { participant_id: `k${p + 1}`, responses: { gender: { type: 'radiogroup', answer: female ? 'f' : 'm' }, alert: { type: 'matrix', answer, shown_images: [], shown_media_ids: [] } } };
+  });
+  const marks = Object.fromEntries(REVERSED.map((n) => [`alert.s${n}`, true]));
+  const byGroup = (out) => out.sections[0].blocks.find((b) => b.type === 'table' && /^按.+分组/.test(b.title || '')).rows.map((r) => [r[0], r[r.length - 1]]);
+
+  test('the table is read from the survey: number columns give the range, word columns no table', () => {
+    expect(statementTable(TABLE)).toMatchObject({ range: [1, 5], scale: { 1: '非常不同意', 5: '非常同意' } });
+    expect(statementTable(TABLE).rows).toHaveLength(10);
+    expect(statementTable({ ...TABLE, columns: ['low', 'high'] })).toBeNull();
+    expect(statementTable({ name: 'x', type: 'rating' })).toBeNull();
+  });
+
+  test('no model is asked; every statement carries the survey\'s own wording', async () => {
+    const request = jest.fn();
+    const made = await generatePanel({ questions: [GENDER, TABLE], picked: ['gender', 'alert'], rows: people, site: true, request, runner });
+    expect(made.ok).toBe(true);
+    expect(request).not.toHaveBeenCalled();
+    expect(made.panel.analyses.alert.provider).toBe('platform');
+    const out = await evaluatePanel(made.panel, { questions: [GENDER, TABLE], rows: people, site: true, runner });
+    expect(out.sections[0].statements.map((s) => s.title)).toEqual(TABLE.rows.map((r) => r.text));
+    expect(out.sections[0].statements.every((s) => s.reverse === false)).toBe(true);
+    const items = out.sections[0].blocks.find((b) => b.type === 'table' && /各条目$/.test(b.title));
+    expect(items.rows.map((r) => r[0])).toEqual(TABLE.rows.map((r) => r.text));
+    expect(out.sections[0].blocks.find((b) => b.type === 'coverage').note).toMatch(/条目文字取自问卷原文/);
+    // Nothing marked yet: the unscored means, and the platform says some statements run the other way.
+    expect(byGroup(out)).toEqual([['女', 3.2], ['男', 2.8]]);
+    expect(items.note).toMatch(/方向相反/);
+  });
+
+  test('the researcher\'s marks decide what is reverse-scored, and the numbers follow at once', async () => {
+    const made = await generatePanel({ questions: [GENDER, TABLE], picked: ['gender', 'alert'], rows: people, site: true, runner });
+    const out = await evaluatePanel({ ...made.panel, reverse: marks }, { questions: [GENDER, TABLE], rows: people, site: true, runner });
+    expect(out.sections[0].statements.filter((s) => s.reverse).map((s) => s.name)).toEqual(['alert.s2', 'alert.s5', 'alert.s7', 'alert.s9']);
+    expect(byGroup(out)).toEqual([['女', 4], ['男', 2]]);
+  });
+
+  test('a plan a model wrote earlier: its wording is replaced by the survey\'s, its reverse marks stand until the researcher says otherwise', () => {
+    // What the model wrote on 2026-12-16: invented wording, and statements 2, 4, 6, 8, 10 marked.
+    const fields = TABLE.rows.map((r, i) => ({ path: r.value, use: 'score', meaning: `模型编的句子 ${i + 1}`, measure: '警觉', ...(i % 2 ? { reverse: true } : {}) }));
+    const plan = { summary: '', fields };
+    expect(statementMarks(withStatements(plan, TABLE), TABLE).filter((s) => s.reverse).map((s) => s.name)).toEqual(['alert.s2', 'alert.s4', 'alert.s6', 'alert.s8', 'alert.s10']);
+    const all = { ...marks, 'alert.s4': false, 'alert.s6': false, 'alert.s8': false, 'alert.s10': false };
+    const marked = withStatements(plan, TABLE, all);
+    expect(marked.fields.map((e) => e.meaning)).toEqual(TABLE.rows.map((r) => r.text));
+    expect(marked.fields.filter((e) => e.reverse).map((e) => e.path)).toEqual(['s2', 's5', 's7', 's9']);
+    expect(marked.fields.every((e) => e.range[0] === 1 && e.range[1] === 5)).toBe(true);
+    // A question that is not a statement table is left alone.
+    expect(withStatements(plan, { name: 'alert', type: 'custom' }, all)).toBe(plan);
   });
 });
