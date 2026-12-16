@@ -582,7 +582,7 @@ export default function StudioImportFlow({ project = null, onImported, runImport
                     '&:hover': { bgcolor: 'action.hover' },
                   }}
                 >
-                  <Typography variant="subtitle2" component="span" sx={{ fontWeight: 700 }}>
+                  <Typography variant="body2" component="span" color="text.secondary">
                     {L('Or use your own AI (ChatGPT, Claude, …)', '或者用你自己的 AI（ChatGPT、Claude 等）')}
                   </Typography>
                   <ExpandMore sx={{ color: 'text.secondary', transition: 'transform .2s', transform: ownAiShown ? 'rotate(180deg)' : 'none' }} />
