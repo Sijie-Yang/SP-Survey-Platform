@@ -26,6 +26,7 @@ import {
   isSpSchemeTemplate, SchemeExampleCard, TemplateCard, useTemplateLibrary,
 } from '../components/templates/TemplateLibrary';
 import { fairDefaultOrder } from '../lib/fairOrder';
+import { templateSource } from '../lib/templateFacets';
 
 const CLAMP = (lines) => ({
   display: '-webkit-box',
@@ -114,7 +115,11 @@ export default function LandingPage() {
   // The homepage shows only a few; /templates lists all of them. Same fair
   // order as /templates: the two latest years rotate daily (src/lib/fairOrder.js).
   const schemeExamples = fairDefaultOrder(templates.filter(isSpSchemeTemplate), { now: openedAt });
-  const libraryTemplates = fairDefaultOrder(templates.filter((tpl) => !isSpSchemeTemplate(tpl)), { now: openedAt });
+  // Like /templates, the homepage list shows paper replications only (Peter 2026-12-17).
+  const libraryTemplates = fairDefaultOrder(
+    templates.filter((tpl) => !isSpSchemeTemplate(tpl) && templateSource(tpl) === 'paper'),
+    { now: openedAt },
+  );
   const homeTemplates = libraryTemplates.filter((tpl) => tpl.show_on_landing !== false).slice(0, HOME_TEMPLATE_COUNT);
   const homeSchemes = schemeExamples.slice(0, HOME_SCHEME_COUNT);
 

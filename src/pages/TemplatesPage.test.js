@@ -101,6 +101,8 @@ test('a linked template is shown without filters that could hide it; a demo on t
   const demo = { id: 'e', name: 'Cats', rawCategory: 'Demo', tags: [] };
   expect(addressShowing(paper).toString()).toBe('preview=a');
   expect(addressShowing(demo).toString()).toBe('preview=e&source=demo');
+  const ai = { id: 'c', name: 'SP-Scheme Night', rawCategory: 'AI', tags: [] };
+  expect(addressShowing(ai).toString()).toBe('preview=c&source=ai');
   const filtersOf = (tpl) => Object.fromEntries([...addressShowing(tpl)].filter(([k]) => k !== 'preview'));
   expect(filterTemplates([paper, demo], filtersOf(paper)).map((t) => t.id)).toContain('a');
   expect(filterTemplates([paper, demo], filtersOf(demo)).map((t) => t.id)).toContain('e');
