@@ -5,7 +5,7 @@ jest.mock('react-router-dom', () => {
   return jest.requireActual('react-router');
 }, { virtual: true });
 
-import { isSpSchemeTemplate } from './LandingPage';
+import { homeSchemeExamples, isSpSchemeTemplate } from './LandingPage';
 
 test('SP-Scheme examples are recognised by name or id', () => {
   expect(isSpSchemeTemplate({ name: 'SP-Scheme: Street safety' })).toBe(true);
@@ -15,4 +15,11 @@ test('SP-Scheme examples are recognised by name or id', () => {
   expect(isSpSchemeTemplate({ name: 'Place Pulse 2.0', id: '2016-dubey-place' })).toBe(false);
   expect(isSpSchemeTemplate({ name: 'SP-Survey thermal comfort' })).toBe(false);
   expect(isSpSchemeTemplate(null)).toBe(false);
+});
+
+test('the homepage shows the featured SP-Scheme examples, else the newest three', () => {
+  const t = (id) => ({ id, name: `${id} (SP-Scheme)` });
+  const list = [t('2026-admin-spschemeheat'), t('2026-peng-city'), t('2026-admin-spschemenight'), t('2025-yang-thermal'), t('2023-han-residential')];
+  expect(homeSchemeExamples(list).map((x) => x.id)).toEqual(['2025-yang-thermal', '2026-peng-city']);
+  expect(homeSchemeExamples([t('a'), t('b'), t('c'), t('d')]).map((x) => x.id)).toEqual(['a', 'b', 'c']);
 });

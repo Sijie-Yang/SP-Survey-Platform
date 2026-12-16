@@ -38,6 +38,15 @@ const CLAMP = (lines) => ({
 // How many templates / SP-Scheme examples the homepage shows; the rest are on /templates.
 export const HOME_TEMPLATE_COUNT = 6;
 export const HOME_SCHEME_COUNT = 3;
+// The team's own studies rebuilt as SP-Scheme pages are the homepage examples
+// (Peter 2026-12-16); the other SP-Scheme templates stay on /templates.
+export const HOME_SCHEME_IDS = ['2025-yang-thermal', '2026-peng-city'];
+
+/** The SP-Scheme examples the homepage shows: the featured ones, else the newest few. */
+export function homeSchemeExamples(schemeExamples) {
+  const featured = HOME_SCHEME_IDS.map((id) => schemeExamples.find((tpl) => tpl.id === id)).filter(Boolean);
+  return featured.length ? featured : schemeExamples.slice(0, HOME_SCHEME_COUNT);
+}
 
 export { isSpSchemeTemplate };
 
@@ -121,7 +130,7 @@ export default function LandingPage() {
     { now: openedAt },
   );
   const homeTemplates = libraryTemplates.filter((tpl) => tpl.show_on_landing !== false).slice(0, HOME_TEMPLATE_COUNT);
-  const homeSchemes = schemeExamples.slice(0, HOME_SCHEME_COUNT);
+  const homeSchemes = homeSchemeExamples(schemeExamples);
 
   const features = [
     { icon: <CloudUpload color="primary" />, title: t.landFeatUploadTitle, desc: t.landFeatUploadDesc },
