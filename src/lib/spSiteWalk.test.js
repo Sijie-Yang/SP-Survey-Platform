@@ -318,3 +318,64 @@ describe('walkStudyPage: what it adds to a walk (stress test, round 3)', () => {
     expect(walker).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('stress test, round 4: what the walk now tells apart', () => {
+  const press = (over = {}) => ({ moved: true, recorded: false, refused: false, state: 'a', ...over });
+
+  test('ids the page writes itself and the declaration does not have are certain mismatches', () => {
+    // eslint-disable-next-line global-require
+    const { certainRefusal } = require('./spSiteWalk');
+    [
+      'scale_matrix: Unknown row r1',
+      'scale_matrix: Row row1 must be one of 1, 2, 3, 4, 5, 6, 7',
+      'budget: Unknown choice trees, benches',
+      'pick_many: Every item must be one of a, b, c',
+      'order: Expected an array of choice values, best first',
+    ].forEach((reason) => expect(certainRefusal('refused', reason)).toBe(true));
+    // What the helper's own presses can cause stays a soft refusal.
+    expect(certainRefusal('refused', 'order: Rank all 5 items')).toBe(false);
+  });
+
+  test('a screen that draws other pictures on every press, says the same words and records nothing: stopped after 60 presses', () => {
+    const judge = walkJudge(15);
+    let kind = null;
+    let presses = 0;
+    while (!kind && presses < 150) { kind = judge(press({ state: `pictures-${presses}|{}`, screen: `pictures-${presses}`, words: 'round 1 of 2' })); presses += 1; }
+    expect(kind).toBe('same');
+    expect(presses).toBe(61);
+  });
+
+  test('a round counter that moves on, or an answer recorded on the way, is progress', () => {
+    const counting = walkJudge(15);
+    for (let i = 0; i < 140; i += 1) expect(counting(press({ state: `s${i}`, screen: `s${i}`, words: `image ${i} of 140` }))).toBeNull();
+    const recording = walkJudge(15);
+    for (let i = 0; i < 140; i += 1) expect(recording(press({ state: `s${i}`, screen: `s${i}`, words: 'rate this street', recorded: i % 50 === 49, fresh: true }))).toBeNull();
+  });
+
+  test('presses without the words are judged as before', () => {
+    const judge = walkJudge(15);
+    for (let i = 0; i < 140; i += 1) expect(judge(press({ state: `s${i}`, screen: `s${i}` }))).toBeNull();
+  });
+
+  const config = { title: 't', spSite: { html: page() }, pages: [{ name: 'p', elements: [{ type: 'rating', name: 'a' }, { type: 'rating', name: 'b' }, { type: 'text', name: 'c' }] }] };
+  const done = { ran: true, finished: true, steps: 9, stuck: null, problems: [], imagesSeen: 0 };
+
+  test('a finished walk names the declared questions no walk recorded, with the page\'s script errors', async () => {
+    const walker = jest.fn(async (html, options) => ({ ...done, recordedNames: options.alt ? ['a', 'c'] : ['a'], scriptErrors: options.alt ? [] : ['TypeError: pair is undefined'] }));
+    const result = await walkStudyPage(config, [], 'u1/p1/', { walker });
+    expect(result.finished).toBe(true);
+    // c was recorded on the second walk (another choice led there); b on none.
+    expect(result.neverRecorded).toEqual(['b']);
+    expect(result.scriptErrors).toEqual(['TypeError: pair is undefined']);
+  });
+
+  test('every question recorded on some walk: nothing to name', async () => {
+    const walker = jest.fn(async () => ({ ...done, recordedNames: ['a', 'b', 'c'], scriptErrors: [] }));
+    expect((await walkStudyPage(config, [], 'u1/p1/', { walker })).neverRecorded).toEqual([]);
+  });
+
+  test('a walker that does not say what was recorded names nothing', async () => {
+    const walker = jest.fn(async () => done);
+    expect((await walkStudyPage(config, [], 'u1/p1/', { walker })).neverRecorded).toBeUndefined();
+  });
+});

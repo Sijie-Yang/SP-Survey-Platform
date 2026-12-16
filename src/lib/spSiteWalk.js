@@ -114,7 +114,12 @@ export function walkBoot(config, pool = [], projectPrefix = null, { pad = true }
  *   round, a key or a set of shown files not recorded before): `loop`. A page that sends a changing time
  *   with each answer, or adds one more record each time, never comes back to a state seen before, yet it
  *   goes nowhere (also when it goes back and forth between two screens).
- * @returns {(press: { moved: boolean, recorded: boolean, refused: boolean, state: string, screen?: string, fresh?: boolean }) => null|'loop'|'refused'|'halt'}
+ * - Four times `repeatLimit` presses in a row left the very same words on screen (`words`: the text
+ *   with its numbers, so a round counter that moves on counts as progress) and the page recorded
+ *   nothing: `same`. A screen that draws itself again on every press (other pictures, the choice gone)
+ *   never repeats a state and never moves on; the helper cannot tell whether a person could finish
+ *   it, so the walk stops there and says so instead of pressing on to its limit.
+ * @returns {(press: { moved: boolean, recorded: boolean, refused: boolean, state: string, screen?: string, fresh?: boolean, words?: string }) => null|'loop'|'refused'|'halt'|'same'}
  */
 export function walkJudge(repeatLimit = 15) {
   const seen = new Set();
@@ -123,7 +128,9 @@ export function walkJudge(repeatLimit = 15) {
   let recordedRepeats = 0;
   const screens = new Set();
   let sameScreen = 0;
-  return ({ moved, recorded, refused, state, screen, fresh }) => {
+  let sameWords = 0;
+  let lastWords = null;
+  return ({ moved, recorded, refused, state, screen, fresh, words }) => {
     if (!moved && !recorded) {
       idle += 1;
       return idle >= 2 ? (refused ? 'refused' : 'halt') : null;
@@ -133,6 +140,12 @@ export function walkJudge(repeatLimit = 15) {
       sameScreen = recorded && fresh === false && screens.has(screen) ? sameScreen + 1 : 0;
       screens.add(screen);
       if (sameScreen >= repeatLimit * 2) return refused ? 'refused' : 'loop';
+    }
+    if (words) {
+      // Press after press the same words stay on screen and the page records nothing at all.
+      sameWords = !recorded && words === lastWords ? sameWords + 1 : 0;
+      lastWords = words;
+      if (sameWords >= repeatLimit * 4) return refused ? 'refused' : 'same';
     }
     if (seen.has(state)) {
       repeats += 1;
@@ -151,7 +164,9 @@ export function walkJudge(repeatLimit = 15) {
 // Refusals that say the page records a value its own question does not take
 // (a 1–7 slider on a question declared 1–5, an object where a number is
 // expected). The page wrote them itself, so they are certain, not the helper's doing.
-const CERTAIN_REFUSAL = /Expected a number|must be a number from|Expected an object|Expected true or false|Expected one of|Unknown question|Unknown dimension|repeats \d+ times/;
+// The same holds for ids the page writes itself: a table row, a column, a choice or a ranked
+// item the declaration does not have. No press of the helper can produce those.
+const CERTAIN_REFUSAL = /Expected a number|must be a number from|Expected an object|Expected true or false|Expected one of|Unknown question|Unknown dimension|Unknown row|Unknown choice|Row \S+ must be one of|Every item must be one of|Expected an array of choice values|repeats \d+ times/;
 
 /** A refusal the helper cannot have caused: the declaration and the page disagree. */
 export function certainRefusal(kind, reason) {
@@ -246,7 +261,7 @@ export function walkSite(html, {
       } else if (data.type === 'preview-skip-done') {
         const done = pending[data.requestId];
         delete pending[data.requestId];
-        done?.({ moved: Boolean(data.moved), screen: String(data.screen || ''), button: String(data.button || ''), state: String(data.state || ''), pics: Array.isArray(data.pics) ? data.pics : [], bare: data.bare === true });
+        done?.({ moved: Boolean(data.moved), screen: String(data.screen || ''), button: String(data.button || ''), state: String(data.state || ''), words: String(data.words || ''), pics: Array.isArray(data.pics) ? data.pics : [], bare: data.bare === true });
       } else if (data.type === 'answer') {
         const question = byName.get(data.name);
         const result = question
@@ -343,8 +358,10 @@ export function walkSite(html, {
         // question answered for the first time it is the page sending its answers along.
         againThisPress.forEach((name) => { if (freshThisPress) resent.add(name); else overwrites.set(name, (overwrites.get(name) || 0) + 1); });
         lastState = String(result.state || '');
-        const press = { moved: result.moved, recorded: accepted > acceptedBefore, refused: Boolean(refusal), state: `${result.state}|${JSON.stringify(answers)}`, screen: lastState, fresh: freshThisPress };
-        const kind = judge(press);
+        const press = { moved: result.moved, recorded: accepted > acceptedBefore, refused: Boolean(refusal), state: `${result.state}|${JSON.stringify(answers)}`, screen: lastState, fresh: freshThisPress, words: String(result.words || '') };
+        const judged = judge(press);
+        // same: stopped by itself on a screen that stays as it is; told apart from a screen with nothing to press.
+        const kind = judged === 'same' ? 'halt' : judged;
         onPress?.({ ...press, screen: result.screen, button: result.button, kind });
         if (kind) {
           // The page ended the survey here and stays: required questions have no answer on this path.
@@ -354,6 +371,7 @@ export function walkSite(html, {
           // A last screen (nothing to press, nothing pending) after answers were recorded, and the page
           // never called SPSite.complete(): what this participant answered is not submitted.
           if (stuck.kind === 'halt' && result.bare && accepted > 0 && completeCalls === 0) stuck.bare = true;
+          if (stuck.kind === 'halt' && judged === 'same') stuck.same = true;
           break;
         }
       }
@@ -361,7 +379,7 @@ export function walkSite(html, {
       // broken, whatever the helper saw. Later errors can come from the helper's own fast presses.
       if (!finished && stuck && stuck.kind !== 'long' && stuck.kind !== 'mismatch' && stuck.kind !== 'early_end' && scriptErrors.length && accepted === 0) stuck = { ...stuck, kind: 'broken', error: scriptErrors[0] };
       close({
-        ran: true, finished, steps, stuck: finished ? null : stuck, imagesSeen: seenPics.size, screenedOut: finished && screenedOut, skippedRequired: finished && !screenedOut ? skippedRequired : null, repeatedRounds: questionsWithRepeatedRounds(answers),
+        ran: true, finished, steps, stuck: finished ? null : stuck, imagesSeen: seenPics.size, recordedNames: Object.keys(answers), scriptErrors: scriptErrors.slice(0, 5), screenedOut: finished && screenedOut, skippedRequired: finished && !screenedOut ? skippedRequired : null, repeatedRounds: questionsWithRepeatedRounds(answers),
         // Recorded again on two or more other screens: every earlier answer of these questions was replaced.
         overwritten: [...overwrites.entries()].filter(([name, times]) => times >= 2 && !resent.has(name)).map(([name]) => name),
         mismatches,
@@ -415,7 +433,20 @@ export async function walkStudyPage(config, pool = [], projectPrefix = null, { w
   // Questions that hold one answer and were answered again on screen after screen (any of the walks).
   const overwritten = new Set();
   // The page can be finished, and what it stores would be counted wrongly or is lost: said only when nothing else is wrong.
-  const storedTwice = (result) => {
+  // Every question some walk recorded, and the script errors the page threw on a walk that reached the end.
+  const recorded = new Set();
+  const errors = new Set();
+  let told = false;
+  // A walk that reached the end says nothing about the parts it never met. Named for the researcher:
+  // the questions no walk recorded (a part the page skips, or one only some choices lead to) and the
+  // page's script errors (a round that threw and was passed over).
+  const unmet = (result) => {
+    if (!(result.ran && result.finished) || result.screenedOut || !told) return result;
+    const neverRecorded = padded.questions.filter((q) => q.kind !== 'display' && !recorded.has(q.name)).map((q) => q.name);
+    return { ...result, neverRecorded, scriptErrors: [...errors].slice(0, 3) };
+  };
+  const storedTwice = (found) => {
+    const result = unmet(found);
     if (!(result.ran && result.finished)) return result;
     if (repeated.size) return { ...result, finished: false, stuck: { kind: 'repeats', questions: [...repeated], screen: '', button: '', answered: [], error: '' } };
     if (overwritten.size) return { ...result, finished: false, stuck: { kind: 'overwrites', questions: [...overwritten], screen: '', button: '', answered: [], error: '' } };
@@ -431,6 +462,9 @@ export async function walkStudyPage(config, pool = [], projectPrefix = null, { w
   }).then((result) => {
     (result.repeatedRounds || []).forEach((name) => repeated.add(name));
     (result.overwritten || []).forEach((name) => overwritten.add(name));
+    if (Array.isArray(result.recordedNames)) told = true;
+    (result.recordedNames || []).forEach((name) => recorded.add(name));
+    if (result.ran && result.finished && !result.screenedOut) (result.scriptErrors || []).forEach((text) => errors.add(text));
     return { ...result, imagesGiven: boot.images };
   });
   // A value its own question refuses stops the walk at the first such question. One more walk

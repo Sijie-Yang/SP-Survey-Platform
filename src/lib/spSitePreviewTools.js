@@ -640,13 +640,20 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
       all('h1,h2,h3,h4,legend,button,[role=button]').forEach(function (el) { parts.push(label(el)); });
       parts.push(document.body ? String(document.body.innerText || '').slice(0, 3000) : '');
       var text = parts.join('|');
-      var hash = 5381;
-      for (var i = 0; i < text.length; i += 1) hash = ((hash * 33) ^ text.charCodeAt(i)) >>> 0;
+      var hashOf = function (value) {
+        var h = 5381;
+        for (var i = 0; i < value.length; i += 1) h = ((h * 33) ^ value.charCodeAt(i)) >>> 0;
+        return h.toString(36);
+      };
+      // The words alone, numbers included: the same value press after press means the screen says the same
+      // thing again (same round, same question), whatever pictures it shows this time.
+      var words = document.body ? String(document.body.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 3000) : '';
       window.parent.postMessage(Object.assign({
         source: 'sp-site', type: 'preview-skip-done', requestId: d.requestId,
         screen: heads.length ? label(heads[0]).slice(0, 80) : '',
         button: fwd ? label(fwd).slice(0, 60) : '',
-        state: hash.toString(36),
+        state: hashOf(text),
+        words: words ? hashOf(words) : '',
         pics: pics,
         // Nothing a participant could do here, and nothing the page is waiting for: a last screen.
         bare: !r.moved && !clickables().length && !optionGroups().length && !Object.keys(timers).length

@@ -24,8 +24,9 @@ function walkKey(project, config) {
  * 'stuck' when it could not reach the end, 'ok' when it did, 'none' when there
  * is nothing to say (no page, not walked in this visit, a walk the platform
  * could not judge). 'long' when it was still pressing at its limit: the study
- * may simply be long, or the page goes round somewhere.
- * @returns {'running'|'stuck'|'long'|'ok'|'none'}
+ * may simply be long, or the page goes round somewhere. 'unmet' when it reached
+ * the end and some declared questions were never recorded on the way.
+ * @returns {'running'|'stuck'|'long'|'unmet'|'ok'|'none'}
  */
 export function walkVerdict(project, config) {
   const key = walkKey(project, config);
@@ -33,7 +34,7 @@ export function walkVerdict(project, config) {
   if (walking.has(key)) return 'running';
   const found = walked.get(key);
   if (!found?.ran) return 'none';
-  if (found.finished) return 'ok';
+  if (found.finished) return walkMissedQuestions(found).length ? 'unmet' : 'ok';
   // screened: both passes were screened out, which says nothing about the main part.
   if (found.stuck?.kind === 'screened') return 'none';
   // long: still pressing at the limit. Not proof of a dead end, but the end was not seen.
@@ -71,6 +72,18 @@ export function mismatchAdvice(error, L) {
   }
   if (/Expected true or false/.test(text)) {
     return L('the question is declared as yes/no and the page records a text value: declare a "radiogroup" whose choices are the values the page records', '题目声明成了“是/否”，页面记录的是文字：改成 "radiogroup"，choices 写页面实际记录的那几个值');
+  }
+  if (/Unknown row|Row \S+ must be one of|Expected an object \{ row/.test(text)) {
+    return L(
+      'the question is a table (one answer per row) and the page records row or column names the declaration does not have: give each entry of rows and columns the value the page records (for example "r1"), and keep its wording in text',
+      '这道题是表格题（每行一个答案），页面记录的行名或列名和声明的不一样：把 rows 和 columns 里每一项的 value 写成页面实际记录的名字（比如 "r1"），文字写在 text 里',
+    );
+  }
+  if (/Unknown choice|Expected an object \{ choice/.test(text)) {
+    return L('the page records points under names that are not among the declared choices: give each choice the value the page records', '页面记录分数时用的选项名不在声明的选项里：把 choices 里每一项的 value 写成页面实际记录的名字');
+  }
+  if (/Expected an array of choice values/.test(text)) {
+    return L('the question expects a list of chosen values and the page records a single value: for one choice declare a "radiogroup"; for a ranking or several choices the page must record an array', '这道题要的是一组选项值，页面只记录了一个值：只选一个的题声明成 "radiogroup"；排序题或多选题，页面要记录成数组');
   }
   if (/Expected one of|Every item must be one of/.test(text)) {
     return L('the page records a value that is not among the declared choices: list every value the page records in choices', '页面记录的值不在声明的选项里：把页面会记录的每个值都写进 choices');
@@ -118,8 +131,25 @@ export function notFixedYet(projectId, key, found) {
 /** The walk reached the end and none of the study's images was ever on screen. */
 export const walkSawNoImage = (result) => Boolean(result?.finished && result.imagesGiven > 0 && result.imagesSeen === 0);
 
+/**
+ * Declared questions no walk ever recorded, on a page the walk could finish. A walk that reaches the
+ * end says nothing about a part it never met: the page may skip it for everyone, or only some
+ * choices lead there. Named so that the researcher looks, never counted as a dead end.
+ */
+export const walkMissedQuestions = (result) => (result?.finished && Array.isArray(result.neverRecorded) ? result.neverRecorded : []);
+
 /** What the walk found, as the message the researcher sends to the AI (their language). */
 export function walkFixRequest(result, L) {
+  if (walkMissedQuestions(result).length) {
+    const names = walkMissedQuestions(result).join(L(', ', '、'));
+    const thrown = (result.scriptErrors || []).length
+      ? L(` While it ran, the page threw script errors: ${result.scriptErrors.join(' | ')}.`, `页面运行时还报了脚本错误：${result.scriptErrors.join(' | ')}。`)
+      : '';
+    return L(
+      `The platform walked through the page to the end several times, with different choices, and these declared questions were never recorded on any of the walks: ${names}.${thrown} Please check whether the page skips the part these questions belong to (a part that is never shown, or rounds that throw an error and are passed over). If it does, fix it so that every participant who should answer them gets there and each answer is recorded with SPSite.answer. If they are only shown after certain choices, tell me which, and change nothing.`,
+      `平台用几组不同的选项把页面各走到了提交，但这几道声明了的题在每一次试走中都没有被记录：${names}。${thrown}请检查页面有没有跳过这些题所在的部分（比如某一部分没有显示，或某几轮出错后被跳了过去）。如果是，请修好：让应该回答的参与者都能走到那里，每个答案都用 SPSite.answer 记录。如果它们本来就只在某些选择下才出现，请告诉我是哪些选择，不要改动。`,
+    );
+  }
   if (walkSawNoImage(result)) {
     return L(
       'The platform walked through the page to the end, and none of the images it handed to the page was ever on screen. Please check how the page shows its images: images the platform draws are in question.media (or question.trials[i].media), images the page draws itself come from SPSite.getMedia(folder); show them with their url. If the page is not meant to show images, tell me so and change nothing.',
@@ -187,6 +217,12 @@ export function walkFixRequest(result, L) {
       `The platform walked through the page and could not reach the end. At ${screen}${button} the page calls SPSite.answer("${undeclared}", …), but the sp-scheme block declares no question named "${undeclared}", so the platform refuses the answer and the page stays on this screen. Every participant would be stuck here. Please fix it: if "${undeclared}" is something to keep (for example the group the page assigned), declare a question with exactly this name in the sp-scheme block ("type": "custom" stores the value as the page records it); if it is only the page's own state (for example "intro shown"), keep it in a variable and remove the SPSite.answer call. Then check every other SPSite.answer call in the page the same way: each name must be declared. Change nothing else.`,
       `平台自动把页面走了一遍，没能走到提交。在${screen}${button}，页面调用了 SPSite.answer("${undeclared}", …)，但 sp-scheme 里没有声明名叫 "${undeclared}" 的题，平台拒绝了这次记录，页面就停在这一屏。每位参与者都会卡在这里。请修好：如果 "${undeclared}" 是要保留的数据（比如页面分配的组别），就在 sp-scheme 里用完全相同的名字声明一道题（"type": "custom" 会按页面记录的样子保存）；如果它只是页面自己的状态（比如“说明已显示”），就用变量记住，删掉这次 SPSite.answer 调用。然后用同样的办法检查页面里其他每一处 SPSite.answer：每个名字都必须声明过。其他内容不要改。`,
     );
+  }
+  if (stuck.kind === 'halt' && stuck.same) {
+    return L(
+      `The platform walked through the page and could not reach the end. It stayed at ${screen}: press after press the screen says the same thing again and the page records nothing. Please check whether this screen can be finished: a choice must stay chosen after the screen is drawn again (do not draw the pictures or options anew on every click), and once the screen is answered its button must record the answer with SPSite.answer and lead on. If the screen works and only needs something the walk-through cannot do, tell me so and change nothing.`,
+      `平台自动把页面走了一遍，没能走到提交。一直停在${screen}：每点一次，这一屏又回到同样的内容，页面什么也没有记录。请检查这一屏能不能做完：重新画这一屏之后，已经选的选项要保留（不要每点一次就重新抽图或重画选项）；答完之后，按钮要用 SPSite.answer 记录答案并进入下一屏。如果这一屏本身没有问题，只是需要自动试走做不了的操作，请告诉我，不要改动。`,
+    ) + answered;
   }
   const what = stuck.kind === 'mismatch'
     ? L(
@@ -301,6 +337,24 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
       {!autoAsked && button}
     </>
   );
+  if (walkMissedQuestions(result).length) {
+    const names = walkMissedQuestions(result);
+    const shown = names.slice(0, 6).join(L(', ', '、')) + (names.length > 6 ? L(` and ${names.length - 6} more`, ` 等 ${names.length} 道`) : '');
+    return (
+      <Alert severity="warning" sx={{ mb: 1.5 }} data-testid="studio-walk-unmet">
+        {L(
+          `The walk-through reached the end in ${result.steps} steps, but these questions were never recorded on the way: ${shown}. If they are only shown after certain choices, this is fine; otherwise the page skips that part.`,
+          `自动试走用 ${result.steps} 步走到了提交，但这几道题一路上都没有被记录：${shown}。如果它们只在某些选择下才出现，可以忽略；否则说明页面跳过了这一部分。`,
+        )}
+        {(result.scriptErrors || []).length > 0 && (
+          <Typography variant="body2" sx={{ mt: 0.5 }} data-testid="studio-walk-unmet-errors">
+            {L(`The page also threw script errors while it ran: ${result.scriptErrors[0]}`, `页面运行时还报了脚本错误：${result.scriptErrors[0]}`)}
+          </Typography>
+        )}
+        {askButton(L('Let AI check it', '让 AI 检查'))}
+      </Alert>
+    );
+  }
   if (walkSawNoImage(result)) {
     return (
       <Alert severity="warning" sx={{ mb: 1.5 }} data-testid="studio-walk-noimage">
@@ -390,6 +444,17 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
         {L(
           `The automatic walk-through stops at ${screen}: what the page records there is refused (${stuck.error}), so it does not go on. If this screen needs dragging or sorting, the walk-through may simply not manage it: click through the page below once to check.`,
           `自动试走停在${screen}：页面在这里记录的答案被平台拒绝了（${stuck.error}），所以走不下去。如果这一屏需要拖动或排序，也可能只是自动试走不会操作，请自己在下面点一遍确认。`,
+        )}
+        {fix}
+      </Alert>
+    );
+  }
+  if (!dead && stuck.same) {
+    return (
+      <Alert severity="warning" sx={{ mb: 1.5 }} data-testid="studio-walk-same">
+        {L(
+          `The automatic walk-through pressed ${result.steps} times and stayed at ${screen}: after every press the screen says the same thing again and the page records nothing. The walk-through may not manage this screen, or the screen cannot be finished. Please do this screen yourself in the page below and check that it goes on.`,
+          `自动试走点了 ${result.steps} 步，一直停在${screen}：每点一次，这一屏又回到同样的内容，页面什么也没有记录。可能是自动试走不会做这一屏，也可能是这一屏本身做不完。请自己在下面把这一屏做一遍，确认能进入下一屏。`,
         )}
         {fix}
       </Alert>

@@ -327,7 +327,7 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
   // runs, or after it failed, publishing asks once instead of going ahead silently.
   const askPublish = () => {
     const verdict = walkVerdict(project, config);
-    if (verdict === 'running' || verdict === 'stuck' || verdict === 'long') setPublishAsk(verdict);
+    if (['running', 'stuck', 'long', 'unmet'].includes(verdict)) setPublishAsk(verdict);
     else publish();
   };
 
@@ -741,11 +741,15 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
         open={Boolean(publishAsk)}
         title={publishAsk === 'running'
           ? L('The page is still being checked', '页面还在自动检查')
-          : L('The walk-through did not reach the end', '自动试走没有走到提交')}
+          : publishAsk === 'unmet'
+            ? L('Some questions were never recorded in the walk-through', '有几道题在自动试走中没有被记录')
+            : L('The walk-through did not reach the end', '自动试走没有走到提交')}
         message={(
           <span data-testid="studio-publish-ask">
             {publishAsk === 'running'
               ? L('The platform is walking through the page to see whether a participant can reach the end. It usually takes about a minute; you can wait for the result and publish then.', '平台正在把页面走一遍，检查参与者能不能走到提交，一般一分钟左右就有结果。可以等它结束再发布。')
+              : publishAsk === 'unmet'
+                ? L('The platform walked through the page to the end, but some declared questions were never recorded on the way; the note above the page on the Survey tab names them. If they are only shown after certain choices, you can publish. Otherwise the page skips that part, and participants would not answer it.', '平台自动把页面走到了提交，但有几道声明了的题一路上都没有被记录，是哪几道见“问卷”页上方的提示。如果它们只在某些选择下才出现，可以直接发布；否则说明页面跳过了那一部分，参与者不会答到。')
               : publishAsk === 'long'
                 ? L('The platform pressed through the page many times and had not reached the end. The study may simply be long, or the page may be going round at one place. If you have not clicked through it to the end yourself, do that first.', '平台自动把页面点了很多步，还没有走到提交。可能是问卷本来就长，也可能是页面在某个地方打转。如果你还没有自己点到过提交，建议先点一遍。')
               : L('The platform walked through the page and could not reach the end; the note above the page on the Survey tab says where it stopped. If you publish now, participants may get stuck there.', '平台自动把页面走了一遍，没能走到提交；停在哪里见“问卷”页上方的提示。现在发布，参与者可能会卡在那里。')}
