@@ -21,6 +21,7 @@ export default function SpSiteFrame({
   onProblem,
   onCapture,
   onState,
+  onRefused,
   media = null,
   title = 'Survey',
   allowedHosts = [],
@@ -33,9 +34,10 @@ export default function SpSiteFrame({
   controlRef = null,
 }) {
   const frameRef = useRef(null);
-  const answersRef = useRef({ ...initialAnswers });
+  const answersRef = useRef(null);
+  if (answersRef.current == null) answersRef.current = JSON.parse(JSON.stringify(initialAnswers || {}));
   const latest = useRef({});
-  latest.current = { questions, survey, onAnswer, onComplete, onProblem, onCapture, onState, media, requireAnswers };
+  latest.current = { questions, survey, onAnswer, onComplete, onProblem, onCapture, onState, onRefused, media, requireAnswers };
   const skips = useRef({ seq: 0, pending: {} });
   // Questions and answers are embedded as boot data so the page can read them
   // synchronously; the key keeps the iframe from reloading on equal props.
@@ -67,7 +69,9 @@ export default function SpSiteFrame({
 
   useEffect(() => {
     const byName = () => new Map((latest.current.questions || []).map((q) => [q.name, q]));
-    const reply = (target, message) => target.postMessage({ source: 'sp-site-host', ...message }, '*');
+    // Plain data only: an answer restored from a saved draft can hold SurveyJS arrays
+    // that carry functions, and postMessage refuses those (the page would wait for ever).
+    const reply = (target, message) => target.postMessage(JSON.parse(JSON.stringify({ source: 'sp-site-host', ...message })), '*');
     const handle = async (event) => {
       const frame = frameRef.current?.contentWindow;
       const data = event.data;
@@ -125,6 +129,9 @@ export default function SpSiteFrame({
         const screenedOut = data.screenedOut === true;
         const missing = latest.current.requireAnswers === false || screenedOut ? [] : missingRequired(latest.current.questions, answersRef.current);
         if (missing.length) {
+          // The page may hide the refusal (some show their own "thank you" anyway):
+          // the host says it in its own words.
+          latest.current.onRefused?.(missing);
           reply(frame, {
             type: 'result',
             requestId: data.requestId,

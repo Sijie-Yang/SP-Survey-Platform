@@ -637,15 +637,30 @@ export function applySiteAnswer(question, previous, value, { trial, shown, key, 
  */
 function resolveShown(shown, question, mediaIndex) {
   if (shown == null) return [];
-  const list = (Array.isArray(shown) ? shown : [shown]).slice(0, 50);
+  // A list wrapped once more ([[a, b, c]]) is the same list.
+  const list = (Array.isArray(shown) ? shown : [shown]).flatMap((item) => (Array.isArray(item) ? item : [item])).slice(0, 50);
   const byUrl = new Map();
   const byName = new Map();
+  // The stored file name of a library file (st01__<id>.jpg) and names given
+  // without their extension: a page that cuts the name out of the address
+  // still means that file. Kept only where one file answers to the name.
+  const byFile = new Map();
+  const noExt = (text) => String(text).replace(/\.[a-z0-9]{1,5}$/i, '');
+  const addFile = (text, m) => {
+    const id = String(text || '').toLowerCase();
+    if (!id) return;
+    byFile.set(id, byFile.has(id) && byFile.get(id) !== m ? null : m);
+  };
   const pathOf = (m) => `${m.folder ? `${String(m.folder).replace(/^\/+|\/+$/g, '')}/` : ''}${m.name || ''}`;
   const add = (m) => {
     if (!m?.url || byUrl.has(String(m.url))) return;
     byUrl.set(String(m.url), m);
     const name = String(m.name || '').toLowerCase();
     if (name) byName.set(name, [...(byName.get(name) || []), m]);
+    const file = String(m.url).split(/[?#]/)[0].split('/').pop();
+    let decoded = file;
+    try { decoded = decodeURIComponent(file); } catch { /* keep as is */ }
+    [file, decoded, noExt(file), noExt(decoded), noExt(name)].forEach((text) => addFile(text, m));
   };
   (question?.media || []).forEach(add);
   (question?.trials || []).forEach((t) => (t.media || []).forEach(add));
@@ -664,7 +679,10 @@ function resolveShown(shown, question, mediaIndex) {
     const path = text.split(/[?#]/)[0].replace(/^\/+/, '');
     const bare = path.split('/').pop();
     const same = byName.get(bare.toLowerCase()) || [];
-    if (!same.length) return { name: bare };
+    if (!same.length) {
+      const file = byFile.get(bare.toLowerCase());
+      return file ? withId(file) : { name: bare };
+    }
     const folder = typeof item === 'object' && item?.folder != null ? `${String(item.folder).replace(/^\/+|\/+$/g, '')}/${bare}` : (path.includes('/') ? path : '');
     const exact = folder && same.find((m) => { const p = pathOf(m).toLowerCase(); const want = folder.toLowerCase(); return p === want || p.endsWith(`/${want}`); });
     if (exact) return withId(exact);
@@ -705,6 +723,11 @@ export function missingRequired(questions, answers = {}) {
     const value = answers[q.name];
     if (q.trialCount > 1) {
       return !isTrialsAnswer(value) || value.trials.length < q.trialCount || value.trials.some((t) => !answered(t?.value));
+    }
+    // A page that records one entry per image ({ key } or { shown }) has answered
+    // once every entry holds a value; a yes/no entry holds true or false.
+    if (isTrialsAnswer(value)) {
+      return !value.trials.length || value.trials.some((t) => (q.kind === 'boolean' ? typeof t?.value !== 'boolean' : !answered(t?.value)));
     }
     if (q.kind === 'boolean') return typeof value !== 'boolean';
     return !answered(value);
@@ -1157,7 +1180,11 @@ export const SP_SITE_SDK_SOURCE = `
   //   right, then top to bottom) is sent too, as positions in the list.
   function describeShown(shown) {
     if (shown == null) return { shown: shown };
-    var list = (Array.isArray(shown) ? shown : [shown]).slice(0, 50);
+    var list = [];
+    (Array.isArray(shown) ? shown : [shown]).forEach(function (item) {
+      if (Array.isArray(item)) item.forEach(function (inner) { list.push(inner); }); else list.push(item);
+    });
+    list = list.slice(0, 50);
     var byUrl = {}, byName = {};
     Object.keys(media).forEach(function (folder) {
       (media[folder] || []).forEach(function (m) {
