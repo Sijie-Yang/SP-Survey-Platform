@@ -84,6 +84,15 @@ describe('answers', () => {
     ]);
   });
 
+  test('a round keeps when it was shown and answered, as in a standard survey', () => {
+    const duel = q('duel');
+    const first = applySiteAnswer(duel, undefined, 'image_1', { trial: 0, shownAt: '2026-12-16T10:00:00.000Z', answeredAt: '2026-12-16T10:00:02.500Z' });
+    expect(first.stored.trials[0]).toMatchObject({ value: 'image_1', shown_at: '2026-12-16T10:00:00.000Z', answered_at: '2026-12-16T10:00:02.500Z' });
+    // Missing or out-of-order times are left out rather than stored wrong.
+    expect(applySiteAnswer(duel, undefined, 'image_1', { trial: 0, answeredAt: '2026-12-16T10:00:02.500Z' }).stored.trials[0].shown_at).toBeUndefined();
+    expect(applySiteAnswer(duel, undefined, 'image_1', { trial: 0, shownAt: '2026-12-16T10:00:05.000Z', answeredAt: '2026-12-16T10:00:02.500Z' }).stored.trials[0].answered_at).toBeUndefined();
+  });
+
   test('completion lists unanswered required questions', () => {
     const duel = q('duel');
     const one = applySiteAnswer(duel, undefined, 'image_1', { trial: 0 }).stored;
@@ -132,4 +141,14 @@ test('imagerating labels become the answer options of a one-image rating', () =>
     { type: 'imagerating', name: 'state', imageCount: 1, rateMin: 0, rateMax: 2, rateLabels: ['Clean', 'Minor issues', 'Vacant'] },
   ] }] });
   expect(q.rateValues).toEqual([{ value: '0', text: 'Clean' }, { value: '1', text: 'Minor issues' }, { value: '2', text: 'Vacant' }]);
+});
+
+test('a one-round image choice gets its drawn files as choices when none were set (walk-through stand-ins)', () => {
+  const [q] = buildSiteQuestions({ pages: [{ name: 'p', elements: [{
+    type: 'imagepicker', name: 'prefer', imageCount: 2, choices: [],
+    mediaItems: [{ url: 'https://x/a.jpg', name: 'a.jpg', type: 'image' }, { url: 'https://x/b.jpg', name: 'b.jpg', type: 'image' }],
+  }] }] });
+  expect(q.choices.map((c) => c.value)).toEqual(['image_0', 'image_1']);
+  expect(q.choices[1].imageUrl).toBe('https://x/b.jpg');
+  expect(applySiteAnswer(q, undefined, 'image_1').ok).toBe(true);
 });

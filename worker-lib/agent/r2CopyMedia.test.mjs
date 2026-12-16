@@ -5,7 +5,7 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { copyObjects, copyPrefixMedia } from './r2AgentMedia.mjs';
+import { copyObjects, copyPrefixMedia, isDerivedMediaPath } from './r2AgentMedia.mjs';
 
 function fakeBucket(keys) {
   const store = new Map(keys.map((k) => [k, { size: 10 }]));
@@ -68,6 +68,23 @@ describe('copyPrefixMedia', () => {
     assert.equal(again.skipped, res.copied);
     assert.equal(again.remaining, 0);
     assert.equal(again.files.length, 12);
+  });
+
+  it('copies feature tables and pre-annotations but never lists them as media', async () => {
+    // Seen 2026-12-16: a template's features/*.csv was drawn as a street image in a study made from it.
+    const bucket = fakeBucket([...source, 'templates/t1/features/sp_l0_v1.csv', 'templates/t1/preannotations/sam.json']);
+    const res = await copyPrefixMedia(env(bucket), 'templates/t1/', 'u1/p1/');
+    assert.equal(res.copied, 14);
+    assert.ok(bucket.copies.includes('u1/p1/features/sp_l0_v1.csv'));
+    assert.equal(res.files.length, 12);
+    assert.ok(res.files.every((f) => f.to.endsWith('.jpg')));
+  });
+
+  it('knows derived files by their folder only', () => {
+    assert.equal(isDerivedMediaPath('features/sp_l0_v1.csv'), true);
+    assert.equal(isDerivedMediaPath('preannotations/a.json'), true);
+    assert.equal(isDerivedMediaPath('city/img0.jpg'), false);
+    assert.equal(isDerivedMediaPath('my_features.jpg'), false);
   });
 });
 

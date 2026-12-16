@@ -283,6 +283,15 @@ const COPY_CONCURRENCY = 6; // Workers keep at most 6 connections open at a time
  * after that time; `remaining` says how many files are still to copy.
  * `files` lists every source file now at the destination (copied now or before).
  */
+/**
+ * Files the platform derives from a media library (image feature tables in
+ * features/, pre-annotations in preannotations/). They are copied with the
+ * library but are not media: never listed as files participants can be shown.
+ */
+export function isDerivedMediaPath(rel) {
+  return /(^|\/)(features|preannotations)\//.test(String(rel || ''));
+}
+
 export async function copyPrefixMedia(env, fromPrefix, toPrefix, { deadlineMs = null, now = () => Date.now() } = {}) {
   const backend = getR2Backend(env);
   if (!backend) return { configured: false, copied: 0, skipped: 0, remaining: 0, files: [], errors: [] };
@@ -315,7 +324,8 @@ export async function copyPrefixMedia(env, fromPrefix, toPrefix, { deadlineMs = 
       return null;
     }
   });
-  return { configured: true, copied, skipped, remaining, files: results.filter(Boolean), errors };
+  // Derived files are copied along, but only media files are returned to be registered.
+  return { configured: true, copied, skipped, remaining, files: results.filter((f) => f && !isDerivedMediaPath(f.to.slice(toPrefix.length))), errors };
 }
 
 /**

@@ -34,6 +34,8 @@ export default function SpSiteFrame({
 }) {
   const frameRef = useRef(null);
   const answersRef = useRef({ ...initialAnswers });
+  // When the page started or last recorded an answer: the start of the next round.
+  const lastEventAt = useRef(null);
   const latest = useRef({});
   latest.current = { questions, survey, onAnswer, onComplete, onProblem, onCapture, onState, media, requireAnswers };
   const skips = useRef({ seq: 0, pending: {} });
@@ -73,6 +75,7 @@ export default function SpSiteFrame({
       const data = event.data;
       if (!frame || event.source !== frame || !data || data.source !== 'sp-site') return;
       if (data.type === 'hello') {
+        lastEventAt.current = new Date().toISOString();
         reply(frame, {
           type: 'init',
           questions: latest.current.questions || [],
@@ -103,9 +106,15 @@ export default function SpSiteFrame({
       if (data.type === 'answer') {
         const question = byName().get(data.name);
         const result = question
-          ? applySiteAnswer(question, answersRef.current[data.name], data.value, { trial: data.trial, shown: data.shown, key: data.key, screen: data.screen }, latest.current.media)
+          ? applySiteAnswer(question, answersRef.current[data.name], data.value, {
+            trial: data.trial, shown: data.shown, key: data.key, screen: data.screen,
+            // A round counts as shown from the page's start or the answer before it:
+            // pages show the next round as soon as one is answered.
+            shownAt: lastEventAt.current, answeredAt: new Date().toISOString(),
+          }, latest.current.media)
           : { ok: false, reason: `Unknown question "${data.name}"` };
         if (result.ok) {
+          lastEventAt.current = new Date().toISOString();
           if (result.stored == null) delete answersRef.current[data.name];
           else answersRef.current[data.name] = result.stored;
           latest.current.onAnswer?.(data.name, result.stored, { trial: data.trial });
