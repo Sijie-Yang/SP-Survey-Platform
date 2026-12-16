@@ -201,7 +201,11 @@ export function buildSiteQuestions(surveyJson, { language } = {}) {
       }));
     } else {
       q.media = elementMedia(element);
-      const choices = answerChoices(element, lang);
+      let choices = answerChoices(element, lang);
+      // Drawn files with no choices yet (the walk-through's stand-ins): the choices are the files, as for a round.
+      if (choices && !choices.length && MEDIA_CHOICE_TYPES.has(element.type) && Array.isArray(element.mediaItems) && element.mediaItems.length) {
+        choices = trialChoices(element, element.mediaItems, lang);
+      }
       if (choices) q.choices = choices;
     }
     if (trialCount > 1 && !q.trials) {
@@ -572,8 +576,11 @@ export function exampleNamesFor(examples = [], folder = '', count = 0) {
  * `value === null` clears the answer (or the trial).
  * @returns {{ ok: true, stored: any } | { ok: false, reason: string }}
  */
-export function applySiteAnswer(question, previous, value, { trial, shown, key, screen } = {}, mediaIndex = null) {
+export function applySiteAnswer(question, previous, value, { trial, shown, key, screen, shownAt, answeredAt } = {}, mediaIndex = null) {
   if (!question) return fail('Unknown question');
+  // When the round was put on screen and answered, as a standard survey records
+  // them for each round (the long pairwise export reads them as response_ms).
+  const timing = roundTiming(shownAt, answeredAt);
   const shownMedia = resolveShown(shown, question, mediaIndex);
   const screenOrder = screenOrderIds(screen, shownMedia);
   if (key != null || (shown != null && !(question.trialCount > 1 && trial != null))) {
@@ -589,7 +596,7 @@ export function applySiteAnswer(question, previous, value, { trial, shown, key, 
     }
     const checked = validateSiteAnswer(question, value);
     if (!checked.ok) return fail(`${question.name}: ${checked.reason}`);
-    const entry = { value: checked.value, shown_images: mediaSetToShownImages(shownMedia), shown_media_ids: mediaSetToShownIds(shownMedia) };
+    const entry = { value: checked.value, shown_images: mediaSetToShownImages(shownMedia), shown_media_ids: mediaSetToShownIds(shownMedia), ...timing };
     if (screenOrder) entry.screen_order = screenOrder;
     if (id != null) entry.key = id;
     if (at >= 0) next.trials[at] = entry;
@@ -618,6 +625,7 @@ export function applySiteAnswer(question, previous, value, { trial, shown, key, 
       shown_images: mediaSetToShownImages(media),
       shown_media_ids: mediaSetToShownIds(media),
       ...(screenOrder && shownMedia.length ? { screen_order: screenOrder } : {}),
+      ...timing,
     };
     return { ok: true, stored: next };
   }
@@ -625,6 +633,14 @@ export function applySiteAnswer(question, previous, value, { trial, shown, key, 
   const checked = validateSiteAnswer(question, value);
   if (!checked.ok) return fail(`${question.name}: ${checked.reason}`);
   return { ok: true, stored: checked.value };
+}
+
+/** { shown_at, answered_at } as ISO times, only when both are valid and in order. */
+function roundTiming(shownAt, answeredAt) {
+  const shown = Date.parse(shownAt || '');
+  const answered = Date.parse(answeredAt || '');
+  if (!Number.isFinite(shown) || !Number.isFinite(answered) || answered < shown) return {};
+  return { shown_at: new Date(shown).toISOString(), answered_at: new Date(answered).toISOString() };
 }
 
 /**

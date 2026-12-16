@@ -22,11 +22,14 @@ import {
 import {
   CONCEPT_GROUPS, conceptGroup, dimensionLabel, facetCounts, facetLabel, parseFacets, templateSource, upgradeFacetTag,
 } from '../lib/templateFacets';
+import { fairDefaultOrder } from '../lib/fairOrder';
 
 export const PAGE_SIZE = 50;
 
 /** Source buttons; "all" leaves out demos, which have their own button. */
 export const SOURCES = ['all', 'paper', 'ai', 'demo'];
+/** The tab /templates opens on when the address names none: paper replications (Peter 2026-12-17). */
+export const DEFAULT_SOURCE = 'paper';
 /** Dimensions offered as dropdown filters, in this order. */
 export const FILTER_DIMENSIONS = ['concept', 'scene', 'modality', 'task', 'setting', 'participants', 'country'];
 
@@ -154,7 +157,8 @@ export function limitToShow(index) {
 export function addressShowing(template) {
   const next = new URLSearchParams();
   next.set('preview', template.id);
-  if (templateSource(template) === 'demo') next.set('source', 'demo');
+  const source = templateSource(template);
+  if (source !== DEFAULT_SOURCE) next.set('source', SOURCES.includes(source) ? source : 'all');
   return next;
 }
 
@@ -164,7 +168,8 @@ const scrollToRow = (id) => {
 };
 
 /**
- * /templates — every published template, newest first: one search box, a
+ * /templates — opens on the paper-replication tab; newest first (the two latest years
+ * rotate daily in the default view, see src/lib/fairOrder.js): one search box, a
  * row of source buttons and a few dropdowns (see src/lib/templateFacets.js).
  * The homepage shows only the newest few.
  */
@@ -179,7 +184,7 @@ export default function TemplatesPage() {
   const filters = Object.fromEntries(['source', 'q', ...FILTER_DIMENSIONS].map((k) => [
     k, FILTER_DIMENSIONS.includes(k) ? currentFilterValue(k, params.get(k)) : (params.get(k) || ''),
   ]));
-  if (!SOURCES.includes(filters.source)) filters.source = 'all';
+  if (!SOURCES.includes(filters.source)) filters.source = DEFAULT_SOURCE;
 
   // The row to point out: the template a link opened, or the one last previewed
   // from the list. It stays marked after the preview closes, until a filter changes.
@@ -190,7 +195,9 @@ export default function TemplatesPage() {
   const update = (key, value) => {
     setFocusId('');
     const next = new URLSearchParams(params);
-    if (!value || value === 'all') next.delete(key); else next.set(key, value);
+    if (key === 'source') {
+      if (value === DEFAULT_SOURCE) next.delete(key); else next.set(key, value || 'all');
+    } else if (!value) next.delete(key); else next.set(key, value);
     setParams(next, { replace: true });
   };
 
@@ -206,7 +213,14 @@ export default function TemplatesPage() {
 
   const sourceLabel = (key) => (key === 'all' ? (t.tplAll || 'All') : facetLabel('source', key, zh));
   const countFor = (source) => filterTemplates(templates, { ...filters, source, q: filters.q }).length;
-  const shown = filterTemplates(templates, filters);
+  // Default view (paper-replication tab, no search, no dropdown): the two latest years are
+  // shuffled once a day so no template keeps the top spot (src/lib/fairOrder.js).
+  // A search, a tab or a dropdown shows plain newest first.
+  const defaultView = filters.source === DEFAULT_SOURCE && !filters.q && !FILTER_DIMENSIONS.some((k) => filters[k]);
+  // The day is fixed when the page opens, so the list never reshuffles under the reader.
+  const [openedAt] = useState(() => new Date());
+  const filteredList = filterTemplates(templates, filters);
+  const shown = defaultView ? fairDefaultOrder(filteredList, { now: openedAt }) : filteredList;
   // Dropdown options: values used by templates of the chosen source, most used first.
   const inSource = filterTemplates(templates, { source: filters.source });
   // Long lists render in pages of PAGE_SIZE; a new filter starts from the top again.

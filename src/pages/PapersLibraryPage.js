@@ -23,6 +23,7 @@ import { downloadCsv, papersListCsv } from '../lib/libraryListCsv';
 import { tf } from '../contexts/adminI18n';
 import { paperTemplateDoc } from './paperTemplateDocs';
 import { recordPaperEvent } from '../lib/libraryUsage';
+import { fairDefaultOrder } from '../lib/fairOrder';
 
 const ROW_H = 56;
 // Phones: one card per paper (full title, then year · authors, then template + link).
@@ -388,8 +389,15 @@ export default function PapersLibraryPage() {
     [papers],
   );
 
+  // Default view (no search, no filter): the two latest years are shuffled once
+  // a day so no paper keeps the top spot (src/lib/fairOrder.js). Any search or
+  // filter shows plain newest first.
+  const [openedAt] = useState(() => new Date());
   const filtered = useMemo(() => {
     const q = activeFilter.trim().toLowerCase();
+    if (!q && !metaFilters.length && templateFilter === 'all') {
+      return fairDefaultOrder(papers, { now: openedAt, idOf: (p) => p.doi || p.id || p.title });
+    }
     return papers.filter((p) => {
       if (templateFilter === 'with' && !p.template_id) return false;
       if (templateFilter === 'without' && p.template_id) return false;
@@ -404,7 +412,7 @@ export default function PapersLibraryPage() {
       ].join(' ').toLowerCase();
       return hay.includes(q);
     });
-  }, [papers, activeFilter, metaFilters, templateFilter]);
+  }, [papers, activeFilter, metaFilters, templateFilter, openedAt]);
 
   const runSearch = useCallback(() => {
     setActiveFilter((searchRef.current?.value || '').trim());

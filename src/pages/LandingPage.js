@@ -25,6 +25,8 @@ import { revealRef } from '../lib/motion';
 import {
   isSpSchemeTemplate, SchemeExampleCard, TemplateCard, useTemplateLibrary,
 } from '../components/templates/TemplateLibrary';
+import { fairDefaultOrder } from '../lib/fairOrder';
+import { templateSource } from '../lib/templateFacets';
 
 const CLAMP = (lines) => ({
   display: '-webkit-box',
@@ -36,6 +38,15 @@ const CLAMP = (lines) => ({
 // How many templates / SP-Scheme examples the homepage shows; the rest are on /templates.
 export const HOME_TEMPLATE_COUNT = 6;
 export const HOME_SCHEME_COUNT = 3;
+// The team's own studies rebuilt as SP-Scheme pages are the homepage examples
+// (Peter 2026-12-16); the other SP-Scheme templates stay on /templates.
+export const HOME_SCHEME_IDS = ['2025-yang-thermal', '2026-peng-city'];
+
+/** The SP-Scheme examples the homepage shows: the featured ones, else the newest few. */
+export function homeSchemeExamples(schemeExamples) {
+  const featured = HOME_SCHEME_IDS.map((id) => schemeExamples.find((tpl) => tpl.id === id)).filter(Boolean);
+  return featured.length ? featured : schemeExamples.slice(0, HOME_SCHEME_COUNT);
+}
 
 export { isSpSchemeTemplate };
 
@@ -51,6 +62,7 @@ export default function LandingPage() {
   const [onlineLiveCount, setOnlineLiveCount] = useState(0);
   const [benchSummary, setBenchSummary] = useState(null);
   const heroBgRef = useRef(null);
+  const [openedAt] = useState(() => new Date());
   const heroContentRef = useRef(null);
 
   useEffect(() => {
@@ -109,11 +121,16 @@ export default function LandingPage() {
     };
   }, []);
 
-  // The homepage shows only the newest few; /templates lists all of them.
-  const schemeExamples = templates.filter(isSpSchemeTemplate);
-  const libraryTemplates = templates.filter((tpl) => !isSpSchemeTemplate(tpl));
+  // The homepage shows only a few; /templates lists all of them. Same fair
+  // order as /templates: the two latest years rotate daily (src/lib/fairOrder.js).
+  const schemeExamples = fairDefaultOrder(templates.filter(isSpSchemeTemplate), { now: openedAt });
+  // Like /templates, the homepage list shows paper replications only (Peter 2026-12-17).
+  const libraryTemplates = fairDefaultOrder(
+    templates.filter((tpl) => !isSpSchemeTemplate(tpl) && templateSource(tpl) === 'paper'),
+    { now: openedAt },
+  );
   const homeTemplates = libraryTemplates.filter((tpl) => tpl.show_on_landing !== false).slice(0, HOME_TEMPLATE_COUNT);
-  const homeSchemes = schemeExamples.slice(0, HOME_SCHEME_COUNT);
+  const homeSchemes = homeSchemeExamples(schemeExamples);
 
   const features = [
     { icon: <CloudUpload color="primary" />, title: t.landFeatUploadTitle, desc: t.landFeatUploadDesc },
