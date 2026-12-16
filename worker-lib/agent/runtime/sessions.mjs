@@ -172,6 +172,30 @@ export async function getSession(env, userId, sessionId) {
   return Array.isArray(rows) ? rows[0] || null : null;
 }
 
+/**
+ * One study keeps one conversation. A message that arrives without a session id
+ * (the page had not loaded the stored conversation yet, a new tab, another
+ * device) continues the study's latest active conversation instead of starting
+ * a second one. A cleared conversation is archived, so the next message after
+ * clearing still starts a new one.
+ */
+export async function findActiveProjectSession(env, userId, projectId, mode = 'designer') {
+  if (!userId || !projectId) return null;
+  try {
+    const rows = await supabaseRest(env, {
+      path: '/rest/v1/ai_sessions',
+      serviceRole: true,
+      query: `?user_id=eq.${encodeURIComponent(userId)}`
+        + `&project_id=eq.${encodeURIComponent(projectId)}`
+        + `&mode=eq.${encodeURIComponent(mode)}`
+        + '&status=eq.active&select=*&order=updated_at.desc&limit=1',
+    });
+    return Array.isArray(rows) ? rows[0] || null : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function renameSession(env, userId, sessionId, title) {
   const rows = await supabaseRest(env, {
     path: '/rest/v1/ai_sessions',

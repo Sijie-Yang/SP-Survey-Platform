@@ -2,7 +2,7 @@ import React from 'react';
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { RegionProvider } from '../../contexts/RegionContext';
-import StudioWalkCheck, { forgetWalks, walkFixRequest } from './StudioWalkCheck';
+import StudioWalkCheck, { forgetWalks, walkFixRequest, walkVerdict } from './StudioWalkCheck';
 
 const L = (en) => en;
 const page = '<!doctype html><html><body><script type="application/json" id="sp-scheme">{}</script></body></html>';
@@ -219,4 +219,54 @@ test('screened out on both passes: asks the researcher to click through', async 
   show({ walk: async () => screened, onAskAi: jest.fn() });
   await afterWalk();
   expect(await screen.findByTestId('studio-walk-screened')).toHaveTextContent('screened out by the page both times');
+});
+
+test('a page that records an undeclared question says so by name, to the researcher and to the AI', async () => {
+  const undeclared = {
+    ran: true, finished: false, steps: 3, problems: [],
+    stuck: { kind: 'mismatch', screen: 'Your group', button: 'Continue', answered: ['consent', 'age'], error: 'Unknown question "intro_shown"' },
+  };
+  const ask = jest.fn();
+  show({ walk: jest.fn(async () => undeclared), onAskAi: ask });
+  await afterWalk();
+  const alert = await screen.findByTestId('studio-walk-stuck');
+  expect(alert).toHaveTextContent('records an answer named "intro_shown", but no question with that name is declared');
+  expect(alert).not.toHaveTextContent(/lowest and highest|dragging/);
+  fireEvent.click(screen.getByTestId('studio-walk-fix'));
+  const sent = ask.mock.calls[0][0];
+  expect(sent).toMatch(/SPSite\.answer\("intro_shown", …\), but the sp-scheme block declares no question named "intro_shown"/);
+  expect(sent).toMatch(/declare a question with exactly this name/);
+  expect(sent).toMatch(/remove the SPSite\.answer call/);
+  expect(sent).not.toMatch(/slider|rateMin/);
+  expect(walkFixRequest(undeclared, L)).toBe(sent);
+});
+
+test('walkVerdict: running while the walk is under way, then what it found', async () => {
+  expect(walkVerdict(project, config())).toBe('none');
+  expect(walkVerdict(project, { pages: [] })).toBe('none');
+  const view = show({ walk: jest.fn(async () => loop), onAskAi: jest.fn() });
+  expect(walkVerdict(project, config())).toBe('running');
+  await afterWalk();
+  await screen.findByTestId('studio-walk-stuck');
+  expect(walkVerdict(project, config())).toBe('stuck');
+  view.unmount();
+  expect(walkVerdict(project, config())).toBe('stuck');
+
+  forgetWalks();
+  show({ walk: jest.fn(async () => ({ ran: true, finished: true, steps: 9, stuck: null, problems: [] })), onAskAi: jest.fn() });
+  await afterWalk();
+  await screen.findByTestId('studio-walk-ok');
+  expect(walkVerdict(project, config())).toBe('ok');
+});
+
+test('walkVerdict: a walk that left before finishing, or that could not be judged, says nothing', async () => {
+  const view = show({ walk: jest.fn(async () => loop), onAskAi: jest.fn() });
+  expect(walkVerdict(project, config())).toBe('running');
+  view.unmount();
+  expect(walkVerdict(project, config())).toBe('none');
+
+  forgetWalks();
+  show({ walk: jest.fn(async () => ({ ran: true, finished: false, steps: 150, problems: [], stuck: { kind: 'long', screen: '', button: '', answered: [], error: '' } })), onAskAi: jest.fn() });
+  await afterWalk();
+  await waitFor(() => expect(walkVerdict(project, config())).toBe('none'));
 });

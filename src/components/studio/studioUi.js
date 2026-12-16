@@ -87,7 +87,7 @@ export function StudioBarNote({ children, tone = 'text.secondary', ...rest }) {
   );
 }
 
-const STATUS_TONE = { draft: 'warning', pending: 'warning', published: 'success', live: 'success' };
+const STATUS_TONE = { draft: 'warning', pending: 'warning', published: 'success', live: 'warning' };
 
 /** Draft / live / published / changes waiting, as a small soft chip. */
 export function StatusChip({ status, long = false, size = 'small' }) {
@@ -95,7 +95,8 @@ export function StatusChip({ status, long = false, size = 'small' }) {
   const { state, version } = status || { state: 'draft', version: 0 };
   const label = {
     draft: long ? L('Draft, not published yet', '草稿，还没发布') : L('Draft', '草稿'),
-    live: long ? L('Live · saves go live', '已上线 · 保存即生效') : L('Live', '已上线'),
+    // Never published: the link already works and shows the draft as it is saved.
+    live: long ? L('Not published · the link shows the latest draft', '未发布 · 链接显示最新草稿') : L('Not published', '未发布'),
     published: long ? L(`Published v${version}`, `已发布 v${version}`) : L('Published', '已发布'),
     pending: long ? L('Changes not published yet', '有改动还没发布') : L('Changed', '有改动'),
     local: L('Local', '本地'),
