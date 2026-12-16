@@ -67,12 +67,16 @@ test('a dead end in a page the AI wrote a moment ago is sent back to the AI by i
   const { unmount: unmountSecond } = open('site-2');
   await afterWalk();
   await waitFor(() => expect(onAskAi).toHaveBeenCalledTimes(2));
+  // The page changed and stops at the same place: said plainly, next to the second request.
+  expect(screen.getByTestId('studio-walk-still')).toHaveTextContent('still in the same place: it is not fixed yet');
+  expect(screen.getByTestId('studio-walk-auto')).toHaveTextContent('It has been asked once more');
   unmountSecond();
   // The third: now it is the researcher's turn, with the button.
   open('site-3');
   await afterWalk();
   expect(await screen.findByTestId('studio-walk-stuck')).toBeInTheDocument();
-  expect(screen.getByTestId('studio-walk-fix')).toBeInTheDocument();
+  expect(screen.getByTestId('studio-walk-still')).toBeInTheDocument();
+  expect(screen.getByTestId('studio-walk-fix')).toHaveTextContent('Ask the AI once more');
   expect(onAskAi).toHaveBeenCalledTimes(2);
 });
 
@@ -312,4 +316,20 @@ test('walkVerdict: a walk that left before finishing, or that could not be judge
   show({ walk: jest.fn(async () => ({ ran: true, finished: false, steps: 4, problems: [], stuck: { kind: 'screened', screen: '', button: '', answered: [], error: '' } })), onAskAi: jest.fn() });
   await afterWalk();
   await waitFor(() => expect(walkVerdict(project, config())).toBe('none'));
+});
+
+test('after a fix that moved the dead end elsewhere, nothing says "not fixed yet"', async () => {
+  const onAskAi = jest.fn();
+  const at = (id) => ({ pages: [], spSite: { html: page, id, importedAt: '2026-11-01T00:00:00Z' } });
+  const first = render(<RegionProvider><StudioWalkCheck project={project} config={at('site-1')} walk={async () => loop} onAskAi={onAskAi} /></RegionProvider>);
+  await afterWalk();
+  fireEvent.click(await screen.findByTestId('studio-walk-fix'));
+  expect(screen.queryByTestId('studio-walk-still')).not.toBeInTheDocument();
+  first.unmount();
+  const later = { ...loop, stuck: { ...loop.stuck, screen: 'About you' } };
+  render(<RegionProvider><StudioWalkCheck project={project} config={at('site-2')} walk={async () => later} onAskAi={onAskAi} /></RegionProvider>);
+  await afterWalk();
+  expect(await screen.findByTestId('studio-walk-stuck')).toBeInTheDocument();
+  expect(screen.queryByTestId('studio-walk-still')).not.toBeInTheDocument();
+  expect(screen.getByTestId('studio-walk-fix')).toHaveTextContent('Let AI fix it');
 });

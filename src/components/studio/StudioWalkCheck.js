@@ -103,6 +103,18 @@ function countAutoFix(projectId) {
   try { window.sessionStorage.setItem(`sp_walk_autofix:${projectId}`, String(autoFixCount(projectId) + 1)); } catch { /* no storage: no automatic request */ }
 }
 
+// What the AI was last asked to fix and on which page: the same dead end on a later page means that fix did not work.
+const stuckMark = (found) => (found?.stuck ? `${found.stuck.kind}|${found.stuck.screen || ''}|${found.stuck.button || ''}` : '');
+function noteAsked(projectId, key, found) {
+  try { window.sessionStorage.setItem(`sp_walk_asked:${projectId}`, JSON.stringify({ key, mark: stuckMark(found) })); } catch { /* no storage: nothing to compare with later */ }
+}
+/** The AI was asked to fix this very dead end, the page has changed since, and the walk stops at the same place. */
+export function notFixedYet(projectId, key, found) {
+  let before = null;
+  try { before = JSON.parse(window.sessionStorage.getItem(`sp_walk_asked:${projectId}`) || 'null'); } catch { before = null; }
+  return Boolean(before?.mark && before.key !== key && found?.ran && !found.finished && before.mark === stuckMark(found));
+}
+
 /** The walk reached the end and none of the study's images was ever on screen. */
 export const walkSawNoImage = (result) => Boolean(result?.finished && result.imagesGiven > 0 && result.imagesSeen === 0);
 
@@ -215,13 +227,14 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
   const [result, setResult] = useState(() => (key ? walked.get(key) || null : null));
   const [running, setRunning] = useState(false);
   const [autoAsked, setAutoAsked] = useState(false);
+  const [stillThere, setStillThere] = useState(false);
   const latest = useRef({});
   latest.current = { config, project, onAskAi, L };
 
   useEffect(() => {
     if (!key) { setResult(null); return undefined; }
     const kept = walked.get(key);
-    if (kept) { setResult(kept); return undefined; }
+    if (kept) { setResult(kept); setStillThere(notFixedYet(project?.id, key, kept)); return undefined; }
     let live = true;
     setResult(null);
     setRunning(true);
@@ -237,12 +250,14 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
       if (!live) return;
       setRunning(false);
       setResult(found);
+      setStillThere(notFixedYet(p?.id, key, found));
       // The AI wrote this page a moment ago and it is a dead end: ask it to fix it, once.
       const fresh = Date.now() - Date.parse(c?.spSite?.importedAt || 0) < AUTO_FIX_WINDOW_MS;
       // Only going in circles is certain; a refusal or a halt can also be a screen the helper cannot work.
       const dead = found.ran && !found.finished && DEAD_KINDS.has(found.stuck?.kind);
       if (dead && fresh && latest.current.onAskAi && autoFixCount(p.id) < AUTO_FIX_MAX) {
         countAutoFix(p.id);
+        noteAsked(p.id, key, found);
         setAutoAsked(true);
         latest.current.onAskAi(walkFixRequest(found, latest.current.L));
       }
@@ -263,11 +278,29 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
   // Under the text: beside it the button wraps into three lines on a phone.
   const askButton = (label) => (onAskAi ? (
     <Box sx={{ mt: 1 }}>
-      <Button color="inherit" variant="outlined" size="small" startIcon={<AutoAwesome />} onClick={() => onAskAi(walkFixRequest(result, L))} data-testid="studio-walk-fix">
-        {label}
+      <Button color="inherit" variant="outlined" size="small" startIcon={<AutoAwesome />} onClick={() => { noteAsked(project?.id, key, result); onAskAi(walkFixRequest(result, L)); }} data-testid="studio-walk-fix">
+        {stillThere ? L('Ask the AI once more', '再让 AI 修一次') : label}
       </Button>
     </Box>
   ) : null);
+  // Under a dead end: whether the last fix worked, and whether the AI has been asked (again).
+  const fixLines = (button) => (
+    <>
+      {stillThere && (
+        <Typography variant="body2" sx={{ mt: 0.5, fontWeight: 600 }} data-testid="studio-walk-still">
+          {L('The AI changed the page after the last request, but this problem is still in the same place: it is not fixed yet.', 'AI 上次改过页面了，但这个问题还在同一处，还没修好。')}
+        </Typography>
+      )}
+      {autoAsked && (
+        <Typography variant="body2" sx={{ mt: 0.5, fontWeight: 600 }} data-testid="studio-walk-auto">
+          {stillThere
+            ? L('It has been asked once more; see the assistant.', '已经再让它修一次，见 AI 助手里的对话。')
+            : L('The AI has been asked to fix it; see the assistant.', '已经自动让 AI 修复，见 AI 助手里的对话。')}
+        </Typography>
+      )}
+      {!autoAsked && button}
+    </>
+  );
   if (walkSawNoImage(result)) {
     return (
       <Alert severity="warning" sx={{ mb: 1.5 }} data-testid="studio-walk-noimage">
@@ -330,12 +363,7 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
           `The page can be finished, but for ${names} it sends all earlier rounds again with every round. Nothing is lost, yet counts made from these records would be too high. The page should send one round at a time.`,
           `页面能走到提交，但 ${names} 这道题每一轮都把前面各轮又发了一遍。数据不会丢，但照这些记录数出来的结果会偏大。页面应当每次只发一轮。`,
         )}
-        {autoAsked && (
-          <Typography variant="body2" sx={{ mt: 0.5, fontWeight: 600 }} data-testid="studio-walk-auto">
-            {L('The AI has been asked to fix it; see the assistant.', '已经自动让 AI 修复，见 AI 助手里的对话。')}
-          </Typography>
-        )}
-        {!autoAsked && askButton(L('Let AI fix it', '让 AI 修好'))}
+        {fixLines(askButton(L('Let AI fix it', '让 AI 修好')))}
       </Alert>
     );
   }
@@ -348,12 +376,7 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
           `The page can be finished, but ${names} is answered on several screens and holds one answer, so each screen replaces the one before. The page should record one entry per screen.`,
           `页面能走到提交，但 ${names} 在好几屏上都要回答，而它只存一个答案，每一屏都会把上一屏的盖掉。页面应当每一屏记一条。`,
         )}
-        {autoAsked && (
-          <Typography variant="body2" sx={{ mt: 0.5, fontWeight: 600 }} data-testid="studio-walk-auto">
-            {L('The AI has been asked to fix it; see the assistant.', '已经自动让 AI 修复，见 AI 助手里的对话。')}
-          </Typography>
-        )}
-        {!autoAsked && askButton(L('Let AI fix it', '让 AI 修好'))}
+        {fixLines(askButton(L('Let AI fix it', '让 AI 修好')))}
       </Alert>
     );
   }
@@ -422,12 +445,7 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
         `The automatic walk-through stops at ${screen}${stuck.button ? `: after pressing "${stuck.button}" the page stays on this screen` : ': the page stays on this screen'}, so nothing after it can be reached. Participants would be stuck here too.`,
         `自动试走停在${screen}${stuck.button ? `：按“${stuck.button}”之后页面一直留在这一屏` : '：页面一直留在这一屏'}，后面的内容到不了。参与者也会卡在这里。`,
       )}
-      {autoAsked && (
-        <Typography variant="body2" sx={{ mt: 0.5, fontWeight: 600 }} data-testid="studio-walk-auto">
-          {L('The AI has been asked to fix it; see the assistant.', '已经自动让 AI 修复，见 AI 助手里的对话。')}
-        </Typography>
-      )}
-      {!autoAsked && fix}
+      {fixLines(fix)}
     </Alert>
   );
 }

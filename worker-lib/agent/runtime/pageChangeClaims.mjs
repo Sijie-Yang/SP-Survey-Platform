@@ -27,9 +27,18 @@ export function reportsPageProblem(message) {
   return PROBLEM.test(String(message || ''));
 }
 
-/** The note added to a reply that claims a change when the page was not saved. */
-export function unchangedPageNote(text) {
+/**
+ * The note added to a reply that claims a change when the page was not saved,
+ * and to every reply after the page writer handed the page back as it was
+ * (`writerReturnedSame`): whatever the reply says, the page is the same.
+ */
+export function unchangedPageNote(text, { writerReturnedSame = false } = {}) {
   const zh = /[一-鿿]/.test(String(text || ''));
+  if (writerReturnedSame) {
+    return zh
+      ? '（平台核对：AI 这次交回的页面和之前完全一样，没有任何改动，所以上面说的修改并没有发生。请换个说法再说一次要改什么。）'
+      : '(Platform check: the page the AI handed back is exactly the same as before, so nothing described above was changed. Please say again what to change, in other words.)';
+  }
   return zh
     ? '（平台核对：这次回复没有保存任何改动，页面和之前一样。请再说一次要改什么，或换个说法。）'
     : '(Platform check: nothing was saved in this reply, so the page is the same as before. Please say again what to change.)';

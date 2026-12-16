@@ -323,6 +323,21 @@ export function writeProcessExpanded(storage, key, open) {
   if (!storage || !key) return;
   storage.setItem(`${PROCESS_OPEN_PREFIX}${key}`, open ? '1' : '0');
 }
+/**
+ * What the page writer's last run did to the study page (SP-Scheme mode), read from its
+ * tool result: the platform states these facts itself, whatever the AI's reply says.
+ * @returns {{ unchanged: boolean, changed: string, libraryFiles: number|null }|null}
+ */
+export function pageWriteFacts(tools = []) {
+  const write = [...tools].reverse().find(tool => tool?.name === 'sp_scheme_write_page' && tool.result && typeof tool.result === 'object');
+  if (!write) return null;
+  const files = write.result.libraryFiles == null ? NaN : Number(write.result.libraryFiles);
+  return {
+    unchanged: write.result.unchanged === true,
+    changed: String(write.result.changed || ''),
+    libraryFiles: Number.isFinite(files) ? files : null
+  };
+}
 export function processHeadline(tools = [], {
   running = false,
   language = 'zh'
@@ -334,15 +349,22 @@ export function processHeadline(tools = [], {
   const pageCount = Number(latest?.result?.pageCount);
   const verified = latest?.result?.verified === true || latest?.verification === true;
   const saved = isDraftWriteTool(latest?.name) && latest?.status === 'done';
+  // SP-Scheme page writer: whether the page changed and what the media library holds are facts the platform knows.
+  const page = running ? null : pageWriteFacts(collapsed);
+  if (page?.unchanged) return L('The AI did not change the page this time', 'AI 这次没有改动页面');
+  const library = page?.libraryFiles == null ? '' : page.libraryFiles > 0
+    ? L(` · media library: ${page.libraryFiles} file${page.libraryFiles === 1 ? '' : 's'}`, ` · 图片库现有 ${page.libraryFiles} 个文件`)
+    : L(' · media library: no files yet', ' · 图片库还没有文件');
+  if (page?.changed === 'page_changed' && verified) return L('Page changed, saved and checked', '页面已改动，保存已核对') + library;
   if (Number.isFinite(pageCount) && pageCount > 0) {
     const pages = L(`${pageCount} page${pageCount === 1 ? '' : 's'}`, `${pageCount} 页`);
     if (running) return L(`${pages} done, checking the questions`, `已完成 ${pageCount} 页，正在检查题目设置`);
-    if (verified) return L(`Made ${pages}, saved and checked`, `已生成 ${pageCount} 页问卷，保存已核对`);
+    if (verified) return L(`Made ${pages}, saved and checked`, `已生成 ${pageCount} 页问卷，保存已核对`) + library;
     if (saved) return L(`Made ${pages}, saved`, `已生成 ${pageCount} 页问卷，已保存`);
     return L(`Made ${pages}`, `已生成 ${pageCount} 页`);
   }
   if (running) return L('Making the survey', '正在生成问卷');
-  if (verified) return L('Saved and checked', '保存已核对');
+  if (verified) return L('Saved and checked', '保存已核对') + library;
   if (saved) return L('Saved', '已保存');
   return collapsed.some(tool => tool.status === 'error') ? L('Not finished', '生成未完成') : L('Steps', '执行过程');
 }

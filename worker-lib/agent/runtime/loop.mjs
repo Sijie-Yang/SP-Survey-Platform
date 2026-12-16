@@ -353,8 +353,9 @@ export async function runToolLoop({
         workSteps += 1;
         continue;
       }
-      if (!calls.length && !latestDraft && typeof replyWithoutChange === 'function' && last.content) {
-        last = { ...last, content: replyWithoutChange(last.content) };
+      // No page was saved, or the page writer handed the page back as it was: the reply must not claim a change.
+      if (!calls.length && (!latestDraft || latestDraft.unchanged) && typeof replyWithoutChange === 'function' && last.content) {
+        last = { ...last, content: replyWithoutChange(last.content, { unchanged: Boolean(latestDraft?.unchanged) }) };
       }
       if (last.content) {
         await emit('assistant.delta', { step, content: last.content });
@@ -692,6 +693,8 @@ export async function runToolLoop({
       latestDraft = {
         surveyConfig: result.surveyConfig,
         draftUpdatedAt: result.draftUpdatedAt || null,
+        // The write tool ran and left the page exactly as it was (sp_scheme_write_page).
+        ...(result.unchanged === true ? { unchanged: true } : {}),
       };
       return;
     }
