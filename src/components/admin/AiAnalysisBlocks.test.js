@@ -31,3 +31,13 @@ test('each image gets its own picture, the one with most clicks first', () => {
   show(block([{ image: 'b.jpg', x: 0.1, y: 0.1 }, { image: 'a.jpg', x: 0.2, y: 0.2 }, { image: 'a.jpg', x: 0.3, y: 0.3 }]));
   expect(screen.getByTestId('ai-points').textContent).toMatch(/a\.jpg · 2 points.*b\.jpg · 1 point/);
 });
+
+test('the same file name in two folders: each is named with its folder and drawn on its own picture', () => {
+  const day = 'https://m/u/proj_1/day/s06__11111111-2222-3333-4444-555555555555.jpg';
+  const night = 'https://m/u/proj_1/night/s06__66666666-7777-8888-9999-000000000000.jpg';
+  // As Results builds it: the library by name (the last folder wins), and the stored ids from the answers.
+  const library = new Map([['s06.jpg', night], ['day/s06.jpg', day], ['night/s06.jpg', night]]);
+  show(block([{ image: 'day/s06.jpg', x: 0.25, y: 0.75 }, { image: 'day/s06.jpg', x: 0.3, y: 0.7 }, { image: 'night/s06.jpg', x: 0.5, y: 0.5 }]), library);
+  expect(screen.getByTestId('ai-points').textContent).toMatch(/day\/s06\.jpg · 2 points.*night\/s06\.jpg · 1 point/);
+  expect(screen.getAllByRole('img').map((img) => img.getAttribute('src'))).toEqual([day, night]);
+});

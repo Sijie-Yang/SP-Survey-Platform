@@ -95,6 +95,30 @@ export function buildResponseMediaUrlMap(responses) {
   return map;
 }
 
+/**
+ * Stored media id → the URL that was shown under it, read from the answers themselves
+ * (shown_media_ids[i] goes with shown_images[i]). A file name that sits in two folders is
+ * stored as "folder/name"; this is what lets Results show the file of the right folder.
+ */
+export function buildShownIdUrlMap(responses) {
+  const map = new Map();
+  const pair = (ids, urls) => {
+    if (!Array.isArray(ids) || !Array.isArray(urls) || ids.length !== urls.length) return;
+    ids.forEach((id, i) => {
+      const url = typeof urls[i] === 'string' ? urls[i] : urls[i]?.url;
+      if (typeof id === 'string' && id && typeof url === 'string' && /^(https?:|blob:|data:|\/)/.test(url) && !map.has(id)) map.set(id, url);
+    });
+  };
+  for (const row of responses || []) {
+    for (const qData of Object.values(row?.responses || {})) {
+      if (!qData || typeof qData !== 'object') continue;
+      pair(qData.shown_media_ids, qData.shown_images);
+      (Array.isArray(qData.trials) ? qData.trials : []).forEach((trial) => pair(trial?.shown_media_ids, trial?.shown_images));
+    }
+  }
+  return map;
+}
+
 /** URLs assigned to a skill question element after media injection. */
 export function getSkillMediaUrls(element) {
   if (!element || element.type !== 'skillquestion') return [];
