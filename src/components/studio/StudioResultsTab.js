@@ -9,6 +9,7 @@ import {
 import { DownloadOutlined, InsertChartOutlined } from '@mui/icons-material';
 import { countStudioResponses, countStudioTestFills } from '../../lib/studioData';
 import { downloadStudioResults } from '../../lib/studioResults';
+import { recordUserStep } from '../../lib/userSteps';
 import { StudioCard, useL } from './studioUi';
 
 const ResultsAnalysis = lazy(() => import('../admin/ResultsAnalysis'));
@@ -87,6 +88,7 @@ export default function StudioResultsTab({ project, config, counts, published, o
     setError('');
     try {
       await downloadStudioResults({ project, config });
+      recordUserStep('export');
     } catch (err) {
       setError(L(`The data could not be downloaded: ${err?.message || err}`, `下载数据失败：${err?.message || err}`));
     } finally {

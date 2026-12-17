@@ -22,6 +22,7 @@ import {
 import RefreshIcon from '@mui/icons-material/Refresh';
 import { useTheme } from '@mui/material/styles';
 import SiteGrowthLegacy from './SiteGrowthLegacy';
+import UserStepsSection from './UserStepsSection';
 import {
   FEATURE_LABELS,
   USD_TO_CNY,
@@ -564,6 +565,7 @@ export default function SiteGrowthSection({ onOpenFreeModel, onOpenFeedback }) {
 
       <AiCostSection ai={d.ai} subsidy={d.subsidy} range={range} onOpenFreeModel={onOpenFreeModel} />
       <FunnelSection funnel={d.funnel || {}} recent={recent} kinds={d.project_kinds || {}} />
+      <UserStepsSection />
       <TopProjects projects={d.top_projects || []} />
       <CommunitySection totals={totals} recent={recent} onOpenFeedback={onOpenFeedback} />
     </Box>

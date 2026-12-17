@@ -3,6 +3,7 @@
  */
 
 import { supabase } from './supabase';
+import { recordUserStep } from './userSteps';
 
 // Keep browser requests same-origin in local development. CRA's setupProxy
 // forwards /api to Express on :3001, avoiding Safari-specific CORS/preflight
@@ -189,6 +190,7 @@ export async function sendAgentChat({
   if (!started?.success || !started?.queued || !started?.sessionId || !started?.runId) {
     return started;
   }
+  recordUserStep('ai_message');
   onStarted?.(started);
   return waitForAgentRun(started.sessionId, started.runId, { started, onSnapshot });
 }

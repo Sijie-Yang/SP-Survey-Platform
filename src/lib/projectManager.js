@@ -33,6 +33,7 @@ import { normalizePublicSlug, publicSlugErrorCode, validatePublicSlug } from './
  */
 
 import { supabase } from './supabase';
+import { recordUserStep } from './userSteps';
 import { listCollaboratorProjectIds, mergeAccessibleProjects, projectInsertPayload, projectUpdatePayload } from './projectCollaborators';
 import { saveSurveyConfig, loadSurveyConfig, deleteSurveyConfig } from './surveyStorage';
 import { readStoredOwnResponse, settingsForSave, stripOwnResponseSupabase } from './ownResponseSupabase';
@@ -717,6 +718,7 @@ export const publishProjectConfig = async (projectId, summary = '') => {
       p_summary: summary || null,
     });
     if (error) throw error;
+    recordUserStep('publish');
     return { success: true, ...(data || {}) };
   } catch (error) {
     console.error('publishProjectConfig:', error);

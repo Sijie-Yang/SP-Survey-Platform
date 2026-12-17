@@ -8,6 +8,7 @@ import { RegionProvider } from './contexts/RegionContext';
 import { createCustomTheme, DEFAULT_THEME_KEY } from './themes/themeConfig';
 import { ToastProvider } from './components/layout/ToastProvider';
 import { loginRedirectPath } from './lib/researcherEntry';
+import { recordUserStep } from './lib/userSteps';
 const QuestionPreviewPage = lazy(() => import('./components/admin/QuestionPreviewPage'));
 const SurveyApp = lazy(() => import('./SurveyApp'));
 const AdminApp = lazy(() => import('./AdminApp'));
@@ -71,6 +72,10 @@ function PrefetchNextPages() {
 function ProtectedAdmin() {
   const { isAuthenticated, loading } = useAuth();
   const location = useLocation();
+  // Noted in the background, once a day at most (src/lib/userSteps.js).
+  useEffect(() => {
+    if (isAuthenticated) recordUserStep('open');
+  }, [isAuthenticated]);
 
   if (loading) {
     return (
@@ -91,6 +96,10 @@ function ProtectedAdmin() {
 function ProtectedStudio() {
   const { isAuthenticated, loading } = useAuth();
   const location = useLocation();
+  // Noted in the background, once a day at most (src/lib/userSteps.js).
+  useEffect(() => {
+    if (isAuthenticated) recordUserStep('open');
+  }, [isAuthenticated]);
 
   if (loading) {
     return (

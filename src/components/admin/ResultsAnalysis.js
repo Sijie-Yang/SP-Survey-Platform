@@ -68,6 +68,7 @@ import SiliconAgreementCard from './SiliconAgreementCard';
 import SpBenchTaskCard from './SpBenchTaskCard';
 import VariantContrastCard from './VariantContrastCard';
 import CitePlatformButton from './CitePlatformButton';
+import { recordUserStep } from '../../lib/userSteps';
 import { answeredYes, collectStimuli, downloadDatasetPackage, fetchStimulusFiles, freeTextQuestionNames, reuseConsentQuestions } from '../../lib/datasetPackage';
 import { saveDatasetRelease } from '../../lib/datasetReleaseStore';
 import { adaptResponsesForSkillField, adaptSkillAnswerEntries, skillFieldNativeQuestion } from '../../lib/skillNativeAdapter.mjs';
@@ -2689,6 +2690,7 @@ export function QuestionCard({
             if (run.ok) extra = aiAnalysisExportFiles(question, aiAnalysis, run.error ? run.platformBlocks : run.blocks);
           }
           downloadQuestionExportZip(question, exportResponses || allResponses, surveyConfig, extra);
+          recordUserStep('export');
         } catch (err) {
           setExportError(err.message || 'Export failed');
         } finally {
@@ -2938,6 +2940,7 @@ export default function ResultsAnalysis({
     try {
       await new Promise(resolve => setTimeout(resolve, 30));
       await download();
+      recordUserStep('export');
     } catch (err) {
       setExportError(err.message || 'Export failed. Please retry.');
     } finally {
@@ -3083,6 +3086,15 @@ export default function ResultsAnalysis({
     ? [...mergedVersions.rows, ...versionRows.filter(row => !togetherIds.includes(row.survey_metadata?.survey_revision || 'historical_unknown')), ...responses.filter(isTestFill)]
     : responses, surveyConfig), [mergedVersions, togetherIds, versionRows, responses, surveyConfig]);
   // Everything the filters leave, whatever version it was answered on: the version buttons count these.
+  // The researcher has seen results of their own study (test fills count: they show the same page).
+  const sawResults = analysisRows.length > 0 && !adminMode;
+  useEffect(() => {
+    if (sawResults) recordUserStep('results_view');
+  }, [sawResults]);
+  const sawTestFill = useMemo(() => !adminMode && responses.some(isTestFill), [adminMode, responses]);
+  useEffect(() => {
+    if (sawTestFill) recordUserStep('test_fill');
+  }, [sawTestFill]);
   const rowsOfSource = useCallback((source) => analysisRows.filter(row => {
     if (currentProject?.id && row.project_id && row.project_id !== currentProject.id) return false;
     if (!responseWithinDateRange(row, dateFrom, dateTo)) return false;
@@ -3466,6 +3478,7 @@ export default function ResultsAnalysis({
     }
     onStep(uiPair(language, 'Building the package…', '正在打包…'));
     await new Promise(resolve => setTimeout(resolve, 30));
+    recordUserStep('export');
     return downloadDatasetPackage({
       meta,
       project: currentProject,

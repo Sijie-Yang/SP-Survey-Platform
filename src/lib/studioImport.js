@@ -17,6 +17,7 @@
 
 import { finalizeSpSchemeImport, spSchemeMediaPlan, summarizeSpSchemeImport } from './spSchemeImport';
 import { uploadPlannedMedia } from './spSchemeMediaImport';
+import { recordUserStep } from './userSteps';
 import { deleteImagesFromR2, projectR2Prefix, r2KeyFromUrl, uploadImageToR2 } from './r2';
 import { normalizeFolderPath, normalizeMediaEntry } from './mediaUtils';
 import { createStudioProject, loadStudioProject, loadStudioRelease, removeStudioProject, saveStudioProject } from './studioData';
@@ -147,6 +148,7 @@ export async function importIntoStudio({ prepared, project = null, userId = null
         onProjectUpdate: async () => {},
         onProgress,
       });
+      if (uploadedKeys.length) recordUserStep('upload');
       if (result.failures.length) {
         throw new StudioImportError('media', result.failures[0].error, { failures: result.failures });
       }

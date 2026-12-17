@@ -8,6 +8,7 @@ import { Box, Typography, Button, Alert, CircularProgress, LinearProgress, Chip,
 import { Refresh, Error as ErrorIcon, CloudDownload, Delete, CloudUpload, ContentCopy, Search, SelectAll, Deselect, DriveFileMove, Visibility, Audiotrack, ExpandMore, Tune, MapOutlined, AutoAwesome, DrawOutlined, AssessmentOutlined, HelpOutline, FolderSpecialOutlined } from '@mui/icons-material';
 import { testHuggingFaceConnection, getImagesFromHuggingFace, getImageCountFromDataset } from '../../lib/huggingface';
 import { isR2Configured, resetR2ProxyUnreachable, uploadImageToR2, deleteImagesFromR2, listImagesFromR2, copyImagesInR2, projectR2Prefix, stripTemplateOwnedMedia, r2KeyFromUrl, isTemplateR2Key } from '../../lib/r2';
+import { recordUserStep } from '../../lib/userSteps';
 import { asyncPool } from '../../lib/asyncPool';
 import { inferMediaType, normalizeMediaEntry, getMediaId, MEDIA_ACCEPT, analyzeTaggedSets, analyzeTaggedCategories, sortMediaByName, compareMediaNames, buildProjectMediaKey, joinFolderPath, normalizeFolderPath, IMAGE_COMPRESS_TARGET_BYTES, MAX_AV_MEDIA_BYTES, formatMediaMb, getRecursiveMedia, downloadMediaFile } from '../../lib/mediaUtils';
 import { downloadMediaEntriesZip, downloadFolderMediaZip, downloadFeatureCsvsZip } from '../../lib/mediaLibraryDownload';
@@ -1377,6 +1378,7 @@ export default function ImageDataset({
           progress: processed
         }))
       });
+      if (result.uploaded.length) recordUserStep('upload');
       setSelectedFiles([...result.failures.map(f => f.file), ...result.pending]);
       setUploadFailures(result.failures);
       if (result.saveError) setPendingMediaSave(latestProject);
