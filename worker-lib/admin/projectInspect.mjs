@@ -68,8 +68,12 @@ export async function logAdminRead(env, adminId, { projectId = null, tool, part 
 // Messages Studio's walk-through check sends to the Assistant when a page cannot be finished.
 const WALK_PATTERNS = [
   'The platform walked through the page',
+  'The platform\'s automatic walk-through',
+  'The platform pressed through the page',
   'With the files now in the media library',
   '平台用几组不同的选项',
+  '平台自动把页面',
+  '平台的自动试走',
   '平台把页面走到了提交',
   '按图片库现有的文件数',
 ];

@@ -62,6 +62,8 @@ export function walkFactsFor(project, config) {
       stoppedAt: String(stuck.screen || '').slice(0, 120),
       button: String(stuck.button || '').slice(0, 60),
       kind: String(stuck.kind || ''),
+      // false: the walk only could not go on (halt, refused), which a screen it cannot operate also gives.
+      certain: DEAD_KINDS.has(stuck.kind) || stuck.kind === 'few_files',
     }),
     recordCounts: walkRecordCounts(found).slice(0, 12),
     neverRecorded: walkMissedQuestions(found).slice(0, 12),
@@ -133,6 +135,8 @@ function mismatchList(stuck, L) {
 /** "streets 10, parks 6": what each folder holds now. */
 const folderCounts = (stuck, L) => (stuck?.folders || []).map((f) => `${f.folder || L('library', '图片库')} ${f.count}`).join(L(', ', '、'));
 
+// How long after the page is shown the walk starts (it was 1.2 s: longer than most walks take).
+const WALK_START_MS = 400;
 const AUTO_FIX_WINDOW_MS = 10 * 60 * 1000;
 const AUTO_FIX_MAX = 2;
 
@@ -276,6 +280,16 @@ export function walkFixRequest(result, L) {
       `平台自动把页面走了一遍，没能走到提交。一直停在${screen}：每点一次，这一屏又回到同样的内容，页面什么也没有记录。请检查这一屏能不能做完：重新画这一屏之后，已经选的选项要保留（不要每点一次就重新抽图或重画选项）；答完之后，按钮要用 SPSite.answer 记录答案并进入下一屏。如果这一屏本身没有问题，只是需要自动试走做不了的操作，请告诉我，不要改动。`,
     ) + answered;
   }
+  // A plain halt: nothing the walk pressed moved the page on. That is what a dead screen looks like, and
+  // also a working screen the walk cannot operate. Seen on production (2026-12-17): the walk stopped at a
+  // row of 1–7 buttons it mistook, the request said "the page stays on this screen… Please fix it", and
+  // the AI rewrote a page that worked and answered that it was fixed. So the request says what is known.
+  if (stuck.kind === 'halt') {
+    return L(
+      `The platform's automatic walk-through got stuck at ${screen}${button}: nothing it pressed there moved the page on. The walk-through cannot work every kind of screen, so this is not proof that the page is wrong.${answered}${errors} Please check this screen: can a participant answer it and go on (every control responds to a click, the forward button can be pressed once the screen is answered, the answer is recorded with SPSite.answer)? If something is wrong, fix exactly that and tell me what it was. If the screen works, tell me so and change nothing.`,
+      `平台的自动试走卡在${screen}${button}：它在这一屏点过的东西都没有让页面往下走。自动试走不是每种界面都会操作，所以这不能说明页面有问题。${answered}${errors}请检查这一屏：参与者能不能作答并进入下一屏（每个控件点了有反应，答完之后“下一步”能按，答案用 SPSite.answer 记录）？如果确实有问题，只修这一处，并告诉我问题在哪。如果这一屏本身没有问题，请告诉我，不要改动。`,
+    );
+  }
   const what = stuck.kind === 'mismatch'
     ? L(
       `The platform walked through the page and tried the lowest and highest answer of each slider. At ${screen}${button} the page records a value its own question does not accept, so participants who give that answer are stuck. ${(stuck.others || []).length ? `It then let that value through and went on: ${stuck.others.length + 1} questions disagree with what the page records.` : ''}\n${mismatchList(stuck, L)}\nPut them right in the sp-scheme block (the declaration), so that each question accepts what the page records. Leave the page's own controls (sliders, buttons, options) as they are. Then check every other SPSite.answer call in the page against its question in the same way.`,
@@ -327,7 +341,7 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
     setResult(null);
     setRunning(true);
     walking.add(key);
-    // After the preview has started, so the two do not compete.
+    // Just after the preview has started, so the two do not compete.
     const timer = setTimeout(async () => {
       const { config: c, project: p } = latest.current;
       const prefix = p?.userId ? `${p.userId}/${p.id}/` : null;
@@ -349,7 +363,7 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
         setAutoAsked(true);
         latest.current.onAskAi(walkFixRequest(found, latest.current.L));
       }
-    }, 1200);
+    }, WALK_START_MS);
     return () => { live = false; clearTimeout(timer); if (!walked.has(key)) walking.delete(key); setRunning(false); };
   }, [key, walk]);
 

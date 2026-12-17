@@ -130,6 +130,9 @@ describe('admin read-only tools', () => {
 
   it('knows the walk-through fix requests in both languages', () => {
     assert.ok(isWalkCheckMessage('平台用几组不同的选项把页面各走了一遍。'));
+    assert.ok(isWalkCheckMessage('The platform\'s automatic walk-through got stuck at the screen "Rate"'));
+    assert.ok(isWalkCheckMessage('平台的自动试走卡在「打分」这一屏'));
+    assert.ok(isWalkCheckMessage('平台自动把页面走了一遍，没能走到提交。'));
     assert.ok(!isWalkCheckMessage('Please make the images bigger'));
   });
 });
