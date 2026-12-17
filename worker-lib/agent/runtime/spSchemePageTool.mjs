@@ -20,6 +20,7 @@ import { loadOwned } from '../projectLifecycle.mjs';
 import { loadSampleLibrary } from '../sampleLibrary.mjs';
 import { getDraft } from '../projectHandlers.mjs';
 import { modeToolError } from './modes.mjs';
+import { cleanPointed, pointedOutcome } from '../pointedTargets.mjs';
 
 export const SP_SCHEME_WRITE_TOOL = 'sp_scheme_write_page';
 
@@ -109,6 +110,21 @@ export async function untilStopped(work, stopAsked, { everyMs = 1000 } = {}) {
   }
 }
 
+/**
+ * What became of the things the researcher pointed at, for the result: `pointed` (per thing) and,
+ * when the code found for one of them is exactly as before, a note the model must pass on.
+ */
+export function pointedResult(before, after, targets) {
+  const outcome = pointedOutcome(before, after, targets);
+  const same = outcome.filter((item) => item.located && item.changed === false).map((item) => item.n);
+  return {
+    pointed: outcome,
+    ...(same.length ? {
+      pointedNote: `The code the platform had found for ${outcome.length === 1 ? 'the thing the researcher pointed at' : `thing ${same.join(', ')} the researcher pointed at`} is exactly as before. If the change for it was made somewhere else in the page, say where; if it was not made, say plainly that this was not changed. Never say it is done without one of the two.`,
+    } : {}),
+  };
+}
+
 /** The same page, line endings and outer blank space aside. */
 export function samePage(a, b) {
   const plain = (html) => String(html || '').replace(/\r\n?/g, '\n').trim();
@@ -136,6 +152,8 @@ export function createSpSchemePageTool({
   chat,
   io = {},
   userMessage = '',
+  // What the researcher pointed at in the preview, sent by Studio with this message.
+  pointed = null,
 }) {
   const load = io.loadOwned || loadOwned;
   const save = io.importSpScheme || importSpScheme;
@@ -181,6 +199,7 @@ export function createSpSchemePageTool({
       const mediaLibrary = Array.isArray(row?.preloaded_images) ? row.preloaded_images : [];
       const chatFn = chat || (await import('./providers.mjs')).chatCompletions;
       const stopAsked = typeof runCtx?.checkCancelled === 'function' ? () => runCtx.checkCancelled() : null;
+      const targets = currentHtml ? cleanPointed(pointed) : [];
       const written = await untilStopped(writeSpSchemePage({
         chat: chatFn,
         route,
@@ -191,6 +210,7 @@ export function createSpSchemePageTool({
         sampleLibrary: mediaLibrary.length ? null : await readSamples(env),
         mediaPrefix: row?.user_id ? `${row.user_id}/${projectId}/` : null,
         onProgress: typeof runCtx?.reportProgress === 'function' ? runCtx.reportProgress : null,
+        pointed: targets,
       }), stopAsked);
       if (written === STOPPED) return { ...STOPPED_RESULT };
       if (!written.passed) {
@@ -211,6 +231,7 @@ export function createSpSchemePageTool({
           unchanged: true,
           note: 'The page was NOT changed this time. Tell the researcher plainly that nothing was changed and that what they asked for is still open; never say it is fixed, changed or done.',
           changed: 'page_unchanged',
+          ...(targets.length ? { pointed: pointedOutcome(currentHtml, currentHtml, targets) } : {}),
           libraryFiles: mediaLibrary.length,
           draftUpdatedAt: kept?.draftUpdatedAt || row.draft_updated_at,
           surveyConfig: kept?.surveyConfig || draftConfig(row),
@@ -245,6 +266,8 @@ export function createSpSchemePageTool({
         saved: true,
         note: written.reply,
         changed: currentHtml ? 'page_changed' : 'page_created',
+        // For each thing the researcher pointed at: whether the code the platform had found for it is different now.
+        ...(targets.length ? pointedResult(currentHtml, written.html, targets) : {}),
         // How many files the study's own library holds now (0: the preview shows sample pictures).
         libraryFiles: mediaLibrary.length,
         questionCount: written.check.questionCount,

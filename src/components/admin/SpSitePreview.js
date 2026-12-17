@@ -1,12 +1,16 @@
-import React, { useContext, useMemo, useRef, useState } from 'react';
-import { Alert, Box, Button, Typography } from '@mui/material';
-import { SkipNext } from '@mui/icons-material';
+import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, Box, Button, Tooltip, Typography } from '@mui/material';
+import { AdsClick, SkipNext } from '@mui/icons-material';
 import SpSiteFrame from '../SpSiteFrame';
 import { buildSiteQuestions, siteMatchLevel, siteMediaFolders, sitePreviewMediaFolders } from '../../lib/spSite';
 import { applyPageState, captureRecord, pageSaysFinished } from '../SpSiteSurvey';
 import { RegionContext } from '../../contexts/RegionContext';
 import { uiPair } from '../../lib/uiLanguages';
 import { SP_SITE_PREVIEW_TOOLS_SOURCE } from '../../lib/spSitePreviewTools';
+import { SP_SITE_PICK_SOURCE } from '../../lib/spSitePick';
+
+// With pointing (Studio): the "next screen" helper and the pointer, in one script.
+const PREVIEW_AND_PICK_SOURCE = `${SP_SITE_PREVIEW_TOOLS_SOURCE}\n${SP_SITE_PICK_SOURCE}`;
 
 const VIEWPORT_WIDTH = { mobile: 390, tablet: 820 };
 
@@ -16,8 +20,10 @@ const VIEWPORT_WIDTH = { mobile: 390, tablet: 820 };
  * `hideImportNotice` drops the long notice about how the page was imported
  * (Studio says it in its own words) and instead says in one line when the
  * preview shows the platform's sample images.
+ * `onPoint` (Studio) adds the "point it out to the AI" button: press it, click
+ * something on the page, and `onPoint` gets what was clicked.
  */
-export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = [], previewLibrary = false, viewport = 'desktop', height = '78vh', hideImportNotice = false }) {
+export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = [], previewLibrary = false, viewport = 'desktop', height = '78vh', hideImportNotice = false, onPoint = null }) {
   const language = useContext(RegionContext)?.language || 'en';
   const L = (en, zh) => uiPair(language, en, zh);
   // Memoized so media are drawn once per preview run, not on every render.
@@ -62,7 +68,21 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
     }
   };
 
+  // Pointing: the next click in the page is handed to onPoint instead of answering anything.
+  const [pointing, setPointing] = useState(false);
+  const setPick = (on) => {
+    setPointing(on);
+    control.current?.pick?.(on);
+  };
+  useEffect(() => {
+    if (!pointing) return undefined;
+    const onKey = (event) => { if (event.key === 'Escape') { setPointing(false); control.current?.pick?.(false); } };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [pointing]);
+
   const restart = () => {
+    setPointing(false);
     setAnswers({});
     setCompleted(false);
     setProblems([]);
@@ -117,20 +137,37 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
         </Alert>
       )}
       <Box sx={{ width, maxWidth: '100%', mx: 'auto', mb: 1, display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }} data-testid="sp-site-preview-skipbar">
-        <Button size="small" variant="contained" startIcon={<SkipNext />} onClick={skip} disabled={skipping} data-testid="sp-site-preview-skip">
+        <Button size="small" variant="contained" startIcon={<SkipNext />} onClick={skip} disabled={skipping || pointing} data-testid="sp-site-preview-skip">
           {L('Next screen', '下一页')}
         </Button>
         <Button size="small" onClick={restart}>{L('Restart', '重新开始')}</Button>
-        <Typography variant="caption" color={skipNote ? 'warning.main' : 'text.secondary'} sx={{ flex: 1, minWidth: 200 }} data-testid="sp-site-preview-skipnote">
-          {skipNote || L('Preview only: skips this screen without answering or waiting. The survey link runs as a real survey.', '仅预览：不用作答、不用等计时，直接跳到下一屏。调查链接仍按正式调查运行。')}
+        {onPoint && (
+          <Tooltip title={pointing ? '' : L('Click what you want changed on the page, then tell the AI how', '点一下页面上想改的地方，再告诉 AI 怎么改')}>
+            <Button
+              size="small"
+              variant={pointing ? 'contained' : 'outlined'}
+              color={pointing ? 'error' : 'primary'}
+              startIcon={<AdsClick />}
+              onClick={() => setPick(!pointing)}
+              disabled={skipping}
+              data-testid="sp-site-preview-point"
+            >
+              {pointing ? L('Cancel', '取消') : L('Point it out to the AI', '指给 AI')}
+            </Button>
+          </Tooltip>
+        )}
+        <Typography variant="caption" color={pointing ? 'error.main' : (skipNote ? 'warning.main' : 'text.secondary')} sx={{ flex: 1, minWidth: 200, fontWeight: pointing ? 600 : 400 }} data-testid="sp-site-preview-skipnote">
+          {pointing ? L('Now click what you want changed on the page below. Esc cancels.', '现在点一下页面上想改的地方，按 Esc 取消。') : skipNote || L('Preview only: skips this screen without answering or waiting. The survey link runs as a real survey.', '仅预览：不用作答、不用等计时，直接跳到下一屏。调查链接仍按正式调查运行。')}
         </Typography>
       </Box>
       <Box sx={{ width, maxWidth: '100%', height, mx: 'auto', border: '1px solid', borderColor: 'divider', borderRadius: 1, overflow: 'hidden' }}>
         <SpSiteFrame
           key={run}
-          previewScript={SP_SITE_PREVIEW_TOOLS_SOURCE}
+          previewScript={onPoint ? PREVIEW_AND_PICK_SOURCE : SP_SITE_PREVIEW_TOOLS_SOURCE}
           requireAnswers={!usedSkip}
           controlRef={control}
+          onPicked={(target) => { if (!pointing) return; setPointing(false); onPoint?.(target); }}
+          onPickCancelled={() => setPointing(false)}
           html={config.spSite.html}
           allowedHosts={config.spSite.allowedHosts || []}
           questions={questions}

@@ -339,8 +339,28 @@ export function pageWriteFacts(tools = []) {
   return {
     unchanged: write.result.unchanged === true,
     changed: String(write.result.changed || ''),
-    libraryFiles: Number.isFinite(files) ? files : null
+    libraryFiles: Number.isFinite(files) ? files : null,
+    // Things the researcher pointed at: whether the code the platform had found for each is different now.
+    pointed: Array.isArray(write.result.pointed) ? write.result.pointed : []
   };
+}
+/**
+ * What became of the things the researcher pointed at, in a few words for the steps line; '' when
+ * nothing was pointed at or the platform had found no code for them (then nothing can be said).
+ * The platform compares the code itself, whatever the AI's reply says.
+ */
+export function pointedHeadline(pointed = [], language = 'zh') {
+  const zh = !/^en/i.test(String(language || ''));
+  const known = (Array.isArray(pointed) ? pointed : []).filter(item => item && item.located === true);
+  if (!known.length) return '';
+  const same = known.filter(item => item.changed !== true);
+  if (!same.length) {
+    if (pointed.length === 1) return zh ? '你指的地方已改' : 'the place you pointed at was changed';
+    return zh ? `你指的 ${known.length} 处已改` : `the ${known.length} places you pointed at were changed`;
+  }
+  if (pointed.length === 1) return zh ? '你指的那处代码没有变' : 'the code of the place you pointed at is as before';
+  const marks = same.map(item => String.fromCharCode(0x2460 + Math.max(0, Math.min(19, Number(item.n) - 1)))).join(' ');
+  return zh ? `你指的 ${marks} 代码没有变` : `the code of ${marks} you pointed at is as before`;
 }
 /**
  * A run stopped while its last write was still going: nothing was saved. The write's own result says so
@@ -381,7 +401,9 @@ export function processHeadline(tools = [], {
   const library = page?.libraryFiles == null ? '' : page.libraryFiles > 0
     ? L(` · media library: ${page.libraryFiles} file${page.libraryFiles === 1 ? '' : 's'}`, ` · 图片库现有 ${page.libraryFiles} 个文件`)
     : L(' · media library: no files yet', ' · 图片库还没有文件');
-  if (page?.changed === 'page_changed' && verified) return L('Page changed, saved and checked', '页面已改动，保存已核对') + library;
+  // Pointed at in the preview: what became of those places says more here than the size of the media library.
+  const pointedWords = pointedHeadline(page?.pointed, language);
+  if (page?.changed === 'page_changed' && verified) return L('Page changed, saved and checked', '页面已改动，保存已核对') + (pointedWords ? ` · ${pointedWords}` : library);
   if (Number.isFinite(pageCount) && pageCount > 0) {
     const pages = L(`${pageCount} page${pageCount === 1 ? '' : 's'}`, `${pageCount} 页`);
     if (verified) return L(`Made ${pages}, saved and checked`, `已生成 ${pageCount} 页问卷，保存已核对`) + library;

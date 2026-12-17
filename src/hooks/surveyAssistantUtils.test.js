@@ -31,6 +31,7 @@ import {
   writeUndoSnapshot,
   processHeadline,
   pageWriteFacts,
+  pointedHeadline,
   readProcessExpanded,
   writeProcessExpanded,
   writeResultFromTools,
@@ -371,6 +372,19 @@ describe('surveyAssistantUtils', () => {
       check,
     ], { language: 'en' })).toBe('Made 4 pages, saved and checked · media library: no files yet');
     expect(pageWriteFacts([{ name: 'survey_get_draft', status: 'done', result: {} }])).toBeNull();
+    // Pointed at in the preview: the platform says what became of those places, from the code itself.
+    const pointedRun = (pointed) => [
+      { name: 'sp_scheme_write_page', status: 'done', result: { saved: true, changed: 'page_changed', libraryFiles: 22, pointed } },
+      check,
+    ];
+    expect(processHeadline(pointedRun([{ n: 1, located: true, changed: true }]))).toBe('页面已改动，保存已核对 · 你指的地方已改');
+    expect(processHeadline(pointedRun([{ n: 1, located: true, changed: false }]))).toBe('页面已改动，保存已核对 · 你指的那处代码没有变');
+    expect(processHeadline(pointedRun([{ n: 1, located: true, changed: true }, { n: 2, located: true, changed: false }]), { language: 'en' }))
+      .toBe('Page changed, saved and checked · the code of ② you pointed at is as before');
+    expect(processHeadline(pointedRun([{ n: 1, located: true, changed: true }, { n: 2, located: true, changed: true }]))).toBe('页面已改动，保存已核对 · 你指的 2 处已改');
+    // No code was found for the thing: nothing is claimed, the line is the usual one.
+    expect(processHeadline(pointedRun([{ n: 1, located: false, changed: null }]))).toBe('页面已改动，保存已核对 · 图片库现有 22 个文件');
+    expect(pointedHeadline([], 'zh')).toBe('');
     expect(processHeadline([
       { name: 'survey_validate', status: 'done', result: { pageCount: 3 } },
     ], { running: true })).toBe('正在处理');
