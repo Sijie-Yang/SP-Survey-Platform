@@ -167,12 +167,24 @@ export const SP_SITE_PICK_SOURCE = String.raw`
   }
 
   // ---- Pointing ---------------------------------------------------------------
+  // While pointing, a see-through cover lies over the whole page and takes every click, so
+  // the page itself is never pressed, and a thing that takes no clicks of its own (a button
+  // that is still disabled, something with pointer-events: none) can be pointed at too:
+  // what lies under the pointer is looked up by position.
   var on = false;
   var frame = null;
+  var cover = null;
   var style = null;
   function post(message) {
     message.source = 'sp-site';
     try { window.parent.postMessage(message, '*'); } catch (e) { /* no host */ }
+  }
+  function under(x, y) {
+    var list = document.elementsFromPoint ? document.elementsFromPoint(x, y) : [];
+    for (var i = 0; i < list.length; i++) {
+      if (!list[i].closest('[data-sp-pick-ui]')) return list[i];
+    }
+    return null;
   }
   function outline(el) {
     if (!frame) return;
@@ -187,20 +199,28 @@ export const SP_SITE_PICK_SOURCE = String.raw`
   function start() {
     if (on) return;
     on = true;
+    cover = document.createElement('div');
+    cover.setAttribute('data-sp-pick-ui', '');
+    cover.style.cssText = 'position:fixed;left:0;top:0;right:0;bottom:0;z-index:2147483646;background:transparent;cursor:crosshair;touch-action:manipulation';
     frame = document.createElement('div');
     frame.setAttribute('data-sp-pick-ui', '');
-    frame.style.cssText = 'position:fixed;display:none;z-index:2147483647;pointer-events:none;border:2px solid #E5372B;border-radius:6px;background:rgba(229,55,43,.10);box-sizing:border-box;transition:all .06s ease-out';
+    frame.style.cssText = 'position:fixed;display:none;z-index:2147483647;border:2px solid #E5372B;border-radius:6px;background:rgba(229,55,43,.10);box-sizing:border-box;transition:all .06s ease-out';
+    frame.style.setProperty('pointer-events', 'none', 'important');
     style = document.createElement('style');
     style.setAttribute('data-sp-pick-ui', '');
-    style.textContent = '*{cursor:crosshair !important}';
+    // Everything can be found by position while pointing; the cover is on top, so the page gets none of it.
+    style.textContent = '*{pointer-events:auto !important}';
+    (document.body || document.documentElement).appendChild(cover);
     (document.body || document.documentElement).appendChild(frame);
     (document.head || document.documentElement).appendChild(style);
   }
   function stop() {
     if (!on) return;
     on = false;
-    if (frame && frame.parentNode) frame.parentNode.removeChild(frame);
-    if (style && style.parentNode) style.parentNode.removeChild(style);
+    [cover, frame, style].forEach(function (node) {
+      if (node && node.parentNode) node.parentNode.removeChild(node);
+    });
+    cover = null;
     frame = null;
     style = null;
   }
@@ -214,17 +234,19 @@ export const SP_SITE_PICK_SOURCE = String.raw`
     window.addEventListener(type, swallow, true);
   });
   window.addEventListener('mousemove', function (event) {
-    if (on) outline(meant(event.target));
+    if (on) outline(meant(under(event.clientX, event.clientY)));
   }, true);
   window.addEventListener('click', function (event) {
     if (!on) return;
     event.preventDefault();
     event.stopImmediatePropagation();
-    var el = meant(event.target);
+    var x = event.clientX;
+    var y = event.clientY;
+    var el = meant(under(x, y));
     if (!el) return;
-    var target = describe(el, event.clientX, event.clientY);
+    // The cover goes first: the line of text under the pointer is looked up by position as well.
     stop();
-    post({ type: 'picked', target: target });
+    post({ type: 'picked', target: describe(el, x, y) });
   }, true);
   window.addEventListener('keydown', function (event) {
     if (!on || event.key !== 'Escape') return;
