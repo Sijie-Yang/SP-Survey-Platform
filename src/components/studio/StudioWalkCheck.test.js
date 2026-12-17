@@ -2,8 +2,7 @@ import React from 'react';
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { RegionProvider } from '../../contexts/RegionContext';
-import StudioWalkCheck, { forgetWalks, mismatchAdvice, walkFactsFor, walkFixRequest, walkVerdict } from './StudioWalkCheck';
-import { reportsPageProblem } from '../../../worker-lib/agent/runtime/pageChangeClaims.mjs';
+import StudioWalkCheck, { forgetWalks, mismatchAdvice, walkFactsFor, walkFixRequest, walkRequestKind, walkVerdict } from './StudioWalkCheck';
 import { isWalkCheckMessage } from '../../../worker-lib/admin/projectInspect.mjs';
 
 const L = (en) => en;
@@ -103,16 +102,47 @@ test('a plain halt asks the AI to check the screen, and says the walk may simply
     expect(text).toMatch(/tell me so and change nothing|请告诉我，不要改动/);
     expect(text).toMatch(/Please rate this nighttime street scene/);
     expect(text).toMatch(/language, consent|language、consent/);
-    // The server takes it as a report about the page (so the page's code is looked at), and the admin log knows it.
-    expect(reportsPageProblem(text)).toBe(true);
+    // The admin log knows it as a message of the walk-through.
     expect(isWalkCheckMessage(text)).toBe(true);
   }
+  expect(walkRequestKind(halt)).toBe('check');
   render(<RegionProvider><StudioWalkCheck project={project} config={config()} walk={async () => halt} onAskAi={onAskAi} /></RegionProvider>);
   await afterWalk();
   fireEvent.click(await screen.findByTestId('studio-walk-fix'));
   expect(onAskAi).toHaveBeenCalledWith(walkFixRequest(halt, L));
   // What goes to the AI with every message: stopped there, and not a certain dead end.
   expect(walkFactsFor(project, config())).toMatchObject({ verdict: 'stuck', kind: 'halt', certain: false, stoppedAt: 'Please rate this nighttime street scene' });
+  expect(walkFactsFor(project, config()).asked).toBeUndefined();
+  // With the walk's own request (either language) the server is told it is a request to check: the AI may
+  // answer "this screen is fine" and change nothing. Any other message is an ordinary one.
+  expect(walkFactsFor(project, config(), walkFixRequest(halt, L)).asked).toBe('check');
+  expect(walkFactsFor(project, config(), ` ${walkFixRequest(halt, zh)}\n`).asked).toBe('check');
+  expect(walkFactsFor(project, config(), 'the rating screen is stuck, fix it').asked).toBeUndefined();
+});
+
+test('what the walk asks of the AI: check when it cannot be sure, fix when it is', () => {
+  const stuckAt = (stuck) => ({ ran: true, finished: false, steps: 5, problems: [], stuck: { screen: 'S', button: '', answered: [], error: '', ...stuck } });
+  expect(walkRequestKind(stuckAt({ kind: 'halt', same: true }))).toBe('check');
+  expect(walkRequestKind(stuckAt({ kind: 'long' }))).toBe('check');
+  expect(walkRequestKind({ ran: true, finished: true, steps: 9, neverRecorded: ['q2'] })).toBe('check');
+  expect(walkRequestKind({ ran: true, finished: true, steps: 9, imagesGiven: 4, imagesSeen: 0 })).toBe('check');
+  for (const kind of ['loop', 'mismatch', 'broken', 'early_end', 'repeats', 'overwrites', 'few_files', 'refused']) expect(walkRequestKind(stuckAt({ kind }))).toBe('fix');
+  // An answer under a name no question declares is certain, whatever the walk called the stop.
+  expect(walkRequestKind(stuckAt({ kind: 'halt', error: 'Unknown question "group"' }))).toBe('fix');
+  // Every "check" message ends by allowing no change; no "fix" message does.
+  const zh = (en, cn) => cn;
+  for (const result of [stuckAt({ kind: 'halt' }), stuckAt({ kind: 'halt', same: true }), stuckAt({ kind: 'long' }), { ran: true, finished: true, steps: 9, neverRecorded: ['q2'] }, { ran: true, finished: true, steps: 9, imagesGiven: 4, imagesSeen: 0 }]) {
+    expect(walkFixRequest(result, L)).toMatch(/change nothing\./);
+    expect(walkFixRequest(result, zh)).toMatch(/不要改动/);
+  }
+  expect(walkFixRequest(stuckAt({ kind: 'loop' }), L)).not.toMatch(/and change nothing\./);
+});
+
+test('a certain dead end sent to the AI is never marked as a request to check', async () => {
+  show({ walk: async () => loop });
+  await afterWalk();
+  await screen.findByTestId('studio-walk-stuck');
+  expect(walkFactsFor(project, config(), walkFixRequest(loop, L)).asked).toBeUndefined();
 });
 
 test('a certain dead end is told to the AI as certain', async () => {

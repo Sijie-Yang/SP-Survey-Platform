@@ -695,6 +695,16 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
     }
   }
 
+  // Tell the walk-through when the page's own scripts have run (they draw the first screen). This script
+  // sits in the head: a press sent before the body's script has run finds "Loading…" and nothing to press,
+  // and the walk reported a page that works as stopped "at one screen" (a page that starts a quarter of a
+  // second late was enough).
+  function started() {
+    realSetTimeout(function () { window.parent.postMessage({ source: 'sp-site', type: 'preview-started' }, '*'); }, 0);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', started);
+  else started();
+
   window.addEventListener('message', function (e) {
     var d = e.data;
     if (e.source !== window.parent || !d || d.source !== 'sp-site-host' || d.type !== 'preview-skip') return;
