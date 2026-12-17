@@ -436,6 +436,36 @@ const TOOLS = [
     },
   },
   {
+    name: 'admin_find_problems',
+    description: 'PLATFORM ADMINS ONLY, read-only. Find projects of any user that show signs of a bug in the last N days: failed Assistant runs (with the error), pages the Studio walk-through check could not finish, studies published days ago with 0 real responses, a draft changed after publishing while responses keep coming; plus Assistant run counts by status and recent site feedback (no contact details). Signs only: open a project with admin_project_inspect before calling it a bug. Needs surveys:read and results:read.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        days: { type: 'integer', description: 'Look back this many days (1-90, default 14).' },
+        limit: { type: 'integer', description: 'Most projects to return (default 20).' },
+      },
+    },
+  },
+  {
+    name: 'admin_project_inspect',
+    description: 'PLATFORM ADMINS ONLY, read-only. Look into one project of any user, one part per call. part overview (default): owner, versions, the questions and page participants get vs the draft, the platform page check, empty media folders the page asks for, response counts (real, practice, test fills, by revision), Assistant runs and a list of flags. part content: questions and settings (which draft|published, pages paged with offset/limit). part page: the page HTML in chunks (offset/limit chars). part media: media files by folder. part responses: the owner\'s results summary (questionName for one question; list:true for the latest rows, includeAnswers:true adds answers). part assistant: latest runs; runId gives that run\'s steps (messages, tool calls and results, errors; walk-through fix requests are marked walkCheck). Respondent answers are personal data: read only what the bug needs and do not copy them elsewhere. Every call is logged. Needs surveys:read and results:read.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        projectId: { type: 'string' },
+        part: { type: 'string', enum: ['overview', 'content', 'page', 'media', 'responses', 'assistant'] },
+        which: { type: 'string', enum: ['draft', 'published'], description: 'content, page, media: which version (default draft).' },
+        offset: { type: 'integer' },
+        limit: { type: 'integer' },
+        runId: { type: 'string', description: 'assistant: one run.' },
+        questionName: { type: 'string', description: 'responses: one question in detail.' },
+        list: { type: 'boolean', description: 'responses: the latest response rows instead of the summary.' },
+        includeAnswers: { type: 'boolean', description: 'responses with list:true: include the answers.' },
+      },
+      required: ['projectId'],
+    },
+  },
+  {
     name: 'wiki_list',
     description: 'PLATFORM ADMINS ONLY. List SP-Wiki pages online (/docs/<page_key>), the built-in page keys, and wiki submissions with their status, to decide whether to add a page, edit one, or revise a submission. Needs surveys:read.',
     inputSchema: { type: 'object', properties: {} },
@@ -1015,7 +1045,7 @@ const TOOLS = [
 ];
 
 /** Tools only platform admins can use: hidden from everyone else in tools/list (the server checks again on every call). */
-export const ADMIN_ONLY_TOOLS = new Set(['template_publish', 'template_delete', 'template_tags', 'paper_list', 'paper_save', 'news_list', 'news_save', 'wiki_list', 'wiki_submit', 'model_bench_routes', 'model_bench_start', 'model_bench_result', 'preview_library']);
+export const ADMIN_ONLY_TOOLS = new Set(['admin_find_problems', 'admin_project_inspect', 'template_publish', 'template_delete', 'template_tags', 'paper_list', 'paper_save', 'news_list', 'news_save', 'wiki_list', 'wiki_submit', 'model_bench_routes', 'model_bench_start', 'model_bench_result', 'preview_library']);
 
 // title + hints for every tool (MCP tool annotations; the Claude connector directory requires them).
 // read: only reads. destructive: may overwrite or delete what is already there. All tools act on SP-Survey only (openWorldHint false).
@@ -1036,6 +1066,8 @@ const TOOL_ANNOTATIONS = {
   model_bench_routes: ['List models an admin can bench (admin)', READ],
   model_bench_start: ['Bench a model on SP-Scheme pages (admin)', ADD],
   model_bench_result: ['Read model bench results (admin)', READ],
+  admin_find_problems: ['Find projects with signs of a bug (admin)', READ],
+  admin_project_inspect: ['Look into any user\'s project (admin)', READ],
   paper_save: ['Save papers to the paper library (admin)', CHANGE],
   news_list: ['List news posts (admin)', READ],
   news_save: ['Save or publish a news post (admin)', CHANGE],
@@ -1198,6 +1230,25 @@ async function callTool(env, auth, request, name, args = {}) {
       const { previewLibraryTool } = await import('../admin/previewLibrary.mjs');
       const out = await previewLibraryTool(env, args);
       return toolResult(out, Boolean(out?.error));
+    }
+    case 'admin_find_problems':
+    case 'admin_project_inspect': {
+      requireScope(auth, 'surveys:read');
+      requireScope(auth, 'results:read');
+      if (!(await isPlatformAdmin(env, auth.userId))) return toolResult({ error: 'Only platform admins can look into other users\' projects.', code: 'ADMIN_ONLY' }, true);
+      const inspect = await import('../admin/projectInspect.mjs');
+      await inspect.logAdminRead(env, auth.userId, {
+        projectId: name === 'admin_project_inspect' ? String(args.projectId || '').slice(0, 128) : null,
+        tool: name,
+        part: name === 'admin_project_inspect' ? String(args.part || 'overview') : null,
+        extra: name === 'admin_project_inspect' && args.part === 'responses' ? { list: Boolean(args.list), includeAnswers: args.includeAnswers === true } : {},
+      });
+      if (name === 'admin_find_problems') return toolResult(await inspect.findProblems(env, args));
+      return toolResult(await inspect.inspectProject(env, args, {
+        summarize: summarizeResponses,
+        list: listResponses,
+        compactSummary: compactResultsSummary,
+      }));
     }
     case 'model_bench_routes':
     case 'model_bench_start':
