@@ -67,4 +67,10 @@ describe('the script put into the preview', () => {
     expect(SP_SITE_PICK_SOURCE).toContain("data.source !== 'sp-site-host' || data.type !== 'pick-mode'");
     expect(SP_SITE_PICK_SOURCE).toContain("message.source = 'sp-site'");
   });
+
+  it('finds what is under the pointer by position, so a disabled button can be pointed at', () => {
+    // A browser sends no click to a disabled control: the click lands on the cover instead.
+    expect(SP_SITE_PICK_SOURCE).toContain('document.elementsFromPoint(x, y)');
+    expect(SP_SITE_PICK_SOURCE).toContain('meant(under(x, y))');
+  });
 });
