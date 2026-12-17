@@ -48,15 +48,21 @@ export function walkVerdict(project, config) {
  * could walk it to the end (and where it stopped if not). null when this page
  * has not been walked in this visit.
  */
-export function walkFactsFor(project, config) {
+export function walkFactsFor(project, config, message = '') {
   const key = walkKey(project, config);
   if (!key) return null;
   const verdict = walkVerdict(project, config);
   if (verdict === 'none' || verdict === 'running') return verdict === 'running' ? { verdict } : null;
   const found = walked.get(key) || {};
   const stuck = found.stuck || {};
+  // The message being sent is the walk's own request to check this result (in either language).
+  const sent = String(message || '').trim();
+  const asksToCheck = Boolean(sent) && walkRequestKind(found) === 'check'
+    && [(en) => en, (en, zh) => zh].some((L) => walkFixRequest(found, L).trim() === sent);
   return {
     verdict,
+    // The AI may answer that the page is right and change nothing: the server then does not insist on a change.
+    ...(asksToCheck ? { asked: 'check' } : {}),
     steps: Number(found.steps) || 0,
     ...(found.finished ? {} : {
       stoppedAt: String(stuck.screen || '').slice(0, 120),
@@ -182,6 +188,22 @@ export const walkMissedQuestions = (result) => (result?.finished && Array.isArra
  */
 export const walkSkippedPart = (result) => walkMissedQuestions(result).length > 0
   && ((result.scriptErrors || []).length > 0 || Boolean(result.imagesGiven > 0 && result.imagesSeen === 0));
+
+/**
+ * What the walk's message asks of the AI: 'fix' for something certain, 'check' when the walk cannot be
+ * sure (it could not get past a screen, ran out of time, or never met some questions): then the message
+ * ends with "if it works, tell me so and change nothing", and the AI must be free to do just that.
+ * Seen on production (2026-12-17): the AI read the page, answered correctly that the screen was fine,
+ * and the platform, taking the message for a request to change the page, made it write the page again.
+ * @returns {'check'|'fix'}
+ */
+export function walkRequestKind(result) {
+  if (walkMissedQuestions(result).length || walkSawNoImage(result)) return 'check';
+  const stuck = result?.stuck || {};
+  if (stuck.kind === 'long') return 'check';
+  if (undeclaredAnswerName(stuck)) return 'fix';
+  return stuck.kind === 'halt' ? 'check' : 'fix';
+}
 
 /** What the walk found, as the message the researcher sends to the AI (their language). */
 export function walkFixRequest(result, L) {

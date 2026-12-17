@@ -173,13 +173,13 @@ export default function StudioAssistant({ project, config, defaultMode = 'spsche
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const walkFacts = useRef(null);
-  walkFacts.current = () => walkFactsFor(project, config);
+  walkFacts.current = (message) => walkFactsFor(project, config, message);
   const assistant = useSurveyAssistant({
     currentProject: project,
     surveyConfig: config,
     defaultMode,
     // Sent with each message: what the platform's walk-through found on the page as it is now.
-    extraContext: () => ({ walkCheck: walkFacts.current?.() || null }),
+    extraContext: (message) => ({ walkCheck: walkFacts.current?.(message) || null }),
     onSurveyConfigChange: (next, meta = {}) => {
       if (meta?.persisted) onSaved?.();
       else if (next) onSaveConfig?.(next);

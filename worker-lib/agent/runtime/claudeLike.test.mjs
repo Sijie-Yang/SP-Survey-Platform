@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createProgressReporter, modelProgress, thinkingTail } from './liveProgress.mjs';
 import { isContentFreeRequest, openingReply } from './openingQuestion.mjs';
 import { isPromptName, nameFromPrompt } from './spSchemePageTool.mjs';
-import { answeredWithoutModel, isVagueReport, problemReportPlan, walkCheckFacts } from './designerChat.mjs';
+import { answeredWithoutModel, draftChangeRequired, isVagueReport, problemReportPlan, walkCheckFacts } from './designerChat.mjs';
 import { eventsToUiMessages } from './events.mjs';
 import { resultsWordsFor, PLATFORM_FACTS } from './studyState.mjs';
 
@@ -138,6 +138,14 @@ test('walk facts: a finished walk says so and asks before rewriting', () => {
   assert.doesNotMatch(unsure.text, /fix the page there|Did NOT reach/);
   // Certain, or an older Studio that does not say: as before.
   assert.match(walkCheckFacts({ verdict: 'stuck', steps: 4, stoppedAt: 'x', kind: 'loop', certain: true }).text, /fix the page there/);
+  // The walk's own "Let AI check it" message: the AI is told to read the page and may leave it as it is.
+  assert.equal(unsure.asksToCheck, false);
+  const asked = walkCheckFacts({ verdict: 'stuck', steps: 3, stoppedAt: '输入验证词', kind: 'halt', certain: false, asked: 'check' });
+  assert.equal(asked.asksToCheck, true);
+  assert.match(asked.text, /First read the page \(survey_get_draft\)/);
+  assert.match(asked.text, /call no write tool/);
+  assert.equal(walkCheckFacts({ verdict: 'long', steps: 150, kind: 'long', asked: 'check' }).asksToCheck, true);
+  assert.equal(walkCheckFacts({ verdict: 'stuck', steps: 3, kind: 'loop', certain: true, asked: 'fix' }).asksToCheck, false);
   assert.equal(walkCheckFacts(null), null);
 });
 
@@ -178,4 +186,21 @@ test('the opening question is answered within the request: only on a blank study
   assert.equal(await answeredWithoutModel({}, 'u1', { ...body, projectId: '' }, { loadInfo: blank }), false);
   assert.equal(await answeredWithoutModel({}, 'u1', { ...body, _parentRunId: 'r0' }, { loadInfo: blank }), false);
   assert.equal(reads, 0);
+});
+
+test('the walk-through\'s request to check does not force a change; everything else is as before', () => {
+  const need = (extra) => draftChangeRequired({ spSchemeMode: true, hasPage: true, ...extra });
+  // A problem report, a request the policy takes as a change, a study with no page: a change is required.
+  assert.equal(need({ problemReport: true }), true);
+  assert.equal(need({ policyRequires: true }), true);
+  assert.equal(need({ hasPage: false }), true);
+  assert.equal(need({ problemReport: true, askFirst: true }), false);
+  assert.equal(need({}), false);
+  // The same message sent by "Let AI check it": the AI may answer that the page is right.
+  assert.equal(need({ problemReport: true, asksToCheck: true }), false);
+  assert.equal(need({ policyRequires: true, asksToCheck: true }), false);
+  // No page yet: there is nothing to check, so it is written.
+  assert.equal(need({ hasPage: false, asksToCheck: true }), true);
+  // Classic mode is not touched by the marker.
+  assert.equal(draftChangeRequired({ spSchemeMode: false, policyRequires: true, asksToCheck: true }), true);
 });
