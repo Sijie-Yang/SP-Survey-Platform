@@ -339,9 +339,17 @@ test('responses from several versions open together; the versions are buttons wi
   await screen.findByText(/1 \/ 3 submissions in analysis/);
   expect(first.getAttribute('aria-pressed')).toBe('true');
   expect(all.getAttribute('aria-pressed')).toBe('false');
-  expect(within(box).getByTestId('results-version-hint').textContent).toBe('Shown now: this version only. Press All to look at every version together.');
-  fireEvent.click(all);
+  expect(within(box).getByTestId('results-version-hint').textContent).toMatch(/ alone\. Press another version to add it, or All for every version\.$/);
+  // A press on the other version adds it: with every version lit, that is All again.
+  fireEvent.click(second);
   await screen.findByText(/3 \/ 3 submissions in analysis/);
+  expect(all.getAttribute('aria-pressed')).toBe('true');
+  // A press on the only lit version goes back to All too.
+  fireEvent.click(second);
+  await screen.findByText(/2 \/ 3 submissions in analysis/);
+  fireEvent.click(second);
+  await screen.findByText(/3 \/ 3 submissions in analysis/);
+  expect(all.getAttribute('aria-pressed')).toBe('true');
   // The old line that sent people to the filter drawer is gone.
   expect(screen.queryByText(/Switch the version under Filter/)).toBeNull();
 });
@@ -373,6 +381,78 @@ test('all versions together: a reworded question is one card, a question whose s
   expect(screen.getByText(/2 \/ 2 submissions answered \(100%\)/)).toBeTruthy();
   expect(screen.getByText(/1 \/ 1 submissions answered \(100%\)/)).toBeTruthy();
   expect(screen.getAllByTestId('question-versions').map((chip) => chip.textContent)).toEqual(['v2 only', 'v1 only']);
+});
+
+test('some versions together: a press adds a version or takes it away, and only the lit ones are counted', async () => {
+  const contract = (questions) => ({ version: 2, title: 'Study', locale: 'en', questions });
+  const row = (id, revision, version, questions, answers) => ({ id, participant_id: id, responses: answers, survey_metadata: { survey_revision: revision, published_version: version, survey_response_contract: contract(questions) } });
+  const safe5 = { name: 'safe', type: 'rating', title: 'Safe?', rateMin: 1, rateMax: 5 };
+  const rows = [
+    row('a', 'sha256:one', 1, [{ ...safe5, rateMax: 7 }], { safe: 7 }),
+    row('b', 'sha256:two', 2, [safe5], { safe: 4 }),
+    row('c', 'sha256:three', 3, [{ ...safe5, title: 'How safe?' }], { safe: 5 }),
+    row('d', 'sha256:three', 3, [{ ...safe5, title: 'How safe?' }], { safe: 3 }),
+  ];
+  fetchAdminResponsePage.mockResolvedValueOnce(rows).mockResolvedValue([]);
+  render(<RegionProvider><ResultsAnalysis currentProject={{ id: 'p-some' }} surveyConfig={{ pages: [{ name: 'p', elements: [safe5] }] }} adminMode /></RegionProvider>);
+  const box = await screen.findByTestId('results-version-switch');
+  const pressed = () => ['all', 'sha256:three', 'sha256:two', 'sha256:one'].map((id) => within(box).getByTestId(`results-version-${id}`).getAttribute('aria-pressed') === 'true');
+  const hint = () => within(box).getByTestId('results-version-hint').textContent;
+  await screen.findByText(/4 \/ 4 submissions in analysis/);
+  expect(pressed()).toEqual([true, false, false, false]);
+  // From All, a press shows that version alone.
+  fireEvent.click(within(box).getByTestId('results-version-sha256:two'));
+  await screen.findByText(/1 \/ 4 submissions in analysis/);
+  expect(pressed()).toEqual([false, false, true, false]);
+  expect(hint()).toMatch(/^Shown now: v2 alone\./);
+  // One more press adds a version: v3 and v2 have the same scale, so nothing is shown apart.
+  fireEvent.click(within(box).getByTestId('results-version-sha256:three'));
+  await screen.findByText(/3 \/ 4 submissions in analysis/);
+  expect(pressed()).toEqual([false, true, true, false]);
+  expect(hint()).toBe('Shown now: v3, v2 together. A question whose answer format did not change is one question; the others show their versions.');
+  expect(within(box).getByTestId('results-version-sha256:one').textContent).toBe('v1 · 1');
+  fireEvent.click(screen.getByRole('tab', { name: /^Questions$/i }));
+  expect(await screen.findByText('How safe?')).toBeTruthy();
+  expect(screen.getByText(/3 \/ 3 submissions answered \(100%\)/)).toBeTruthy();
+  expect(screen.queryByTestId('question-versions')).toBeNull();
+  // A press on a lit version takes it away again.
+  fireEvent.click(within(box).getByTestId('results-version-sha256:two'));
+  await waitFor(() => expect(pressed()).toEqual([false, true, false, false]));
+  // With every version lit it is All.
+  fireEvent.click(within(box).getByTestId('results-version-sha256:two'));
+  fireEvent.click(within(box).getByTestId('results-version-sha256:one'));
+  await waitFor(() => expect(pressed()).toEqual([true, false, false, false]));
+  expect(screen.getAllByTestId('question-split-why').map((line) => line.textContent)).toEqual(Array(2).fill('The scale differs from the other versions: the scores cannot be added up, so it is shown apart.'));
+});
+
+test('a choice question that gained an option is shown per version, and one press puts it together', async () => {
+  const contract = (questions) => ({ version: 2, title: 'Study', locale: 'en', questions });
+  const row = (id, revision, version, questions, answers) => ({ id, participant_id: id, responses: answers, survey_metadata: { survey_revision: revision, published_version: version, survey_response_contract: contract(questions) } });
+  const degree = { name: 'degree', type: 'radiogroup', title: 'A degree in planning?', choices: [{ value: 'yes', text: 'Yes' }, { value: 'no', text: 'No' }] };
+  const degree3 = { ...degree, choices: [...degree.choices, { value: 'studying', text: 'Still studying' }] };
+  const rows = [
+    row('a', 'sha256:one', 1, [degree], { degree: 'yes' }),
+    row('b', 'sha256:two', 2, [degree3], { degree: 'studying' }),
+    row('c', 'sha256:two', 2, [degree3], { degree: 'no' }),
+  ];
+  fetchAdminResponsePage.mockResolvedValueOnce(rows).mockResolvedValue([]);
+  render(<RegionProvider><ResultsAnalysis currentProject={{ id: 'p-join' }} surveyConfig={{ pages: [{ name: 'p', elements: [degree3] }] }} adminMode /></RegionProvider>);
+  const box = await screen.findByTestId('results-version-switch');
+  expect(within(box).getByTestId('results-version-hint').textContent).toMatch(/It only gained or lost options and can be put together with "Look at them together" on the question\.$/);
+  fireEvent.click(screen.getByRole('tab', { name: /^Questions$/i }));
+  expect(await screen.findByText('A degree in planning? (v2)')).toBeTruthy();
+  expect(screen.getByText('A degree in planning? (v1)')).toBeTruthy();
+  fireEvent.click(screen.getAllByTestId('question-join')[0]);
+  // One card, three answers, the new option named with its version.
+  expect(await screen.findByText('A degree in planning?')).toBeTruthy();
+  expect(screen.queryByText('A degree in planning? (v1)')).toBeNull();
+  expect(screen.getByText(/3 \/ 3 submissions answered \(100%\)/)).toBeTruthy();
+  expect(screen.getByTestId('question-joined').textContent).toMatch(/^v2, v1 together\. "Still studying" was offered in v2 only\./);
+  expect(JSON.parse(localStorage.getItem('sp-analysis-prefs:p-join')).joinedQuestions).toEqual(['degree']);
+  // And apart again.
+  fireEvent.click(screen.getByTestId('question-split'));
+  expect(await screen.findByText('A degree in planning? (v1)')).toBeTruthy();
+  expect(JSON.parse(localStorage.getItem('sp-analysis-prefs:p-join')).joinedQuestions).toEqual([]);
 });
 
 test('responses from one version: no version buttons', async () => {

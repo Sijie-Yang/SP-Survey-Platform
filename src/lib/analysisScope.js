@@ -1,5 +1,5 @@
 import { ANALYSIS_ALGORITHM_VERSION } from './analysisVersion.js';
-import { ALL_VERSIONS, recordedRevisionSelection } from './recordedSurvey.js';
+import { recordedRevisionSelection, rowInVersions } from './recordedSurvey.js';
 import { responseRecordKey } from './responseIdentity.js';
 import { rowMatchesDemographicFilters } from './mapAnnotation.js';
 import { rowIsResult } from './practiceRows.js';
@@ -123,10 +123,7 @@ export function rowMatchesAnalysisScope(row, scope, { flagged = false } = {}) {
   } else if (row?.source === 'silicon' || row?.survey_metadata?.silicon_run_id) {
     return false;
   }
-  if (next.surveyRevision && next.surveyRevision !== ALL_VERSIONS) {
-    const revision = row?.survey_metadata?.survey_revision || 'historical_unknown';
-    if (revision !== next.surveyRevision) return false;
-  }
+  if (!rowInVersions(row, next.surveyRevision)) return false;
   if (next.sessionId && row?.survey_metadata?.session_id !== next.sessionId) return false;
   if (next.excludeFlagged && flagged) return false;
   const ts = rowTimestampMs(row);
@@ -156,7 +153,7 @@ export function resolveScopeRevision(rows, scope) {
 
 export function describeContractSource(rows, resolvedRevision) {
   const relevant = (rows || []).filter((row) => (
-    !resolvedRevision || resolvedRevision === ALL_VERSIONS || (row.survey_metadata?.survey_revision || 'historical_unknown') === resolvedRevision
+    rowInVersions(row, resolvedRevision)
   ));
   const missing = relevant.filter((row) => !row.survey_metadata?.survey_response_contract?.questions);
   if (!relevant.length) return { contractSource: 'current_draft', missingContractCount: 0 };

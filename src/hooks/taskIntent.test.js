@@ -39,6 +39,15 @@ test('classifies regenerate and generate even with page-count modifiers', () => 
   expect(classifyUserIntent('这个问卷现在有几页').goal).toBe('answer');
 });
 
+test('a short request to add or take away something on the page is a change', () => {
+  ['增加音频数据', '加上录音', '去掉欢迎页的说明', '把背景换成浅蓝色', '插入一段视频', 'add an audio clip', 'remove the slider'].forEach((text) => {
+    expect([text, classifyUserIntent(text).draftWrite]).toEqual([text, true]);
+  });
+  ['为什么添加图片后预览没变', '我的图片更新了吗', 'Why did the image change?', '音频是什么格式'].forEach((text) => {
+    expect([text, classifyUserIntent(text).goal]).toEqual([text, 'answer']);
+  });
+});
+
 test('summarizes unsaved question and page working copies', () => {
   const { summarizeWorkingCopy } = require('./taskIntent');
   expect(summarizeWorkingCopy({

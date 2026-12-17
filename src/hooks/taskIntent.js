@@ -5,9 +5,12 @@ const NEGATE_WRITE = /(?:不要实际|不要真的|不要执行|先不要|只(?:
 const PROJECT_META = /(?:项目名称|项目名|项目描述|project name|project title|project description|rename the project|改(?:一下)?项目)/i;
 const PUBLISH = /(?:\bpublish\b|发布到(?:参与者|主页|线上)?|正式发布)/i;
 const DELETE = /(?:delete the (?:project|survey)|remove the project|删除项目|删掉这个项目)/i;
-const DRAFT_OBJECT = /(?:问卷|调查|草稿|题目|问题|这道题|这题|当前题|这个标题|标题|主题色|语言|选项|页面|页序|必答|required|title|theme|locale|choice|page|question|survey|questionnaire|draft)/i;
-const DRAFT_ACTION = /(?:改成|改为|改一下|设置成|设为|设成|修改|添加|新增|删除|调整|更新|重排|重做|换成|重新生成|加一[页题]|加一道|change|modify|update|revise|reorder|add|remove|set|make|rename|edit|regenerate|rebuild)/i;
+// What a change can be about: the survey's parts, and what a page shows or records (media, data, controls).
+const DRAFT_OBJECT = /(?:问卷|调查|草稿|题目|问题|这道题|这题|当前题|这个标题|标题|主题色|语言|选项|页面|页序|必答|音频|视频|录音|声音|图片|照片|图像|数据|量表|滑条|滑块|按钮|说明|欢迎|结束语|背景|字体|颜色|required|title|theme|locale|choice|page|question|survey|questionnaire|draft|audio|video|sound|recording|image|photo|picture|slider|scale|button)/i;
+const DRAFT_ACTION = /(?:改成|改为|改一下|设置成|设为|设成|修改|添加|新增|增加|加上|加入|加个|加一个|插入|删除|删掉|去掉|替换|调整|更新|重排|重做|换成|重新生成|加一[页题]|加一道|change|modify|update|revise|reorder|add|remove|set|make|rename|edit|regenerate|rebuild)/i;
 const GENERATE = /(?:regenerate|rebuild|redesign|design|create|make|build|generate|draft).{0,48}(?:survey|questionnaire)|(?:重新生成|重新设计|重新制作|设计|创建|生成|制作|编写|构建|做).{0,48}(?:问卷|调查)/i;
+// Asking why something happened, or whether it has happened, is a question, whatever change it mentions.
+const WHY = /(?:为什么|为啥|怎么回事|\bwhy\b|了(?:吗|么|没|没有)\s*$)/i;
 const PAGE_COUNT = /(?:现在|当前)?有几[页题]|多少[页题]|page count|how many pages|how many questions/i;
 const CONTINUE = /继续刚才|继续该项|继续之前那|切换到调整并执行|continue (?:the )?(?:last|previous|prior) (?:task|change|edit)|switch to adjust and (?:run|execute)/i;
 const CURRENT_QUESTION = /(?:这道题|这题|当前题|这个标题|this question|this title|the current question)/i;
@@ -50,7 +53,7 @@ function splitClauses(message) {
 function classifyClause(clause) {
   if (!clause) return null;
   if (CONTINUE.test(clause)) return 'draft_edit';
-  if (isExplanationOrNegation(clause)) return 'answer';
+  if (isExplanationOrNegation(clause) || WHY.test(clause)) return 'answer';
   if (DELETE.test(clause)) return 'delete';
   if (PUBLISH.test(clause)) return 'publish';
   if (PROJECT_META.test(clause) && DRAFT_ACTION.test(clause)) return 'project_meta';

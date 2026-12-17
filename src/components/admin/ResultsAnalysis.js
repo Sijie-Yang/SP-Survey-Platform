@@ -1,7 +1,7 @@
 import ChoiceOutcomeSummary from './ChoiceOutcomeSummary';
 import { isChineseLanguage, uiPair } from '../../lib/uiLanguages';
 import { readAllResponsePages } from '../../lib/responsePagination';
-import { recordedRevisionSelection, recordedSurveyConfig, revisionNewestVersion, revisionVersionLabels } from '../../lib/recordedSurvey';
+import { recordedRevisionSelection, recordedSurveyConfig, revisionNewestVersion, revisionVersionLabels, severalVersions, togetherVersions } from '../../lib/recordedSurvey';
 import { responseWithinDateRange } from '../../lib/responseIdentity';
 import { dimensionDisplayName, sliderScale } from '../../lib/sliderScale';
 import { allocationStatus } from '../../lib/allocationStats';
@@ -2442,6 +2442,42 @@ export async function analysisPageHtml(question, surveyConfig) {
   return taskHtmlCache.get(key);
 }
 
+// A question that changed between the versions looked at: why its cards are
+// apart, and the one press that puts them together where the answers allow it.
+function QuestionVersionLine({ question, language, onJoin }) {
+  const zh = isChineseLanguage(language);
+  const listed = (names) => (zh ? String(names || '').replace(/, /g, '、') : String(names || ''));
+  const press = (together) => (event) => { event.stopPropagation(); onJoin?.(question.spSource, together); };
+  const link = { textTransform: 'none', minWidth: 0, p: 0, ml: 0.75, fontSize: 'inherit', lineHeight: 'inherit', verticalAlign: 'baseline' };
+  if (question.spJoined) {
+    // Options only some versions offered, said once per group of versions.
+    const byVersions = new Map();
+    (question.spJoinedOptions || []).forEach(option => byVersions.set(option.versions, [...(byVersions.get(option.versions) || []), option.text]));
+    const some = [...byVersions].map(([versions, texts]) => (zh
+      ? `${texts.map(text => `「${text}」`).join('')}只有 ${listed(versions)} 有`
+      : `${texts.map(text => `"${text}"`).join(', ')} ${texts.length > 1 ? 'were' : 'was'} offered in ${versions} only`));
+    return <Typography variant="caption" color="text.secondary" component="div" data-testid="question-joined" sx={{ mb: 0.3 }}>
+        {zh ? `${listed(question.spJoined)} 合在一起看。${some.length ? `选项${some.join('，')}。` : ''}` : `${question.spJoined} together.${some.length ? ` ${some.join('; ')}.` : ''}`}
+        {onJoin && <Button size="small" data-testid="question-split" onClick={press(false)} sx={link}>{zh ? '按版本分开' : 'Apart by version'}</Button>}
+      </Typography>;
+  }
+  if (!question.spVersionSplit) return null;
+  if (question.spJoinable) {
+    return <Typography variant="caption" color="text.secondary" component="div" data-testid="question-join-line" sx={{ mb: 0.3 }}>
+        {zh ? '选项和其他版本不同，所以分开显示。' : 'Its options differ from the other versions, so it is shown apart.'}
+        {onJoin && <Button size="small" data-testid="question-join" onClick={press(true)} sx={link}>{zh ? '合在一起看' : 'Look at them together'}</Button>}
+      </Typography>;
+  }
+  const why = {
+    type: ['The question type differs from the other versions, so the answers cannot be put together.', '题型和其他版本不同，答案不能合并，所以分开显示。'],
+    scale: ['The scale differs from the other versions: the scores cannot be added up, so it is shown apart.', '量表范围和其他版本不同，分数不能直接合并，所以分开显示。'],
+    options: ['Its options differ from the other versions; for this question type the answers cannot be put together.', '选项和其他版本不同，这种题型的答案不能直接合并，所以分开显示。'],
+  }[question.spSplitWhy] || ['The answer format differs from the other versions, so it is shown apart.', '答案格式和其他版本不同，所以分开显示。'];
+  return <Typography variant="caption" color="text.secondary" component="div" data-testid="question-split-why" sx={{ mb: 0.3 }}>
+      {zh ? why[1] : why[0]}
+    </Typography>;
+}
+
 // ─── Question Card ────────────────────────────────────────────────────────────
 
 export function QuestionCard({
@@ -2455,6 +2491,7 @@ export function QuestionCard({
   onExplain,
   aiAnalysis = null,
   onSaveAiAnalysis = null,
+  onJoinVersions = null,
   defaultExpanded = false
 }) {
   const {
@@ -2585,6 +2622,7 @@ export function QuestionCard({
               {isChineseLanguage(language) ? '其他版本的写法：' : 'Worded differently in '}
               {question.spOtherWordings.map(w => `${w.version}${isChineseLanguage(language) ? '「' : ' "'}${w.title}${isChineseLanguage(language) ? '」' : '"'}`).join(isChineseLanguage(language) ? '；' : '; ')}
             </Typography>}
+          <QuestionVersionLine question={question} language={language} onJoin={onJoinVersions} />
           <ConditionWordingSummary question={question} surveyConfig={surveyConfig} responses={allResponses} />
           <Box sx={{
           display: 'flex',
@@ -2600,7 +2638,7 @@ export function QuestionCard({
             {aiAnalysis && unanalysedType && <Chip label={isChineseLanguage(language) ? 'AI 分析' : 'AI analysis'} size="small" color="secondary" variant="outlined" sx={{
             fontSize: '0.7rem'
           }} />}
-            {question.spVersions && <Chip data-testid="question-versions" label={isChineseLanguage(language) ? `只有 ${question.spVersions}` : `${question.spVersions} only`} size="small" color="info" variant="outlined" sx={{
+            {question.spVersions && <Chip data-testid="question-versions" label={isChineseLanguage(language) ? `只有 ${String(question.spVersions).replace(/, /g, '、')}` : `${question.spVersions} only`} size="small" color="info" variant="outlined" sx={{
             fontSize: '0.7rem'
           }} />}
             {question.isAttentionCheck && <Chip label="Attention check" size="small" color="warning" variant="outlined" sx={{
@@ -2771,11 +2809,29 @@ export default function ResultsAnalysis({
   const revisionLabels = useMemo(() => revisionVersionLabels(responses, { beforeRelease: uiPair(language, 'Before publishing', '发布前') }), [responses, language]);
   // Responses from several versions open together (mergedVersions.js): questions
   // with the same answer format are one question, the others are shown per version.
-  const allVersions = !showsTestFills && revisionOptions.length > 1 && (!requestedRevision || requestedRevision === ALL_VERSIONS || !revisionOptions.includes(requestedRevision));
-  const revisionFilter = showsTestFills || allVersions ? '' : recordedRevisionSelection(versionRows, requestedRevision);
-  const mergedVersions = useMemo(() => (allVersions ? mergeVersionRows(versionRows, currentSurveyConfig, {
-    nameOf: (id) => (id === 'historical_unknown' ? uiPair(language, 'earlier', '早期') : revisionLabels[id] || String(id).slice(-6)),
-  }) : null), [allVersions, versionRows, currentSurveyConfig, revisionLabels, language]);
+  // The versions looked at: all of them unless some are picked; two or more are put together.
+  const shownVersions = useMemo(() => {
+    if (showsTestFills || revisionOptions.length < 2) return revisionOptions;
+    const together = togetherVersions(requestedRevision);
+    const picked = revisionOptions.filter(id => (together ? together.includes(id) : id === requestedRevision));
+    return picked.length ? picked : revisionOptions;
+  }, [showsTestFills, revisionOptions, requestedRevision]);
+  const togetherIds = !showsTestFills && shownVersions.length > 1 ? shownVersions : null;
+  const allVersions = Boolean(togetherIds) && togetherIds.length === revisionOptions.length;
+  const revisionFilter = showsTestFills || togetherIds ? '' : recordedRevisionSelection(versionRows, revisionOptions.length > 1 ? shownVersions[0] : requestedRevision);
+  // What the analysis scope and the exports record as the version.
+  const scopeRevision = togetherIds ? (allVersions ? ALL_VERSIONS : severalVersions(togetherIds)) : revisionFilter || null;
+  // Questions shown per version that the researcher put together (kept in this browser).
+  const [joinedQuestions, setJoinedQuestions] = useState([]);
+  const versionName = useCallback(
+    (id) => (id === 'historical_unknown' ? uiPair(language, 'earlier', '早期') : revisionLabels[id] || String(id).slice(-6)),
+    [revisionLabels, language],
+  );
+  const mergedVersions = useMemo(() => (togetherIds ? mergeVersionRows(
+    versionRows.filter(row => togetherIds.includes(row.survey_metadata?.survey_revision || 'historical_unknown')),
+    currentSurveyConfig,
+    { nameOf: versionName, join: joinedQuestions },
+  ) : null), [togetherIds, versionRows, currentSurveyConfig, versionName, joinedQuestions]);
   // A page written in two languages declares its texts as { en, zh }: every screen and export below reads one string, in the researcher's language.
   const surveyConfig = useMemo(
     () => plainSurveyTexts(mergedVersions
@@ -2812,6 +2868,7 @@ export default function ResultsAnalysis({
     } catch {/* storage unavailable */}
     setExcludeFlagged(prefs.excludeFlagged ?? readExcludeFlaggedFromConfig(surveyConfig));
     setIncludePractice(prefs.includePractice ?? readIncludePracticeFromConfig(surveyConfig));
+    setJoinedQuestions(Array.isArray(prefs.joinedQuestions) ? prefs.joinedQuestions.filter(name => typeof name === 'string') : []);
     setDateFrom('');
     setDateTo('');
     setSessionFilter('');
@@ -2840,6 +2897,20 @@ export default function ResultsAnalysis({
   const handleExcludeFlaggedChange = checked => {
     setExcludeFlagged(checked);
     saveAnalysisPreference('excludeFlagged', checked);
+  };
+  // "Look at them together" / "Apart by version" on a question shown once per version.
+  const handleJoinVersions = (name, together) => {
+    const next = together ? [...new Set([...joinedQuestions, name])] : joinedQuestions.filter(item => item !== name);
+    setJoinedQuestions(next);
+    saveAnalysisPreference('joinedQuestions', next);
+  };
+  // A press on a version button: from "All" it shows that version alone; after that a press adds or removes one.
+  const handleVersionPress = id => {
+    if (dataSource === 'practice') setDataSource('human');
+    if (showsTestFills || allVersions || revisionOptions.length < 2) { setRevisionFilter(id); return; }
+    const next = shownVersions.includes(id) ? shownVersions.filter(item => item !== id) : revisionOptions.filter(item => item === id || shownVersions.includes(item));
+    if (!next.length || next.length === revisionOptions.length) setRevisionFilter(ALL_VERSIONS);
+    else setRevisionFilter(next.length === 1 ? next[0] : severalVersions(next));
   };
   const handleIncludePracticeChange = checked => {
     setIncludePractice(checked);
@@ -3007,7 +3078,10 @@ export default function ResultsAnalysis({
     return map;
   }, [allQuestions]);
   // Questions answered on the same screen as an image question get that image (analysis only; saved rows are untouched).
-  const analysisRows = useMemo(() => linkSameScreenMedia(mergedVersions ? [...mergedVersions.rows, ...responses.filter(isTestFill)] : responses, surveyConfig), [mergedVersions, responses, surveyConfig]);
+  // Put together: the copies of the versions looked at, then the versions left out (for the counts on their buttons) and the test fills.
+  const analysisRows = useMemo(() => linkSameScreenMedia(mergedVersions
+    ? [...mergedVersions.rows, ...versionRows.filter(row => !togetherIds.includes(row.survey_metadata?.survey_revision || 'historical_unknown')), ...responses.filter(isTestFill)]
+    : responses, surveyConfig), [mergedVersions, togetherIds, versionRows, responses, surveyConfig]);
   // Everything the filters leave, whatever version it was answered on: the version buttons count these.
   const rowsOfSource = useCallback((source) => analysisRows.filter(row => {
     if (currentProject?.id && row.project_id && row.project_id !== currentProject.id) return false;
@@ -3035,9 +3109,36 @@ export default function ResultsAnalysis({
     () => (dataSource === 'silicon' ? 0 : (showsTestFills ? scopeRows : rowsOfSource('practice')).length),
     [scopeRows, rowsOfSource, showsTestFills, dataSource],
   );
-  const dateFilteredResponses = useMemo(() => (revisionFilter
-    ? scopeRows.filter(row => (row.survey_metadata?.survey_revision || 'historical_unknown') === revisionFilter)
-    : scopeRows), [scopeRows, revisionFilter]);
+  const dateFilteredResponses = useMemo(() => {
+    const shown = revisionFilter ? [revisionFilter] : togetherIds && !allVersions ? togetherIds : null;
+    return shown ? scopeRows.filter(row => shown.includes(row.survey_metadata?.survey_revision || 'historical_unknown')) : scopeRows;
+  }, [scopeRows, revisionFilter, togetherIds, allVersions]);
+  // One line under the version buttons: what is shown now and what a press does.
+  const versionHint = useMemo(() => {
+    if (showsTestFills || revisionOptions.length < 2) return '';
+    const zh = isChineseLanguage(language);
+    if (!togetherIds) {
+      const name = versionName(revisionFilter);
+      return zh ? `现在只看 ${name}。再点一个版本可以加进来一起看，点“全部”看所有版本。` : `Shown now: ${name} alone. Press another version to add it, or All for every version.`;
+    }
+    const names = togetherIds.map(versionName).join(zh ? '、' : ', ');
+    const split = mergedVersions?.split.length || 0;
+    const canJoin = (mergedVersions?.joinable || []).filter(name => !joinedQuestions.includes(name)).length;
+    const parts = zh
+      ? [
+        allVersions ? `现在是 ${togetherIds.length} 个版本合在一起看。` : `现在是 ${names} 合在一起看。`,
+        '答案格式没变的题合成一道，其余的题会标出版本。',
+        split ? `有 ${split} 道题的答案格式变过，按版本分开显示。` : '',
+        canJoin ? `${split === 1 ? '它' : `其中 ${canJoin} 道`}只是选项有增减，可以在题目上点“合在一起看”。` : '',
+      ]
+      : [
+        allVersions ? `Shown now: all ${togetherIds.length} versions together.` : `Shown now: ${names} together.`,
+        'A question whose answer format did not change is one question; the others show their versions.',
+        split ? (split === 1 ? '1 question changed its answer format and is shown once per version.' : `${split} questions changed their answer format and are shown once per version.`) : '',
+        canJoin ? `${split === 1 ? 'It' : `${canJoin} of them`} only gained or lost options and can be put together with "Look at them together" on the question.` : '',
+      ];
+    return parts.filter(Boolean).join(zh ? '' : ' ');
+  }, [showsTestFills, revisionOptions.length, language, togetherIds, allVersions, revisionFilter, versionName, mergedVersions, joinedQuestions]);
   const handleDeleteResponse = async () => {
     if (adminMode || !deleteTarget) return;
     setDeleting(true);
@@ -3166,7 +3267,7 @@ export default function ResultsAnalysis({
     projectId: currentProject?.id,
     dataSource,
     siliconRunId,
-    surveyRevision: allVersions ? ALL_VERSIONS : revisionFilter || null,
+    surveyRevision: scopeRevision,
     dateFrom,
     dateTo,
     timezone,
@@ -3174,7 +3275,7 @@ export default function ResultsAnalysis({
     includePractice: dataSource === 'practice' ? true : includePractice,
     excludeFlagged,
     demographicFilters
-  }), [currentProject?.id, dataSource, siliconRunId, revisionFilter, allVersions, dateFrom, dateTo, timezone, sessionFilter, includePractice, excludeFlagged, demographicFilters]);
+  }), [currentProject?.id, dataSource, siliconRunId, scopeRevision, dateFrom, dateTo, timezone, sessionFilter, includePractice, excludeFlagged, demographicFilters]);
   // SP-Scheme pages: say how much of the data the platform can analyse.
   const siteMatch = useMemo(() => (surveyConfig?.spSite?.html ? siteMatchLevel(surveyConfig) : null), [surveyConfig]);
   const siteConverted = Boolean(surveyConfig?.spSite?.convertedFrom);
@@ -3337,7 +3438,7 @@ export default function ResultsAnalysis({
     date_from: dateFrom || null,
     date_to: dateTo || null,
     session_id: sessionFilter || null,
-    survey_revision: allVersions ? ALL_VERSIONS : revisionFilter || null,
+    survey_revision: scopeRevision,
     include_practice: includePractice,
     exclude_flagged: excludeFlagged,
     data_source: dataSource
@@ -3469,20 +3570,14 @@ export default function ResultsAnalysis({
             options={revisionOptions}
             labels={revisionLabels}
             counts={revisionCounts}
-            value={revisionFilter || (!showsTestFills && revisionOptions.length === 1 ? revisionOptions[0] : '')}
-            onChange={(id) => { setRevisionFilter(id); if (dataSource === 'practice') setDataSource('human'); }}
+            value={showsTestFills ? [] : shownVersions}
+            onChange={handleVersionPress}
             all={revisionOptions.length > 1 ? {
               shown: allVersions,
               name: uiPair(language, 'All', '全部'),
               onShow: () => { setRevisionFilter(ALL_VERSIONS); if (dataSource === 'practice') setDataSource('human'); },
             } : null}
-            hint={showsTestFills || revisionOptions.length < 2 ? '' : allVersions
-              ? uiPair(
-                language,
-                `Shown now: all ${revisionOptions.length} versions together. A question whose answer format did not change is one question; the others show their versions.${mergedVersions?.split.length ? (mergedVersions.split.length === 1 ? ' 1 question changed its answer format and is shown once per version.' : ` ${mergedVersions.split.length} questions changed their answer format and are shown once per version.`) : ''}`,
-                `现在是 ${revisionOptions.length} 个版本合在一起看。答案格式没变的题合成一道，其余的题会标出版本。${mergedVersions?.split.length ? `有 ${mergedVersions.split.length} 道题的答案格式变过，按版本分开显示。` : ''}`,
-              )
-              : uiPair(language, 'Shown now: this version only. Press All to look at every version together.', '现在只看这一个版本。点“全部”可以把各版本合在一起看。')}
+            hint={versionHint}
             testFills={practiceRowCount > 0 ? {
               count: practiceRowCount,
               shown: showsTestFills,
@@ -3956,7 +4051,7 @@ export default function ResultsAnalysis({
                 }}>
                   {page.title || page.name}
                 </Typography>}
-                {pageQuestions.map(question => <QuestionCard key={question.name} defaultExpanded={compactLayout || question.name === selectedQuestionName} onExplain={onExplainQuestion ? handleExplainQuestion : undefined} aiAnalysis={savedAnalyses[question.name] || null} onSaveAiAnalysis={handleSaveAiAnalysis} {...readyQuestionCards.get(question.name)} />)}
+                {pageQuestions.map(question => <QuestionCard key={question.name} defaultExpanded={compactLayout || question.name === selectedQuestionName} onExplain={onExplainQuestion ? handleExplainQuestion : undefined} aiAnalysis={savedAnalyses[question.name] || null} onSaveAiAnalysis={handleSaveAiAnalysis} onJoinVersions={handleJoinVersions} {...readyQuestionCards.get(question.name)} />)}
               </Box>;
             })}
         </>}
