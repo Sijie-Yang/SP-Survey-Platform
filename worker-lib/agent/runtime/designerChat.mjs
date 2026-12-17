@@ -927,7 +927,20 @@ function queuedBody(body = {}) {
   };
 }
 
-export async function startDesignerRun(env, userId, body, request, ctx) {
+/**
+ * Whether this message gets the platform's own opening question (see runDesignerChat): SP-Scheme
+ * mode, nothing to build from in the message, and a study with no page, no question and no file.
+ * The cheap test on the words comes first, so an ordinary message costs no extra read.
+ */
+export async function answeredWithoutModel(env, userId, body, { loadInfo = loadStudyInfo } = {}) {
+  if (normalizeAssistantMode(body?.assistantMode) !== 'spscheme') return false;
+  if (!body?.projectId || body?._parentRunId || body?._inboxId) return false;
+  if (!isContentFreeRequest(String(body?.message || '').trim())) return false;
+  const info = await loadInfo(env, { accessToken: body?.accessToken || null, userId, projectId: body.projectId });
+  return info?.blank === true;
+}
+
+export async function startDesignerRun(env, userId, body, request, ctx, options = {}) {
   await expireStaleAiRuns(env, { userId }).catch(() => null);
   const prepared = await runDesignerChat(env, userId, {
     ...queuedBody(body),
@@ -944,8 +957,22 @@ export async function startDesignerRun(env, userId, body, request, ctx) {
     runId: prepared.runId,
     body: queuedBody(body),
   };
+  // A message that gives nothing to build from, on a blank study, is answered by the platform itself
+  // (one question, three starts to press). No model is called, so it does not wait in the run queue
+  // (measured 2026-12-17: 5 s there when the queue is idle, 19 s behind other runs): it is answered
+  // within this request. Should that fail, the run goes to the queue like any other.
+  if (await answeredWithoutModel(env, userId, body).catch(() => false)) {
+    job.claimedBy = `direct:${prepared.runId}`;
+    try {
+      const direct = options.executeRun || executeQueuedDesignerRun;
+      await direct(env, job, ctx);
+      return { ...prepared, dispatch: 'direct', claimedBy: job.claimedBy };
+    } catch {
+      // Falls through to the queue, which skips a run that already ended.
+    }
+  }
   try {
-    const dispatched = await dispatchAgentRun(env, ctx, job);
+    const dispatched = await (options.dispatch || dispatchAgentRun)(env, ctx, job);
     return { ...prepared, ...dispatched };
   } catch (error) {
     await finishRun(env, prepared.runId, {

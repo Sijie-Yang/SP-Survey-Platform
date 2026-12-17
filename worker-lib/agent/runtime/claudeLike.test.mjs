@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createProgressReporter, modelProgress, thinkingTail } from './liveProgress.mjs';
 import { isContentFreeRequest, openingReply } from './openingQuestion.mjs';
 import { isPromptName, nameFromPrompt } from './spSchemePageTool.mjs';
-import { isVagueReport, problemReportPlan, walkCheckFacts } from './designerChat.mjs';
+import { answeredWithoutModel, isVagueReport, problemReportPlan, walkCheckFacts } from './designerChat.mjs';
 import { eventsToUiMessages } from './events.mjs';
 import { resultsWordsFor, PLATFORM_FACTS } from './studyState.mjs';
 
@@ -151,4 +151,22 @@ test('a report that names nothing is fixed only when the walk found where the pa
   assert.deepEqual(plan('把标题改短一点', 'ok'), { problemReport: false, askFirst: false });
   assert.equal(problemReportPlan({ spSchemeMode: false, message: '卡住了' }).problemReport, false);
   assert.equal(plan('卡住了', null, { requireDraftChange: true }).askFirst, false);
+});
+
+test('the opening question is answered within the request: only on a blank study, in SP-Scheme mode, for a message with nothing to build from', async () => {
+  // Measured on production 2026-12-17: this reply takes 1 s once the run starts, but the run waited
+  // 5 s in the queue when it was idle and 19 s behind other runs. No model is called, so no queue.
+  let reads = 0;
+  const blank = async () => { reads += 1; return { blank: true }; };
+  const hasPage = async () => { reads += 1; return { blank: false }; };
+  const body = { assistantMode: 'spscheme', projectId: 'p1', message: '帮我做个问卷' };
+  assert.equal(await answeredWithoutModel({}, 'u1', body, { loadInfo: blank }), true);
+  assert.equal(await answeredWithoutModel({}, 'u1', body, { loadInfo: hasPage }), false);
+  reads = 0;
+  // An ordinary message, another mode, no study, a follow-up run: no extra read, and the queue as before.
+  assert.equal(await answeredWithoutModel({}, 'u1', { ...body, message: '两两比较街景，20 组' }, { loadInfo: blank }), false);
+  assert.equal(await answeredWithoutModel({}, 'u1', { ...body, assistantMode: 'agent' }, { loadInfo: blank }), false);
+  assert.equal(await answeredWithoutModel({}, 'u1', { ...body, projectId: '' }, { loadInfo: blank }), false);
+  assert.equal(await answeredWithoutModel({}, 'u1', { ...body, _parentRunId: 'r0' }, { loadInfo: blank }), false);
+  assert.equal(reads, 0);
 });
