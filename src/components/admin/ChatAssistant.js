@@ -70,6 +70,7 @@ import {
   formatToolDiagnostics,
   isDraftWriteTool,
   processHeadline,
+  stoppedBeforeSaving,
   pageWriteFacts,
   processTranscriptKey,
   readProcessExpanded,
@@ -704,7 +705,10 @@ export default function ChatAssistant({
                       >
                         {(() => {
                           const tools = collapseRepeatedToolErrors(messageTools(msg));
-                          const running = tools.some((tool) => tool.status === 'running') || Boolean(isLoading && index === messages.length - 1);
+                          // A run the researcher stopped is over, whatever its last step still says.
+                          const stopped = msg.metadata?.actionType === 'cancelled';
+                          const running = !stopped && (tools.some((tool) => tool.status === 'running') || Boolean(isLoading && index === messages.length - 1));
+                          const nothingSaved = stopped && stoppedBeforeSaving(tools);
                           const failed = tools.some((tool) => tool.status === 'error');
                           const writeDone = writeResultFromTools(tools);
                           // The page writer ran and handed the page back as it was: no tick, and said in plain sight.
@@ -750,8 +754,8 @@ export default function ChatAssistant({
                                       data-testid={pageSame ? 'ai-msg-page-unchanged' : undefined}
                                       sx={{ fontWeight: pageSame ? 700 : 500, color: failed && !running ? 'error.main' : (pageSame ? 'warning.dark' : 'text.secondary') }}
                                     >
-                                      {(failed && !running) || pageSame ? '' : (running ? '' : '✓ ')}
-                                      {processHeadline(tools, { running, language })}
+                                      {(failed && !running) || pageSame || nothingSaved ? '' : (running ? '' : '✓ ')}
+                                      {processHeadline(tools, { running, stopped, language })}
                                     </Typography>
                                   </AccordionSummary>
                                   <AccordionDetails sx={{ px: 0, pt: 0.5, display: 'grid', gap: 0.6 }}>

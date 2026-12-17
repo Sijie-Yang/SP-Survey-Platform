@@ -84,7 +84,8 @@ export function liveProgressLine(live, language = 'zh') {
     return text ? L(`Thinking: ${text}`, `思考：${text}`) : '';
   }
   if (live.phase === 'calling') {
-    return L(`Writing down what to change · ${count(live.chars, zh)} characters`, `正在写下要改什么 · ${count(live.chars, zh)} 字`);
+    // The model is wording what the page writer should do: true for a first version and for a change alike.
+    return L(`Working out what to write · ${count(live.chars, zh)} characters`, `正在整理要写的内容 · ${count(live.chars, zh)} 字`);
   }
   if (live.phase === 'writing') {
     const written = Number(live.chars) > 0 ? L(` · ${count(live.chars, zh)} characters written`, ` · 已写 ${count(live.chars, zh)} 字`) : '';
