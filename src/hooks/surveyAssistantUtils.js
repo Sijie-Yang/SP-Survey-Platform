@@ -219,7 +219,11 @@ export function loadingStatusFromEvents(events = [], {
   if (recent.some(event => event?.type === 'llm.retry')) return 'Retrying model request…';
   if (recent.some(event => event?.type === 'context.compact')) return 'Compacting context and continuing…';
   const step = recent.find(event => event?.type === 'step.start')?.payload?.step;
-  if (Number.isFinite(step)) return `Working on step ${step + 1}…`;
+  // Within a step and no tool running: the model is thinking, or already writing its answer.
+  if (Number.isFinite(step)) {
+    const live = recent.find(event => event?.type === 'assistant.progress' && event.payload?.step === step);
+    return live?.payload?.phase === 'replying' ? 'Writing the reply…' : 'Thinking…';
+  }
   if (status === 'queued') return 'Queued…';
   if (status === 'running') return readOnly ? 'Looking up the current settings…' : 'Working on your request…';
   return 'Thinking…';
@@ -345,6 +349,13 @@ export function processHeadline(tools = [], {
   const zh = !/^en/i.test(String(language || ''));
   const L = (en, cn) => zh ? cn : en;
   const collapsed = collapseRepeatedToolErrors(tools);
+  if (running) {
+    // While it runs: only what is true right now (no page count from an earlier read).
+    const writes = (tool) => tool?.name === 'sp_scheme_write_page' || isDraftWriteTool(tool?.name);
+    if (collapsed.some(tool => writes(tool) && tool.status === 'running')) return L('Writing the survey', '正在写问卷');
+    if (collapsed.some(tool => writes(tool) && tool.status === 'done')) return L('Saved, checking it', '已保存，正在核对');
+    return L('Working', '正在处理');
+  }
   const latest = [...collapsed].reverse().find(tool => tool?.result && typeof tool.result === 'object');
   const pageCount = Number(latest?.result?.pageCount);
   const verified = latest?.result?.verified === true || latest?.verification === true;
@@ -358,12 +369,10 @@ export function processHeadline(tools = [], {
   if (page?.changed === 'page_changed' && verified) return L('Page changed, saved and checked', '页面已改动，保存已核对') + library;
   if (Number.isFinite(pageCount) && pageCount > 0) {
     const pages = L(`${pageCount} page${pageCount === 1 ? '' : 's'}`, `${pageCount} 页`);
-    if (running) return L(`${pages} done, checking the questions`, `已完成 ${pageCount} 页，正在检查题目设置`);
     if (verified) return L(`Made ${pages}, saved and checked`, `已生成 ${pageCount} 页问卷，保存已核对`) + library;
     if (saved) return L(`Made ${pages}, saved`, `已生成 ${pageCount} 页问卷，已保存`);
     return L(`Made ${pages}`, `已生成 ${pageCount} 页`);
   }
-  if (running) return L('Making the survey', '正在生成问卷');
   if (verified) return L('Saved and checked', '保存已核对') + library;
   if (saved) return L('Saved', '已保存');
   return collapsed.some(tool => tool.status === 'error') ? L('Not finished', '生成未完成') : L('Steps', '执行过程');

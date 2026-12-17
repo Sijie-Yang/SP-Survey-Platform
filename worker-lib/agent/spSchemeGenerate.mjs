@@ -362,7 +362,15 @@ function resumeMessage() {
  *   mediaLibrary = the study's media list (projects.preloaded_images); leave out when there is no study yet
  *   sampleLibrary = the platform's sample pictures (the preview shows them while the study's library is empty)
  */
-export async function writeSpSchemePage({ chat, route, request, currentHtml = '', mediaLibrary = null, mediaPrefix = null, sampleLibrary = null }) {
+export async function writeSpSchemePage({ chat, route, request, currentHtml = '', mediaLibrary = null, mediaPrefix = null, sampleLibrary = null, onProgress = null }) {
+  // How far the writer has got, for the researcher: which round and why, how much of the page is written.
+  const report = (payload) => {
+    if (typeof onProgress !== 'function') return;
+    try { onProgress({ phase: 'writing', ...payload }); } catch { /* progress never stops the writer */ }
+  };
+  let why = 'write';
+  // How many problems the platform's check found in the round before (a repair round says so).
+  let found = 0;
   const text = String(request || '').trim();
   if (!text) throw fail('Say what the page should be or what to change.');
   if (text.length > MAX_REQUEST_CHARS) throw fail(`The request is too long (over ${MAX_REQUEST_CHARS} characters).`);
@@ -424,11 +432,18 @@ export async function writeSpSchemePage({ chat, route, request, currentHtml = ''
   const lastRound = () => MAX_REPAIR_ROUNDS + (askedImageFacts ? 1 : 0) + (askedToResume ? 1 : 0);
   for (let round = 0; round <= lastRound(); round += 1) {
     rounds += 1;
+    const roundWhy = why;
+    const roundFound = roundWhy === 'repair' ? found : 0;
+    const state = (chars) => ({ round, why: roundWhy, chars, ...(roundFound ? { problems: roundFound } : {}) });
+    report(state(0));
     const result = await chat({
       ...route,
       temperature: 0.2,
       maxTokens: Math.min(Number(route.modelRecord?.maxTokens) || MAX_OUTPUT_TOKENS, MAX_OUTPUT_TOKENS),
       messages,
+      ...(typeof onProgress === 'function'
+        ? { onProgress: (live) => report(state(String(live?.text || '').length + Number(live?.toolChars || 0))) }
+        : {}),
     });
     const answer = String(result?.content || '');
     const taken = takePage(answer);
@@ -464,18 +479,23 @@ export async function writeSpSchemePage({ chat, route, request, currentHtml = ''
     if (fitLibrary) {
       askedToFitLibrary = true;
       repairs += 1;
+      why = 'fit-library';
       messages.push(ask(mediaGapsMessage(gaps)));
     } else if (fixResume) {
       askedToResume = true;
       repairs += 1;
+      why = 'resume';
       messages.push(ask(resumeMessage()));
     } else if (checkFacts) {
       askedImageFacts = true;
       awaitingFactsAnswer = true;
       factsHtml = html;
+      why = 'image-facts';
       messages.push(ask(imageFactsMessage(facts, `${text}\n${large ? large.page : html0}`)));
     } else {
       repairs += 1;
+      why = 'repair';
+      found = fixes.length;
       messages.push(ask(problemsMessage(fixes)));
     }
   }

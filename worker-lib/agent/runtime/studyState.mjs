@@ -19,6 +19,7 @@ import {
   unusedLibraryFiles,
 } from '../../../src/lib/spSchemeMediaBrief.js';
 import { imageDrawPlan, imageDrawPlanLines, imageUseSignature } from '../../../src/lib/imageDrawPlan.js';
+import { defaultMethodForQuestion } from '../../../src/lib/analysisMethods.js';
 import { loadOwned } from '../projectLifecycle.mjs';
 import { loadSampleLibrary } from '../sampleLibrary.mjs';
 
@@ -29,6 +30,32 @@ const clip = (text, max) => {
   const value = String(text || '').replace(/\s+/g, ' ').trim();
   return value.length > max ? `${value.slice(0, max - 1)}…` : value;
 };
+
+// What the Results tab shows for a question by itself (src/lib/analysisMethods.js), in plain words.
+const RESULTS_WORDS = {
+  scalar_distribution: 'mean, SD and a histogram (per image when it shows images)',
+  slider_dimensions: 'mean and SD per dimension (per image when it shows images)',
+  choice_frequency: 'counts and shares of each option',
+  matrix_rows: 'counts per row',
+  ranking_borda: 'mean rank and Borda score per item',
+  trueskill_pairwise: 'a TrueSkill ranking of the images, with wins and losses',
+  trueskill_forced_choice: 'a TrueSkill ranking of the images, with wins and losses',
+  trueskill_maxdiff: 'a TrueSkill ranking with best/worst counts',
+  allocation_budget: 'mean share of points per item',
+  annotation_overlay: 'the marks drawn over each image',
+  video_timeline: 'a timeline of the answers along the video',
+  custom_record: 'only the number of answers (the page records it in its own format); the researcher gets statistics by pressing "生成分析" (AI analysis) on this question in Results',
+  text_inventory: 'the list of answers',
+};
+
+/** What the Results tab computes for this question without anyone asking. */
+export function resultsWordsFor(element) {
+  try {
+    return RESULTS_WORDS[defaultMethodForQuestion(element)?.id] || '';
+  } catch {
+    return '';
+  }
+}
 
 function titleOf(element) {
   const title = element?.title;
@@ -66,10 +93,11 @@ export function studyStateText(row, { samples = null } = {}) {
     lines.push('Survey: empty, nothing has been made yet.');
   }
   if (questions.length) {
-    lines.push('Questions (name, type, title):');
+    lines.push('Questions (name, type, title → what the Results tab shows for it by itself):');
     questions.slice(0, MAX_QUESTIONS).forEach((element) => {
       const title = clip(titleOf(element), 70);
-      lines.push(`- ${element.name} (${element.type})${title && title !== element.name ? ` "${title}"` : ''}`);
+      const results = resultsWordsFor(element);
+      lines.push(`- ${element.name} (${element.type})${title && title !== element.name ? ` "${title}"` : ''}${results ? ` → ${results}` : ''}`);
     });
     if (questions.length > MAX_QUESTIONS) lines.push(`- … and ${questions.length - MAX_QUESTIONS} more`);
   }
@@ -125,8 +153,22 @@ export function studyStateText(row, { samples = null } = {}) {
     'Study state right now (read by the platform from the study when this message arrived; it is newer than anything said earlier in this conversation):',
     ...lines,
     'Use this to answer what the study and its media library hold. Never ask the researcher to list their files or questions, and never say you cannot see the media library.',
+    PLATFORM_FACTS,
   ].join('\n');
 }
+
+/**
+ * What the platform does around the page, so answers about it are right
+ * (a model left to guess said the platform does not analyse comparisons).
+ */
+export const PLATFORM_FACTS = [
+  'Platform facts (answer questions about the platform from these, never from guesses):',
+  '- Results tab: per question, the statistics listed above, computed by the platform itself as responses come in; it can show one version or several together; "生成分析" (AI analysis) on a question whose record is the page\'s own format.',
+  '- Export: the Results tab downloads the responses (CSV and JSON in a ZIP, with a README that explains every column), and a dataset package for sharing.',
+  '- Preview and test fills: the study page has a preview. A response made while the media library was still empty is a test fill: shown as a preview of the analysis, never counted as a response.',
+  '- Publishing: the participant link shows the published version; changes after publishing reach participants only after publishing again.',
+  '- Participants answer on the page only: choices, ratings, sliders, clicks on images, text. They cannot upload files.',
+].join('\n');
 
 /** The study state of a project, '' when there is none or it cannot be read (the run goes on without it). */
 export async function loadStudyState(env, options = {}) {
@@ -149,6 +191,8 @@ export async function loadStudyInfo(env, { accessToken = null, userId = null, pr
     return {
       text: studyStateText(row, { samples: empty ? await loadSamples(env) : null }),
       hasPage: Boolean(config?.spSite?.html),
+      // Nothing to go on yet: no page, no question, no file in the media library.
+      blank: !config?.spSite?.html && empty && !flatElements(config?.pages).length,
     };
   } catch {
     return { text: '', hasPage: null };

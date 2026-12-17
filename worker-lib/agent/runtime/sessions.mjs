@@ -229,6 +229,37 @@ export async function listEvents(env, sessionId) {
   return Array.isArray(rows) ? rows : [];
 }
 
+/**
+ * A run's live progress (its thinking, its reply as it is written, the page
+ * writer's progress) is ONE event row that is replaced each time: the
+ * session's log, which the chat reads whole while it waits, does not grow
+ * with every update. The row is added the first time.
+ */
+export async function setRunProgress(env, { sessionId, runId, payload }) {
+  if (!sessionId || !runId) return;
+  const rows = await supabaseRest(env, {
+    path: '/rest/v1/ai_session_events',
+    method: 'PATCH',
+    serviceRole: true,
+    query: `?session_id=eq.${encodeURIComponent(sessionId)}&run_id=eq.${encodeURIComponent(runId)}&type=eq.assistant.progress&select=id`,
+    body: { payload: payload || {} },
+    prefer: 'return=representation',
+  });
+  if (Array.isArray(rows) && rows.length) return;
+  await appendEvent(env, { sessionId, runId, type: 'assistant.progress', payload });
+}
+
+/** A finished run's progress row is removed: the log keeps only what happened. */
+export async function dropRunProgress(env, { sessionId, runId }) {
+  if (!sessionId || !runId) return;
+  await supabaseRest(env, {
+    path: '/rest/v1/ai_session_events',
+    method: 'DELETE',
+    serviceRole: true,
+    query: `?session_id=eq.${encodeURIComponent(sessionId)}&run_id=eq.${encodeURIComponent(runId)}&type=eq.assistant.progress`,
+  });
+}
+
 export async function listEventsAfter(env, sessionId, after = 0, limit = 500) {
   const safeAfter = Math.max(0, Number(after) || 0);
   const safeLimit = Math.max(1, Math.min(1000, Number(limit) || 500));

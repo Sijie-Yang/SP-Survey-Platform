@@ -191,8 +191,8 @@ describe('AiAssistantSidebar', () => {
         ],
       }),
     });
-    expect(screen.getByText('survey_get_draft')).toBeInTheDocument();
-    expect(screen.getByText('survey_apply_operations')).toBeInTheDocument();
+    expect(screen.getByText('Read the survey')).toBeInTheDocument();
+    expect(screen.getByText('Change the survey')).toBeInTheDocument();
     expect(screen.getByText('running')).toBeInTheDocument();
     expect(screen.getByText('Changing the survey…')).toBeInTheDocument();
   });

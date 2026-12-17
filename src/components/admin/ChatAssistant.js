@@ -66,7 +66,6 @@ import { listMcpConnections } from '../../lib/agentApi';
 import ModelsSettings from './ModelsSettings';
 import AssistantSettingsDialog from './AssistantSettingsDialog';
 import {
-  assistantStageLabel,
   collapseRepeatedToolErrors,
   formatToolDiagnostics,
   isDraftWriteTool,
@@ -83,7 +82,7 @@ import ChatMarkdown from './ChatMarkdown';
 import { CHAT_GAP, chatBubbleSx, chatComposerRowSx, chatComposerSx, chatInputSx, chatListSx } from '../../lib/chatLook';
 import { ReviewCard, ReviewComposerOptions } from './ReviewPanel';
 import { reviewRoleEmoji, reviewRoleLabel } from '../../lib/reviewMode';
-import { localizeLoadingStatus } from '../../lib/assistantStatus';
+import { liveProgressLine, localizeLoadingStatus, replyWithLive, toolLabel, toolSummaryText } from '../../lib/assistantStatus';
 
 function messageTools(msg) {
   const tools = msg?.tools || msg?.metadata?.tools;
@@ -717,7 +716,6 @@ export default function ChatAssistant({
                           );
                           // The steps stay folded (one line) unless the researcher opens them.
                           const open = processOpen[processKey] ?? storedOpen ?? false;
-                          const staleStage = !running && ['save', 'build_survey'].includes(msg.metadata?.stage);
                           const showDiagnostics = (tool) => shouldShowToolDiagnostics(tool.name, tool.diagnostics);
                           return (
                             <>
@@ -757,11 +755,6 @@ export default function ChatAssistant({
                                     </Typography>
                                   </AccordionSummary>
                                   <AccordionDetails sx={{ px: 0, pt: 0.5, display: 'grid', gap: 0.6 }}>
-                                    {msg.metadata?.stage && !staleStage ? (
-                                      <Typography variant="caption" color="text.secondary">
-                                        {assistantStageLabel(msg.metadata.stage, msg.metadata)}
-                                      </Typography>
-                                    ) : null}
                                     {tools.map((tool, toolIndex) => {
                                       const summary = toolSummary(tool);
                                       const diagnostics = tool.diagnostics;
@@ -782,7 +775,7 @@ export default function ChatAssistant({
                                           <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
                                             <Typography variant="caption" sx={{ fontWeight: 600 }}>
                                               {tool.review?.role ? `${reviewRoleEmoji(tool.review.role)} ${reviewRoleLabel(tool.review.role, t)} · ` : ''}
-                                              {tool.name || t.aiSidebarToolUnknown}
+                                              {toolLabel(tool, language) || t.aiSidebarToolUnknown}
                                               {tool.repeatCount > 1 ? ` ×${tool.repeatCount}` : ''}
                                             </Typography>
                                             <Typography
@@ -800,9 +793,8 @@ export default function ChatAssistant({
                                           </Box>
                                           {summary ? (
                                             <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.25 }}>
-                                              {summary}
+                                              {toolSummaryText(summary, language)}
                                               {tool.result?.target ? ` · ${tool.result.target}` : ''}
-                                              {tool.result?.pageCount != null ? ` · ${tool.result.pageCount} pages` : ''}
                                             </Typography>
                                           ) : null}
                                           {showDiagnostics(tool) ? (
@@ -844,6 +836,21 @@ export default function ChatAssistant({
                                   applying={reviewApplying}
                                   onApply={onApplyReview}
                                 />
+                              ) : null}
+                              {!isUser && index === messages.length - 1 && !isLoading && (msg.metadata?.suggestions || []).length ? (
+                                <Stack spacing={0.75} sx={{ mb: 1 }} data-testid="ai-suggestions">
+                                  {msg.metadata.suggestions.map((text) => (
+                                    <Button
+                                      key={text}
+                                      size="small"
+                                      variant="outlined"
+                                      sx={{ justifyContent: 'flex-start', textAlign: 'left', textTransform: 'none', fontWeight: 400 }}
+                                      onClick={() => onSendMessage?.({ message: text })}
+                                    >
+                                      {text}
+                                    </Button>
+                                  ))}
+                                </Stack>
                               ) : null}
                               {!isUser && msg.metadata?.questionModeWriteRefused && msg.metadata?.pendingWrite ? (
                                 <Button
@@ -914,7 +921,8 @@ export default function ChatAssistant({
                                   </Typography>
                                 ) : null
                               ) : (msg.metadata?.review ? null : (
-                                <ChatMarkdown>{msg.content}</ChatMarkdown>
+                                // While the AI writes its answer, the words appear as they come.
+                                <ChatMarkdown>{replyWithLive(msg, running)}</ChatMarkdown>
                               ))}
                             </>
                           );
@@ -948,8 +956,23 @@ export default function ChatAssistant({
                   >
                     {localizeLoadingStatus(loadingStatus, t) || t.aiSidebarStatusThinking || loadingStatus}
                   </Typography>
+                  {(() => {
+                    // What the AI is doing right now: its thinking, or how far the page writer has got.
+                    const latest = [...(messages || [])].reverse().find((item) => item?.role !== 'user');
+                    const line = liveProgressLine(latest?.metadata?.live, language);
+                    return line ? (
+                      <Typography
+                        variant="caption"
+                        color="text.secondary"
+                        data-testid="ai-live-progress"
+                        sx={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', fontStyle: 'italic', maxWidth: 560 }}
+                      >
+                        {line}
+                      </Typography>
+                    ) : null;
+                  })()}
                   {isLoading && elapsedSeconds > 0 && (
-                    <Typography variant="caption" color="text.disabled">
+                    <Typography variant="caption" color="text.disabled" sx={{ display: 'block' }}>
                       {(t.aiSidebarElapsed || '{seconds}s').replace('{seconds}', String(elapsedSeconds))}
                     </Typography>
                   )}

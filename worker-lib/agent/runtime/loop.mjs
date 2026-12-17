@@ -9,6 +9,7 @@ import {
   redactSecrets,
 } from './events.mjs';
 import { chatCompletions, toOpenAiTools } from './providers.mjs';
+import { createProgressReporter, modelProgress } from './liveProgress.mjs';
 import { summarizeToolResult } from './tools.mjs';
 import { compactJsonForModel } from './toolArgs.mjs';
 
@@ -148,6 +149,9 @@ export async function runToolLoop({
     await onEvent?.(createEvent(type, { turnId, ...payload }));
   };
 
+  // What the AI is doing right now (its thinking, its reply as it is written, the page writer's progress).
+  const progress = createProgressReporter((payload) => emit('assistant.progress', payload));
+
   if (!checkpoint) await emit('turn.start', { maxSteps });
   try {
     if (checkpoint?.pendingToolCall && checkpoint?.approvedToolCalls?.includes(checkpoint.pendingToolCall.id)) {
@@ -276,7 +280,9 @@ export async function runToolLoop({
           onRetry: async (info) => {
             await onEvent?.(createEvent('llm.retry', { turnId, step, ...info }));
           },
+          onProgress: (live) => progress.report({ step, ...modelProgress(live) }),
         }), { signal, checkCancelled });
+        await progress.settle();
       } catch (error) {
         if (isContextOverflow(error) && overflowRecoveries < 2) {
           const recovered = compactModelMessages(working, {
@@ -403,12 +409,14 @@ export async function runToolLoop({
       const outcomes = await executeToolCalls({
         calls,
         registry,
-        ctx,
+        // A long tool (the page writer) reports how far it has got.
+        ctx: { ...ctx, reportProgress: (payload) => progress.report({ step, ...payload }) },
         signal,
         checkCancelled,
         toolExecutionMode,
         isWriteTool,
       });
+      await progress.settle();
       const approvalOutcome = outcomes.find((outcome) => (
         outcome?.result?.code === 'APPROVAL_REQUIRED'
       ));
@@ -604,6 +612,7 @@ export async function runToolLoop({
       platformWrote,
     };
   } catch (error) {
+    progress.stop();
     if (activeStep != null) {
       await emit('step.end', {
         step: activeStep,

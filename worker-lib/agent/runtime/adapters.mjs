@@ -419,8 +419,16 @@ async function oneAttempt(options, model, implementation, context) {
   const collector = createRawToolArgCollector();
   const stream = implementation.streamSimple(model, context, streamOptions);
   let finalMessage = null;
+  // What the model has produced so far (its thinking, its reply, its tool arguments), for live progress.
+  const live = typeof options.onProgress === 'function' ? { thinking: '', text: '', toolChars: 0 } : null;
   for await (const event of stream) {
     collector.onEvent(event);
+    if (live && typeof event?.delta === 'string') {
+      if (event.type === 'thinking_delta') live.thinking += event.delta;
+      else if (event.type === 'text_delta') live.text += event.delta;
+      else if (event.type === 'toolcall_delta') live.toolChars += event.delta.length;
+      try { options.onProgress(live); } catch { /* progress never stops the request */ }
+    }
     if (event.type === 'done') finalMessage = event.message;
     if (event.type === 'error') {
       const message = event.error?.errorMessage || 'Provider request failed.';

@@ -8,6 +8,7 @@ import { chatHeaderSx } from '../../lib/chatLook';
 import { localizeLoadingStatus } from '../../lib/assistantStatus';
 import { useRegion } from '../../contexts/RegionContext';
 import { StudioCard, useL } from './studioUi';
+import { walkFactsFor } from './StudioWalkCheck';
 
 const PENDING_KEY = 'sp-studio-assistant-prompt:';
 
@@ -93,7 +94,7 @@ export function StudioFirstRun({ project, request, onDone, config = null, mode =
         {localizeLoadingStatus(loadingStatus, t) || L('This usually takes one to three minutes. The study opens when it is ready.', '一般需要一到三分钟，写好后会自动打开研究。')}
       </Typography>
       <Box>
-        <Button size="small" onClick={() => finish(false)}>
+        <Button size="small" onClick={() => finish(!started.current)}>
           {L('Open the study now (the AI keeps working)', '先打开研究（AI 会继续写）')}
         </Button>
       </Box>
@@ -115,10 +116,14 @@ export default function StudioAssistant({ project, config, defaultMode = 'spsche
   const L = useL();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
+  const walkFacts = useRef(null);
+  walkFacts.current = () => walkFactsFor(project, config);
   const assistant = useSurveyAssistant({
     currentProject: project,
     surveyConfig: config,
     defaultMode,
+    // Sent with each message: what the platform's walk-through found on the page as it is now.
+    extraContext: () => ({ walkCheck: walkFacts.current?.() || null }),
     onSurveyConfigChange: (next, meta = {}) => {
       if (meta?.persisted) onSaved?.();
       else if (next) onSaveConfig?.(next);

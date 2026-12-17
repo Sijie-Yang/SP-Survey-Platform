@@ -16,6 +16,7 @@ export const EVENT_TYPES = [
   'user.message',
   'assistant.delta',
   'assistant.message',
+  'assistant.progress',
   'tool.call',
   'tool.result',
   'tool.outcome.unknown',
@@ -123,6 +124,14 @@ export function redactSecrets(value, depth = 0) {
   return value;
 }
 
+const withoutLive = (metadata = {}) => {
+  const { live, ...rest } = metadata;
+  return rest;
+};
+
+/** An event of step `step` closes live progress of `liveStep` (events without a step always do). */
+const sameOrLaterStep = (step, liveStep) => !Number.isFinite(Number(liveStep)) || step == null || Number(step) >= Number(liveStep);
+
 export function eventsToUiMessages(events = []) {
   const messages = [];
   let assistant = null;
@@ -202,6 +211,17 @@ export function eventsToUiMessages(events = []) {
           assistant.content += content;
         }
       }
+      // The reply being written has arrived: the live copy of the same step goes.
+      const liveNow = assistant.metadata?.live;
+      if (liveNow && (liveNow.phase === 'replying' || liveNow.phase === 'thinking') && sameOrLaterStep(ev.payload?.step, liveNow.step)) {
+        assistant.metadata = withoutLive(assistant.metadata);
+      }
+      if (Array.isArray(ev.payload?.suggestions) && ev.payload.suggestions.length) {
+        assistant.metadata = {
+          ...(assistant.metadata || {}),
+          suggestions: ev.payload.suggestions.map((item) => String(item || '')).filter(Boolean).slice(0, 4),
+        };
+      }
       if (ev.payload?.questionModeWriteRefused) {
         assistant.metadata = {
           ...(assistant.metadata || {}),
@@ -250,6 +270,26 @@ export function eventsToUiMessages(events = []) {
           stopReason: ev.payload?.stopReason,
         },
       });
+    } else if (ev.type === 'assistant.progress' && !isReviewSubRunEvent(ev)) {
+      // The run's one progress row holds its latest state (it is replaced in place, so it sits
+      // early in the log): it goes when its step ends, its reply arrives, or the run ends.
+      if (!assistant) {
+        assistant = {
+          id: `event-${ev.seq ?? messages.length}`,
+          role: 'assistant',
+          content: '',
+          tools: [],
+          runId: ev.runId || ev.run_id || null,
+          createdAt: ev.createdAt || ev.created_at,
+        };
+        messages.push(assistant);
+      }
+      const { turnId, ...live } = ev.payload || {};
+      assistant.metadata = { ...(assistant.metadata || {}), live };
+    } else if (ev.type === 'step.end' && assistant?.metadata?.live && !isReviewSubRunEvent(ev)) {
+      if (sameOrLaterStep(ev.payload?.step, assistant.metadata.live.step)) {
+        assistant.metadata = withoutLive(assistant.metadata);
+      }
     } else if (ev.type === 'run.stage' && assistant) {
       assistant.metadata = {
         ...(assistant.metadata || {}),
@@ -299,8 +339,9 @@ export function eventsToUiMessages(events = []) {
         if (tool.status === 'running') tool.status = 'unknown';
       });
       if (assistant) {
+        const { live, ...rest } = assistant.metadata || {};
         assistant.metadata = {
-          ...(assistant.metadata || {}),
+          ...rest,
           persisted: ev.payload?.persisted === true,
           verified: ev.payload?.verified === true,
           verifyFailed: ev.payload?.verifyFailed === true,

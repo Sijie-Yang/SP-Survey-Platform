@@ -42,6 +42,32 @@ export function walkVerdict(project, config) {
   return found.stuck?.kind === 'long' ? 'long' : 'stuck';
 }
 
+/**
+ * What the walk-through found on the page as it is now, for the AI: when the
+ * researcher says the page is stuck, the AI first knows whether the platform
+ * could walk it to the end (and where it stopped if not). null when this page
+ * has not been walked in this visit.
+ */
+export function walkFactsFor(project, config) {
+  const key = walkKey(project, config);
+  if (!key) return null;
+  const verdict = walkVerdict(project, config);
+  if (verdict === 'none' || verdict === 'running') return verdict === 'running' ? { verdict } : null;
+  const found = walked.get(key) || {};
+  const stuck = found.stuck || {};
+  return {
+    verdict,
+    steps: Number(found.steps) || 0,
+    ...(found.finished ? {} : {
+      stoppedAt: String(stuck.screen || '').slice(0, 120),
+      button: String(stuck.button || '').slice(0, 60),
+      kind: String(stuck.kind || ''),
+    }),
+    recordCounts: walkRecordCounts(found).slice(0, 12),
+    neverRecorded: walkMissedQuestions(found).slice(0, 12),
+  };
+}
+
 /** The name in a refusal "Unknown question "x"": the page records under a name no question declares. */
 export function undeclaredAnswerName(stuck) {
   const hit = /Unknown question "([^"]+)"/.exec(String(stuck?.error || ''));
