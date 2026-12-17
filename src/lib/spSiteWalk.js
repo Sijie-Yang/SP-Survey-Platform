@@ -130,7 +130,7 @@ export function walkJudge(repeatLimit = 15) {
   let sameScreen = 0;
   let sameWords = 0;
   let lastWords = null;
-  return ({ moved, recorded, refused, state, screen, fresh, words }) => {
+  return ({ moved, recorded, refused, state, screen, fresh, words, waiting }) => {
     if (!moved && !recorded) {
       idle += 1;
       return idle >= 2 ? (refused ? 'refused' : 'halt') : null;
@@ -143,7 +143,9 @@ export function walkJudge(repeatLimit = 15) {
     }
     if (words) {
       // Press after press the same words stay on screen and the page records nothing at all.
-      sameWords = !recorded && words === lastWords ? sameWords + 1 : 0;
+      // Not while the page waits on a long timer: a timed screen (a picture shown for 15 s)
+      // records when its time is up, and the helper presses faster than that.
+      sameWords = !recorded && !waiting && words === lastWords ? sameWords + 1 : 0;
       lastWords = words;
       if (sameWords >= repeatLimit * 4) return refused ? 'refused' : 'same';
     }
@@ -261,7 +263,7 @@ export function walkSite(html, {
       } else if (data.type === 'preview-skip-done') {
         const done = pending[data.requestId];
         delete pending[data.requestId];
-        done?.({ moved: Boolean(data.moved), screen: String(data.screen || ''), button: String(data.button || ''), state: String(data.state || ''), words: String(data.words || ''), pics: Array.isArray(data.pics) ? data.pics : [], bare: data.bare === true });
+        done?.({ moved: Boolean(data.moved), screen: String(data.screen || ''), button: String(data.button || ''), state: String(data.state || ''), words: String(data.words || ''), waiting: data.waiting === true, pics: Array.isArray(data.pics) ? data.pics : [], bare: data.bare === true });
       } else if (data.type === 'answer') {
         const question = byName.get(data.name);
         const result = question
@@ -358,7 +360,7 @@ export function walkSite(html, {
         // question answered for the first time it is the page sending its answers along.
         againThisPress.forEach((name) => { if (freshThisPress) resent.add(name); else overwrites.set(name, (overwrites.get(name) || 0) + 1); });
         lastState = String(result.state || '');
-        const press = { moved: result.moved, recorded: accepted > acceptedBefore, refused: Boolean(refusal), state: `${result.state}|${JSON.stringify(answers)}`, screen: lastState, fresh: freshThisPress, words: String(result.words || '') };
+        const press = { moved: result.moved, recorded: accepted > acceptedBefore, refused: Boolean(refusal), state: `${result.state}|${JSON.stringify(answers)}`, screen: lastState, fresh: freshThisPress, words: String(result.words || ''), waiting: Boolean(result.waiting) };
         const judged = judge(press);
         // same: stopped by itself on a screen that stays as it is; told apart from a screen with nothing to press.
         const kind = judged === 'same' ? 'halt' : judged;

@@ -654,6 +654,10 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
         button: fwd ? label(fwd).slice(0, 60) : '',
         state: hashOf(text),
         words: words ? hashOf(words) : '',
+        // A one-off timer with more than four seconds to go: a timed screen (a picture shown for 15 s)
+        // moves on by itself, with no press. Shorter ones are run through on a press, or are the
+        // platform's own (the look for a new screen after a press lasts 2.5 s, a notice 3.5 s).
+        waiting: Object.keys(timers).some(function (id) { return !timers[id].repeat && timers[id].due - now() > 4000; }),
         pics: pics,
         // Nothing a participant could do here, and nothing the page is waiting for: a last screen.
         bare: !r.moved && !clickables().length && !optionGroups().length && !Object.keys(timers).length

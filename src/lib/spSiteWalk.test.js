@@ -352,6 +352,11 @@ describe('stress test, round 4: what the walk now tells apart', () => {
     for (let i = 0; i < 140; i += 1) expect(recording(press({ state: `s${i}`, screen: `s${i}`, words: 'rate this street', recorded: i % 50 === 49, fresh: true }))).toBeNull();
   });
 
+  test('a timed screen (a timer of the page still to run) is not called stuck by the same words: it records when its time is up', () => {
+    const judge = walkJudge(15);
+    for (let i = 0; i < 140; i += 1) expect(judge(press({ state: `s${i}`, screen: `s${i}`, words: 'Viewing', waiting: true }))).toBeNull();
+  });
+
   test('presses without the words are judged as before', () => {
     const judge = walkJudge(15);
     for (let i = 0; i < 140; i += 1) expect(judge(press({ state: `s${i}`, screen: `s${i}` }))).toBeNull();
