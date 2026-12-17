@@ -33,6 +33,9 @@ export default function SpSiteFrame({
   previewScript = '',
   requireAnswers = true,
   controlRef = null,
+  // Studio's "point it out to the AI" (spSitePick.js in previewScript): what the researcher clicked.
+  onPicked,
+  onPickCancelled,
 }) {
   const frameRef = useRef(null);
   const answersRef = useRef(null);
@@ -40,7 +43,7 @@ export default function SpSiteFrame({
   // When the page started or last recorded an answer: the start of the next round.
   const lastEventAt = useRef(null);
   const latest = useRef({});
-  latest.current = { questions, survey, onAnswer, onComplete, onProblem, onCapture, onState, onRefused, media, requireAnswers };
+  latest.current = { questions, survey, onAnswer, onComplete, onProblem, onCapture, onState, onRefused, onPicked, onPickCancelled, media, requireAnswers };
   const skips = useRef({ seq: 0, pending: {} });
   // Questions and answers are embedded as boot data so the page can read them
   // synchronously; the key keeps the iframe from reloading on equal props.
@@ -66,6 +69,10 @@ export default function SpSiteFrame({
         skips.current.pending[requestId] = (result) => { clearTimeout(timer); resolve(result); };
         frame.postMessage({ source: 'sp-site-host', type: 'preview-skip', requestId }, '*');
       }),
+      // Pointing on or off: while on, the next click in the page is reported (onPicked) instead of acted on.
+      pick: (on) => {
+        frameRef.current?.contentWindow?.postMessage({ source: 'sp-site-host', type: 'pick-mode', on: Boolean(on) }, '*');
+      },
     };
     return () => { controlRef.current = null; };
   }, [controlRef]);
@@ -94,6 +101,14 @@ export default function SpSiteFrame({
         const done = skips.current.pending[data.requestId];
         delete skips.current.pending[data.requestId];
         done?.({ moved: Boolean(data.moved), step: data.step || null });
+        return;
+      }
+      if (data.type === 'picked') {
+        if (data.target && typeof data.target === 'object') latest.current.onPicked?.(JSON.parse(JSON.stringify(data.target)));
+        return;
+      }
+      if (data.type === 'pick-cancelled') {
+        latest.current.onPickCancelled?.();
         return;
       }
       if (data.type === 'capture') {

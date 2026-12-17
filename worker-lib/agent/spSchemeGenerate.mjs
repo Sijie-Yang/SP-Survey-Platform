@@ -25,6 +25,11 @@
  * the model answers with SEARCH/REPLACE blocks the platform applies
  * (spSchemeLargePage.mjs). Everything after that (check, repair rounds, image
  * facts) runs on the whole page, as for any other page.
+ *
+ * The same blocks are used, whatever the page's size, when the researcher
+ * pointed at what to change in the preview (`pointed`, pointedTargets.mjs):
+ * the change is at a place the platform has already found, and everything
+ * outside the blocks stays as it is, character for character.
  */
 
 import { strToU8 } from 'fflate';
@@ -34,6 +39,7 @@ import { mediaLibraryBrief, mediaLibraryFiles, mediaLibraryText, pageMediaGaps }
 import { imageDrawPlan, imageDrawPlanLines } from '../../src/lib/imageDrawPlan.js';
 import { scriptSyntaxProblems } from './pageScriptSyntax.mjs';
 import { applyEditBlocks, heldDataText, holdPageData, parseEditBlocks, restorePageData } from './spSchemeLargePage.mjs';
+import { cleanPointed, pointedText } from './pointedTargets.mjs';
 import { extractEmbeddedScheme, pagePicksFilesByName, pageReadsAnswers, SITE_RESUME_WARNING } from '../../src/lib/spSiteCore.js';
 
 export const MAX_REQUEST_CHARS = 20000;
@@ -85,12 +91,19 @@ You write the study page for SP-Survey's built-in Assistant. The request below c
 - Name files in "imageNote" and "exampleFiles" as the media library holds them now; never keep older example names once the library has files.
 - If the researcher pasted an existing survey, keep its questions and wording and fit it to SP-Scheme.`;
 
-const EDIT_RULES = `
+const EDIT_INTRO_LARGE = `
 
 ## This page is large: change it with SEARCH/REPLACE blocks
 
 The page you are asked to change is too long to write again, so here you do NOT answer with the whole index.html (this replaces the first rule above). Answer like this:
-- First one or two short sentences, in the researcher's language, saying what you changed.
+`;
+const EDIT_INTRO_POINTED = `
+
+## Change this page with SEARCH/REPLACE blocks
+
+The researcher pointed at what to change, so the rest of the page must stay exactly as it is: here you do NOT answer with the whole index.html (this replaces the first rule above). Answer like this:
+`;
+const EDIT_RULES = `- First one or two short sentences, in the researcher's language, saying what you changed.
 - Then one block for every place you change:
 
 <<<<<<< SEARCH
@@ -180,7 +193,7 @@ function problemsMessage(problems) {
   ].join('\n');
 }
 
-export function buildFirstMessage({ request, currentHtml, libraryText = '', heldText = '', edit = false }) {
+export function buildFirstMessage({ request, currentHtml, libraryText = '', heldText = '', edit = false, pointed = '' }) {
   const library = libraryText ? [libraryText, ''] : [];
   if (!currentHtml) return [...library, request].join('\n');
   // A page that already cannot run: said up front, whatever the request is about, so the error is not copied again.
@@ -197,6 +210,8 @@ export function buildFirstMessage({ request, currentHtml, libraryText = '', held
       ? 'Change it as follows and answer with SEARCH/REPLACE blocks (not the whole page):'
       : 'Change it as follows and answer with the complete updated index.html:',
     request,
+    // What the researcher pointed at in the preview, and where the platform found it in the code above.
+    ...(pointed ? ['', pointed] : []),
     ...(broken.length
       ? ['', 'The platform checked the current page first and it cannot run as it is. Correct this too, whatever else is asked:', ...broken.map((p) => `- ${p.message}`)]
       : []),
@@ -372,7 +387,12 @@ function resumeMessage() {
  *   mediaLibrary = the study's media list (projects.preloaded_images); leave out when there is no study yet
  *   sampleLibrary = the platform's sample pictures (the preview shows them while the study's library is empty)
  */
-export async function writeSpSchemePage({ chat, route, request, currentHtml = '', mediaLibrary = null, mediaPrefix = null, sampleLibrary = null, onProgress = null }) {
+/**
+ * `pointed`: what the researcher pointed at in the preview (the targets Studio sent): an existing
+ * page is then changed with SEARCH/REPLACE blocks whatever its size, and the model is told where
+ * the platform found each of them in the code.
+ */
+export async function writeSpSchemePage({ chat, route, request, currentHtml = '', mediaLibrary = null, mediaPrefix = null, sampleLibrary = null, onProgress = null, pointed = null }) {
   // How far the writer has got, for the researcher: which round and why, how much of the page is written.
   const report = (payload) => {
     if (typeof onProgress !== 'function') return;
@@ -386,7 +406,17 @@ export async function writeSpSchemePage({ chat, route, request, currentHtml = ''
   if (text.length > MAX_REQUEST_CHARS) throw fail(`The request is too long (over ${MAX_REQUEST_CHARS} characters).`);
   const html0 = typeof currentHtml === 'string' ? currentHtml : '';
   // A large page: its data is set aside and the model changes the rest with SEARCH/REPLACE blocks.
-  const large = html0.length > EDIT_MODE_CHARS ? holdPageData(html0.replace(/\r\n?/g, '\n')) : null;
+  const pointedList = html0 ? cleanPointed(pointed) : [];
+  const tooLong = html0.length > EDIT_MODE_CHARS;
+  const large = tooLong || pointedList.length ? holdPageData(html0.replace(/\r\n?/g, '\n')) : null;
+  // Found in the page as the model is shown it, so the line numbers are the ones it sees.
+  const pointedNote = pointedList.length ? pointedText(large.page, pointedList) : '';
+  // A pointed change leaves the rest of the page alone: how the page gets its images and whether it goes
+  // on after a refresh are looked at again only when the change touched them.
+  const factsKey = (facts) => JSON.stringify([facts?.lines || [], facts?.note || '']);
+  const before = pointedList.length
+    ? { facts: factsKey(pageImageFacts(html0, mediaLibrary, mediaPrefix)), resumes: pageReadsAnswers(html0) }
+    : null;
   if ((large ? large.page : html0).length > MAX_CURRENT_HTML_CHARS) {
     throw fail(large?.held.length
       ? 'The current page is too large for the built-in AI to edit, even with its data set aside.'
@@ -425,8 +455,8 @@ export async function writeSpSchemePage({ chat, route, request, currentHtml = ''
   let askedToFitLibrary = false;
 
   const messages = [
-    { role: 'system', content: buildSpSchemeText() + BUILT_IN_RULES + (large ? EDIT_RULES : '') },
-    { role: 'user', content: buildFirstMessage({ request: text, currentHtml: large ? large.page : html0, libraryText, heldText: large ? heldDataText(large.held) : '', edit: Boolean(large) }) },
+    { role: 'system', content: buildSpSchemeText() + BUILT_IN_RULES + (large ? (tooLong ? EDIT_INTRO_LARGE : EDIT_INTRO_POINTED) + EDIT_RULES : '') },
+    { role: 'user', content: buildFirstMessage({ request: text, currentHtml: large ? large.page : html0, libraryText, heldText: large ? heldDataText(large.held) : '', edit: Boolean(large), pointed: pointedNote }) },
   ];
   let best = null;
   let reply = '';
@@ -479,10 +509,10 @@ export async function writeSpSchemePage({ chat, route, request, currentHtml = ''
     // A page that passes but does not fit the library gets one round to fit it.
     const fitLibrary = pageFine && gaps.length > 0 && !askedToFitLibrary;
     // A page that passes but would start over after a refresh gets one round to continue instead.
-    const fixResume = pageFine && !fitLibrary && !resumes && !askedToResume && !askedImageFacts;
+    const fixResume = pageFine && !fitLibrary && !resumes && !askedToResume && !askedImageFacts && !(before && !before.resumes);
     // A page that passes is shown how it will get its images, once, outside the repair budget.
     const facts = pageFine && !fitLibrary && !fixResume && !askedImageFacts ? pageImageFacts(html, mediaLibrary, mediaPrefix) : null;
-    const checkFacts = imageFactsNeedCheck(facts);
+    const checkFacts = imageFactsNeedCheck(facts) && !(before && factsKey(facts) === before.facts);
     if (pageFine && !fitLibrary && !fixResume && !checkFacts) break;
     if (!checkFacts && !fixResume && round >= lastRound()) break;
     messages.push({ role: 'assistant', content: answer.slice(0, 200000) || '(empty answer)' });
@@ -535,7 +565,9 @@ export async function writeSpSchemePage({ chat, route, request, currentHtml = ''
     repairs,
     imageCheck,
     // A large page: changed with blocks (how many were applied), its data set aside meanwhile (how many pieces).
-    ...(large ? { largePage: { blocks: blocksApplied, dataKept: large.held.length, dataChars: large.held.reduce((sum, piece) => sum + piece.text.length, 0) } } : {}),
+    ...(large && tooLong ? { largePage: { blocks: blocksApplied, dataKept: large.held.length, dataChars: large.held.reduce((sum, piece) => sum + piece.text.length, 0) } } : {}),
+    // Changed with blocks (a large page, or one the researcher pointed at): how many were applied (0: the model sent the whole page after all).
+    ...(large ? { blockEdit: { blocks: blocksApplied } } : {}),
     passed: Boolean(best.summary.ok && !best.summary.asIs),
     check: {
       ok: best.summary.ok,

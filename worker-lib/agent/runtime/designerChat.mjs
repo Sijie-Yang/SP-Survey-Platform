@@ -56,6 +56,7 @@ import { verifySavedDraft } from './draftVerify.mjs';
 import { runReviewRun } from './reviewRun.mjs';
 import { normalizeReviewOptions, normalizeReviewSettings } from './review.mjs';
 import { usageMeter } from '../usageLog.mjs';
+import { pointedText } from '../pointedTargets.mjs';
 import {
   annotateHistoryForModel,
   classifyUserIntent,
@@ -160,6 +161,17 @@ export function walkCheckFacts(raw) {
     lines.push('When the researcher reports a problem, this is probably it: fix the page there.');
   }
   return { passed, verdict, text: lines.join('\n') };
+}
+
+/**
+ * What the researcher pointed at in the preview, for the assistant model: which
+ * things, in order. The code for them is found by the platform and handed to
+ * the page writer directly, so the model only passes the request on.
+ */
+export function pointedForAssistant(raw) {
+  const text = pointedText('', raw);
+  if (!text) return '';
+  return `${text}\nWhen they ask for a change, call sp_scheme_write_page with their request as they said it: the platform gives the page writer these things and the lines of code they come from, so do not describe where they are yourself and do not ask the researcher where they are.`;
 }
 
 // A report that names nothing, and no walk-through result that shows where the page stops.
@@ -483,6 +495,7 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
         request,
         route: pageRoute,
         userMessage: message,
+        pointed: body?.editorContext?.pointed || null,
       }),
     ]
     : [...coreTools, ...domainTools];
@@ -533,7 +546,9 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
     walkVerdict: walk?.verdict,
     requireDraftChange: modePolicy.requireDraftChange,
   });
-  const studyBlock = `${studyState ? `\n\n${studyState}` : ''}${walk?.text ? `\n\n${walk.text}` : ''}${askFirst && !walk?.passed ? `\n\n${ASK_WHERE_NOTE}` : ''}`;
+  // What the researcher pointed at in the preview with this message (Studio's "point it out to the AI").
+  const pointedBlock = spSchemeMode ? pointedForAssistant(focus.pointed) : '';
+  const studyBlock = `${studyState ? `\n\n${studyState}` : ''}${walk?.text ? `\n\n${walk.text}` : ''}${pointedBlock ? `\n\n${pointedBlock}` : ''}${askFirst && !walk?.passed && !pointedBlock ? `\n\n${ASK_WHERE_NOTE}` : ''}`;
   const draftRequested = modePolicy.requireDraftChange
     || (spSchemeMode && (studyInfo.hasPage === false || (problemReport && !askFirst)));
   // A blank study and a message that gives nothing to build from: answer at once with one

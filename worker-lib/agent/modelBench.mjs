@@ -18,6 +18,7 @@
 import { buildExampleSite } from '../../src/lib/spScheme.js';
 import { extractEmbeddedScheme, flatElements } from '../../src/lib/spSiteCore.js';
 import { writeSpSchemePage, MAX_REPAIR_ROUNDS } from './spSchemeGenerate.mjs';
+import { pointedOutcome } from './pointedTargets.mjs';
 import { listProviderCredentials, listProviderProfiles, resolveAssistantBinding } from './credentials.mjs';
 import { loadActiveSubsidy } from './subsidy.mjs';
 import { normalizeSubsidyRoutes } from './subsidy.mjs';
@@ -86,6 +87,26 @@ const BEFORE_AFTER_WITH_SLIPS = Object.freeze([
 ].map((name) => Object.freeze({ url: `https://media.invalid/bench/images/${name}`, name, folder: 'images' })));
 export const SLIPPED_FILES = Object.freeze(['street05-before.jpg', 'street05-after.jpg', 'street06_before.jpg', 'IMG_2231.jpg']);
 
+/** What Studio sends when the researcher clicks the example page's start button in the preview. */
+const POINTED_START_BUTTON = Object.freeze([Object.freeze({
+  kind: 'button', tag: 'button', text: 'Start', id: 'go', classes: ['btn'], boxId: 'app', boxClasses: ['card'],
+  path: 'main#app > div.card > button#go.btn', open: '<button class="btn" id="go">', screen: 'Street perception study',
+})]);
+
+/** How many lines of a page are different after a change (lines added, removed or rewritten). */
+export function changedLineCount(before, after) {
+  const count = (text) => {
+    const map = new Map();
+    String(text || '').replace(/\r\n?/g, '\n').split('\n').forEach((line) => map.set(line, (map.get(line) || 0) + 1));
+    return map;
+  };
+  const was = count(before);
+  const now = count(after);
+  let n = 0;
+  new Set([...was.keys(), ...now.keys()]).forEach((line) => { n += Math.abs((was.get(line) || 0) - (now.get(line) || 0)); });
+  return n;
+}
+
 const ASSISTANT_REQUEST = '做一个单页调查：两道街景两两比较题，一道选哪条街看起来更安全，一道选哪条街更漂亮，每道 5 组。';
 
 /** The same descriptions for every model: typical requests in both languages. */
@@ -141,6 +162,14 @@ export const BENCH_PROMPTS = Object.freeze([
     text: '在欢迎页的说明里加一句话：“本调查大约需要 5 分钟。”其他内容都不要改。',
     currentHtml: largePageWithData,
     keeps: benchDistanceTable,
+  },
+  {
+    // The researcher pointed at the start button in the preview: the platform finds its line, the page is
+    // changed with SEARCH/REPLACE blocks although it is small, and nothing else may differ afterwards.
+    id: 'pointed-zh',
+    text: '把这个按钮上的字改成“开始调查”，其他都不要改。',
+    currentHtml: () => buildExampleSite().trim(),
+    pointed: POINTED_START_BUTTON,
   },
   {
     // The whole Assistant run in SP-Scheme mode, as a new study gets it: with the thinking level the
@@ -319,6 +348,7 @@ export async function runModelBenchJob(env, job, { chat, write, resolveRoute = b
       request: prompt.text,
       currentHtml: prompt.currentHtml ? prompt.currentHtml() : '',
       mediaLibrary: prompt.mediaLibrary ? [...prompt.mediaLibrary] : null,
+      pointed: prompt.pointed ? [...prompt.pointed] : null,
     });
     await save({
       ...base,
@@ -346,6 +376,13 @@ export async function runModelBenchJob(env, job, { chat, write, resolveRoute = b
       // A large page: how it was changed, and whether its data came back character for character.
       ...(written.largePage ? { largePage: written.largePage } : {}),
       ...(prompt.keeps ? { dataKept: written.html.includes(prompt.keeps()) } : {}),
+      // Pointed at in the preview: blocks applied, whether the code found for each thing changed, and how
+      // many lines of the page differ in all (a change of one button is one line gone and one line new).
+      ...(prompt.pointed ? {
+        blockEdit: written.blockEdit || null,
+        pointed: pointedOutcome(prompt.currentHtml(), written.html, prompt.pointed),
+        changedLines: changedLineCount(prompt.currentHtml(), written.html),
+      } : {}),
       questions: pageQuestions(written.html),
       htmlChars: written.html.length,
       html: written.html,
