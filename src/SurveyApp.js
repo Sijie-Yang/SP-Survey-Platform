@@ -382,7 +382,7 @@ export default function SurveyApp() {
       const globallyUsedGroupKeys = new Set();
       const shouldExcludePreviouslyUsedImages = (element) => element.excludePreviouslyUsedImages !== false;
       const finalizeMediaSelection = (element, pool, preselected) => {
-        const folderTags = resolveMediaFolderTags(projectData, projectData?.config);
+        const folderTags = resolveMediaFolderTags(projectData, projectData?.config || adminConfig);
         if (
           preselected?.length
           && !hasMediaSlots(element)
@@ -649,7 +649,7 @@ export default function SurveyApp() {
         // library they get, so every image ends up shown equally often. Surveys without a
         // balanced question skip this entirely.
         const balanceGroups = mediaPool.length
-          ? balanceGroupsForSurvey(finalSurveyJson, mediaPool, resolveMediaFolderTags(projectData, projectData?.config))
+          ? balanceGroupsForSurvey(finalSurveyJson, mediaPool, resolveMediaFolderTags(projectData, projectData?.config || adminConfig))
           : [];
         if (balanceGroups.length) {
           const practiceRun = fromPreviewLibrary
@@ -738,7 +738,7 @@ export default function SurveyApp() {
                         + `${fromPreviewLibrary ? ', preview library' : ', project'})`,
                       );
                       const pool = filterPoolForQuestion(mediaPool, element);
-                      const folderTags = resolveMediaFolderTags(projectData, projectData?.config);
+                      const folderTags = resolveMediaFolderTags(projectData, projectData?.config || adminConfig);
 
                       if (elementTrialCount > 1) {
                         const { trialMediaSets, trialAssignments } = pickTrialMediaSetsForQuestion(
