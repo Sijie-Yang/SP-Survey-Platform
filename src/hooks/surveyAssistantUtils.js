@@ -342,10 +342,17 @@ export function pageWriteFacts(tools = []) {
     libraryFiles: Number.isFinite(files) ? files : null
   };
 }
-/** A stopped run whose write never finished: nothing was saved. */
-export function stoppedBeforeSaving(tools = []) {
+/**
+ * A run stopped while its last write was still going: nothing was saved. The write's own result says so
+ * (`stopped`); right after the press the chat has stopped reading and the write is still marked as running,
+ * so `stopped` (the run is known to be stopped) counts for that one.
+ */
+export function stoppedBeforeSaving(tools = [], { stopped = false } = {}) {
   const writes = tools.filter(tool => tool?.name === 'sp_scheme_write_page' || isDraftWriteTool(tool?.name));
-  return writes.length > 0 && writes.every(tool => tool.status !== 'done' || tool.result?.stopped === true);
+  const last = writes[writes.length - 1];
+  if (!last) return false;
+  if (last.result && typeof last.result === 'object' && last.result.stopped === true) return true;
+  return Boolean(stopped) && last.status === 'running';
 }
 export function processHeadline(tools = [], {
   running = false,
@@ -356,7 +363,7 @@ export function processHeadline(tools = [], {
   const L = (en, cn) => zh ? cn : en;
   const collapsed = collapseRepeatedToolErrors(tools);
   // Stopped by the researcher while the page was still being written: the writer saves nothing then.
-  if (stopped && stoppedBeforeSaving(collapsed)) return L('Stopped, the page was not changed', '已停止，页面没有改动');
+  if ((stopped || !running) && stoppedBeforeSaving(collapsed, { stopped })) return L('Stopped, the page was not changed', '已停止，页面没有改动');
   if (running) {
     // While it runs: only what is true right now (no page count from an earlier read).
     const writes = (tool) => tool?.name === 'sp_scheme_write_page' || isDraftWriteTool(tool?.name);
