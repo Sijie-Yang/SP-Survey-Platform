@@ -118,6 +118,10 @@ describe('writing and computing a panel', () => {
     const byGroup = safe.blocks.find((b) => b.type === 'table' && /分组/.test(b.title));
     expect(byGroup.rows.map((r) => r[0])).toEqual(['女', '男']);
     expect(Number(byGroup.rows[0][3])).toBeLessThan(Number(byGroup.rows[1][3]));
+    // No model was asked, and the note under the plan does not say one read the question.
+    const coverage = safe.blocks.find((b) => b.type === 'coverage');
+    expect(coverage.note).toMatch(/取自这道题在问卷里的题型，没有用模型/);
+    expect(coverage.note).not.toMatch(/模型读题后/);
     const table = out.cross.find((b) => /每张图在各题上的得分/.test(b.title));
     expect(table.rows).toHaveLength(6);
     const relation = out.cross.find((b) => /题目之间的关系/.test(b.title));

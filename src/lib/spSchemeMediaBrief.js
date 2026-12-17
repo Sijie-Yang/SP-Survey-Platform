@@ -138,7 +138,7 @@ export function pageWantedFolders(html) {
     (Array.isArray(survey.mediaFolders) ? survey.mediaFolders : []).forEach(add);
     flatElements(survey.pages).forEach(({ element }) => (Array.isArray(element.mediaFolders) ? element.mediaFolders : []).forEach(add));
   }
-  const re = /SPSite\s*\.\s*getMedia\s*\(\s*(['"`])([^'"`]*)\1\s*\)/g;
+  const re = /SPSite\s*\.\s*(?:getMedia|draw)\s*\(\s*(['"`])([^'"`]*)\1\s*[,)]/g;
   let m;
   while ((m = re.exec(String(html || '')))) add(m[2]);
   return [...names];

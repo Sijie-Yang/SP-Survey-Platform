@@ -79,10 +79,10 @@ export function pageMediaCalls(html) {
   const text = String(html || '');
   const folders = new Set();
   let dynamic = false;
-  const re = /SPSite\s*\.\s*getMedia\s*\(\s*([^)]*)\)/g;
+  const re = /SPSite\s*\.\s*(?:getMedia|draw)\s*\(\s*([^)]*)\)/g;
   let m;
   while ((m = re.exec(text))) {
-    const arg = m[1].trim();
+    const arg = m[1].split(',')[0].trim();
     const lit = arg.match(/^(['"`])([^'"`]*)\1$/);
     if (lit) folders.add(lit[2].replace(/^\/+|\/+$/g, ''));
     else dynamic = true;

@@ -146,6 +146,13 @@ export const SP_SITE_PREVIEW_SHIM = `${SITE_SHIM_START}
       console.warn('[SPSite preview] getMedia(' + folder + '): the preview has no media library; the platform fills this in');
       return [];
     },
+    shuffle: function (list) {
+      var out = Array.prototype.slice.call(list || []);
+      for (var i = out.length - 1; i > 0; i -= 1) { var j = Math.floor(Math.random() * (i + 1)); var held = out[i]; out[i] = out[j]; out[j] = held; }
+      return out;
+    },
+    // On the platform: that many files of the folder in random order. The preview has no media library.
+    draw: function () { return []; },
     onSubmit: function () { /* the platform hands intercepted result posts here */ },
     onRequest: function () { /* the platform lets the page answer its own requests here */ },
     answer: function (name, value, options) {
@@ -476,7 +483,7 @@ Images, videos and audio come from the researcher's project media pool; you neve
 
 **Paths.** The media library is the page's own folder: \`<img src="images/a.jpg">\` (or a CSS \`url(images/a.jpg)\`) shows the library file \`a.jpg\` in folder \`images\`. An empty image list in your code (for example \`const PHOTO_URLS = []\`) is filled with the images of the folders the researcher links in the Builder (the library root when none), in a random order for each participant; record the file names you show, not your own ids.
 
-**B. Your page draws (default when a page already has its own randomisation).** Declare the folders at the survey level by their names in the media library (the same as the folders of the researcher's zip, for example \`"mediaFolders": ["images"]\`), and read them with \`SPSite.getMedia('task_a')\` → \`[{ url, name, type }]\` (the whole folder, returned at once, not a promise). Keep the page's own logic for sampling, grouping, pairing and ordering, and record each answer with \`SPSite.answer(name, value, { key, shown })\`: \`shown\` lists the file names shown for that answer and \`key\` (for example the image id) makes a later answer replace an earlier one for the same item. The platform then records what was shown exactly like in A. In \`shown\`, give the file objects you got from \`SPSite.getMedia\` (or their \`url\`) when two folders hold files of the same name (\`before/st01.jpg\` and \`after/st01.jpg\`): a bare name cannot say which of the two was shown. When your page puts two images on random sides, record the answer in terms of the files, never the side: store which file was chosen or favoured (for example \`{ preferred: 'after', strength: 60 }\`), not "left" or a slider position towards the right. A choice between images your page picked or paired itself (for example a before/after pair) is declared with \`"type": "custom"\`: \`imagepicker\` and the other image-choice types make the platform draw its own images and accept only \`image_0\`, \`image_1\` … as the answer.
+**B. Your page draws (default when a page already has its own randomisation).** Declare the folders at the survey level by their names in the media library (the same as the folders of the researcher's zip, for example \`"mediaFolders": ["images"]\`), and read them with \`SPSite.getMedia('task_a')\` → \`[{ url, name, type }]\` (the whole folder, returned at once, not a promise). Keep the page's own logic for sampling, grouping, pairing and ordering, but do not write the random part yourself: \`SPSite.draw(folder, n)\` gives n files of a folder in random order without repeats (for several rounds, draw once and cut the list into rounds), and \`SPSite.shuffle(list)\` gives any list in a new random order. Record each answer with \`SPSite.answer(name, value, { key, shown })\`: \`shown\` lists the file names shown for that answer and \`key\` (for example the image id) makes a later answer replace an earlier one for the same item. The platform then records what was shown exactly like in A. In \`shown\`, give the file objects you got from \`SPSite.getMedia\` (or their \`url\`) when two folders hold files of the same name (\`before/st01.jpg\` and \`after/st01.jpg\`): a bare name cannot say which of the two was shown. When your page puts two images on random sides, record the answer in terms of the files, never the side: store which file was chosen or favoured (for example \`{ preferred: 'after', strength: 60 }\`), not "left" or a slider position towards the right. A choice between images your page picked or paired itself (for example a before/after pair) is declared with \`"type": "custom"\`: \`imagepicker\` and the other image-choice types make the platform draw its own images and accept only \`image_0\`, \`image_1\` … as the answer.
 
 Settings for A:
 - Default for every media question: \`"imageSelectionMode": "huggingface_random", "randomImageSelection": true, "excludePreviouslyUsedImages": true\` and \`"choices": []\`.
@@ -523,6 +530,8 @@ SPSite.answer('rate_scene', 5);                // returns a Promise of { ok, err
 SPSite.answer('safety_duel', 'image_1', { trial: 2 });  // repeated question: round index 0…trialCount-1
 SPSite.answer('rate_scene', null);             // clear an answer
 SPSite.getMedia('task_a');                     // files of a survey-level mediaFolders entry: [{ url, name, type }]
+SPSite.draw('task_a', 6);                      // 6 files of that folder in random order, none twice (no number: the whole folder)
+SPSite.shuffle(list);                          // a new list in random order; use it instead of writing your own shuffle
 SPSite.answer('task_a', 2, { key: 'IMG0279', shown: ['IMG0279.jpg'] });  // page-drawn media: one record per item
 SPSite.complete();                             // Promise of { ok, missing, error }
 SPSite.complete({ screenedOut: true });        // end early for a participant who does not qualify (see below)
@@ -543,7 +552,7 @@ A question object: \`{ name, type, kind, answerShape, title, description, requir
 Runtime limits on the platform (the page runs full-screen in a sandboxed frame):
 - No network: \`fetch\`, XHR, WebSocket and form posts are blocked; nothing leaves the page except through SPSite. A researcher can allow named domains in the Builder (\`SPSite.allowedHosts\`) for pages that must load something at run time. Posts to any other host are not sent: they resolve as a success and their payload is passed to \`SPSite.onSubmit(function (item) { /* item.kind, item.url, item.method, item.data */ })\`, so an older page's "send results" call can be mapped onto \`SPSite.answer\`. For a page that expects its own server, \`SPSite.onRequest(function (req) { if (req.url === '/api/state') return { json: { … } }; })\` answers any request that would otherwise be blocked (\`req.url\` is the path for same-page URLs; \`req.method\`, \`req.data\`); returning nothing leaves it blocked.
 - Scripts must be inline or loaded from ${SP_SITE_SCRIPT_HOSTS.join(', ')}; styles may also use Google Fonts. Prefer inline code and system fonts anyway: Google Fonts and these CDNs are slow or blocked in mainland China (including inside WeChat), so a page that needs them may not load there. Images and media load over https only (the platform's), or data: URLs for your own decoration.
-- \`localStorage\` works only in memory for the session; do not rely on it.
+- \`localStorage\` and \`sessionStorage\` are kept in memory; what your page saves there is given back when a participant refreshes and continues, so a page may keep its own draw or progress there. Answers still go through \`SPSite.answer\`: only those are results.
 - No navigation to other pages, no new windows for survey content, no iframes, no camera or microphone.
 - Make it work on a phone (≥360px wide) and by keyboard; give images alt text; keep the file under 3 MB.
 

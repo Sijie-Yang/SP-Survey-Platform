@@ -162,7 +162,7 @@ export function pageReadsAnswers(html) {
  */
 export function pagePicksFilesByName(html) {
   const text = stripSitePreviewShim(html).replace(/<script\b[^>]*id=["']sp-scheme["'][^>]*>[\s\S]*?<\/script>/i, '');
-  if (!/getMedia\s*\(/.test(text)) return false;
+  if (!/getMedia\s*\(|SPSite\s*\.\s*draw\s*\(/.test(text)) return false;
   return /\.name\s*(?:\|\|\s*['"]{2}\s*\))?\s*\.\s*(?:match|matchAll|replace|endsWith|startsWith|split|indexOf|lastIndexOf|includes|search|slice|substring|toLowerCase|toUpperCase)\s*\(/.test(text)
     || /\.(?:test|exec)\s*\(\s*[\w$.]*\.name\b/.test(text);
 }
@@ -204,7 +204,7 @@ export function checkSiteHtml(html, questionNames = [], { allowedHosts = [], raw
   if (blocked.length) {
     errors.push(`Scripts must be inline or come from ${CDN_HOSTS.join(', ')} or an allowed domain: ${blocked.slice(0, 3).join(', ')}.`);
   }
-  if (!/getQuestions\s*\(|getQuestion\s*\(|getMedia\s*\(|getData\s*\(|spsite-ready|onReady\s*\(/.test(text)) {
+  if (!/getQuestions\s*\(|getQuestion\s*\(|getMedia\s*\(|SPSite\s*\.\s*draw\s*\(|getData\s*\(|spsite-ready|onReady\s*\(/.test(text)) {
     errors.push('index.html never reads the questions or media from SPSite (SPSite.onReady / getQuestions / getMedia / getData), so it cannot show the media the platform holds.');
   }
   if (!pageReadsAnswers(text)) warnings.push(SITE_RESUME_WARNING);

@@ -623,9 +623,10 @@ export async function evaluatePanel(panel, { questions, rows, site = false, page
     const run = await evaluateAnalysis(statements.length ? { ...saved, plan } : saved, records, runner, { pageHtml });
     // The panel lists its groups once, at the top: a question that has nothing to compare by group does not repeat the head count.
     const blocks = (run.ok ? run.blocks : []).filter((b) => !(b.type === 'choice' && groups.length && /：各组人数$/.test(b.title || '')))
-      // The platform read this table from the survey itself: no model named the statements.
-      .map((b) => (statements.length && saved.provider === 'platform' && b.type === 'coverage' && typeof b.note === 'string'
-        ? { ...b, note: b.note.replace('模型读题后写出每个字段的含义和分析方式', '条目文字取自问卷原文，哪几条反向计分由你在上面标出') }
+      // A plan the platform made from the question's type: no model read anything. A table of statements
+      // is read from the survey itself, and the researcher marks what is reverse-scored.
+      .map((b) => (saved.provider === 'platform' && b.type === 'coverage' && typeof b.note === 'string'
+        ? { ...b, note: b.note.replace('模型读题后写出每个字段的含义和分析方式', statements.length ? '条目文字取自问卷原文，哪几条反向计分由你在上面标出' : '每个字段的含义和分析方式取自这道题在问卷里的题型，没有用模型') }
         : b));
     sections.push({ name: question.name, title, role: 'outcome', blocks, media: pageMediaUrls(records), error: run.ok ? '' : (run.error || 'failed'), records: records.length, ...(statements.length ? { statements } : {}) });
   }

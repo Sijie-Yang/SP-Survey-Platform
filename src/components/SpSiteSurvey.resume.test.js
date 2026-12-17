@@ -1,7 +1,7 @@
 import React from 'react';
 import { render } from '@testing-library/react';
 import { Model, Serializer } from 'survey-core';
-import SpSiteSurvey from './SpSiteSurvey';
+import SpSiteSurvey, { SP_SITE_STATE_KEY, SP_SITE_STATE_TEXT_KEY, applyPageText, pageTextForResume } from './SpSiteSurvey';
 import { applySiteAnswer, buildSiteQuestions } from '../lib/spSite';
 import { clearTrialsAnswerStore, collectSurveyDataWithTrials, rehydrateTrialsAnswerStoreFromSurvey } from '../lib/trialNavigation';
 
@@ -101,4 +101,35 @@ test('a refused submit is said by the platform itself, and the notice goes when 
   expect(screen.getByTestId('sp-site-refused').textContent).toContain('走到这里你会掉头回去吗？');
   act(() => frameProps.onAnswer('turn_back', true, {}));
   expect(screen.queryByTestId('sp-site-refused')).toBeNull();
+});
+
+// ---- Stress test, round 4: the page's own storage after a refresh ---------------
+
+test('what the page saves in its storage is kept as text beside the parsed copy', () => {
+  const { model } = resumed({});
+  frameProps.onState('localStorage', 'draw', '["s3.jpg","s7.jpg"]');
+  frameProps.onState('localStorage', 'group', 'B');
+  frameProps.onState('sessionStorage', 'step', '4');
+  frameProps.onState('sp-media', 'x', '1');
+  expect(model.getValue(SP_SITE_STATE_KEY)).toMatchObject({ draw: ['s3.jpg', 's7.jpg'], group: 'B', 'sessionStorage:step': 4 });
+  expect(model.getValue(SP_SITE_STATE_TEXT_KEY)).toEqual({ localStorage: { draw: '["s3.jpg","s7.jpg"]', group: 'B' }, sessionStorage: { step: '4' } });
+  frameProps.onState('localStorage', 'group', null);
+  expect(model.getValue(SP_SITE_STATE_TEXT_KEY).localStorage).toEqual({ draw: '["s3.jpg","s7.jpg"]' });
+});
+
+test('after "continue" the page is started with the storage it had', () => {
+  const text = { localStorage: { draw: '["s3.jpg","s7.jpg"]', group: 'B' }, sessionStorage: { step: '4' } };
+  resumed({ nervous: { trials: [record(1, 'step01')] }, [SP_SITE_STATE_TEXT_KEY]: text });
+  expect(frameProps.initialState).toEqual(text);
+  // A fresh start has nothing to give back.
+  resumed({});
+  expect(frameProps.initialState).toBeNull();
+});
+
+test('only text is given back; a value too large to keep is left out', () => {
+  expect(pageTextForResume({ localStorage: { a: '1', b: 2, c: null }, other: { x: 'y' } })).toEqual({ localStorage: { a: '1' } });
+  expect(pageTextForResume(null)).toBeNull();
+  expect(pageTextForResume({ localStorage: {} })).toBeNull();
+  expect(applyPageText({ localStorage: { a: '1' } }, 'localStorage', 'a', 'x'.repeat(200001))).toEqual({ localStorage: {} });
+  expect(applyPageText(undefined, 'sp-media', 'a', '1')).toBeUndefined();
 });

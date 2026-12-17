@@ -75,15 +75,16 @@ function titleOf(element) {
   return '';
 }
 
-/** Folders the page reads on its own: SPSite.getMedia('folder'). `dynamic` = a call whose folder is not a plain string. */
+/** Folders the page reads on its own: SPSite.getMedia('folder') or SPSite.draw('folder', n). `dynamic` = a call whose folder is not a plain string. */
 function pageReads(html) {
   const text = String(html || '');
   const folders = new Set();
   let dynamic = false;
-  const re = /SPSite\s*\.\s*getMedia\s*\(\s*([^)]*)\)/g;
+  const re = /SPSite\s*\.\s*(?:getMedia|draw)\s*\(\s*([^)]*)\)/g;
   let m;
   while ((m = re.exec(text))) {
-    const arg = m[1].trim();
+    // The folder is the first argument (SPSite.draw('folder', 6)).
+    const arg = m[1].split(',')[0].trim();
     const literal = /^(['"`])([^'"`$]*)\1$/.exec(arg);
     if (literal) {
       const folder = cleanFolder(literal[2]);

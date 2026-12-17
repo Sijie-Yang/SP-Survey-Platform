@@ -430,10 +430,10 @@ export function siteMediaFolders(pool = [], config = {}) {
   return out;
 }
 
-/** Folder names the page asks for with SPSite.getMedia('...') (literal names only). */
+/** Folder names the page asks for with SPSite.getMedia('...') or SPSite.draw('...', n) (literal names only). */
 export function pageMediaFolderNames(html) {
   const names = new Set();
-  const re = /SPSite\s*\.\s*getMedia\s*\(\s*(['"`])([^'"`]*)\1\s*\)/g;
+  const re = /SPSite\s*\.\s*(?:getMedia|draw)\s*\(\s*(['"`])([^'"`]*)\1\s*[,)]/g;
   let m;
   while ((m = re.exec(String(html || '')))) names.add(m[2].replace(/^\/+|\/+$/g, ''));
   return [...names];
@@ -937,6 +937,10 @@ export const SP_SITE_SDK_SOURCE = `
   }
   function memoryStorage(area) {
     var data = {};
+    // What this participant's page had saved before a refresh (kept with the draft): given back as it
+    // was, so a page that keeps its draw or its progress here goes on where it stopped.
+    var kept = boot && boot.state && boot.state[area];
+    if (kept && typeof kept === 'object') Object.keys(kept).forEach(function (k) { if (typeof kept[k] === 'string') data[k] = kept[k]; });
     var store = {
       getItem: function (k) { k = String(k); return Object.prototype.hasOwnProperty.call(data, k) ? data[k] : null; },
       setItem: function (k, v) { k = String(k); data[k] = String(v); sendState(area, k, data[k]); },
@@ -1297,6 +1301,22 @@ export const SP_SITE_SDK_SOURCE = `
       var hit = Object.keys(media).filter(function (k) { return k === key || k.slice(-(key.length + 1)) === '/' + key; })[0];
       return thenable(hit ? media[hit].slice() : []);
     },
+    // A new list in random order (Fisher–Yates: every order equally likely); the list given stays as it is.
+    // Pages written by a model got their own shuffle wrong more than once, so the platform has one.
+    shuffle: function (list) {
+      var out = Array.prototype.slice.call(list || []);
+      for (var i = out.length - 1; i > 0; i -= 1) {
+        var j = Math.floor(Math.random() * (i + 1));
+        var held = out[i]; out[i] = out[j]; out[j] = held;
+      }
+      return out;
+    },
+    // That many files of a folder in random order, none twice; without a number, the whole folder.
+    draw: function (folder, count) {
+      var files = window.SPSite.shuffle(window.SPSite.getMedia(folder));
+      var n = Number(count);
+      return count != null && isFinite(n) && n >= 0 ? files.slice(0, Math.floor(n)) : files;
+    },
     answer: function (name, value, options) {
       var o = options || {};
       var q = window.SPSite.getQuestion(name);
@@ -1375,7 +1395,7 @@ const IMAGE_SLOT_RE = /\b(const|let|var)(\s+)([A-Za-z_$][\w$]*)(\s*=\s*)\[([^[\]
 const INLINE_SCRIPT_RE = /(<script\b(?![^>]*\bsrc\s*=)[^>]*>)([\s\S]*?)(<\/script>)/gi;
 
 function pageReadsMedia(html) {
-  return /SPSite\s*\.\s*getMedia\s*\(/.test(String(html || ''));
+  return /SPSite\s*\.\s*(?:getMedia|draw)\s*\(/.test(String(html || ''));
 }
 
 /**
@@ -1426,6 +1446,10 @@ export function seededRandomScript(seed) {
   return `<script>(function(){var a=${s};Math.random=function(){a=(a+0x6D2B79F5)|0;var t=Math.imul(a^(a>>>15),1|a);t=(t+Math.imul(t^(t>>>7),61|t))^t;return((t^(t>>>14))>>>0)/4294967296;};})();</script>`;
 }
 
+/**
+ * `boot.state` ({ localStorage: { key: text }, sessionStorage: { … } }) fills the page's own storage
+ * before its scripts run: what the page saved there earlier in this participant's draft.
+ */
 export function prepareSiteDocument(html, { boot = null, allowedHosts = [], randomSeed = null, previewScript = '' } = {}) {
   const hasMedia = Boolean(boot?.media && Object.values(boot.media).some((list) => list?.length));
   const source = hasMedia ? linkImageSlots(stripSitePreviewShim(html)) : stripSitePreviewShim(html);

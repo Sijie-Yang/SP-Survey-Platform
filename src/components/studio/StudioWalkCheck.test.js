@@ -2,7 +2,7 @@ import React from 'react';
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { RegionProvider } from '../../contexts/RegionContext';
-import StudioWalkCheck, { forgetWalks, walkFixRequest, walkVerdict } from './StudioWalkCheck';
+import StudioWalkCheck, { forgetWalks, mismatchAdvice, walkFixRequest, walkVerdict } from './StudioWalkCheck';
 
 const L = (en) => en;
 const page = '<!doctype html><html><body><script type="application/json" id="sp-scheme">{}</script></body></html>';
@@ -332,4 +332,78 @@ test('after a fix that moved the dead end elsewhere, nothing says "not fixed yet
   expect(await screen.findByTestId('studio-walk-stuck')).toBeInTheDocument();
   expect(screen.queryByTestId('studio-walk-still')).not.toBeInTheDocument();
   expect(screen.getByTestId('studio-walk-fix')).toHaveTextContent('Let AI fix it');
+});
+
+// ---- Stress test, round 4 ----------------------------------------------------
+
+test('a walk that reached the end without ever recording some declared questions names them, and the AI can be asked', async () => {
+  const onAskAi = jest.fn();
+  const walk = jest.fn(async () => ({ ran: true, finished: true, steps: 4, stuck: null, problems: [], neverRecorded: ['location_evaluations', 'time_spent'], scriptErrors: ['TypeError: pair is undefined'] }));
+  show({ walk, onAskAi });
+  await afterWalk();
+  const note = await screen.findByTestId('studio-walk-unmet');
+  expect(note).toHaveTextContent('reached the end in 4 steps, but these questions were never recorded on the way: location_evaluations, time_spent. The page also threw a script error');
+  expect(screen.getByTestId('studio-walk-unmet-errors')).toHaveTextContent('TypeError: pair is undefined');
+  expect(screen.queryByTestId('studio-walk-ok')).toBeNull();
+  // Never sent by itself: some questions are only shown after certain choices.
+  expect(onAskAi).not.toHaveBeenCalled();
+  expect(walkVerdict(project, config())).toBe('unmet');
+  fireEvent.click(screen.getByTestId('studio-walk-fix'));
+  expect(onAskAi.mock.calls[0][0]).toContain('were never recorded on any of the walks: location_evaluations, time_spent');
+  expect(onAskAi.mock.calls[0][0]).toContain('TypeError: pair is undefined');
+});
+
+test('questions no walk recorded, with no other sign of trouble: the walk passes and names them in a quiet line', async () => {
+  const onAskAi = jest.fn();
+  const walk = jest.fn(async () => ({ ran: true, finished: true, steps: 42, stuck: null, problems: [], imagesGiven: 40, imagesSeen: 40, neverRecorded: ['coherence', 'complexity', 'mystery'], scriptErrors: [] }));
+  show({ walk, onAskAi, config: config(new Date().toISOString()) });
+  await afterWalk();
+  expect(await screen.findByTestId('studio-walk-ok')).toBeInTheDocument();
+  expect(screen.getByTestId('studio-walk-unmet-soft')).toHaveTextContent('Not met on the way: coherence, complexity, mystery.');
+  expect(screen.queryByTestId('studio-walk-unmet')).toBeNull();
+  expect(onAskAi).not.toHaveBeenCalled();
+  // One of several conditions is the usual reason: publishing does not ask.
+  expect(walkVerdict(project, config(new Date().toISOString()))).toBe('ok');
+});
+
+test('questions no walk recorded and no image ever on screen: named as a skipped part', async () => {
+  const onAskAi = jest.fn();
+  const walk = jest.fn(async () => ({ ran: true, finished: true, steps: 4, stuck: null, problems: [], imagesGiven: 16, imagesSeen: 0, neverRecorded: ['location_evaluations'], scriptErrors: [] }));
+  show({ walk, onAskAi });
+  await afterWalk();
+  expect(await screen.findByTestId('studio-walk-unmet')).toHaveTextContent('None of the study\'s images was on screen either');
+  expect(screen.queryByTestId('studio-walk-noimage')).toBeNull();
+  expect(walkVerdict(project, config())).toBe('unmet');
+  fireEvent.click(screen.getByTestId('studio-walk-fix'));
+  expect(onAskAi.mock.calls[0][0]).toContain('location_evaluations');
+  expect(onAskAi.mock.calls[0][0]).toContain('None of the study\'s images was on screen on the way either.');
+});
+
+test('a finished walk that recorded every question simply passes', async () => {
+  const walk = jest.fn(async () => ({ ran: true, finished: true, steps: 12, stuck: null, problems: [], neverRecorded: [], scriptErrors: ['late error'] }));
+  show({ walk, onAskAi: jest.fn() });
+  await afterWalk();
+  expect(await screen.findByTestId('studio-walk-ok')).toBeInTheDocument();
+  expect(walkVerdict(project, config())).toBe('ok');
+});
+
+test('a screen that says the same again press after press and records nothing is named, never sent by itself', async () => {
+  const onAskAi = jest.fn();
+  const walk = jest.fn(async () => ({ ran: true, finished: false, steps: 62, problems: [], stuck: { kind: 'halt', same: true, screen: 'Round 1: best and worst', button: '', answered: ['consent'], error: '' } }));
+  show({ walk, onAskAi, config: config(new Date().toISOString()) });
+  await afterWalk();
+  expect(await screen.findByTestId('studio-walk-same')).toHaveTextContent('pressed 62 times and stayed at the screen "Round 1: best and worst"');
+  expect(onAskAi).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByTestId('studio-walk-fix'));
+  expect(onAskAi.mock.calls[0][0]).toContain('press after press the screen says the same thing again and the page records nothing');
+  expect(onAskAi.mock.calls[0][0]).toContain('Recorded so far: consent.');
+});
+
+test('what to change for a table row, an allocation choice or a single value where a list is expected', () => {
+  expect(mismatchAdvice('scale_matrix: Unknown row r1', L)).toContain('rows and columns');
+  expect(mismatchAdvice('scale_matrix: Row row1 must be one of 1, 2, 3', L)).toContain('rows and columns');
+  expect(mismatchAdvice('budget: Unknown choice trees', L)).toContain('give each choice the value the page records');
+  expect(mismatchAdvice('order: Expected an array of choice values, best first', L)).toContain('the page must record an array');
+  // Unchanged: a value outside the declared choices.
+  expect(mismatchAdvice('pick: Expected one of a, b', L)).toContain('list every value the page records in choices');
 });
