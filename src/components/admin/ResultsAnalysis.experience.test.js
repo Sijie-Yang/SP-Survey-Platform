@@ -318,25 +318,61 @@ test('with the AI handlers (classic editor) both buttons are there', async () =>
   expect(onExplainQuestion).toHaveBeenCalledTimes(1);
 });
 
-test('responses from several versions: the versions are buttons on the page with their counts, one press switches', async () => {
+test('responses from several versions open together; the versions are buttons with their counts, one press shows one alone', async () => {
   const row = (id, revision) => ({ id, participant_id: id, responses: { q: 3 }, survey_metadata: { survey_revision: revision } });
   const rows = [row('a', 'sha256:first'), row('b', 'sha256:second'), row('c', 'sha256:second')];
   fetchAdminResponsePage.mockResolvedValueOnce(rows).mockResolvedValue([]);
   render(<RegionProvider><ResultsAnalysis currentProject={{ id: 'p' }} surveyConfig={config} adminMode /></RegionProvider>);
   const box = await screen.findByTestId('results-version-switch');
+  const all = within(box).getByTestId('results-version-all');
   const first = within(box).getByTestId('results-version-sha256:first');
   const second = within(box).getByTestId('results-version-sha256:second');
+  expect(all.textContent).toBe('All · 3');
   expect(first.textContent).toMatch(/· 1$/);
   expect(second.textContent).toMatch(/· 2$/);
-  expect(within(box).getByText(/^3 responses, from 2 versions with different questions/)).toBeTruthy();
-  const shownFirst = first.getAttribute('aria-pressed') === 'true';
-  expect(second.getAttribute('aria-pressed')).toBe(shownFirst ? 'false' : 'true');
-  await screen.findByText(shownFirst ? /1 \/ 3 submissions in analysis/ : /2 \/ 3 submissions in analysis/);
-  fireEvent.click(shownFirst ? second : first);
-  await screen.findByText(shownFirst ? /2 \/ 3 submissions in analysis/ : /1 \/ 3 submissions in analysis/);
-  expect((shownFirst ? second : first).getAttribute('aria-pressed')).toBe('true');
+  // All versions together is how the page opens.
+  expect(all.getAttribute('aria-pressed')).toBe('true');
+  expect(first.getAttribute('aria-pressed')).toBe('false');
+  expect(within(box).getByTestId('results-version-hint').textContent).toMatch(/^Shown now: all 2 versions together\./);
+  await screen.findByText(/3 \/ 3 submissions in analysis/);
+  fireEvent.click(first);
+  await screen.findByText(/1 \/ 3 submissions in analysis/);
+  expect(first.getAttribute('aria-pressed')).toBe('true');
+  expect(all.getAttribute('aria-pressed')).toBe('false');
+  expect(within(box).getByTestId('results-version-hint').textContent).toBe('Shown now: this version only. Press All to look at every version together.');
+  fireEvent.click(all);
+  await screen.findByText(/3 \/ 3 submissions in analysis/);
   // The old line that sent people to the filter drawer is gone.
   expect(screen.queryByText(/Switch the version under Filter/)).toBeNull();
+});
+
+test('all versions together: a reworded question is one card, a question whose scale changed is one card per version', async () => {
+  const contract = (questions) => ({ version: 2, title: 'Study', locale: 'en', questions });
+  const row = (id, revision, version, questions, answers) => ({ id, participant_id: id, responses: answers, survey_metadata: { survey_revision: revision, published_version: version, survey_response_contract: contract(questions) } });
+  const comfort = { name: 'comfort', type: 'rating', title: 'Comfort', rateMin: 1, rateMax: 5 };
+  const safe5 = { name: 'safe', type: 'rating', title: 'Safe?', rateMin: 1, rateMax: 5 };
+  const rows = [
+    row('a', 'sha256:one', 1, [comfort, safe5], { comfort: 2, safe: 5 }),
+    row('b', 'sha256:two', 2, [{ ...comfort, title: 'How comfortable?' }, { ...safe5, rateMax: 7 }], { comfort: 4, safe: 7 }),
+    row('c', 'sha256:two', 2, [{ ...comfort, title: 'How comfortable?' }, { ...safe5, rateMax: 7 }], { comfort: 5, safe: 6 }),
+  ];
+  fetchAdminResponsePage.mockResolvedValueOnce(rows).mockResolvedValue([]);
+  render(<RegionProvider><ResultsAnalysis currentProject={{ id: 'p' }} surveyConfig={{ pages: [{ name: 'p', elements: [comfort, safe5] }] }} adminMode /></RegionProvider>);
+  const box = await screen.findByTestId('results-version-switch');
+  expect(within(box).getByTestId('results-version-all').textContent).toBe('All · 3');
+  expect(within(box).getByTestId('results-version-sha256:two').textContent).toBe('v2 · 2');
+  expect(within(box).getByTestId('results-version-hint').textContent).toMatch(/1 question\(s\) changed their answer format and are shown per version\.$/);
+  fireEvent.click(screen.getByRole('tab', { name: /^Questions$/i }));
+  // One card for the reworded question, with all three answers and the older wording named.
+  expect(await screen.findByText('How comfortable?')).toBeTruthy();
+  expect(screen.getByTestId('question-other-wordings').textContent).toBe('Worded differently in v1 "Comfort"');
+  expect(screen.getByText(/3 \/ 3 submissions answered \(100%\)/)).toBeTruthy();
+  // Two cards for the question whose scale changed, each counted within its own version.
+  expect(screen.getByText('Safe? (v2)')).toBeTruthy();
+  expect(screen.getByText('Safe? (v1)')).toBeTruthy();
+  expect(screen.getByText(/2 \/ 2 submissions answered \(100%\)/)).toBeTruthy();
+  expect(screen.getByText(/1 \/ 1 submissions answered \(100%\)/)).toBeTruthy();
+  expect(screen.getAllByTestId('question-versions').map((chip) => chip.textContent)).toEqual(['v2 only', 'v1 only']);
 });
 
 test('responses from one version: no version buttons', async () => {

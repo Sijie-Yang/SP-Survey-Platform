@@ -18,6 +18,7 @@ import { getPresetSkill } from '../../lib/presetSkills';
 import { ImageResolverContext } from './imageResolverContext';
 import { summarizeQuality, QUALITY_FLAG_LABELS, attentionCheckQuestionStats } from '../../lib/quality';
 import { isTestFill, rowCountsForQuestion, rowIsResult } from '../../lib/practiceRows';
+import { ALL_VERSIONS, mergeVersionRows } from '../../lib/mergedVersions';
 import { computeQuestionIrr } from '../../lib/reliability';
 import { expandQuestionAnswerUnits, normalizeBooleanAnswer } from '../../lib/responseAnswerUnits';
 import { siteMatchLevel } from '../../lib/spSite';
@@ -2578,6 +2579,12 @@ export function QuestionCard({
         }}>
             {question.title || question.name}
           </Typography>
+          {Array.isArray(question.spOtherWordings) && question.spOtherWordings.length > 0 && <Typography variant="caption" color="text.secondary" component="div" data-testid="question-other-wordings" sx={{
+          mb: 0.3
+        }}>
+              {isChineseLanguage(language) ? '其他版本的写法：' : 'Worded differently in '}
+              {question.spOtherWordings.map(w => `${w.version}${isChineseLanguage(language) ? '「' : ' "'}${w.title}${isChineseLanguage(language) ? '」' : '"'}`).join(isChineseLanguage(language) ? '；' : '; ')}
+            </Typography>}
           <ConditionWordingSummary question={question} surveyConfig={surveyConfig} responses={allResponses} />
           <Box sx={{
           display: 'flex',
@@ -2591,6 +2598,9 @@ export function QuestionCard({
             fontSize: '0.7rem'
           }} />}
             {aiAnalysis && unanalysedType && <Chip label={isChineseLanguage(language) ? 'AI 分析' : 'AI analysis'} size="small" color="secondary" variant="outlined" sx={{
+            fontSize: '0.7rem'
+          }} />}
+            {question.spVersions && <Chip data-testid="question-versions" label={isChineseLanguage(language) ? `只有 ${question.spVersions}` : `${question.spVersions} only`} size="small" color="info" variant="outlined" sx={{
             fontSize: '0.7rem'
           }} />}
             {question.isAttentionCheck && <Chip label="Attention check" size="small" color="warning" variant="outlined" sx={{
@@ -2755,13 +2765,25 @@ export default function ResultsAnalysis({
     return newest.survey_metadata?.survey_revision || 'historical_unknown';
   }, [responses]);
   const showsTestFills = dataSource === 'practice';
-  const revisionFilter = showsTestFills ? '' : recordedRevisionSelection(versionRows, requestedRevision);
+  // Newest published version first, named by the versions (v1, v2…) that used it.
+  const revisionOptions = useMemo(() => [...new Set(versionRows.map(r => r.survey_metadata?.survey_revision || 'historical_unknown'))]
+    .sort((a, b) => revisionNewestVersion(responses, b) - revisionNewestVersion(responses, a)), [versionRows, responses]);
+  const revisionLabels = useMemo(() => revisionVersionLabels(responses, { beforeRelease: uiPair(language, 'Before publishing', '发布前') }), [responses, language]);
+  // Responses from several versions open together (mergedVersions.js): questions
+  // with the same answer format are one question, the others are shown per version.
+  const allVersions = !showsTestFills && revisionOptions.length > 1 && (!requestedRevision || requestedRevision === ALL_VERSIONS || !revisionOptions.includes(requestedRevision));
+  const revisionFilter = showsTestFills || allVersions ? '' : recordedRevisionSelection(versionRows, requestedRevision);
+  const mergedVersions = useMemo(() => (allVersions ? mergeVersionRows(versionRows, currentSurveyConfig, {
+    nameOf: (id) => (id === 'historical_unknown' ? uiPair(language, 'earlier', '早期') : revisionLabels[id] || String(id).slice(-6)),
+  }) : null), [allVersions, versionRows, currentSurveyConfig, revisionLabels, language]);
   // A page written in two languages declares its texts as { en, zh }: every screen and export below reads one string, in the researcher's language.
   const surveyConfig = useMemo(
-    () => plainSurveyTexts(showsTestFills
-      ? recordedSurveyConfig(responses, currentSurveyConfig, testFillRevision)
-      : recordedSurveyConfig(versionRows, currentSurveyConfig, revisionFilter), language),
-    [revisionFilter, showsTestFills, testFillRevision, responses, versionRows, currentSurveyConfig, language],
+    () => plainSurveyTexts(mergedVersions
+      ? mergedVersions.config
+      : showsTestFills
+        ? recordedSurveyConfig(responses, currentSurveyConfig, testFillRevision)
+        : recordedSurveyConfig(versionRows, currentSurveyConfig, revisionFilter), language),
+    [mergedVersions, revisionFilter, showsTestFills, testFillRevision, responses, versionRows, currentSurveyConfig, language],
   );
   const [recordPage, setRecordPage] = useState(0);
   const [recordsPerPage, setRecordsPerPage] = useState(25);
@@ -2985,7 +3007,7 @@ export default function ResultsAnalysis({
     return map;
   }, [allQuestions]);
   // Questions answered on the same screen as an image question get that image (analysis only; saved rows are untouched).
-  const analysisRows = useMemo(() => linkSameScreenMedia(responses, surveyConfig), [responses, surveyConfig]);
+  const analysisRows = useMemo(() => linkSameScreenMedia(mergedVersions ? [...mergedVersions.rows, ...responses.filter(isTestFill)] : responses, surveyConfig), [mergedVersions, responses, surveyConfig]);
   // Everything the filters leave, whatever version it was answered on: the version buttons count these.
   const rowsOfSource = useCallback((source) => analysisRows.filter(row => {
     if (currentProject?.id && row.project_id && row.project_id !== currentProject.id) return false;
@@ -3070,10 +3092,6 @@ export default function ResultsAnalysis({
   const mapEntries = useMemo(() => mapSpec ? [{ id: 'all', rows: filteredResponses, spec: mapSpec }] : [], [filteredResponses, mapSpec]);
   const { maps: overviewMaps, progress: mapProgress } = useGeographicEvaluativeMaps(mapEntries);
   const mapSample = overviewMaps?.all || null;
-  // Newest published version first, named by the versions (v1, v2…) that used it.
-  const revisionOptions = [...new Set(versionRows.map(r => r.survey_metadata?.survey_revision || 'historical_unknown'))]
-    .sort((a, b) => revisionNewestVersion(responses, b) - revisionNewestVersion(responses, a));
-  const revisionLabels = revisionVersionLabels(responses, { beforeRelease: uiPair(language, 'Before publishing', '发布前') });
   useEffect(() => {
     setRecordPage(0);
   }, [dateFrom, dateTo, sessionFilter, revisionFilter, includePractice, dateFilteredResponses.length]);
@@ -3453,6 +3471,18 @@ export default function ResultsAnalysis({
             counts={revisionCounts}
             value={revisionFilter || (!showsTestFills && revisionOptions.length === 1 ? revisionOptions[0] : '')}
             onChange={(id) => { setRevisionFilter(id); if (dataSource === 'practice') setDataSource('human'); }}
+            all={revisionOptions.length > 1 ? {
+              shown: allVersions,
+              name: uiPair(language, 'All', '全部'),
+              onShow: () => { setRevisionFilter(ALL_VERSIONS); if (dataSource === 'practice') setDataSource('human'); },
+            } : null}
+            hint={showsTestFills || revisionOptions.length < 2 ? '' : allVersions
+              ? uiPair(
+                language,
+                `Shown now: all ${revisionOptions.length} versions together. A question with the same answer format in every version is one question; a question that changed, or that only some versions have, is shown with its versions.${mergedVersions?.split.length ? ` ${mergedVersions.split.length} question(s) changed their answer format and are shown per version.` : ''}`,
+                `现在是 ${revisionOptions.length} 个版本合在一起看。答案格式相同的题合并成一道；格式变过的题、只有部分版本有的题，会标出是哪些版本的。${mergedVersions?.split.length ? `有 ${mergedVersions.split.length} 道题的答案格式变过，已按版本分开显示。` : ''}`,
+              )
+              : uiPair(language, 'Shown now: this version only. Press All to look at every version together.', '现在只看这一个版本。点“全部”可以把各版本合在一起看。')}
             testFills={practiceRowCount > 0 ? {
               count: practiceRowCount,
               shown: showsTestFills,

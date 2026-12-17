@@ -132,8 +132,8 @@ export default function StudioResultsTab({ project, config, counts, published, o
         {Number.isFinite(latest) && Number.isFinite(count) && latest < count && (
           <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }} data-testid="studio-version-count">
             {L(
-              `${latest} of them answered the current version (v${version}); ${count - latest} answered an earlier one. The analysis shows one version at a time: pick it at the top of the analysis.`,
-              `其中 ${latest} 份答的是当前版本（v${version}），${count - latest} 份答的是更早的版本。分析一次显示一个版本，可以在下面分析的顶部切换。`,
+              `${latest} of them answered the current version (v${version}); ${count - latest} answered an earlier one. The analysis below shows all versions together; its version buttons show one alone.`,
+              `其中 ${latest} 份答的是当前版本（v${version}），${count - latest} 份答的是更早的版本。下面的分析把各版本合在一起，也可以用版本按钮只看某一个。`,
             )}
           </Typography>
         )}
