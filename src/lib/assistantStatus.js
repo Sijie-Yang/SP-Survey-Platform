@@ -56,6 +56,14 @@ export function localizeLoadingStatus(status, t = {}) {
 const zhOf = (language) => !/^en/i.test(String(language || ''));
 const count = (n, zh) => Number(n || 0).toLocaleString(zh ? 'zh-CN' : 'en-US');
 
+/** Most of the letters are Chinese (digits, spaces and punctuation aside). */
+function mostlyChinese(text) {
+  const letters = String(text || '').replace(/[\s\d\p{P}\p{S}]/gu, '');
+  if (!letters) return false;
+  const chinese = (letters.match(/[\u4e00-\u9fff]/g) || []).length;
+  return chinese / letters.length >= 0.5;
+}
+
 /**
  * One plain line under the running status: what the AI is doing right now,
  * from the run's latest progress (its thinking, the page writer's round and
@@ -71,6 +79,8 @@ export function liveProgressLine(live, language = 'zh') {
     const text = String(live.text || '').trim().replace(/\b(?:sp_scheme|survey|media)_[a-z_]+\b/g, (name) => (
       TOOL_LABELS[name]?.[zh ? 1 : 0] || L('a platform tool', '平台工具')
     ));
+    // A model may think in another language than the researcher reads: then the status line alone says it is thinking.
+    if (zh && text && !mostlyChinese(text)) return '';
     return text ? L(`Thinking: ${text}`, `思考：${text}`) : '';
   }
   if (live.phase === 'calling') {

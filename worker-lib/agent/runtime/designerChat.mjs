@@ -145,6 +145,9 @@ export function walkCheckFacts(raw) {
     if (counts.length) lines.push(`- Records one participant stored per question: ${counts.join(', ')}.`);
     const missed = names(raw.neverRecorded);
     if (missed.length) lines.push(`- Questions never recorded on the way (maybe shown only after certain choices): ${missed.join(', ')}.`);
+  } else if (verdict === 'long') {
+    const at = clip(raw.stoppedAt, 120);
+    lines.push(`- Not finished: after ${steps} presses it was still going${at ? ` (at the screen "${at}")` : ''} when its time ran out. This is not proof that the page is stuck: a long survey looks the same.`);
   } else {
     const at = clip(raw.stoppedAt, 120);
     const button = clip(raw.button, 60);
@@ -153,11 +156,14 @@ export function walkCheckFacts(raw) {
   const passed = verdict === 'ok' || verdict === 'unmet';
   if (passed) {
     lines.push('When the researcher says the page is stuck, broken or does not go on, and their words do not name a concrete thing to change: the platform could not reproduce it. Do not rewrite the page on a guess. Say plainly that the platform pressed through the whole page and reached the end, then ask ONE short question to find the problem (which screen, what they pressed, phone or computer). If their words do name what is wrong, fix exactly that.');
-  } else if (verdict !== 'running') {
+  } else if (verdict === 'stuck') {
     lines.push('When the researcher reports a problem, this is probably it: fix the page there.');
   }
   return { passed, verdict, text: lines.join('\n') };
 }
+
+// A report that names nothing, and no walk-through result that shows where the page stops.
+const ASK_WHERE_NOTE = 'The researcher says the page has a problem but not where, and the platform has not found a screen where it stops. Do not rewrite the page on a guess and do not say it is fixed. Ask ONE short question to find it (which screen, what they pressed, phone or computer); when the study state above already shows a likely cause, name it in the same reply.';
 
 /**
  * A problem report that names nothing to change: one short line with no
@@ -169,6 +175,17 @@ export function isVagueReport(message) {
   if (/[0-9"“”「」`:：]/.test(text)) return false;
   if (/第.{1,3}[屏页题组步张]|按钮|\b(?:button|screen|page|question|step|image)\b/i.test(text)) return false;
   return text.length <= (/[一-鿿]/.test(text) ? 16 : 48);
+}
+
+/**
+ * What a message that reports a problem with the page asks for: a fix, or
+ * (askFirst) one question back, when it names nothing to change and the
+ * platform's walk-through has not found where the page stops.
+ */
+export function problemReportPlan({ spSchemeMode, message, walkVerdict = null, requireDraftChange = false }) {
+  const problemReport = Boolean(spSchemeMode && reportsPageProblem(message));
+  const askFirst = problemReport && !requireDraftChange && isVagueReport(message) && walkVerdict !== 'stuck';
+  return { problemReport, askFirst };
 }
 
 export async function runDesignerChat(env, userId, body, request, ctx) {
@@ -504,16 +521,21 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
   const studyState = studyInfo.text;
   // The platform's own walk-through of the page as it is now (Studio sends it with the message).
   const walk = spSchemeMode ? walkCheckFacts(focus.walkCheck) : null;
-  const studyBlock = `${studyState ? `\n\n${studyState}` : ''}${walk?.text ? `\n\n${walk.text}` : ''}`;
   // SP-Scheme mode: a study with no page yet is written from whatever the
   // researcher typed (no "Shall I proceed?"), and a message that reports a
   // problem with the page (an error it showed, "doesn't work") is a request to fix it.
-  // A problem report on a page the walk-through finished: check with the researcher before
-  // rewriting a page that works (a rewrite on a guess can break what was fine).
-  // Only for a report that names nothing to change ("卡住了", "it doesn't work"): one with details is fixed as before.
-  const reportOnWorkingPage = Boolean(walk?.passed && reportsPageProblem(message) && isVagueReport(message) && !modePolicy.requireDraftChange);
+  // Not so a report that names nothing to change ("卡住了", "it doesn't work"): the page is
+  // rewritten only when the platform's own walk-through found where it stops. Otherwise there
+  // is nothing to fix yet (a rewrite on a guess can break what was fine), and the AI asks one question.
+  const { problemReport, askFirst } = problemReportPlan({
+    spSchemeMode,
+    message,
+    walkVerdict: walk?.verdict,
+    requireDraftChange: modePolicy.requireDraftChange,
+  });
+  const studyBlock = `${studyState ? `\n\n${studyState}` : ''}${walk?.text ? `\n\n${walk.text}` : ''}${askFirst && !walk?.passed ? `\n\n${ASK_WHERE_NOTE}` : ''}`;
   const draftRequested = modePolicy.requireDraftChange
-    || (spSchemeMode && (studyInfo.hasPage === false || (reportsPageProblem(message) && !reportOnWorkingPage)));
+    || (spSchemeMode && (studyInfo.hasPage === false || (problemReport && !askFirst)));
   // A blank study and a message that gives nothing to build from: answer at once with one
   // question and three starts to press, instead of a generic form a minute later.
   if (spSchemeMode && studyInfo.blank === true && isContentFreeRequest(message)) {

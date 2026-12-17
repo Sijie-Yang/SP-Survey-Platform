@@ -24,6 +24,9 @@ test('the live line says what the AI is doing right now, in plain words', () => 
   expect(liveProgressLine({ phase: 'thinking', text: '用户要 20 组比较，先调用 sp_scheme_write_page' }, 'zh'))
     .toBe('思考：用户要 20 组比较，先调用 写参与者页面');
   expect(liveProgressLine({ phase: 'thinking', text: '' }, 'zh')).toBe('');
+  // Thinking in English is not shown to a researcher who reads Chinese; an English interface shows it.
+  expect(liveProgressLine({ phase: 'thinking', text: 'The user wants 20 pairs. Ask one short question — "卡在哪一步？"' }, 'zh')).toBe('');
+  expect(liveProgressLine({ phase: 'thinking', text: 'The user wants 20 pairs.' }, 'en')).toBe('Thinking: The user wants 20 pairs.');
   expect(liveProgressLine({ phase: 'writing', why: 'write', round: 0, chars: 3200 }, 'zh')).toBe('正在写页面 · 已写 3,200 字');
   expect(liveProgressLine({ phase: 'writing', why: 'repair', round: 1, chars: 0, problems: 2 }, 'zh')).toBe('平台检查发现 2 处问题，正在修改（第 2 轮）');
   expect(liveProgressLine({ phase: 'writing', why: 'repair', round: 1, chars: 500, problems: 1 }, 'en'))

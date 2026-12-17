@@ -837,21 +837,6 @@ export default function ChatAssistant({
                                   onApply={onApplyReview}
                                 />
                               ) : null}
-                              {!isUser && index === messages.length - 1 && !isLoading && (msg.metadata?.suggestions || []).length ? (
-                                <Stack spacing={0.75} sx={{ mb: 1 }} data-testid="ai-suggestions">
-                                  {msg.metadata.suggestions.map((text) => (
-                                    <Button
-                                      key={text}
-                                      size="small"
-                                      variant="outlined"
-                                      sx={{ justifyContent: 'flex-start', textAlign: 'left', textTransform: 'none', fontWeight: 400 }}
-                                      onClick={() => onSendMessage?.({ message: text })}
-                                    >
-                                      {text}
-                                    </Button>
-                                  ))}
-                                </Stack>
-                              ) : null}
                               {!isUser && msg.metadata?.questionModeWriteRefused && msg.metadata?.pendingWrite ? (
                                 <Button
                                   size="small"
@@ -924,6 +909,23 @@ export default function ChatAssistant({
                                 // While the AI writes its answer, the words appear as they come.
                                 <ChatMarkdown>{replyWithLive(msg, running)}</ChatMarkdown>
                               ))}
+                              {/* Ready-made starts the researcher can press, under the question that offers them. */}
+                              {!isUser && index === messages.length - 1 && !isLoading && (msg.metadata?.suggestions || []).length ? (
+                                <Stack spacing={0.75} sx={{ mt: 1 }} data-testid="ai-suggestions">
+                                  {msg.metadata.suggestions.map((text) => (
+                                    <Button
+                                      key={text}
+                                      size="small"
+                                      variant="outlined"
+                                      sx={{ justifyContent: 'flex-start', textAlign: 'left', textTransform: 'none', fontWeight: 400 }}
+                                      disabled={sendBlocked}
+                                      onClick={() => onSendMessage?.({ message: text })}
+                                    >
+                                      {text}
+                                    </Button>
+                                  ))}
+                                </Stack>
+                              ) : null}
                             </>
                           );
                         })()}
