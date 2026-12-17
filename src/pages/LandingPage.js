@@ -38,10 +38,9 @@ const CLAMP = (lines) => ({
 // How many templates / SP-Scheme examples the homepage shows; the rest are on /templates.
 export const HOME_TEMPLATE_COUNT = 6;
 export const HOME_SCHEME_COUNT = 3;
-// The team's own studies rebuilt as SP-Scheme pages, plus the Chinese
-// SP-Scheme-Perception example, are the homepage examples (Peter 2026-12-17);
-// the other SP-Scheme templates stay on /templates.
-export const HOME_SCHEME_IDS = ['2025-yang-thermal', '2026-peng-city', '2026-admin-spschemeperception'];
+// The team's own studies rebuilt as SP-Scheme pages are the homepage examples
+// (Peter 2026-12-17); the other SP-Scheme templates stay on /templates.
+export const HOME_SCHEME_IDS = ['2025-yang-thermal', '2026-peng-city', '2024-liang-building'];
 
 /** The SP-Scheme examples the homepage shows: the featured ones, else the newest few. */
 export function homeSchemeExamples(schemeExamples) {

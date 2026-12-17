@@ -21,7 +21,7 @@ test('SP-Scheme examples are recognised by name or id', () => {
 
 test('the homepage shows the featured SP-Scheme examples, else the newest three', () => {
   const t = (id) => ({ id, name: `${id} (SP-Scheme)` });
-  const list = [t('2026-admin-spschemeheat'), t('2026-peng-city'), t('2026-admin-spschemeperception'), t('2026-admin-spschemenight'), t('2025-yang-thermal'), t('2023-han-residential')];
-  expect(homeSchemeExamples(list).map((x) => x.id)).toEqual(['2025-yang-thermal', '2026-peng-city', '2026-admin-spschemeperception']);
+  const list = [t('2026-admin-spschemeheat'), t('2026-peng-city'), t('2026-admin-spschemeperception'), t('2024-liang-building'), t('2026-admin-spschemenight'), t('2025-yang-thermal'), t('2023-han-residential')];
+  expect(homeSchemeExamples(list).map((x) => x.id)).toEqual(['2025-yang-thermal', '2026-peng-city', '2024-liang-building']);
   expect(homeSchemeExamples([t('a'), t('b'), t('c'), t('d')]).map((x) => x.id)).toEqual(['a', 'b', 'c']);
 });
