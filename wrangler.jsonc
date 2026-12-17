@@ -46,6 +46,17 @@
   "triggers": {
     "crons": ["0 1 * * 1"]
   },
+  // One object per Assistant run, so a run starts at once and never waits for another run
+  // (worker.js AgentRunner). The queue below stays for bench and simulated-participant jobs, and
+  // as the way back when the object cannot be reached.
+  "durable_objects": {
+    "bindings": [
+      { "name": "AGENT_RUNNER", "class_name": "AgentRunner" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["AgentRunner"] }
+  ],
   "queues": {
     "producers": [
       { "binding": "AGENT_QUEUE", "queue": "sp-agent-runs" }

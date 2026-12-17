@@ -91,9 +91,19 @@ calls/results, retries, compaction, steering, approvals, usage, and terminal
 status in `ai_session_events`. UI messages and model replay are projections of
 that event stream.
 
-Cloudflare Queue `sp-agent-runs` processes at most three model/tool steps per
-delivery. The checkpoint is persisted on `ai_runs` and carried in the next
-message. A crash can therefore resume without replaying completed side effects.
+An Assistant run starts in a Durable Object of its own (`AgentRunner` in
+`worker.js`, binding `AGENT_RUNNER`, one object per run; logic in
+`worker-lib/agent/runtime/runRunner.mjs`): the chat request hands the job to
+the object, whose alarm runs it within milliseconds. A run therefore never
+waits for another researcher's run. Through the queue a message waited about
+5 s when the queue was idle and until the runs ahead had finished when it was
+not (19 to 46 s measured on 2026-12-17), because the queue adds consumers only
+after a batch ends. When the object cannot be reached the job goes to the
+queue, which still carries bench and simulated-participant jobs.
+
+Either way at most three model/tool steps are processed per delivery. The
+checkpoint is persisted on `ai_runs` and carried in the next job (the same
+object, or the next queue message). A crash can therefore resume without replaying completed side effects.
 Read-only calls may run in parallel; mutations remain exclusive. Interrupted
 exclusive calls are recorded as unknown outcomes and must be verified before a
 retry.
@@ -122,7 +132,10 @@ npx wrangler queues create sp-agent-runs
 ```
 
 `wrangler.jsonc` binds it as `AGENT_QUEUE` and registers the same Worker as
-consumer. Local Node development uses `waitUntil` with the same HTTP contract.
+consumer. It also declares the `AGENT_RUNNER` Durable Object and its migration
+(`new_sqlite_classes`), which `wrangler deploy` applies; nothing has to be
+created by hand. Local Node development uses `waitUntil` with the same HTTP
+contract.
 
 Before deployment:
 
