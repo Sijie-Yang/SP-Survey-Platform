@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createProgressReporter, modelProgress, thinkingTail } from './liveProgress.mjs';
 import { isContentFreeRequest, openingReply } from './openingQuestion.mjs';
 import { isPromptName, nameFromPrompt } from './spSchemePageTool.mjs';
-import { isVagueReport, walkCheckFacts } from './designerChat.mjs';
+import { isVagueReport, problemReportPlan, walkCheckFacts } from './designerChat.mjs';
 import { eventsToUiMessages } from './events.mjs';
 import { resultsWordsFor, PLATFORM_FACTS } from './studyState.mjs';
 
@@ -120,9 +120,15 @@ test('walk facts: a finished walk says so and asks before rewriting', () => {
   const passed = walkCheckFacts({ verdict: 'ok', steps: 23, recordCounts: [{ name: 'pair', count: 20 }] });
   assert.equal(passed.passed, true);
   assert.match(passed.text, /reached the end/i);
-  const stuck = walkCheckFacts({ verdict: 'halt', steps: 4, stoppedAt: '第 2 组' });
+  const stuck = walkCheckFacts({ verdict: 'stuck', steps: 4, stoppedAt: '第 2 组' });
   assert.equal(stuck.passed, false);
   assert.match(stuck.text, /Did NOT reach the end/);
+  assert.match(stuck.text, /fix the page there/);
+  // Still pressing when the time ran out: says so, and does not send the AI to "fix" that screen.
+  const long = walkCheckFacts({ verdict: 'long', steps: 17, stoppedAt: '哪一张更安全？', kind: 'long' });
+  assert.equal(long.passed, false);
+  assert.match(long.text, /not proof that the page is stuck/);
+  assert.doesNotMatch(long.text, /fix the page there/);
   assert.equal(walkCheckFacts(null), null);
 });
 
@@ -130,4 +136,19 @@ test('study state says what Results shows per question', () => {
   assert.match(resultsWordsFor({ type: 'imagepicker', name: 'q' }), /TrueSkill/);
   assert.match(resultsWordsFor({ type: 'custom', name: 'q' }), /生成分析/);
   assert.match(PLATFORM_FACTS, /test fill/i);
+});
+
+test('a report that names nothing is fixed only when the walk found where the page stops', () => {
+  const plan = (message, walkVerdict, extra = {}) => problemReportPlan({ spSchemeMode: true, message, walkVerdict, ...extra });
+  // No walk result, still running, ran out of time, or finished: ask one question first.
+  for (const verdict of [null, 'running', 'long', 'ok', 'unmet']) assert.equal(plan('卡住了', verdict).askFirst, true, String(verdict));
+  // The walk found the stop: fix it.
+  assert.deepEqual(plan('卡住了', 'stuck'), { problemReport: true, askFirst: false });
+  // A report with details is fixed as before, whatever the walk says.
+  assert.equal(plan('第3组点下一步没反应，卡住了', 'ok').askFirst, false);
+  assert.equal(plan('error: Expected a number from 1 to 5', null).askFirst, false);
+  // Not a problem report, another mode, or a change the message itself asks for.
+  assert.deepEqual(plan('把标题改短一点', 'ok'), { problemReport: false, askFirst: false });
+  assert.equal(problemReportPlan({ spSchemeMode: false, message: '卡住了' }).problemReport, false);
+  assert.equal(plan('卡住了', null, { requireDraftChange: true }).askFirst, false);
 });

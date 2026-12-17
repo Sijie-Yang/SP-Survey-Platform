@@ -51,7 +51,9 @@
       { "binding": "AGENT_QUEUE", "queue": "sp-agent-runs" }
     ],
     "consumers": [
-      { "queue": "sp-agent-runs", "max_batch_size": 1, "max_retries": 5 }
+      // max_batch_timeout 0: a run starts as soon as its message arrives. Left out, the queue
+      // waited for a batch to fill (default 5 s) and every Assistant message started 6 to 12 s late.
+      { "queue": "sp-agent-runs", "max_batch_size": 1, "max_batch_timeout": 0, "max_retries": 5 }
     ]
   }
   // To enable the optional SP-Bench queue, add its producer and consumer to
