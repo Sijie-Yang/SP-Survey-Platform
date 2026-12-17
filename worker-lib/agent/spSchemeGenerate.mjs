@@ -369,6 +369,8 @@ export async function writeSpSchemePage({ chat, route, request, currentHtml = ''
     try { onProgress({ phase: 'writing', ...payload }); } catch { /* progress never stops the writer */ }
   };
   let why = 'write';
+  // How many problems the platform's check found in the round before (a repair round says so).
+  let found = 0;
   const text = String(request || '').trim();
   if (!text) throw fail('Say what the page should be or what to change.');
   if (text.length > MAX_REQUEST_CHARS) throw fail(`The request is too long (over ${MAX_REQUEST_CHARS} characters).`);
@@ -431,14 +433,16 @@ export async function writeSpSchemePage({ chat, route, request, currentHtml = ''
   for (let round = 0; round <= lastRound(); round += 1) {
     rounds += 1;
     const roundWhy = why;
-    report({ round, why: roundWhy, chars: 0 });
+    const roundFound = roundWhy === 'repair' ? found : 0;
+    const state = (chars) => ({ round, why: roundWhy, chars, ...(roundFound ? { problems: roundFound } : {}) });
+    report(state(0));
     const result = await chat({
       ...route,
       temperature: 0.2,
       maxTokens: Math.min(Number(route.modelRecord?.maxTokens) || MAX_OUTPUT_TOKENS, MAX_OUTPUT_TOKENS),
       messages,
       ...(typeof onProgress === 'function'
-        ? { onProgress: (live) => report({ round, why: roundWhy, chars: String(live?.text || '').length + Number(live?.toolChars || 0) }) }
+        ? { onProgress: (live) => report(state(String(live?.text || '').length + Number(live?.toolChars || 0))) }
         : {}),
     });
     const answer = String(result?.content || '');
@@ -491,7 +495,7 @@ export async function writeSpSchemePage({ chat, route, request, currentHtml = ''
     } else {
       repairs += 1;
       why = 'repair';
-      report({ round, why: 'problems', problems: fixes.length });
+      found = fixes.length;
       messages.push(ask(problemsMessage(fixes)));
     }
   }

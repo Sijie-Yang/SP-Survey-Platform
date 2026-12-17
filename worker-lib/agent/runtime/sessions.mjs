@@ -230,17 +230,33 @@ export async function listEvents(env, sessionId) {
 }
 
 /**
- * A finished run's live progress events (its thinking, page-writer progress)
- * are only for watching it work: removed when it ends, so the session's log
- * keeps only what happened.
+ * A run's live progress (its thinking, its reply as it is written, the page
+ * writer's progress) is ONE event row that is replaced each time: the
+ * session's log, which the chat reads whole while it waits, does not grow
+ * with every update. The row is added the first time.
  */
-export async function dropRunProgress(env, runId) {
-  if (!runId) return;
+export async function setRunProgress(env, { sessionId, runId, payload }) {
+  if (!sessionId || !runId) return;
+  const rows = await supabaseRest(env, {
+    path: '/rest/v1/ai_session_events',
+    method: 'PATCH',
+    serviceRole: true,
+    query: `?session_id=eq.${encodeURIComponent(sessionId)}&run_id=eq.${encodeURIComponent(runId)}&type=eq.assistant.progress&select=id`,
+    body: { payload: payload || {} },
+    prefer: 'return=representation',
+  });
+  if (Array.isArray(rows) && rows.length) return;
+  await appendEvent(env, { sessionId, runId, type: 'assistant.progress', payload });
+}
+
+/** A finished run's progress row is removed: the log keeps only what happened. */
+export async function dropRunProgress(env, { sessionId, runId }) {
+  if (!sessionId || !runId) return;
   await supabaseRest(env, {
     path: '/rest/v1/ai_session_events',
     method: 'DELETE',
     serviceRole: true,
-    query: `?run_id=eq.${encodeURIComponent(runId)}&type=eq.assistant.progress`,
+    query: `?session_id=eq.${encodeURIComponent(sessionId)}&run_id=eq.${encodeURIComponent(runId)}&type=eq.assistant.progress`,
   });
 }
 

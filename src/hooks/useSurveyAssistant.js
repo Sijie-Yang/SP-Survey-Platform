@@ -885,7 +885,6 @@ export default function useSurveyAssistant({
       clearPendingRun(pendingStorage, request.projectId);
       setActiveRunId('');
       if (result.sessionId) setAiSessionId(result.sessionId);
-
       setIsLoading(false);
       setLoadingStatus('');
       if (result.success) {

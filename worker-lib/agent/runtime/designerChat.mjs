@@ -24,6 +24,7 @@ import {
   getSession,
   listEvents,
   markRunRunning,
+  setRunProgress,
   nextSessionSelection,
   TERMINAL_RUN_STATUSES,
   updateSessionAssistantMode,
@@ -156,6 +157,18 @@ export function walkCheckFacts(raw) {
     lines.push('When the researcher reports a problem, this is probably it: fix the page there.');
   }
   return { passed, verdict, text: lines.join('\n') };
+}
+
+/**
+ * A problem report that names nothing to change: one short line with no
+ * quoted error, number or screen named ("卡住了", "页面不动了", "it's stuck").
+ */
+export function isVagueReport(message) {
+  const text = String(message || '').trim();
+  if (!text || /\n/.test(text)) return false;
+  if (/[0-9"“”「」`:：]/.test(text)) return false;
+  if (/第.{1,3}[屏页题组步张]|按钮|\b(?:button|screen|page|question|step|image)\b/i.test(text)) return false;
+  return text.length <= (/[一-鿿]/.test(text) ? 16 : 48);
 }
 
 export async function runDesignerChat(env, userId, body, request, ctx) {
@@ -301,6 +314,11 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
     });
 
   const emit = async (event) => {
+    // Live progress replaces the run's one progress row; everything else is added to the log.
+    if (event.type === 'assistant.progress') {
+      await setRunProgress(env, { sessionId: session.id, runId: run.id, payload: event.payload });
+      return event;
+    }
     await appendEvent(env, {
       sessionId: session.id,
       runId: run.id,
@@ -492,12 +510,13 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
   // problem with the page (an error it showed, "doesn't work") is a request to fix it.
   // A problem report on a page the walk-through finished: check with the researcher before
   // rewriting a page that works (a rewrite on a guess can break what was fine).
-  const reportOnWorkingPage = Boolean(walk?.passed && reportsPageProblem(message) && !modePolicy.requireDraftChange);
+  // Only for a report that names nothing to change ("卡住了", "it doesn't work"): one with details is fixed as before.
+  const reportOnWorkingPage = Boolean(walk?.passed && reportsPageProblem(message) && isVagueReport(message) && !modePolicy.requireDraftChange);
   const draftRequested = modePolicy.requireDraftChange
     || (spSchemeMode && (studyInfo.hasPage === false || (reportsPageProblem(message) && !reportOnWorkingPage)));
-  // A new study and a message that gives nothing to build from: answer at once with one
+  // A blank study and a message that gives nothing to build from: answer at once with one
   // question and three starts to press, instead of a generic form a minute later.
-  if (spSchemeMode && studyInfo.hasPage === false && isContentFreeRequest(message)) {
+  if (spSchemeMode && studyInfo.blank === true && isContentFreeRequest(message)) {
     const opening = openingReply(message, body?.language || body?.locale || '');
     await emit(createEvent('assistant.message', {
       content: opening.content,
@@ -804,7 +823,7 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
       draftMutated: Boolean(result.latestDraft?.surveyConfig),
     }));
     // After the end is logged (sequence numbers only grow): the live progress is no longer needed.
-    await dropRunProgress(env, run.id).catch(() => null);
+    await dropRunProgress(env, { sessionId: session.id, runId: run.id }).catch(() => null);
 
     const events = await listEvents(env, session.id);
     const latestDraft = result.latestDraft;

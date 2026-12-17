@@ -67,7 +67,10 @@ export function liveProgressLine(live, language = 'zh') {
   const zh = zhOf(language);
   const L = (en, cn) => (zh ? cn : en);
   if (live.phase === 'thinking') {
-    const text = String(live.text || '').trim();
+    // The model's own words; the platform's internal tool names are put in plain words.
+    const text = String(live.text || '').trim().replace(/\b(?:sp_scheme|survey|media)_[a-z_]+\b/g, (name) => (
+      TOOL_LABELS[name]?.[zh ? 1 : 0] || L('a platform tool', '平台工具')
+    ));
     return text ? L(`Thinking: ${text}`, `思考：${text}`) : '';
   }
   if (live.phase === 'calling') {
@@ -75,12 +78,12 @@ export function liveProgressLine(live, language = 'zh') {
   }
   if (live.phase === 'writing') {
     const written = Number(live.chars) > 0 ? L(` · ${count(live.chars, zh)} characters written`, ` · 已写 ${count(live.chars, zh)} 字`) : '';
-    if (live.why === 'problems') {
-      return L(`The platform check found ${live.problems} problem(s); fixing them`, `平台检查发现 ${live.problems} 处问题，正在修改`);
-    }
+    const problems = Number(live.problems) || 0;
     const what = {
       write: L('Writing the page', '正在写页面'),
-      repair: L('Fixing what the check found', '正在按检查结果修改页面'),
+      repair: problems
+        ? L(`The platform check found ${problems} problem${problems === 1 ? '' : 's'}; fixing ${problems === 1 ? 'it' : 'them'}`, `平台检查发现 ${problems} 处问题，正在修改`)
+        : L('Fixing what the check found', '正在按检查结果修改页面'),
       'fit-library': L('Fitting the page to the media library', '正在让页面用上图片库里的文件'),
       resume: L('Making the page continue after a refresh', '正在让页面刷新后能接着做'),
       'image-facts': L('Checking how the page draws images', '正在核对页面怎么抽图'),
@@ -93,24 +96,24 @@ export function liveProgressLine(live, language = 'zh') {
 
 // What each tool did, in the researcher's words (the step list under a reply).
 const TOOL_LABELS = {
-  sp_scheme_write_page: ['Wrote the page', '写参与者页面'],
+  sp_scheme_write_page: ['Write the participant page', '写参与者页面'],
   survey_get_draft: ['Read the survey', '读取问卷'],
-  survey_capabilities: ['Looked up the question types', '查看可用题型'],
-  survey_preview_urls: ['Got the preview link', '获取预览链接'],
+  survey_capabilities: ['Look up the question types', '查看可用题型'],
+  survey_preview_urls: ['Get the preview link', '获取预览链接'],
   survey_get_media_dataset: ['Read the media library', '读取图片库'],
   media_list: ['Read the media library', '读取图片库'],
-  survey_apply_operations: ['Changed the survey', '修改问卷'],
-  survey_apply_main_page: ['Changed the survey', '修改问卷'],
-  survey_submit_generated_draft: ['Saved the survey', '保存问卷'],
-  survey_validate: ['Checked the survey', '检查问卷'],
-  survey_preflight: ['Checked the survey', '检查问卷'],
+  survey_apply_operations: ['Change the survey', '修改问卷'],
+  survey_apply_main_page: ['Change the survey', '修改问卷'],
+  survey_submit_generated_draft: ['Save the survey', '保存问卷'],
+  survey_validate: ['Check the survey', '检查问卷'],
+  survey_preflight: ['Check the survey', '检查问卷'],
   survey_results_summary: ['Read the results', '读取结果'],
-  survey_update_project: ['Changed the study settings', '修改研究设置'],
+  survey_update_project: ['Change the study settings', '修改研究设置'],
 };
 
 export function toolLabel(tool, language = 'zh') {
   const zh = zhOf(language);
-  if (tool?.verification) return zh ? '核对保存结果' : 'Checked what was saved';
+  if (tool?.verification) return zh ? '核对保存结果' : 'Check what was saved';
   const pair = TOOL_LABELS[tool?.name];
   return pair ? pair[zh ? 1 : 0] : String(tool?.name || '');
 }
@@ -134,4 +137,13 @@ export function toolSummaryText(summary, language = 'zh') {
   ];
   for (const [pattern, out] of rules) if (pattern.test(text)) return text.replace(pattern, out);
   return text;
+}
+
+/** What the AI has said, plus the answer it is writing right now (shown as the words come). */
+export function replyWithLive(msg, running) {
+  const said = String(msg?.content || '');
+  const live = msg?.metadata?.live;
+  const coming = running && live?.phase === 'replying' ? String(live.text || '') : '';
+  if (!coming || said.endsWith(coming)) return said;
+  return said ? `${said}\n\n${coming}` : coming;
 }

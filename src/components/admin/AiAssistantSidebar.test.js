@@ -192,7 +192,7 @@ describe('AiAssistantSidebar', () => {
       }),
     });
     expect(screen.getByText('Read the survey')).toBeInTheDocument();
-    expect(screen.getByText('Changed the survey')).toBeInTheDocument();
+    expect(screen.getByText('Change the survey')).toBeInTheDocument();
     expect(screen.getByText('running')).toBeInTheDocument();
     expect(screen.getByText('Changing the survey…')).toBeInTheDocument();
   });

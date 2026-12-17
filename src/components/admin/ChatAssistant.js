@@ -82,7 +82,7 @@ import ChatMarkdown from './ChatMarkdown';
 import { CHAT_GAP, chatBubbleSx, chatComposerRowSx, chatComposerSx, chatInputSx, chatListSx } from '../../lib/chatLook';
 import { ReviewCard, ReviewComposerOptions } from './ReviewPanel';
 import { reviewRoleEmoji, reviewRoleLabel } from '../../lib/reviewMode';
-import { liveProgressLine, localizeLoadingStatus, toolLabel, toolSummaryText } from '../../lib/assistantStatus';
+import { liveProgressLine, localizeLoadingStatus, replyWithLive, toolLabel, toolSummaryText } from '../../lib/assistantStatus';
 
 function messageTools(msg) {
   const tools = msg?.tools || msg?.metadata?.tools;
@@ -755,7 +755,6 @@ export default function ChatAssistant({
                                     </Typography>
                                   </AccordionSummary>
                                   <AccordionDetails sx={{ px: 0, pt: 0.5, display: 'grid', gap: 0.6 }}>
-
                                     {tools.map((tool, toolIndex) => {
                                       const summary = toolSummary(tool);
                                       const diagnostics = tool.diagnostics;
@@ -923,7 +922,7 @@ export default function ChatAssistant({
                                 ) : null
                               ) : (msg.metadata?.review ? null : (
                                 // While the AI writes its answer, the words appear as they come.
-                                <ChatMarkdown>{msg.content || (running && msg.metadata?.live?.phase === 'replying' ? msg.metadata.live.text : '')}</ChatMarkdown>
+                                <ChatMarkdown>{replyWithLive(msg, running)}</ChatMarkdown>
                               ))}
                             </>
                           );

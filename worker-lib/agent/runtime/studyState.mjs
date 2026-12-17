@@ -165,7 +165,7 @@ export const PLATFORM_FACTS = [
   'Platform facts (answer questions about the platform from these, never from guesses):',
   '- Results tab: per question, the statistics listed above, computed by the platform itself as responses come in; it can show one version or several together; "生成分析" (AI analysis) on a question whose record is the page\'s own format.',
   '- Export: the Results tab downloads the responses (CSV and JSON in a ZIP, with a README that explains every column), and a dataset package for sharing.',
-  '- Preview and test fills: the study page has a preview and a test-fill link; test fills never count as responses.',
+  '- Preview and test fills: the study page has a preview. A response made while the media library was still empty is a test fill: shown as a preview of the analysis, never counted as a response.',
   '- Publishing: the participant link shows the published version; changes after publishing reach participants only after publishing again.',
   '- Participants answer on the page only: choices, ratings, sliders, clicks on images, text. They cannot upload files.',
 ].join('\n');
@@ -191,6 +191,8 @@ export async function loadStudyInfo(env, { accessToken = null, userId = null, pr
     return {
       text: studyStateText(row, { samples: empty ? await loadSamples(env) : null }),
       hasPage: Boolean(config?.spSite?.html),
+      // Nothing to go on yet: no page, no question, no file in the media library.
+      blank: !config?.spSite?.html && empty && !flatElements(config?.pages).length,
     };
   } catch {
     return { text: '', hasPage: null };

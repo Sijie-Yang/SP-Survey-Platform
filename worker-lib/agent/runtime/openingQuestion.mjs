@@ -1,5 +1,6 @@
 /**
- * A new study and a message that says nothing about it ("帮我做个问卷",
+ * A blank study (no page, no question, no file in the media library) and a
+ * message that says nothing about it ("帮我做个问卷",
  * "make a survey", "你好"): there is nothing to build from, and a model left
  * to it writes a generic form a minute later. The platform answers at once
  * instead, with one short question and three ready-made starts the
@@ -34,7 +35,10 @@ const STARTS = {
 
 /** The reply: one question, and three starts the researcher can press. */
 export function openingReply(message, language = '') {
-  const zh = /^zh/i.test(String(language || '')) || /[一-鿿]/.test(String(message || ''));
+  // The researcher's own words decide the language; a bare "hi" or "test" follows the interface.
+  const text = String(message || '');
+  const flat = text.toLowerCase().replace(STRIP, '');
+  const zh = /[一-鿿]/.test(text) || (!CONTENT_FREE_EN.test(flat) && /^zh/i.test(String(language || '')));
   return {
     content: zh
       ? '想做什么研究？说一句就行：参与者看什么（比如街景、公园、室内照片），回答什么（打分、两两比较、选图、问卷题）。也可以点下面一个例子直接开始，之后随时再改。'
