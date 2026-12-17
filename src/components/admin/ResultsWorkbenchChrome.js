@@ -38,7 +38,42 @@ function revisionName(id, labels, t) {
   return labels?.[id] || String(id).slice(-12);
 }
 
-export function ResultsScopeChips({ scope, counts, t, tf, revisionLabels = {} }) {
+/**
+ * The versions that have responses, as buttons on the page itself: which one
+ * is shown, how many responses each holds, one press to switch. Shown only
+ * when responses come from more than one version (their questions differ, so
+ * they are analysed one at a time).
+ */
+export function ResultsVersionSwitch({ t, tf, options = [], labels = {}, counts = {}, value, onChange }) {
+  if (options.length < 2) return null;
+  const total = options.reduce((sum, id) => sum + (counts[id] || 0), 0);
+  return (
+    <Box data-testid="results-version-switch" sx={{ border: 1, borderColor: 'primary.light', bgcolor: 'rgba(25, 118, 210, 0.04)', borderRadius: 1.5, p: 1.5, mb: 2 }}>
+      <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ alignItems: 'center' }}>
+        <Typography variant="subtitle2" sx={{ mr: 0.5 }}>{t.resultsRevision}</Typography>
+        {options.map((id) => (
+          <Button
+            key={id}
+            size="small"
+            data-testid={`results-version-${id}`}
+            aria-pressed={id === value}
+            variant={id === value ? 'contained' : 'outlined'}
+            disableElevation
+            onClick={() => { if (id !== value) onChange(id); }}
+            sx={{ textTransform: 'none', borderRadius: 5, fontWeight: 600, minHeight: 32 }}
+          >
+            {tf(t.resultsVersionCount, { name: revisionName(id, labels, t), n: counts[id] || 0 })}
+          </Button>
+        ))}
+      </Stack>
+      <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+        {tf(t.resultsVersionSwitchHint, { total, n: options.length, name: revisionName(value, labels, t), shown: counts[value] || 0 })}
+      </Typography>
+    </Box>
+  );
+}
+
+export function ResultsScopeChips({ scope, counts, t, tf, revisionLabels = {}, hideRevision = false }) {
   const sourceLabel = scope.dataSource === 'silicon'
     ? t.resultsSourceSilicon
     : scope.dataSource === 'practice'
@@ -47,7 +82,7 @@ export function ResultsScopeChips({ scope, counts, t, tf, revisionLabels = {} })
   return (
     <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ alignItems: 'center' }}>
       <Chip size="small" label={`${t.resultsScopeNow}: ${sourceLabel}`} />
-      {scope.surveyRevision && <Chip size="small" variant="outlined" label={`${t.resultsRevision}: ${revisionName(scope.surveyRevision, revisionLabels, t)}`} />}
+      {scope.surveyRevision && !hideRevision && <Chip size="small" variant="outlined" label={`${t.resultsRevision}: ${revisionName(scope.surveyRevision, revisionLabels, t)}`} />}
       {(scope.dateFrom || scope.dateTo) && (
         <Chip size="small" variant="outlined" label={`${scope.dateFrom || '…'} – ${scope.dateTo || '…'}`} />
       )}

@@ -291,3 +291,31 @@ test('with the AI handlers (classic editor) both buttons are there', async () =>
   fireEvent.click(await screen.findByRole('button', { name: 'Explain this question' }));
   expect(onExplainQuestion).toHaveBeenCalledTimes(1);
 });
+
+test('responses from several versions: the versions are buttons on the page with their counts, one press switches', async () => {
+  const row = (id, revision) => ({ id, participant_id: id, responses: { q: 3 }, survey_metadata: { survey_revision: revision } });
+  const rows = [row('a', 'sha256:first'), row('b', 'sha256:second'), row('c', 'sha256:second')];
+  fetchAdminResponsePage.mockResolvedValueOnce(rows).mockResolvedValue([]);
+  render(<RegionProvider><ResultsAnalysis currentProject={{ id: 'p' }} surveyConfig={config} adminMode /></RegionProvider>);
+  const box = await screen.findByTestId('results-version-switch');
+  const first = within(box).getByTestId('results-version-sha256:first');
+  const second = within(box).getByTestId('results-version-sha256:second');
+  expect(first.textContent).toMatch(/· 1$/);
+  expect(second.textContent).toMatch(/· 2$/);
+  expect(within(box).getByText(/^3 responses, from 2 versions with different questions/)).toBeTruthy();
+  const shownFirst = first.getAttribute('aria-pressed') === 'true';
+  expect(second.getAttribute('aria-pressed')).toBe(shownFirst ? 'false' : 'true');
+  await screen.findByText(shownFirst ? /1 \/ 3 submissions in analysis/ : /2 \/ 3 submissions in analysis/);
+  fireEvent.click(shownFirst ? second : first);
+  await screen.findByText(shownFirst ? /2 \/ 3 submissions in analysis/ : /1 \/ 3 submissions in analysis/);
+  expect((shownFirst ? second : first).getAttribute('aria-pressed')).toBe('true');
+  // The old line that sent people to the filter drawer is gone.
+  expect(screen.queryByText(/Switch the version under Filter/)).toBeNull();
+});
+
+test('responses from one version: no version buttons', async () => {
+  fetchAdminResponsePage.mockResolvedValueOnce(responses).mockResolvedValue([]);
+  render(<RegionProvider><ResultsAnalysis currentProject={{ id: 'p' }} surveyConfig={config} adminMode /></RegionProvider>);
+  await screen.findByText(/2 \/ 2 submissions in analysis/);
+  expect(screen.queryByTestId('results-version-switch')).toBeNull();
+});
