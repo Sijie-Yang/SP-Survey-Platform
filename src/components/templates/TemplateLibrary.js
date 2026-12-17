@@ -25,6 +25,7 @@ import {
 import { listPreviewMedia } from '../../lib/previewMediaLibrary';
 import { paperTemplateDoc } from '../../pages/paperTemplateDocs';
 import SchemePageCover from '../SchemePageCover';
+import PaperCiteButton from '../library/PaperCiteButton';
 import { fadeInOnLoad } from '../../lib/motion';
 
 /*
@@ -379,6 +380,8 @@ export function SchemeExampleCard({ template, onUse }) {
   const { t } = useRegion();
   const [previewOpen, setPreviewOpen] = useState(false);
   const title = String(template.name || '').replace(/^\s*sp[\s_-]?scheme\s*[:：·|-]?\s*/i, '') || template.name;
+  const paper = template.paper;
+  const paperHref = paper?.paper_url || (paper?.doi ? `https://doi.org/${paper.doi}` : template.paper_url);
 
   return (
     <>
@@ -406,7 +409,17 @@ export function SchemeExampleCard({ template, onUse }) {
           <Typography variant="subtitle1" fontWeight={700} sx={{ mb: 0.5, lineHeight: 1.35, ...CLAMP(2) }}>
             {title}
           </Typography>
-          {(template.author || template.year) && (
+          {paper ? (
+            <Typography variant="caption" color="text.secondary" sx={{ mb: 1, ...CLAMP(2) }}>
+              {[shortAuthors(paper.authors) || template.author, paper.year || template.year].filter(Boolean).join(' · ')}
+              {paper.venue && (
+                <>
+                  {' · '}
+                  <Box component="span" sx={{ fontStyle: 'italic' }}>{paper.venue}</Box>
+                </>
+              )}
+            </Typography>
+          ) : (template.author || template.year) && (
             <Typography variant="caption" color="text.secondary" sx={{ mb: 1 }}>
               {[template.author, template.year].filter(Boolean).join(' · ')}
             </Typography>
@@ -414,11 +427,17 @@ export function SchemeExampleCard({ template, onUse }) {
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2, flex: 1, ...CLAMP(3) }}>
             {template.description || ''}
           </Typography>
-          <Stack direction="row" spacing={1} alignItems="center">
-            <Button size="small" variant="outlined" startIcon={<Preview />} onClick={() => setPreviewOpen(true)}>
+          <Stack direction="row" spacing={0.5} alignItems="center">
+            {paperHref && (
+              <Button size="small" startIcon={<Article />} href={paperHref} target="_blank" rel="noopener noreferrer" onClick={() => paper && recordPaperEvent(paper, 'open')} sx={{ fontSize: '0.75rem', minWidth: 0, px: 1 }}>
+                {t.landPaper}
+              </Button>
+            )}
+            {paper?.title && <PaperCiteButton paper={paper} />}
+            <Button size="small" variant="outlined" startIcon={<Preview />} onClick={() => setPreviewOpen(true)} sx={{ '&&': { ml: 'auto' } }}>
               {t.landPreview}
             </Button>
-            <Button size="small" variant="contained" onClick={onUse} sx={{ ml: 'auto' }}>
+            <Button size="small" variant="contained" onClick={onUse} sx={{ '&&': { ml: 1 } }}>
               {t.landUse}
             </Button>
           </Stack>
@@ -514,6 +533,7 @@ export function TemplateCard({ template, onUse }) {
                 {t.landPaper}
               </Button>
             )}
+            {template.paper?.title && <PaperCiteButton paper={template.paper} sx={{ ml: -0.5 }} />}
             {template.dataset && (
               <Button size="small" startIcon={<Dataset />} href={`https://huggingface.co/datasets/${template.dataset}`} target="_blank" sx={{ fontSize: '0.75rem', minWidth: 0, px: 1 }}>
                 {t.landDataset}
@@ -660,6 +680,7 @@ export function TemplateRow({ template, onUse, onFacet, activeConcept, highlight
               <IconButton size="small" href={paperHref} target="_blank" rel="noopener noreferrer" onClick={() => recordPaperEvent(paper, 'open')} aria-label={t.landPaper} sx={iconSx}><Article fontSize="small" /></IconButton>
             </Tooltip>
           )}
+          {paper?.title && <PaperCiteButton paper={paper} />}
           {template.dataset && (
             <Tooltip title={t.landDataset}>
               <IconButton size="small" href={`https://huggingface.co/datasets/${template.dataset}`} target="_blank" rel="noopener noreferrer" aria-label={t.landDataset} sx={iconSx}><Dataset fontSize="small" /></IconButton>

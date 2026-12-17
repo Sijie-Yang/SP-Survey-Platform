@@ -17,6 +17,7 @@ import { isChineseLanguage } from '../lib/uiLanguages';
 import PaperLibraryAnalytics from '../components/papers/PaperLibraryAnalytics';
 import { useRegion } from '../contexts/RegionContext';
 import HomeCiteButton from '../components/HomeCiteButton';
+import PaperCiteButton from '../components/library/PaperCiteButton';
 import AddPaperButton from '../components/papers/AddPaperButton';
 import DownloadListButton from '../components/library/DownloadListButton';
 import { downloadCsv, papersListCsv } from '../lib/libraryListCsv';
@@ -29,7 +30,7 @@ const ROW_H = 56;
 // Phones: one card per paper (full title, then year · authors, then template + link).
 const CARD_H = 110;
 const PHONE_QUERY = '(max-width: 599.95px)';
-const COLS = '52px minmax(0, 1fr) 64px 120px 56px';
+const COLS = '52px minmax(0, 1fr) 64px 120px 72px';
 
 function sourceLabel(s) {
   if (s === 'semantic_scholar') return 'S2';
@@ -168,6 +169,7 @@ function PapersCardList({ rows }) {
                   <Box sx={{ minWidth: 0, flex: 1 }}>
                     {paper.template_id && <TemplateChip templateId={paper.template_id} paper={paper} />}
                   </Box>
+                  <PaperCiteButton paper={paper} />
                   {href && (
                     <Button
                       size="small"
@@ -285,7 +287,8 @@ function PapersTable({ rows }) {
                 <Box sx={{ minWidth: 0 }}>
                   <TemplateChip templateId={paper.template_id} paper={paper} />
                 </Box>
-                <Box display="flex" justifyContent="flex-end">
+                <Box display="flex" justifyContent="flex-end" alignItems="center">
+                  <PaperCiteButton paper={paper} />
                   {href ? (
                     <Tooltip title={t.papersOpen}>
                       <IconButton
