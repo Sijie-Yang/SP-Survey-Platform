@@ -1311,6 +1311,11 @@ describe('replies small enough for a model', () => {
     assert.equal(csv.isError, false, JSON.stringify(csv.body).slice(0, 300));
     assert.equal(csv.body.n, 3);
     assert.equal(csv.body.wideCsv.trim().split('\n').length, 4);
+    // Some versions together, named by their ids; an id no response has is refused.
+    const some = await callTool(env, 'survey_results_summary', { projectId: 'proj_1_abc', surveyRevision: 'versions:rev1,rev2', verbose: true });
+    assert.equal(some.body.counts.nResponses, 3);
+    const unknown = await callTool(env, 'survey_results_summary', { projectId: 'proj_1_abc', surveyRevision: 'versions:rev1,rev9' });
+    assert.equal(unknown.isError, true);
   });
 
   it('hands large exports over as a download link for the same export', async () => {

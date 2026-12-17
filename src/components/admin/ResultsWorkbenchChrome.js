@@ -71,7 +71,7 @@ export function ResultsVersionSwitch({ t, tf, options = [], labels = {}, counts 
           </Button>
         )}
         {options.map((id) => {
-          const on = !testFills?.shown && !all?.shown && id === value;
+          const on = !testFills?.shown && !all?.shown && (Array.isArray(value) ? value.includes(id) : id === value);
           return (
             <Button
               key={id}
@@ -80,7 +80,7 @@ export function ResultsVersionSwitch({ t, tf, options = [], labels = {}, counts 
               aria-pressed={on}
               variant={on ? 'contained' : 'outlined'}
               disableElevation
-              onClick={() => { if (!on) onChange(id); }}
+              onClick={() => { if (!on || (Array.isArray(value) && options.length > 1)) onChange(id); }}
               sx={pill}
             >
               {tf(t.resultsVersionCount, { name: revisionName(id, labels, t), n: counts[id] || 0 })}

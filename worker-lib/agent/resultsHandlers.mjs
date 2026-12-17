@@ -1,5 +1,5 @@
 import { readAllResponsePages, responseCursorFilter } from '../../src/lib/responsePagination.js';
-import { ALL_VERSIONS, recordedRevisionSelection, recordedSurveyConfig, revisionVersionLabels } from '../../src/lib/recordedSurvey.js';
+import { recordedRevisionSelection, recordedSurveyConfig, revisionVersionLabels, rowInVersions, togetherVersions } from '../../src/lib/recordedSurvey.js';
 import { mergeVersionRows } from '../../src/lib/mergedVersions.js';
 /**
  * Survey response list / export / light summary for Agent + MCP.
@@ -32,7 +32,9 @@ function draftConfig(row) {
 }
 
 function requireKnownRevision(rows, revision) {
-  if (revision && revision !== ALL_VERSIONS && !rows.some((r) => (r.survey_metadata?.survey_revision || 'historical_unknown') === revision)) {
+  const known = (id) => rows.some((r) => (r.survey_metadata?.survey_revision || 'historical_unknown') === id);
+  const asked = togetherVersions(revision) || (revision ? [revision] : []);
+  if (!asked.every(known)) {
     throw Object.assign(new Error('Requested survey revision was not found in these responses.'), { status: 400, code: 'UNKNOWN_SURVEY_REVISION' });
   }
 }
@@ -40,18 +42,19 @@ function requireKnownRevision(rows, revision) {
 /**
  * The questions and the rows for the version asked for. One version: its
  * recorded questions (the newest version's when none is named, unless
- * `keepUnset`). surveyRevision "all_versions": every version together, by the
- * rule in mergedVersions.js (same answer format = one question).
+ * `keepUnset`). surveyRevision "all_versions", or "versions:<id>,<id>" for some
+ * of them: those versions together, by the rule in mergedVersions.js (same
+ * answer format = one question).
  */
 function versionView(all, draft, opts, { keepUnset = false } = {}) {
-  if (opts.surveyRevision === ALL_VERSIONS) {
+  requireKnownRevision(all, opts.surveyRevision);
+  if (togetherVersions(opts.surveyRevision)) {
     const labels = revisionVersionLabels(all);
-    const merged = mergeVersionRows(all.filter((row) => !isTestFill(row)), draft, {
+    const merged = mergeVersionRows(all.filter((row) => !isTestFill(row) && rowInVersions(row, opts.surveyRevision)), draft, {
       nameOf: (id) => (id === 'historical_unknown' ? 'earlier' : labels[id] || String(id).slice(-6)),
     });
     return { surveyConfig: merged.config, rows: [...merged.rows, ...all.filter(isTestFill)] };
   }
-  requireKnownRevision(all, opts.surveyRevision);
   if (!keepUnset) opts.surveyRevision = recordedRevisionSelection(all, opts.surveyRevision);
   return { surveyConfig: recordedSurveyConfig(all, draft, opts.surveyRevision), rows: all };
 }
@@ -83,9 +86,7 @@ function filterRows(rows, filters, surveyConfig) {
     includePractice: filters.dataSource === 'practice' ? true : filters.includePractice,
   });
   let out = Array.isArray(rows) ? [...rows] : [];
-  if (filters.surveyRevision && filters.surveyRevision !== ALL_VERSIONS) {
-    out = out.filter((r) => (r.survey_metadata?.survey_revision || 'historical_unknown') === filters.surveyRevision);
-  }
+  if (filters.surveyRevision) out = out.filter((r) => rowInVersions(r, filters.surveyRevision));
   if (scope.dataSource === 'practice') {
     out = out.filter((r) => r.survey_metadata?.practice_mode);
   } else {

@@ -10,6 +10,27 @@ function hasRecordedStudyArea(question) {
  */
 export const ALL_VERSIONS = 'all_versions';
 
+const SEVERAL_VERSIONS = 'versions:';
+/** The value for some versions together: `versions:<id>,<id>`. */
+export const severalVersions = (ids) => `${SEVERAL_VERSIONS}${[...ids].join(',')}`;
+/**
+ * The versions a value puts together: null for one version (or none named),
+ * [] for all of them, otherwise their ids.
+ */
+export function togetherVersions(value) {
+  if (value === ALL_VERSIONS) return [];
+  if (typeof value === 'string' && value.startsWith(SEVERAL_VERSIONS)) return value.slice(SEVERAL_VERSIONS.length).split(',').filter(Boolean);
+  return null;
+}
+const revisionId = (row) => row?.survey_metadata?.survey_revision || 'historical_unknown';
+/** Whether a response belongs to the version(s) a value names; every response when none is named. */
+export function rowInVersions(row, value) {
+  if (!value) return true;
+  const together = togetherVersions(value);
+  if (!together) return revisionId(row) === value;
+  return !together.length || together.includes(revisionId(row));
+}
+
 export function recordedRevisionSelection(responses, requested = '') {
   const ids = [...new Set((responses || []).map((r) => r.survey_metadata?.survey_revision || 'historical_unknown'))];
   if (requested && ids.includes(requested)) return requested;

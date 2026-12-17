@@ -24,6 +24,8 @@ test('wording, notes, "required" and image settings do not change the answer for
   const choice = answerFormatKey(age);
   expect(answerFormatKey({ ...age, choices: [{ value: 'young', text: 'Younger than 30' }, { value: 'old', text: '30+' }] })).toBe(choice);
   expect(answerFormatKey({ ...age, choices: ['young', 'old'] })).toBe(choice);
+  // The same options in another order (a real study, 2026-12: 男/女 → 女/男) are the same format.
+  expect(answerFormatKey({ ...age, choices: ['old', 'young'] })).toBe(choice);
   expect(answerFormatKey({ ...age, choices: [...age.choices, { value: 'none', text: 'Prefer not to say' }] })).not.toBe(choice);
 });
 
@@ -119,4 +121,61 @@ test('the analysis scope "all versions" leaves no response out for its version',
   expect(overview.counts.nIncluded).toBe(3);
   expect(overview.counts.nParticipants).toBe(3);
   expect(overview.scope.surveyRevision).toBe(ALL_VERSIONS);
+});
+
+test('a choice question that gained an option can be put together on request: every option once, the new one named', () => {
+  const age3 = { ...age, title: 'Your age', choices: [...age.choices, { value: 'none', text: 'Prefer not to say' }] };
+  const rows = [
+    row('a', 'r1', 1, [age], { age: 'young' }),
+    row('b', 'r2', 2, [age3], { age: 'none' }),
+    row('c', 'r3', 3, [age3], { age: 'old' }),
+  ];
+  const apart = mergeVersionRows(rows, null, { nameOf });
+  expect(apart.joinable).toEqual(['age']);
+  expect(apart.config.pages[0].elements.map((q) => [q.name, q.spJoinable, q.spSplitWhy, q.spSource])).toEqual([
+    ['age', true, 'options', 'age'],
+    ['age__v1', true, 'options', 'age'],
+  ]);
+
+  const together = mergeVersionRows(rows, null, { nameOf, join: ['age'] });
+  expect(together.split).toEqual([]);
+  expect(together.joinable).toEqual(['age']);
+  const [one, ...rest] = together.config.pages[0].elements;
+  expect(rest).toEqual([]);
+  expect(one).toMatchObject({
+    name: 'age', title: 'Your age', spSource: 'age', spJoined: 'v3, v2, v1',
+    spJoinedOptions: [{ text: 'Prefer not to say', versions: 'v3, v2' }],
+    spOtherWordings: [{ version: 'v1', title: 'Age' }],
+  });
+  expect(one.spVersions).toBeUndefined();
+  expect(one.spVersionSplit).toBeUndefined();
+  expect(one.choices.map((c) => c.value)).toEqual(['young', 'old', 'none']);
+  expect(together.rows.map((r) => r.responses.age)).toEqual(['young', 'none', 'old']);
+  expect(together.rows.every((r) => rowCountsForQuestion(r, 'age'))).toBe(true);
+});
+
+test('a scale or type change is never put together, whatever is asked', () => {
+  const rows = [
+    row('a', 'r1', 1, [safe5, { ...age, type: 'text', choices: undefined }], { safe: 5, age: '31' }),
+    row('b', 'r2', 2, [{ ...safe5, rateMax: 7 }, age], { safe: 7, age: 'old' }),
+  ];
+  const merged = mergeVersionRows(rows, null, { nameOf, join: ['safe', 'age'] });
+  expect(merged.joinable).toEqual([]);
+  expect(merged.split).toEqual(['safe', 'age']);
+  expect(merged.config.pages[0].elements.map((q) => [q.name, q.spSplitWhy, Boolean(q.spJoinable)])).toEqual([
+    ['safe', 'scale', false], ['safe__v1', 'scale', false], ['age', 'type', false], ['age__v1', 'type', false],
+  ]);
+});
+
+test('only the chosen versions: the rows given decide, a version left out changes nothing', () => {
+  const rows = [
+    row('a', 'r1', 1, [safe5], { safe: 1 }),
+    row('b', 'r2', 2, [{ ...safe5, rateMax: 7 }], { safe: 7 }),
+    row('c', 'r3', 3, [{ ...safe5, title: 'Safe?' }], { safe: 3 }),
+  ];
+  const merged = mergeVersionRows(rows.filter((r) => r.id !== 'b'), null, { nameOf });
+  expect(merged.revisions).toEqual(['r3', 'r1']);
+  expect(merged.split).toEqual([]);
+  expect(merged.config.pages[0].elements).toHaveLength(1);
+  expect(merged.rows.map((r) => r.responses.safe)).toEqual([1, 3]);
 });
