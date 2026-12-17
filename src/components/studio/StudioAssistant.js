@@ -1,11 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Box, Button, IconButton, LinearProgress, Tooltip, Typography } from '@mui/material';
-import { AutoAwesome, DeleteSweepOutlined, SettingsOutlined } from '@mui/icons-material';
+import { Box, Button, CircularProgress, IconButton, Tooltip, Typography } from '@mui/material';
+import { AutoAwesome, CheckCircle, DeleteSweepOutlined, RadioButtonUnchecked, SettingsOutlined } from '@mui/icons-material';
 import ChatAssistant from '../admin/ChatAssistant';
 import ConfirmDialog from '../layout/ConfirmDialog';
 import useSurveyAssistant, { chatPropsFromAssistant } from '../../hooks/useSurveyAssistant';
 import { chatHeaderSx } from '../../lib/chatLook';
-import { localizeLoadingStatus } from '../../lib/assistantStatus';
+import { firstRunStage, liveProgressLine, localizeLoadingStatus } from '../../lib/assistantStatus';
 import { useRegion } from '../../contexts/RegionContext';
 import { StudioCard, useL } from './studioUi';
 import { walkFactsFor } from './StudioWalkCheck';
@@ -38,6 +38,51 @@ function takePendingPrompt(projectId) {
 const MODEL_WAIT_MS = 15000;
 
 /**
+ * The wait for a first version as four stages with a tick each: which one is
+ * running, what it is doing right now (the run's own live line) and how long
+ * it has taken, so the wait reads as progress and not as a spinner.
+ */
+export function FirstRunStages({ stage, detail = '', seconds = 0 }) {
+  const L = useL();
+  const stages = [
+    L('Reading your description', '读懂你的描述'),
+    L('Writing the survey page', '写问卷页面'),
+    L('The platform checks the page and has faults put right', '平台检查页面，有问题就让 AI 改'),
+    L('Saving and opening the study', '保存，打开研究'),
+  ];
+  return (
+    <Box data-testid="studio-first-run-stages" sx={{ display: 'flex', flexDirection: 'column', gap: 0.75 }}>
+      {stages.map((label, index) => {
+        const done = index < stage;
+        const active = index === stage;
+        return (
+          <Box key={label} data-testid={`studio-first-run-stage-${index}`} data-state={done ? 'done' : active ? 'active' : 'waiting'} sx={{ display: 'flex', alignItems: 'flex-start', gap: 1 }}>
+            <Box sx={{ width: 20, height: 24, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+              {done && <CheckCircle sx={{ fontSize: 18, color: 'success.main' }} />}
+              {active && <CircularProgress size={14} />}
+              {!done && !active && <RadioButtonUnchecked sx={{ fontSize: 16, color: 'text.disabled' }} />}
+            </Box>
+            <Box sx={{ minWidth: 0 }}>
+              <Typography variant="body2" sx={{ fontWeight: active ? 700 : 400, color: done || active ? 'text.primary' : 'text.disabled', lineHeight: '24px' }}>
+                {label}
+              </Typography>
+              {active && detail && (
+                <Typography variant="caption" color="text.secondary" data-testid="studio-first-run-detail" sx={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+                  {detail}
+                </Typography>
+              )}
+            </Box>
+          </Box>
+        );
+      })}
+      <Typography variant="caption" color="text.secondary" data-testid="studio-first-run-time">
+        {L(`${seconds} s so far · usually half a minute to two minutes`, `已用 ${seconds} 秒 · 一般半分钟到两分钟`)}
+      </Typography>
+    </Box>
+  );
+}
+
+/**
  * The new-study box after "Make it with AI": the built-in Assistant (same
  * session the study page shows later) writes the first version while the
  * researcher stays here. `onDone` opens the study: after the first answer,
@@ -48,17 +93,27 @@ const MODEL_WAIT_MS = 15000;
  */
 export function StudioFirstRun({ project, request, onDone, config = null, mode = 'spscheme', title = '' }) {
   const L = useL();
-  const { t } = useRegion();
+  const { t, language } = useRegion();
   const assistant = useSurveyAssistant({
     currentProject: project,
     surveyConfig: config || project?.survey_config_draft || project?.survey_config || {},
     defaultMode: mode,
     onSurveyConfigChange: () => {},
   });
-  const { apiKeyValid, credentialsChecked, handleSendMessage, loadingStatus } = assistant;
+  const { apiKeyValid, credentialsChecked, handleSendMessage, loadingStatus, messages } = assistant;
   const started = useRef(false);
   const finished = useRef(false);
   const [timedOut, setTimedOut] = useState(false);
+  // The stage shown (it never goes back) and the seconds since this screen opened.
+  const live = [...(messages || [])].reverse().find((item) => item?.role !== 'user')?.metadata?.live || null;
+  const stageSeen = useRef(0);
+  stageSeen.current = firstRunStage(loadingStatus, live, stageSeen.current);
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const startedAt = Date.now();
+    const clock = setInterval(() => setSeconds(Math.round((Date.now() - startedAt) / 1000)), 1000);
+    return () => clearInterval(clock);
+  }, []);
   const finish = (handOver = false) => {
     if (finished.current) return;
     finished.current = true;
@@ -89,10 +144,11 @@ export function StudioFirstRun({ project, request, onDone, config = null, mode =
       <Typography sx={{ fontWeight: 700 }}>
         {title || L('The AI is writing the first version of your study…', 'AI 正在写研究的第一版…')}
       </Typography>
-      <LinearProgress />
-      <Typography variant="body2" color="text.secondary">
-        {localizeLoadingStatus(loadingStatus, t) || L('This usually takes one to three minutes. The study opens when it is ready.', '一般需要一到三分钟，写好后会自动打开研究。')}
-      </Typography>
+      <FirstRunStages
+        stage={stageSeen.current}
+        seconds={seconds}
+        detail={liveProgressLine(live, language) || localizeLoadingStatus(loadingStatus, t)}
+      />
       <Box>
         <Button size="small" onClick={() => finish(!started.current)}>
           {L('Open the study now (the AI keeps working)', '先打开研究（AI 会继续写）')}

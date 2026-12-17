@@ -107,6 +107,7 @@ export const SP_SITE_PREVIEW_SHIM = `${SITE_SHIM_START}
         if (q.trialCount > 1) {
           q.trials = [];
           for (var t = 0; t < q.trialCount; t += 1) { var m = draw(t); q.trials.push({ media: m, choices: choicesFor(m) }); }
+          if (!MEDIA_CHOICE[el.type]) { var same = choicesFor([]); if (same) q.choices = same; }
         } else {
           q.media = draw(0);
           var c = choicesFor(q.media);
@@ -514,7 +515,7 @@ Answer value for each kind (what you pass to \`SPSite.answer\`):
 
 ${answerShapeLines()}
 
-For \`choice\` / \`multiChoice\` / \`ranking\` / \`allocation\`, the allowed values are exactly \`question.choices[].value\` (per round: \`question.trials[i].choices\`). For image and media choice types those choices ARE the drawn files: each has \`value\` (\`image_0\`, \`image_1\`, … or \`media_0\`, …) and \`imageUrl\`; record the \`value\`, never the URL.
+For \`choice\` / \`multiChoice\` / \`ranking\` / \`allocation\`, the allowed values are exactly \`question.choices[].value\` (for the image and media choice types of a question with rounds: \`question.trials[i].choices\`, the files of that round). For image and media choice types those choices ARE the drawn files: each has \`value\` (\`image_0\`, \`image_1\`, … or \`media_0\`, …) and \`imageUrl\`; record the \`value\`, never the URL.
 
 ## 4. SPSite — the only way to record answers
 

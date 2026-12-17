@@ -42,6 +42,73 @@ export function platformWriteCall(message, { continuesPrior = false, earlier = [
   };
 }
 
+/**
+ * A script error quoted in the researcher's message ("ReferenceError: x is
+ * not defined (line 120)"), as the walk-through's fix request and pasted
+ * console lines carry it; '' when there is none.
+ */
+export function quotedScriptError(message) {
+  const text = String(message || '');
+  const start = text.search(/\b[A-Z][A-Za-z]*Error: \S/);
+  if (start < 0) return '';
+  let depth = 0;
+  let end = start;
+  for (; end < text.length && end - start < 300; end += 1) {
+    const ch = text[end];
+    if (ch === '\n' || ch === '）' || ch === '。' || ch === '；') break;
+    if (ch === '(') depth += 1;
+    if (ch === ')') { if (depth === 0) break; depth -= 1; }
+  }
+  return text.slice(start, end).trim();
+}
+
+/**
+ * The request for the page writer: what the assistant model asked for, plus a
+ * script error the researcher's message quotes when the model left it out
+ * (seen on production: the model turned "SyntaxError …" into "fix the flow").
+ */
+export function requestWithQuotedError(request, userMessage) {
+  const error = quotedScriptError(userMessage);
+  if (!error || String(request).includes(error)) return request;
+  return `${request}\n\nThe researcher's message quotes this script error from the current page: ${error}\nFind what causes it in the page's code and correct it. A line number in it may count platform code placed before the page, so go by the error text.`;
+}
+
+const STOPPED = Symbol('stopped');
+
+/** What the tool returns when the researcher pressed stop before the page was saved. */
+export const STOPPED_RESULT = Object.freeze({
+  saved: false,
+  stopped: true,
+  code: 'CANCELLED',
+  error: 'The researcher stopped the task before the page was saved: nothing was changed.',
+});
+
+/**
+ * Waits for the page writer, asking every second whether the researcher has
+ * pressed stop. On a stop the writer's answer is no longer waited for (and
+ * never saved); a failing check never stops anything.
+ */
+export async function untilStopped(work, stopAsked, { everyMs = 1000 } = {}) {
+  if (typeof stopAsked !== 'function') return work;
+  let settled = false;
+  const watch = (async () => {
+    while (!settled) {
+      await new Promise((resolve) => setTimeout(resolve, everyMs));
+      if (settled) return STOPPED;
+      if (await Promise.resolve().then(stopAsked).catch(() => false)) return STOPPED;
+    }
+    return STOPPED;
+  })();
+  try {
+    const first = await Promise.race([work, watch]);
+    // The writer goes on by itself after a stop: what it answers, or fails with, is dropped.
+    if (first === STOPPED) Promise.resolve(work).catch(() => null);
+    return first;
+  } finally {
+    settled = true;
+  }
+}
+
 /** The same page, line endings and outer blank space aside. */
 export function samePage(a, b) {
   const plain = (html) => String(html || '').replace(/\r\n?/g, '\n').trim();
@@ -113,17 +180,19 @@ export function createSpSchemePageTool({
       const currentHtml = draftConfig(row)?.spSite?.html || '';
       const mediaLibrary = Array.isArray(row?.preloaded_images) ? row.preloaded_images : [];
       const chatFn = chat || (await import('./providers.mjs')).chatCompletions;
-      const written = await writeSpSchemePage({
+      const stopAsked = typeof runCtx?.checkCancelled === 'function' ? () => runCtx.checkCancelled() : null;
+      const written = await untilStopped(writeSpSchemePage({
         chat: chatFn,
         route,
-        request: text,
+        request: requestWithQuotedError(text, userMessage),
         currentHtml,
         mediaLibrary,
         // An empty library: the writer is told so, and what the preview shows in its place.
         sampleLibrary: mediaLibrary.length ? null : await readSamples(env),
         mediaPrefix: row?.user_id ? `${row.user_id}/${projectId}/` : null,
         onProgress: typeof runCtx?.reportProgress === 'function' ? runCtx.reportProgress : null,
-      });
+      }), stopAsked);
+      if (written === STOPPED) return { ...STOPPED_RESULT };
       if (!written.passed) {
         return {
           saved: false,
@@ -148,6 +217,8 @@ export function createSpSchemePageTool({
           spSchemePageChanged: false,
         };
       }
+      // The last moment a stop leaves the page as it was: once the save starts it is carried through.
+      if (stopAsked && await Promise.resolve().then(stopAsked).catch(() => false)) return { ...STOPPED_RESULT };
       const imported = await save(env, ctx, {
         projectId,
         html: written.html,

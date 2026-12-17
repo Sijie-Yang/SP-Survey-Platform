@@ -199,6 +199,12 @@ export function buildSiteQuestions(surveyJson, { language } = {}) {
         media: (set || []).map(mediaItem).filter(Boolean),
         choices: trialChoices(element, set, lang),
       }));
+      // Options that are the same in every round (text options, not the drawn files) are at the
+      // question too, where a page looks first: a page that read only question.choices showed none.
+      if (!MEDIA_CHOICE_TYPES.has(element.type)) {
+        const same = answerChoices(element, lang);
+        if (same) q.choices = same;
+      }
     } else {
       q.media = elementMedia(element);
       let choices = answerChoices(element, lang);

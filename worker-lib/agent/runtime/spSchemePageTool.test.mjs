@@ -9,6 +9,8 @@ import { createToolRegistry } from './tools.mjs';
 import {
   createSpSchemePageTool,
   platformWriteCall,
+  quotedScriptError,
+  requestWithQuotedError,
   samePage,
   SP_SCHEME_WRITE_TOOL,
 } from './spSchemePageTool.mjs';
@@ -55,6 +57,76 @@ describe('SP-Scheme assistant mode', () => {
 
   it('does not force survey_capabilities when capabilities are not required', () => {
     assert.equal(nextRequiredTool({ requireDraftChange: true, latestDraft: null, loadedCapabilities: true, loadedDraft: true, lastRetryAction: '' }), '');
+  });
+
+  it('stop while the page is being written: nothing is saved and the tool says so at once', async () => {
+    const before = GOOD.replace('<title>Street perception study</title>', '<title>Streets</title>');
+    const { tool, saved } = setup({ answers: [`\`\`\`html\n${GOOD}\n\`\`\``], html: before });
+    // The writer takes 400 ms; the researcher presses stop after 60 ms.
+    const slow = setup({ answers: [''], html: before });
+    const slowTool = createSpSchemePageTool({
+      env: {}, accessToken: 'token', userId: 'u1', getProjectId: () => 'proj_1', request: null, route: ROUTE,
+      chat: async () => { await new Promise((resolve) => setTimeout(resolve, 400)); return { content: `\`\`\`html\n${GOOD}\n\`\`\`` }; },
+      io: {
+        loadOwned: async () => ({ user_id: 'u1', draft_updated_at: 't0', survey_config_draft: { spSite: { html: before } }, preloaded_images: [] }),
+        importSpScheme: async (_env, ctx, args) => { slow.saved.push(args); return { imported: true }; },
+        getDraft: async () => ({}),
+        loadSampleLibrary: async () => [],
+      },
+    });
+    const pressedAt = Date.now() + 60;
+    const started = Date.now();
+    const out = await slowTool.execute({ request: 'Change the title' }, { checkCancelled: async () => Date.now() >= pressedAt });
+    assert.equal(out.saved, false);
+    assert.equal(out.stopped, true);
+    assert.equal(out.code, 'CANCELLED');
+    assert.ok(Date.now() - started < 3000);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    assert.equal(slow.saved.length, 0);
+
+    // Stop pressed after the page is written, before the save: still nothing saved.
+    let asked = 0;
+    const late = await tool.execute({ request: 'Change the title' }, { checkCancelled: async () => { asked += 1; return true; } });
+    assert.equal(late.stopped, true);
+    assert.equal(saved.length, 0);
+    assert.ok(asked >= 1);
+
+    // No stop, or a check that fails: the page is saved as always.
+    const fine = setup({ answers: [`\`\`\`html\n${GOOD}\n\`\`\``], html: before });
+    const ok = await fine.tool.execute({ request: 'Change the title' }, { checkCancelled: async () => { throw new Error('database away'); } });
+    assert.equal(ok.saved, true);
+    assert.equal(fine.saved.length, 1);
+  });
+
+  it('hands the page writer a script error the researcher quoted and the assistant left out', async () => {
+    const zh = '页面运行时出了脚本错误（SyntaxError: Unexpected token \'return\' (line 1698)），平台没能把它走到提交；参与者可能只看到“Loading…”。请修好：每一屏答完之后都要进入下一屏。';
+    const en = 'The page stops with a script error (ReferenceError: rounds is not defined (line 212)) and the platform could not walk through it to the end.';
+    assert.equal(quotedScriptError(zh), "SyntaxError: Unexpected token 'return' (line 1698)");
+    assert.equal(quotedScriptError(en), 'ReferenceError: rounds is not defined (line 212)');
+    assert.equal(quotedScriptError('TypeError: Cannot read properties of undefined (reading \'media\')\n at rating'), "TypeError: Cannot read properties of undefined (reading 'media')");
+    assert.equal(quotedScriptError('把按钮改成绿色'), '');
+    assert.equal(quotedScriptError('Error handling should be nicer'), '');
+
+    const asked = requestWithQuotedError('修复页面流程：rating 页完成 10 轮后正确进入 final 页', zh);
+    assert.match(asked, /^修复页面流程/);
+    assert.match(asked, /quotes this script error from the current page: SyntaxError: Unexpected token 'return' \(line 1698\)\n/);
+    // Already in the request, or nothing quoted: the request goes as it is.
+    assert.equal(requestWithQuotedError(`Fix ${quotedScriptError(en)}`, en), `Fix ${quotedScriptError(en)}`);
+    assert.equal(requestWithQuotedError('Make the button green', 'Make the button green'), 'Make the button green');
+
+    const seen = [];
+    const tool = createSpSchemePageTool({
+      env: {}, accessToken: 'token', userId: 'u1', getProjectId: () => 'proj_1', request: null, route: ROUTE, userMessage: zh,
+      chat: async (options) => { seen.push(options); return { content: `\`\`\`html\n${GOOD}\n\`\`\`` }; },
+      io: {
+        loadOwned: async () => ({ user_id: 'u1', draft_updated_at: 't0', survey_config_draft: { spSite: { html: GOOD.replace('Street perception study', 'Streets') } }, preloaded_images: [] }),
+        importSpScheme: async () => ({ imported: true, draftUpdatedAt: 't1', summary: {} }),
+        getDraft: async () => ({ draftUpdatedAt: 't1', surveyConfig: {} }),
+        loadSampleLibrary: async () => [],
+      },
+    });
+    await tool.execute({ request: '修复页面流程' });
+    assert.match(seen[0].messages[1].content, /修复页面流程\n\nThe researcher's message quotes this script error/);
   });
 
   it('saves a page that passes the check, with the draft stamp it read', async () => {

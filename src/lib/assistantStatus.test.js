@@ -1,4 +1,4 @@
-import { liveProgressLine, localizeLoadingStatus, replyWithLive, toolLabel, toolSummaryText } from './assistantStatus';
+import { firstRunStage, liveProgressLine, localizeLoadingStatus, replyWithLive, toolLabel, toolSummaryText } from './assistantStatus';
 import { adminI18n } from '../contexts/adminI18n';
 
 const zh = adminI18n.zh;
@@ -51,4 +51,31 @@ test('the answer being written is shown after what was already said', () => {
   expect(replyWithLive({ content: '页面写好了，一共', metadata: { live } }, true)).toBe('页面写好了，一共');
   expect(replyWithLive({ content: '好的', metadata: { live } }, false)).toBe('好的');
   expect(replyWithLive({ content: '好的', metadata: { live: { phase: 'thinking', text: 'x' } } }, true)).toBe('好的');
+});
+
+test('the wait for a first version is told as four stages that only move forward', () => {
+  // As a real run goes (events of 2026-12-17): queued, thinking, the write tool, its rounds, the reply, the check of what was saved.
+  const run = [
+    ['Queued…', null, 0],
+    ['Thinking…', { phase: 'thinking', text: '用户想要…' }, 0],
+    ['Thinking…', { phase: 'calling', chars: 300 }, 0],
+    ['Using sp_scheme_write_page…', null, 1],
+    ['Using sp_scheme_write_page…', { phase: 'writing', why: 'write', round: 0, chars: 7350 }, 1],
+    ['Using sp_scheme_write_page…', { phase: 'writing', why: 'image-facts', round: 1, chars: 12 }, 2],
+    ['Using sp_scheme_write_page…', { phase: 'writing', why: 'repair', round: 2, chars: 900, problems: 1 }, 2],
+    ['Thinking…', { phase: 'thinking', text: '' }, 3],
+    ['Writing the reply…', { phase: 'replying' }, 3],
+    ['Verifying saved draft…', null, 3],
+  ];
+  let stage = 0;
+  run.forEach(([status, live, expected]) => {
+    stage = firstRunStage(status, live, stage);
+    expect([status, stage]).toEqual([status, expected]);
+  });
+  // Reading the draft first is still the first stage; a classic study's write tool is the second.
+  expect(firstRunStage('Using survey_get_draft…', null, 0)).toBe(0);
+  expect(firstRunStage('Using survey_apply_operations…', null, 0)).toBe(1);
+  // A late progress line of an earlier stage never moves the list back.
+  expect(firstRunStage('Using sp_scheme_write_page…', { phase: 'writing', why: 'write' }, 2)).toBe(2);
+  expect(firstRunStage('', null, 0)).toBe(0);
 });

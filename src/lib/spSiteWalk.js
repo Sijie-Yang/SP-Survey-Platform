@@ -213,8 +213,10 @@ const noWalk = (reason) => ({ ran: false, finished: false, steps: 0, stuck: null
  * `onPress` is told every press (for looking into a walk).
  */
 export function walkSite(html, {
-  questions = [], media = {}, survey = {}, allowedHosts = [], maxSteps = 150, maxMs = 60000, repeatLimit = 15, onPress = null, alt = false, edge = false, lenient = false,
+  questions = [], media = {}, survey = {}, allowedHosts = [], maxSteps = 150, maxMs = 60000, repeatLimit = 15, onPress = null, alt = false, edge = false, lenient = false, signal = null,
 } = {}) {
+  // A walk nobody waits for any more (its result is no longer needed): not started.
+  if (signal?.aborted) return Promise.resolve(noWalk('stopped'));
   if (typeof document === 'undefined' || typeof window === 'undefined' || /jsdom/i.test(navigator?.userAgent || '')) {
     return Promise.resolve(noWalk('no browser'));
   }
@@ -412,6 +414,8 @@ export function walkSite(html, {
       });
     };
     window.addEventListener('message', onMessage);
+    // Stopped from outside: the frame goes at once (`close` does nothing after a walk that has ended).
+    signal?.addEventListener?.('abort', () => close(noWalk('stopped')), { once: true });
     frame.srcdoc = prepareSiteDocument(html, {
       boot: { questions, media, survey: { ...survey, preview: true }, answers: {} },
       allowedHosts,
@@ -518,24 +522,36 @@ export async function walkStudyPage(config, pool = [], projectPrefix = null, { w
   const done = (result) => result.ran && result.finished && !result.screenedOut;
   const shortMs = Math.min(30000, options.maxMs || 30000);
   const both = async (boot) => {
-    const first = sentBack(await run(boot));
-    // Simply stuck (or nothing to walk): reported as it is.
-    if (!first.ran || (!first.finished && !early(first))) return first;
-    const other = (result) => (done(first) ? silentEnd(result) : result);
-    const second = other(sentBack(await run(boot, { alt: true, maxMs: shortMs })));
-    if (!second.ran) return first;
-    const pass = [first, second].find(done);
-    const ended = [first, second].find(early);
-    if (pass && !ended) {
-      // Both fine so far: one more walk with the first choices, only to meet an early end or a skipped part.
-      const third = other(sentBack(await run(boot, { edge: true, maxMs: shortMs })));
-      return early(third) ? { ...pass, finished: false, stuck: third.stuck } : pass;
+    // The three walks do not depend on one another and spend their time waiting (for the page's own
+    // timers and its images), so they start together: the check takes as long as one walk, not three
+    // (measured on a 36-step page: 4 s instead of 11 s). They are read in the old order, and a walk
+    // whose result is not needed any more is stopped.
+    const stop = typeof AbortController === 'function' ? new AbortController() : null;
+    const signal = stop?.signal || null;
+    const start = (extra) => { const walk = run(boot, { ...extra, signal }); walk.catch(() => null); return walk; };
+    const walks = [start({}), start({ alt: true, maxMs: shortMs }), start({ edge: true, maxMs: shortMs })];
+    try {
+      const first = sentBack(await walks[0]);
+      // Simply stuck (or nothing to walk): reported as it is.
+      if (!first.ran || (!first.finished && !early(first))) return first;
+      const other = (result) => (done(first) ? silentEnd(result) : result);
+      const second = other(sentBack(await walks[1]));
+      if (!second.ran) return first;
+      const pass = [first, second].find(done);
+      const ended = [first, second].find(early);
+      if (pass && !ended) {
+        // Both fine so far: the walk with the first choices, only to meet an early end or a skipped part.
+        const third = other(sentBack(await walks[2]));
+        return early(third) ? { ...pass, finished: false, stuck: third.stuck } : pass;
+      }
+      if (pass) return ended ? { ...pass, finished: false, stuck: ended.stuck } : pass;
+      // Neither walk saw the main part to its end.
+      if (!second.finished && !early(second)) return second;
+      if (ended) return ended;
+      return { ...first, finished: false, stuck: { kind: 'screened', screen: '', button: '', answered: [], error: '' } };
+    } finally {
+      stop?.abort();
     }
-    if (pass) return ended ? { ...pass, finished: false, stuck: ended.stuck } : pass;
-    // Neither walk saw the main part to its end.
-    if (!second.finished && !early(second)) return second;
-    if (ended) return ended;
-    return { ...first, finished: false, stuck: { kind: 'screened', screen: '', button: '', answered: [], error: '' } };
   };
   if (!padded.padded) return storedTwice(await allMismatches(await both(padded), padded));
   const real = walkBoot(config, pool, projectPrefix, { pad: false });

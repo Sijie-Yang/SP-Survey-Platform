@@ -214,6 +214,17 @@ export function walkFixRequest(result, L) {
         `平台用几组不同的选项把页面各走了一遍。其中一条路上，页面停在${screen}，没有可以按的东西，也一直没有调用 SPSite.complete()，这位参与者答过的内容不会交上来。如果这条路是有意提前结束（参与者不符合条件，或不同意参加），请在显示这一屏之前调用 SPSite.complete({ screenedOut: true })：平台会收下这份回答并标记为“被筛掉”。其他内容不要改。`,
       );
     }
+    // Recorded on the way, but empty: the page went past the question with nothing chosen. Seen on
+    // production (2026-12-17): its options were never on screen, and "declare it without isRequired"
+    // made the AI hide the question's fault instead of showing the options.
+    const empty = (stuck.missing || []).filter((name) => (stuck.answered || []).includes(name));
+    if (empty.length) {
+      const names = empty.join(L(', ', '、'));
+      return L(
+        `The platform walked through the page several times, with different choices. On one path the page reaches ${screen} and ends the survey (SPSite.complete()), but ${names} holds only an empty answer: the page recorded it on the way with nothing chosen or filled in, and it is a required question, so the platform refuses and that participant can never submit. Most often the page does not show this question's options (they are in question.choices) or lets the participant go on without answering. Please show its options and keep the participant on that screen until it is answered. Take isRequired away only when leaving it empty is meant to be allowed. Change nothing else.`,
+        `平台用几组不同的选项把页面各走了一遍。其中一条路上，页面走到${screen}并结束问卷（SPSite.complete()），但 ${names} 只存下了空答案：页面在途中记录了它，却什么都没选、没填，而它是必答题，平台会拒绝，这位参与者永远交不了卷。最常见的原因是页面没有把这道题的选项显示出来（选项在 question.choices 里），或者没作答也能进入下一屏。请把选项显示出来，并且答完才能进入下一屏。只有本来就允许留空时，才把它改成非必答（去掉 isRequired）。其他内容不要改。`,
+      );
+    }
     return L(
       `The platform walked through the page several times, with different choices. On one path the page ends the survey (SPSite.complete()) at ${screen} while required questions have no answer (${missing}), so the platform refuses and that participant can never submit. If this path ends the survey early on purpose (the participant does not qualify, or declines), call SPSite.complete({ screenedOut: true }) there: the platform then accepts the response and marks it as screened out. If a missing question is one that only some participants are shown, declare it without isRequired. Change nothing else.`,
       `平台用几组不同的选项把页面各走了一遍。其中一条路上，页面在${screen}就结束问卷（SPSite.complete()），但必答题还没有答（${missing}），平台会拒绝，这位参与者永远交不了卷。如果这条路是有意提前结束（参与者不符合条件，或不同意参加），请在那里调用 SPSite.complete({ screenedOut: true })：平台会收下这份回答并标记为“被筛掉”。如果没答的题只有一部分参与者会看到，请把它声明成非必答（去掉 isRequired）。其他内容不要改。`,

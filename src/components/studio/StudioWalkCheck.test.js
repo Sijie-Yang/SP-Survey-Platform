@@ -222,6 +222,20 @@ test('a path that ends the survey with required questions unanswered is an error
   expect(onAskAi.mock.calls[0][0]).toMatch(/ratings, age/);
 });
 
+test('a required question the page recorded empty: the AI is asked to show its options, not to drop "required"', async () => {
+  const onAskAi = jest.fn();
+  // As on production (2026-12-17): "elements" was recorded with nothing ticked on every round; its options were never on screen.
+  const empty = { ran: true, finished: false, steps: 30, problems: [], stuck: { kind: 'early_end', screen: 'About you', button: '', answered: ['consent', 'liking', 'elements', 'age'], missing: ['elements'], error: 'SPSite.complete() was refused' } };
+  render(<RegionProvider><StudioWalkCheck project={project} config={config(new Date().toISOString())} walk={async () => empty} onAskAi={onAskAi} /></RegionProvider>);
+  await afterWalk();
+  await screen.findByTestId('studio-walk-stuck');
+  const asked = onAskAi.mock.calls[0][0];
+  expect(asked).toMatch(/elements holds only an empty answer/);
+  expect(asked).toMatch(/show its options and keep the participant on that screen until it is answered/);
+  expect(asked).toMatch(/Take isRequired away only when leaving it empty is meant to be allowed/);
+  expect(asked).not.toMatch(/screenedOut/);
+});
+
 test('a path that only finished after being sent back to skipped questions is named as such', async () => {
   const onAskAi = jest.fn();
   const back = { ran: true, finished: false, steps: 17, problems: [], stuck: { kind: 'early_end', recovered: true, screen: 'About you', button: '', answered: ['consent'], missing: ['choice_task', 'budget'], error: 'SPSite.complete() was refused' } };

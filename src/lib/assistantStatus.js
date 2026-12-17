@@ -104,6 +104,29 @@ export function liveProgressLine(live, language = 'zh') {
   return '';
 }
 
+const WRITE_TOOLS = new Set(['sp_scheme_write_page', 'survey_apply_operations', 'survey_apply_main_page', 'survey_submit_generated_draft']);
+// Writer rounds after the first: the platform has checked the page and something is being put right.
+const CHECK_ROUNDS = new Set(['repair', 'fit-library', 'resume', 'image-facts']);
+
+/**
+ * Where the first version of a study is, as four stages a researcher can
+ * follow while waiting: 0 reading the description, 1 writing the survey,
+ * 2 the platform's check (and what it puts right), 3 saving and the reply.
+ * Read from the run's status line and its live progress; `before` is the
+ * stage shown so far, and the stage never goes back.
+ */
+export function firstRunStage(status, live, before = 0) {
+  const text = String(status || '');
+  let stage = 0;
+  const using = text.match(/^Using (.+)[.…]$/);
+  if (using && WRITE_TOOLS.has(using[1])) stage = 1;
+  if (live?.phase === 'writing') stage = CHECK_ROUNDS.has(live.why) ? 2 : 1;
+  // The write has ended and the AI thinks or answers again, or the saved draft is being read back.
+  if (/^Verifying saved draft/.test(text)) stage = 3;
+  if (before >= 1 && !using && /^(Thinking|Writing the reply)/.test(text)) stage = 3;
+  return Math.max(stage, Number(before) || 0);
+}
+
 // What each tool did, in the researcher's words (the step list under a reply).
 const TOOL_LABELS = {
   sp_scheme_write_page: ['Write the participant page', '写参与者页面'],

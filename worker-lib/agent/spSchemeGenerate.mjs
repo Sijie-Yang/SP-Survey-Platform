@@ -32,6 +32,7 @@ import { buildSpSchemeText, normalizeExampleFiles, normalizeUnusedMedia, readSpS
 import { prepareSpSchemeUpload, summarizeSpSchemeImport } from '../../src/lib/spSchemeImport.js';
 import { mediaLibraryBrief, mediaLibraryFiles, mediaLibraryText, pageMediaGaps } from '../../src/lib/spSchemeMediaBrief.js';
 import { imageDrawPlan, imageDrawPlanLines } from '../../src/lib/imageDrawPlan.js';
+import { scriptSyntaxProblems } from './pageScriptSyntax.mjs';
 import { applyEditBlocks, heldDataText, holdPageData, parseEditBlocks, restorePageData } from './spSchemeLargePage.mjs';
 import { extractEmbeddedScheme, pagePicksFilesByName, pageReadsAnswers, SITE_RESUME_WARNING } from '../../src/lib/spSiteCore.js';
 
@@ -137,7 +138,10 @@ export function extractHtml(text) {
 export function checkGeneratedPage(html) {
   try {
     const prepared = prepareSpSchemeUpload(readSpSchemeUpload(strToU8(html)), { name: 'index.html' });
-    return summarizeSpSchemeImport(prepared);
+    const summary = summarizeSpSchemeImport(prepared);
+    // A script with a syntax error never runs: the page is not fine however good its survey JSON is.
+    const syntax = scriptSyntaxProblems(html);
+    return syntax.length ? { ...summary, ok: false, scriptErrors: syntax.length, problems: [...syntax, ...(summary.problems || [])] } : summary;
   } catch (error) {
     return { ok: false, asIs: true, problems: [{ path: '', message: error?.message || String(error) }] };
   }
@@ -179,6 +183,8 @@ function problemsMessage(problems) {
 export function buildFirstMessage({ request, currentHtml, libraryText = '', heldText = '', edit = false }) {
   const library = libraryText ? [libraryText, ''] : [];
   if (!currentHtml) return [...library, request].join('\n');
+  // A page that already cannot run: said up front, whatever the request is about, so the error is not copied again.
+  const broken = scriptSyntaxProblems(currentHtml);
   return [
     ...(heldText ? [heldText, ''] : []),
     'Here is the current index.html of this study:',
@@ -191,6 +197,9 @@ export function buildFirstMessage({ request, currentHtml, libraryText = '', held
       ? 'Change it as follows and answer with SEARCH/REPLACE blocks (not the whole page):'
       : 'Change it as follows and answer with the complete updated index.html:',
     request,
+    ...(broken.length
+      ? ['', 'The platform checked the current page first and it cannot run as it is. Correct this too, whatever else is asked:', ...broken.map((p) => `- ${p.message}`)]
+      : []),
   ].join('\n');
 }
 
