@@ -177,6 +177,21 @@ export function certainRefusal(kind, reason) {
 
 const AUTOPLAY_REFUSED = /play\(\) failed|NotAllowedError|didn't interact|autoplay/i;
 
+// How many records one walk stored for each question the page asks in a loop of its own (once per image
+// or round it drew itself). Questions with a single answer are left out, and so are questions whose number
+// of rounds is declared (trialCount): the platform already holds the page to that number. A page that
+// draws 8 images and asks about 4 of them reaches the end like any other: the count is what shows it.
+export function recordCountsOf(answers, questions = []) {
+  const declared = new Set((questions || []).filter((q) => q && q.trialCount > 1).map((q) => q.name));
+  const counts = {};
+  Object.entries(answers || {}).forEach(([name, value]) => {
+    if (declared.has(name) || !value || !Array.isArray(value.trials)) return;
+    const n = value.trials.filter((t) => t && t.value != null).length;
+    if (n > 0) counts[name] = n;
+  });
+  return counts;
+}
+
 const noWalk = (reason) => ({ ran: false, finished: false, steps: 0, stuck: null, problems: [], imagesSeen: 0, reason });
 
 /**
@@ -335,7 +350,16 @@ export function walkSite(html, {
       post({ type: 'preview-skip', requestId });
     });
     const run = async () => {
-      const started = Date.now();
+      // The time limit counts only time with the tab in view: a browser slows the timers of a tab in the
+      // background to about one a second, and a page that is fine was reported as "still going".
+      let spent = 0;
+      let lastTick = Date.now();
+      const tick = () => {
+        const t = Date.now();
+        if (!(typeof document !== 'undefined' && document.hidden)) spent += t - lastTick;
+        lastTick = t;
+        return spent;
+      };
       for (let i = 0; i < 40 && !heard; i += 1) await wait(100);
       if (!heard) { close(noWalk('the page did not start')); return; }
       await wait(300);
@@ -344,7 +368,7 @@ export function walkSite(html, {
       const judge = walkJudge(repeatLimit);
       const at = (kind, error = '') => ({ kind, screen: last.screen, button: last.button, answered: Object.keys(answers), error });
       while (!finished) {
-        if (steps >= maxSteps || Date.now() - started > maxMs) { stuck = at('long'); break; }
+        if (steps >= maxSteps || tick() > maxMs) { stuck = at('long'); break; }
         const acceptedBefore = accepted;
         refusal = '';
         freshThisPress = false;
@@ -381,7 +405,7 @@ export function walkSite(html, {
       // broken, whatever the helper saw. Later errors can come from the helper's own fast presses.
       if (!finished && stuck && stuck.kind !== 'long' && stuck.kind !== 'mismatch' && stuck.kind !== 'early_end' && scriptErrors.length && accepted === 0) stuck = { ...stuck, kind: 'broken', error: scriptErrors[0] };
       close({
-        ran: true, finished, steps, stuck: finished ? null : stuck, imagesSeen: seenPics.size, recordedNames: Object.keys(answers), scriptErrors: scriptErrors.slice(0, 5), screenedOut: finished && screenedOut, skippedRequired: finished && !screenedOut ? skippedRequired : null, repeatedRounds: questionsWithRepeatedRounds(answers),
+        ran: true, finished, steps, stuck: finished ? null : stuck, imagesSeen: seenPics.size, recordedNames: Object.keys(answers), recordCounts: recordCountsOf(answers, questions), scriptErrors: scriptErrors.slice(0, 5), screenedOut: finished && screenedOut, skippedRequired: finished && !screenedOut ? skippedRequired : null, repeatedRounds: questionsWithRepeatedRounds(answers),
         // Recorded again on two or more other screens: every earlier answer of these questions was replaced.
         overwritten: [...overwrites.entries()].filter(([name, times]) => times >= 2 && !resent.has(name)).map(([name]) => name),
         mismatches,

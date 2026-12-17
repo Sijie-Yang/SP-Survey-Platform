@@ -1,4 +1,4 @@
-import { walkBoot, walkJudge, walkPlaceholder, walkStudyPage } from './spSiteWalk';
+import { recordCountsOf, walkBoot, walkJudge, walkPlaceholder, walkStudyPage } from './spSiteWalk';
 
 const random = { imageSelectionMode: 'huggingface_random', randomImageSelection: true };
 const file = (folder, name) => ({ url: `https://media.example/u1/p1/${folder ? `${folder}/` : ''}${name}`, name, folder });
@@ -382,5 +382,29 @@ describe('stress test, round 4: what the walk now tells apart', () => {
   test('a walker that does not say what was recorded names nothing', async () => {
     const walker = jest.fn(async () => done);
     expect((await walkStudyPage(config, [], 'u1/p1/', { walker })).neverRecorded).toBeUndefined();
+  });
+});
+
+describe('stress test, round 5: what one walk stored', () => {
+  test('questions recorded once per image or round are counted; single answers and empty rounds are not', () => {
+    const answers = {
+      consent: true,
+      memory_rating: { trials: [{ value: { rating: 4 }, key: 'a' }, { value: { rating: 2 }, key: 'b' }, { value: { rating: 6 }, key: 'c' }, { value: { rating: 1 }, key: 'd' }] },
+      pairs: { trials: [{ value: 'left' }, { value: null }, { value: 'right' }] },
+      never_reached: { trials: [{ value: null }, { value: null }] },
+      scale: 5,
+    };
+    expect(recordCountsOf(answers)).toEqual({ memory_rating: 4, pairs: 2 });
+    // A question with a declared number of rounds is the platform's own loop: not listed.
+    expect(recordCountsOf(answers, [{ name: 'pairs', trialCount: 3 }, { name: 'memory_rating' }])).toEqual({ memory_rating: 4 });
+    expect(recordCountsOf(null)).toEqual({});
+  });
+
+  test('the walk that reached the end hands its counts on', async () => {
+    const config = { title: 't', spSite: { html: page() }, pages: [{ name: 'p', elements: [{ type: 'custom', name: 'memory_rating' }] }] };
+    const walker = jest.fn(async (html, options) => ({ ran: true, finished: true, steps: 9, stuck: null, problems: [], imagesSeen: 8, recordedNames: ['memory_rating'], recordCounts: { memory_rating: options.alt ? 3 : 4 }, scriptErrors: [] }));
+    const result = await walkStudyPage(config, [], 'u1/p1/', { walker });
+    expect(result.finished).toBe(true);
+    expect(result.recordCounts).toEqual({ memory_rating: 4 });
   });
 });

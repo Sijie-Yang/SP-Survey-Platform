@@ -181,8 +181,18 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
       return !el.disabled && el.getAttribute('aria-disabled') !== 'true';
     });
   }
+  // A button that leaves the study ("不同意", "退出研究", "I do not agree"): not the way forward. "不同意" holds
+  // the forward word "同意", and it used to be pressed on every walk, so the main part was never walked.
+  // The second walk (other choices) still presses it, as before: that is the walk that meets an early end.
+  // A button that also says how to go on ("完成并退出", "Submit and exit") stays a forward button.
+  var DECLINE_RE = /不同意|不参加|不参与|不愿意|拒绝|退出|放弃|\b(decline|disagree|do not agree|don['’]?t agree|not agree|no,? thanks|exit|quit|withdraw|opt out)\b/gi;
+  function declines(t) {
+    DECLINE_RE.lastIndex = 0;
+    if (!DECLINE_RE.test(t)) return false;
+    return !FORWARD_RE.test(t.replace(DECLINE_RE, ' '));
+  }
   function forwardButton() {
-    var buttons = clickables().filter(function (b) { var t = label(b); return t && !BACK_RE.test(t) && (langOk || !languageSwitch(b)); });
+    var buttons = clickables().filter(function (b) { var t = label(b); return t && !BACK_RE.test(t) && (langOk || !languageSwitch(b)) && (window.__SP_WALK_ALT__ || !declines(t)); });
     var forward = buttons.filter(function (b) { return FORWARD_RE.test(label(b)); });
     if (forward.length) return forward[forward.length - 1];
     // The only button on screen is the way forward, unless it is a picture to choose
