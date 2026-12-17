@@ -362,9 +362,10 @@ export function walkSite(html, {
         lastTick = t;
         return spent;
       };
-      for (let i = 0; i < 40 && !heard; i += 1) await wait(100);
+      // Four seconds for the page to say it has started, looked at every 20 ms; then a moment to draw its first screen.
+      for (let i = 0; i < 200 && !heard; i += 1) await wait(20);
       if (!heard) { close(noWalk('the page did not start')); return; }
-      await wait(300);
+      await wait(100);
       let steps = 0;
       let stuck = null;
       const judge = walkJudge(repeatLimit);

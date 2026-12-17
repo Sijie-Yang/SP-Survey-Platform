@@ -2,7 +2,9 @@ import React from 'react';
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { RegionProvider } from '../../contexts/RegionContext';
-import StudioWalkCheck, { forgetWalks, mismatchAdvice, walkFixRequest, walkVerdict } from './StudioWalkCheck';
+import StudioWalkCheck, { forgetWalks, mismatchAdvice, walkFactsFor, walkFixRequest, walkVerdict } from './StudioWalkCheck';
+import { reportsPageProblem } from '../../../worker-lib/agent/runtime/pageChangeClaims.mjs';
+import { isWalkCheckMessage } from '../../../worker-lib/admin/projectInspect.mjs';
 
 const L = (en) => en;
 const page = '<!doctype html><html><body><script type="application/json" id="sp-scheme">{}</script></body></html>';
@@ -88,6 +90,36 @@ test('a screen the walk cannot work is a soft note, never an error and never sen
   expect(await screen.findByTestId('studio-walk-halt')).toHaveTextContent('could not go on by itself');
   expect(screen.queryByTestId('studio-walk-stuck')).not.toBeInTheDocument();
   expect(onAskAi).not.toHaveBeenCalled();
+});
+
+test('a plain halt asks the AI to check the screen, and says the walk may simply not manage it', async () => {
+  const onAskAi = jest.fn();
+  const halt = { ran: true, finished: false, steps: 3, problems: [], stuck: { kind: 'halt', screen: 'Please rate this nighttime street scene', button: '', answered: ['language', 'consent'], error: '' } };
+  const zh = (en, cn) => cn;
+  for (const text of [walkFixRequest(halt, L), walkFixRequest(halt, zh)]) {
+    // Never the hard claim that made the AI rewrite a page that worked (production, 2026-12-17).
+    expect(text).not.toMatch(/Please fix it|every screen must lead|请修好/);
+    expect(text).toMatch(/not proof that the page is wrong|不能说明页面有问题/);
+    expect(text).toMatch(/tell me so and change nothing|请告诉我，不要改动/);
+    expect(text).toMatch(/Please rate this nighttime street scene/);
+    expect(text).toMatch(/language, consent|language、consent/);
+    // The server takes it as a report about the page (so the page's code is looked at), and the admin log knows it.
+    expect(reportsPageProblem(text)).toBe(true);
+    expect(isWalkCheckMessage(text)).toBe(true);
+  }
+  render(<RegionProvider><StudioWalkCheck project={project} config={config()} walk={async () => halt} onAskAi={onAskAi} /></RegionProvider>);
+  await afterWalk();
+  fireEvent.click(await screen.findByTestId('studio-walk-fix'));
+  expect(onAskAi).toHaveBeenCalledWith(walkFixRequest(halt, L));
+  // What goes to the AI with every message: stopped there, and not a certain dead end.
+  expect(walkFactsFor(project, config())).toMatchObject({ verdict: 'stuck', kind: 'halt', certain: false, stoppedAt: 'Please rate this nighttime street scene' });
+});
+
+test('a certain dead end is told to the AI as certain', async () => {
+  show({ walk: async () => loop });
+  await afterWalk();
+  await screen.findByTestId('studio-walk-stuck');
+  expect(walkFactsFor(project, config())).toMatchObject({ verdict: 'stuck', kind: 'loop', certain: true });
 });
 
 test('a refused answer is shown with the reason', async () => {
