@@ -50,11 +50,13 @@ export function normalizeCategory(raw) {
 
 /**
  * Templates built with SP-Scheme (an LLM-designed participant page uploaded as
- * the whole survey). Recognised by name or id, so an admin features one by
- * putting "SP-Scheme" in its name; no column or SQL needed.
+ * the whole survey). Recognised by an "SP-Scheme" tag, or by name or id, so the
+ * name itself need not say SP-Scheme; no column or SQL needed.
  */
+const SP_SCHEME_RE = /sp[\s_-]?scheme/i;
 export function isSpSchemeTemplate(tpl) {
-  return /sp[\s_-]?scheme/i.test(`${tpl?.name || ''} ${tpl?.id || ''}`);
+  if (Array.isArray(tpl?.tags) && tpl.tags.some((tag) => typeof tag === 'string' && SP_SCHEME_RE.test(tag))) return true;
+  return SP_SCHEME_RE.test(`${tpl?.name || ''} ${tpl?.id || ''}`);
 }
 
 /**
