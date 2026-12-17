@@ -43,6 +43,30 @@ SPSite.onReady(function () {
   return buildExampleSite().trim().replace('</body>', `${guard}\n</body>`);
 }
 
+/**
+ * A table a researcher wrote into their page: the distance between every two
+ * of 130 cities (about 300,000 characters of JSON), the same on every call.
+ */
+export function benchDistanceTable() {
+  const id = (n) => `city_${String(n).padStart(3, '0')}`;
+  const table = {};
+  for (let a = 1; a <= 130; a += 1) {
+    table[id(a)] = {};
+    for (let b = 1; b <= 130; b += 1) {
+      if (a !== b) table[id(a)][id(b)] = Math.round(((a * 37 + b * 91) % 4000) * 100 + ((a * b) % 97)) / 100;
+    }
+  }
+  return JSON.stringify(table);
+}
+
+/**
+ * A page far over what a model can write again: the example page with that
+ * table in it, as a researcher's own page carries its data.
+ */
+export function largePageWithData() {
+  return buildExampleSite().trim().replace('</body>', `<script>\nvar CITY_DISTANCES = ${benchDistanceTable()};\n</script>\n</body>`);
+}
+
 const OWN_STREET_PHOTOS = Object.freeze(Array.from({ length: 12 }, (_, i) => Object.freeze({
   url: `https://media.invalid/bench/streets/IMG_${4101 + i}.jpg`,
   name: `IMG_${4101 + i}.jpg`,
@@ -102,6 +126,13 @@ export const BENCH_PROMPTS = Object.freeze([
     id: 'odd-names-zh',
     text: '我已经把街道改造前后的照片传到 images 文件夹了，文件名成对（例如 street01_before.jpg 和 street01_after.jpg）。每位参与者看全部几组，每组左边改造前、右边改造后，请参与者选更喜欢哪一张。最后问年龄。',
     mediaLibrary: BEFORE_AFTER_WITH_SLIPS,
+  },
+  {
+    // A page with a large data table in it: changed with SEARCH/REPLACE blocks, the table kept as it is.
+    id: 'large-page-zh',
+    text: '在欢迎页的说明里加一句话：“本调查大约需要 5 分钟。”其他内容都不要改。',
+    currentHtml: largePageWithData,
+    keeps: benchDistanceTable,
   },
   {
     // The whole Assistant run in SP-Scheme mode, as a new study gets it: with the thinking level the
@@ -277,6 +308,9 @@ export async function runModelBenchJob(env, job, { chat, write, resolveRoute = b
       note: written.reply,
       ms: Date.now() - started,
       calls,
+      // A large page: how it was changed, and whether its data came back character for character.
+      ...(written.largePage ? { largePage: written.largePage } : {}),
+      ...(prompt.keeps ? { dataKept: written.html.includes(prompt.keeps()) } : {}),
       htmlChars: written.html.length,
       html: written.html,
     });

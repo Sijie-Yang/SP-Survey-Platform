@@ -20,6 +20,11 @@
  * the page finds its images itself, which library files it will never show
  * (returned as unusedMedia and written into the page's survey JSON, so the
  * researcher is told).
+ *
+ * A page over EDIT_MODE_CHARS is not written again: its data is set aside and
+ * the model answers with SEARCH/REPLACE blocks the platform applies
+ * (spSchemeLargePage.mjs). Everything after that (check, repair rounds, image
+ * facts) runs on the whole page, as for any other page.
  */
 
 import { strToU8 } from 'fflate';
@@ -27,10 +32,13 @@ import { buildSpSchemeText, normalizeExampleFiles, normalizeUnusedMedia, readSpS
 import { prepareSpSchemeUpload, summarizeSpSchemeImport } from '../../src/lib/spSchemeImport.js';
 import { mediaLibraryBrief, mediaLibraryFiles, mediaLibraryText, pageMediaGaps } from '../../src/lib/spSchemeMediaBrief.js';
 import { imageDrawPlan, imageDrawPlanLines } from '../../src/lib/imageDrawPlan.js';
+import { applyEditBlocks, heldDataText, holdPageData, parseEditBlocks, restorePageData } from './spSchemeLargePage.mjs';
 import { extractEmbeddedScheme, pagePicksFilesByName, pageReadsAnswers, SITE_RESUME_WARNING } from '../../src/lib/spSiteCore.js';
 
 export const MAX_REQUEST_CHARS = 20000;
 export const MAX_CURRENT_HTML_CHARS = 200000;
+/** A page longer than this is changed with SEARCH/REPLACE blocks instead of being written again. */
+export const EDIT_MODE_CHARS = 80000;
 export const MAX_REPAIR_ROUNDS = 2;
 const MAX_REPLY_CHARS = 1200;
 const MAX_OUTPUT_TOKENS = 32000;
@@ -75,6 +83,30 @@ You write the study page for SP-Survey's built-in Assistant. The request below c
 - Name files in "imageNote" and "exampleFiles" as the media library holds them now; never keep older example names once the library has files.
 - If the researcher pasted an existing survey, keep its questions and wording and fit it to SP-Scheme.`;
 
+const EDIT_RULES = `
+
+## This page is large: change it with SEARCH/REPLACE blocks
+
+The page you are asked to change is too long to write again, so here you do NOT answer with the whole index.html (this replaces the first rule above). Answer like this:
+- First one or two short sentences, in the researcher's language, saying what you changed.
+- Then one block for every place you change:
+
+<<<<<<< SEARCH
+a piece of the page, copied exactly as it is there
+=======
+what stands there instead
+>>>>>>> REPLACE
+
+- The SEARCH part is copied from the page character for character and must be in the page exactly once: copy enough around the spot to make it so, and no more (a few lines; it may be part of a long line). The platform puts the REPLACE part in its place. To add something, copy the line next to it into SEARCH and write that line with the addition into REPLACE. To delete, leave REPLACE empty.
+- Blocks are applied in order, each to the page the earlier blocks left. If one block cannot be applied, none of that answer is.
+- Change only what the request needs. Everything outside your blocks stays exactly as it is.
+- Markers like [[SP-DATA-1]] stand for data the platform has set aside and puts back afterwards. Keep each marker exactly as it is and where it is.
+- When the platform reports problems afterwards, answer again with blocks, against the page as it is then.`;
+
+/** In follow-up messages of a page changed with blocks: what to answer with. */
+const WHOLE_PAGE_WORDS = 'the complete corrected index.html in one ```html block';
+const EDIT_WORDS = 'SEARCH/REPLACE blocks that correct the page as it is now (blocks already applied stay applied)';
+
 function fail(message, status = 400, code = 'BAD_REQUEST') {
   return Object.assign(new Error(message), { status, code });
 }
@@ -82,7 +114,7 @@ function fail(message, status = 400, code = 'BAD_REQUEST') {
 /** What the model said before the page: its short note to the researcher. */
 export function extractReply(text) {
   const raw = String(text || '');
-  const cut = [raw.search(/```/), raw.search(/<!doctype html|<html[\s>]/i)].filter((i) => i >= 0);
+  const cut = [raw.search(/```/), raw.search(/<!doctype html|<html[\s>]/i), raw.search(/^\s*<{5,9}\s*SEARCH\s*$/m)].filter((i) => i >= 0);
   const before = cut.length ? raw.slice(0, Math.min(...cut)) : raw;
   return before.trim().slice(0, MAX_REPLY_CHARS);
 }
@@ -143,17 +175,20 @@ function problemsMessage(problems) {
   ].join('\n');
 }
 
-export function buildFirstMessage({ request, currentHtml, libraryText = '' }) {
+export function buildFirstMessage({ request, currentHtml, libraryText = '', heldText = '', edit = false }) {
   const library = libraryText ? [libraryText, ''] : [];
   if (!currentHtml) return [...library, request].join('\n');
   return [
+    ...(heldText ? [heldText, ''] : []),
     'Here is the current index.html of this study:',
     '```html',
     currentHtml,
     '```',
     '',
     ...library,
-    'Change it as follows and answer with the complete updated index.html:',
+    edit
+      ? 'Change it as follows and answer with SEARCH/REPLACE blocks (not the whole page):'
+      : 'Change it as follows and answer with the complete updated index.html:',
     request,
   ].join('\n');
 }
@@ -332,7 +367,39 @@ export async function writeSpSchemePage({ chat, route, request, currentHtml = ''
   if (!text) throw fail('Say what the page should be or what to change.');
   if (text.length > MAX_REQUEST_CHARS) throw fail(`The request is too long (over ${MAX_REQUEST_CHARS} characters).`);
   const html0 = typeof currentHtml === 'string' ? currentHtml : '';
-  if (html0.length > MAX_CURRENT_HTML_CHARS) throw fail('The current page is too large for the built-in AI to edit.');
+  // A large page: its data is set aside and the model changes the rest with SEARCH/REPLACE blocks.
+  const large = html0.length > EDIT_MODE_CHARS ? holdPageData(html0.replace(/\r\n?/g, '\n')) : null;
+  if ((large ? large.page : html0).length > MAX_CURRENT_HTML_CHARS) {
+    throw fail(large?.held.length
+      ? 'The current page is too large for the built-in AI to edit, even with its data set aside.'
+      : 'The current page is too large for the built-in AI to edit.');
+  }
+  // The page the blocks apply to: the page without its data, as the earlier blocks left it.
+  let working = large ? large.page : '';
+  let blocksApplied = 0;
+  const takePage = (answer) => {
+    if (!large) return { html: extractHtml(answer) };
+    const blocks = parseEditBlocks(answer);
+    let next;
+    if (blocks.length) {
+      const applied = applyEditBlocks(working, blocks);
+      if (applied.problems) return { html: '', problems: applied.problems };
+      next = applied.page;
+    } else {
+      // The whole page after all (markers and all): taken when every marker is still in it.
+      next = extractHtml(answer).replace(/\r\n?/g, '\n');
+      if (!next) return { html: '' };
+    }
+    const restored = restorePageData(next, large.held);
+    if (restored.problems) return { html: '', problems: restored.problems };
+    working = next;
+    blocksApplied += blocks.length;
+    return { html: restored.html };
+  };
+  const ask = (content) => ({
+    role: 'user',
+    content: large ? content.split(WHOLE_PAGE_WORDS).join(EDIT_WORDS).split('answer with the corrected page.').join('answer with SEARCH/REPLACE blocks that correct the page.') : content,
+  });
 
   const knowsLibrary = Array.isArray(mediaLibrary);
   const libraryText = knowsLibrary ? mediaLibraryText(mediaLibraryBrief(mediaLibrary, mediaPrefix), sampleLibrary) : '';
@@ -340,8 +407,8 @@ export async function writeSpSchemePage({ chat, route, request, currentHtml = ''
   let askedToFitLibrary = false;
 
   const messages = [
-    { role: 'system', content: buildSpSchemeText() + BUILT_IN_RULES },
-    { role: 'user', content: buildFirstMessage({ request: text, currentHtml: html0, libraryText }) },
+    { role: 'system', content: buildSpSchemeText() + BUILT_IN_RULES + (large ? EDIT_RULES : '') },
+    { role: 'user', content: buildFirstMessage({ request: text, currentHtml: large ? large.page : html0, libraryText, heldText: large ? heldDataText(large.held) : '', edit: Boolean(large) }) },
   ];
   let best = null;
   let reply = '';
@@ -352,6 +419,7 @@ export async function writeSpSchemePage({ chat, route, request, currentHtml = ''
   let awaitingFactsAnswer = false;
   let askedToResume = false;
   let unusedAnswer = null;
+  let unapplied = null;
   // The refresh round and the image-facts round are outside the repair budget.
   const lastRound = () => MAX_REPAIR_ROUNDS + (askedImageFacts ? 1 : 0) + (askedToResume ? 1 : 0);
   for (let round = 0; round <= lastRound(); round += 1) {
@@ -363,7 +431,8 @@ export async function writeSpSchemePage({ chat, route, request, currentHtml = ''
       messages,
     });
     const answer = String(result?.content || '');
-    const html = extractHtml(answer);
+    const taken = takePage(answer);
+    const html = taken.html;
     if (round === 0) reply = extractReply(answer);
     if (awaitingFactsAnswer) unusedAnswer = extractUnusedMedia(answer);
     // "OK" to the image facts: the page stands as it is.
@@ -373,12 +442,14 @@ export async function writeSpSchemePage({ chat, route, request, currentHtml = ''
     awaitingFactsAnswer = false;
     const summary = html
       ? checkGeneratedPage(html)
-      : { ok: false, asIs: true, problems: [{ path: '', message: 'The answer did not contain an HTML page.' }] };
+      : { ok: false, asIs: true, problems: taken.problems || [{ path: '', message: large ? 'The answer did not contain SEARCH/REPLACE blocks.' : 'The answer did not contain an HTML page.' }] };
     const gaps = gapsOf(html);
     const resumes = Boolean(html) && pageReadsAnswers(html);
     const score = pageScore(summary) + gaps.length + (resumes ? 0 : 0.5);
     if (html && (!best || score < best.score)) best = { html, summary, gaps, score, resumes };
-    const fixes = pageFixList(summary);
+    // Blocks that could not be applied: that is all there is to fix this round.
+    const fixes = large && !html ? summary.problems : pageFixList(summary);
+    if (!html && taken.problems) unapplied = taken.problems;
     const pageFine = summary.ok && !fixes.length;
     // A page that passes but does not fit the library gets one round to fit it.
     const fitLibrary = pageFine && gaps.length > 0 && !askedToFitLibrary;
@@ -393,24 +464,24 @@ export async function writeSpSchemePage({ chat, route, request, currentHtml = ''
     if (fitLibrary) {
       askedToFitLibrary = true;
       repairs += 1;
-      messages.push({ role: 'user', content: mediaGapsMessage(gaps) });
+      messages.push(ask(mediaGapsMessage(gaps)));
     } else if (fixResume) {
       askedToResume = true;
       repairs += 1;
-      messages.push({ role: 'user', content: resumeMessage() });
+      messages.push(ask(resumeMessage()));
     } else if (checkFacts) {
       askedImageFacts = true;
       awaitingFactsAnswer = true;
       factsHtml = html;
-      messages.push({ role: 'user', content: imageFactsMessage(facts, `${text}\n${html0}`) });
+      messages.push(ask(imageFactsMessage(facts, `${text}\n${large ? large.page : html0}`)));
     } else {
       repairs += 1;
-      messages.push({ role: 'user', content: problemsMessage(fixes) });
+      messages.push(ask(problemsMessage(fixes)));
     }
   }
   // The image-facts round: not needed, answered OK (or its correction was worse and the page stands), or the page changed.
   const imageCheck = !askedImageFacts ? 'none' : (best?.html === factsHtml ? 'ok' : 'changed');
-  if (!best) return { html: '', reply, rounds, repairs, imageCheck, passed: false, check: { ok: false, asIs: true, matchLevel: 'none', problems: [{ path: '', message: 'The AI did not return a page.' }], mediaNotes: [], imagePlan: [], imageNote: '', unusedMedia: [], resumes: false, awaitsUpload: false, emptyFolders: [], exampleFiles: [] } };
+  if (!best) return { html: '', reply, rounds, repairs, imageCheck, passed: false, check: { ok: false, asIs: true, matchLevel: 'none', problems: unapplied || [{ path: '', message: 'The AI did not return a page.' }], mediaNotes: [], imagePlan: [], imageNote: '', unusedMedia: [], resumes: false, awaitsUpload: false, emptyFolders: [], exampleFiles: [] } };
   const problems = pageFixList(best.summary);
   let imageFacts = pageImageFacts(best.html, mediaLibrary, mediaPrefix);
   // Files the page will never show: the model's answer to the image facts (else what the page's
@@ -433,6 +504,8 @@ export async function writeSpSchemePage({ chat, route, request, currentHtml = ''
     // repairs = rounds spent fixing problems or fitting the library; imageCheck = the image-facts round: 'none' | 'ok' | 'changed'.
     repairs,
     imageCheck,
+    // A large page: changed with blocks (how many were applied), its data set aside meanwhile (how many pieces).
+    ...(large ? { largePage: { blocks: blocksApplied, dataKept: large.held.length, dataChars: large.held.reduce((sum, piece) => sum + piece.text.length, 0) } } : {}),
     passed: Boolean(best.summary.ok && !best.summary.asIs),
     check: {
       ok: best.summary.ok,
