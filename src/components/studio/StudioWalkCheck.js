@@ -137,6 +137,11 @@ export const walkSawNoImage = (result) => Boolean(result?.finished && result.ima
  * end says nothing about a part it never met: the page may skip it for everyone, or only some
  * choices lead there. Named so that the researcher looks, never counted as a dead end.
  */
+/** Questions the page asks in a loop of its own, with how many records the walk that passed stored for each. */
+export const walkRecordCounts = (result) => (result?.finished && result.recordCounts && typeof result.recordCounts === 'object'
+  ? Object.entries(result.recordCounts).filter(([, n]) => Number(n) > 0).map(([name, n]) => ({ name, count: Number(n) }))
+  : []);
+
 export const walkMissedQuestions = (result) => (result?.finished && Array.isArray(result.neverRecorded) ? result.neverRecorded : []);
 
 /**
@@ -379,12 +384,22 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
   }
   if (result.finished) {
     const missed = walkMissedQuestions(result);
+    const counts = walkRecordCounts(result);
+    const countsShown = counts.slice(0, 6).map((c) => L(`${c.name} ${c.count}`, `${c.name} ${c.count} 条`)).join(L(', ', '、')) + (counts.length > 6 ? L(' …', ' 等') : '');
     return (
       <Box sx={{ mb: 1.5 }}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, color: 'success.main' }} data-testid="studio-walk-ok">
           <CheckCircleOutline fontSize="small" />
           <Typography variant="body2">{L(`Walk-through passed: the platform pressed through ${result.steps} steps and reached the end.`, `自动试走通过：平台点了 ${result.steps} 步，走到了提交。`)}</Typography>
         </Box>
+        {counts.length > 0 && (
+          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.25, ml: 3.25 }} data-testid="studio-walk-counts">
+            {L(
+              `Records stored by one walk: ${countsShown}. If a number is lower than your design asks for, the page skips part of it.`,
+              `这一遍每题存下的记录数：${countsShown}。如果比你设计的数量少，说明页面漏了一部分。`,
+            )}
+          </Typography>
+        )}
         {missed.length > 0 && (
           <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.25, ml: 3.25 }} data-testid="studio-walk-unmet-soft">
             {L(

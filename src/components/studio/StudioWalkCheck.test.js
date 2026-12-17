@@ -407,3 +407,21 @@ test('what to change for a table row, an allocation choice or a single value whe
   // Unchanged: a value outside the declared choices.
   expect(mismatchAdvice('pick: Expected one of a, b', L)).toContain('list every value the page records in choices');
 });
+
+test('a walk that passed says how many records it stored for the questions asked once per image', async () => {
+  const onAskAi = jest.fn();
+  const walk = jest.fn(async () => ({ ran: true, finished: true, steps: 24, stuck: null, problems: [], imagesGiven: 12, imagesSeen: 8, neverRecorded: [], scriptErrors: [], recordCounts: { memory_rating: 4, pair_compare: 4 } }));
+  show({ walk, onAskAi, config: config(new Date().toISOString()) });
+  await afterWalk();
+  expect(await screen.findByTestId('studio-walk-ok')).toBeInTheDocument();
+  expect(screen.getByTestId('studio-walk-counts')).toHaveTextContent('Records stored by one walk: memory_rating 4, pair_compare 4.');
+  expect(onAskAi).not.toHaveBeenCalled();
+});
+
+test('no question asked once per image: no line about records', async () => {
+  const walk = jest.fn(async () => ({ ran: true, finished: true, steps: 6, stuck: null, problems: [], neverRecorded: [], scriptErrors: [], recordCounts: {} }));
+  show({ walk, onAskAi: jest.fn(), config: config(new Date().toISOString()) });
+  await afterWalk();
+  expect(await screen.findByTestId('studio-walk-ok')).toBeInTheDocument();
+  expect(screen.queryByTestId('studio-walk-counts')).toBeNull();
+});
