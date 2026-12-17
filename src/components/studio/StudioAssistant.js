@@ -179,7 +179,7 @@ export default function StudioAssistant({ project, config, defaultMode = 'spsche
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const walkFacts = useRef(null);
-  walkFacts.current = () => walkFactsFor(project, config);
+  walkFacts.current = (message) => walkFactsFor(project, config, message);
   // What the researcher pointed at for the message being sent (read once, by extraContext).
   const sendingPointed = useRef(null);
   const pointedNow = useRef(pointed);
@@ -190,12 +190,12 @@ export default function StudioAssistant({ project, config, defaultMode = 'spsche
     defaultMode,
     // Sent with each message: what the platform's walk-through found on the page as it is now,
     // and what the researcher pointed at in the preview for this message.
-    extraContext: () => {
+    extraContext: (message) => {
       const sent = sendingPointed.current;
       sendingPointed.current = null;
       // The message is on its way: the labels over the box have done their work.
       if (sent?.length) onPointedChange?.([]);
-      return { walkCheck: walkFacts.current?.() || null, ...(sent?.length ? { pointed: sent } : {}) };
+      return { walkCheck: walkFacts.current?.(message) || null, ...(sent?.length ? { pointed: sent } : {}) };
     },
     onSurveyConfigChange: (next, meta = {}) => {
       if (meta?.persisted) onSaved?.();

@@ -233,6 +233,8 @@ export function walkSite(html, {
     const pending = {};
     let seq = 0;
     let heard = false;
+    // The page's own scripts have run (said by the helper in the page).
+    let started = false;
     let finished = false;
     let accepted = 0;
     let refusal = '';
@@ -270,7 +272,9 @@ export function walkSite(html, {
       const data = event.data;
       if (event.source !== frame.contentWindow || !data || data.source !== 'sp-site') return;
       heard = true;
-      if (data.type === 'hello') {
+      if (data.type === 'preview-started') {
+        started = true;
+      } else if (data.type === 'hello') {
         post({ type: 'init', questions, survey: { ...survey, preview: true }, answers, media });
       } else if (data.type === 'problem' && data.kind !== 'resource') {
         const text = String(data.message || '');
@@ -362,9 +366,12 @@ export function walkSite(html, {
         lastTick = t;
         return spent;
       };
-      // Four seconds for the page to say it has started, looked at every 20 ms; then a moment to draw its first screen.
+      // Four seconds for the page to say hello, looked at every 20 ms.
       for (let i = 0; i < 200 && !heard; i += 1) await wait(20);
       if (!heard) { close(noWalk('the page did not start')); return; }
+      // Then until its own scripts have run (the helper says so): a press before that finds an empty
+      // page. Four seconds at most (a script file that never arrives), and a moment to draw the first screen.
+      for (let i = 0; i < 200 && !started; i += 1) await wait(20);
       await wait(100);
       let steps = 0;
       let stuck = null;

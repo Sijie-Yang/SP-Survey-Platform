@@ -830,7 +830,7 @@ export default function useSurveyAssistant({
           baseline: liveEditorSelection?.baseline || null,
           draftUpdatedAt: currentProject?.draftUpdatedAt || null,
           projectId: request.projectId,
-          ...(typeof extraContext === 'function' ? extraContext() || {} : {})
+          ...(typeof extraContext === 'function' ? extraContext(currentUserMessage) || {} : {})
         },
         onStarted: started => {
           writeSessionId(pendingStorage, request.projectId, started.sessionId);

@@ -156,6 +156,10 @@ export function walkCheckFacts(raw) {
     if (raw.certain === false) lines.push(`- Did not reach the end: the walk-through could not get past${at ? ` the screen "${at}"` : ' one screen'}${button ? ` after pressing "${button}"` : ''} (nothing it pressed there moved the page on). This is not proof that the page is wrong: the walk-through cannot work every kind of screen.`);
     else lines.push(`- Did NOT reach the end${at ? `: it stopped at the screen "${at}"` : ''}${button ? ` after pressing "${button}"` : ''}${raw.kind ? ` (${clip(raw.kind, 30)})` : ''}.`);
   }
+  // The researcher's message is the walk-through's own request to check (Studio says so).
+  if (raw.asked === 'check') {
+    lines.push('The researcher\'s message was sent with the walk-through\'s "Let AI check it" button. First read the page (survey_get_draft) and look at the part it names. If the page works there, say so in plain words, say what the walk-through could not do, and call no write tool: the page then stays exactly as it is. Call the write tool only for something that is really wrong, and say what it was.');
+  }
   const passed = verdict === 'ok' || verdict === 'unmet';
   if (passed) {
     lines.push('When the researcher says the page is stuck, broken or does not go on, and their words do not name a concrete thing to change: the platform could not reproduce it. Do not rewrite the page on a guess. Say plainly that the platform pressed through the whole page and reached the end, then ask ONE short question to find the problem (which screen, what they pressed, phone or computer). If their words do name what is wrong, fix exactly that.');
@@ -164,7 +168,7 @@ export function walkCheckFacts(raw) {
   } else if (verdict === 'stuck') {
     lines.push('When the researcher reports a problem, this is probably it: fix the page there.');
   }
-  return { passed, verdict, text: lines.join('\n') };
+  return { passed, verdict, asksToCheck: raw.asked === 'check', text: lines.join('\n') };
 }
 
 /**
@@ -202,6 +206,16 @@ export function problemReportPlan({ spSchemeMode, message, walkVerdict = null, r
   const problemReport = Boolean(spSchemeMode && reportsPageProblem(message));
   const askFirst = problemReport && !requireDraftChange && isVagueReport(message) && walkVerdict !== 'stuck';
   return { problemReport, askFirst };
+}
+
+/**
+ * Must this message end with a saved change (the platform then insists, and writes the page itself when
+ * the model does not)? Not when it is the walk-through's own request to check a page that exists: the
+ * right answer may be "this works, nothing changed".
+ */
+export function draftChangeRequired({ policyRequires = false, spSchemeMode = false, hasPage = null, problemReport = false, askFirst = false, asksToCheck = false }) {
+  if (spSchemeMode && asksToCheck && hasPage !== false) return false;
+  return Boolean(policyRequires || (spSchemeMode && (hasPage === false || (problemReport && !askFirst))));
 }
 
 export async function runDesignerChat(env, userId, body, request, ctx) {
@@ -553,8 +567,16 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
   // What the researcher pointed at in the preview with this message (Studio's "point it out to the AI").
   const pointedBlock = spSchemeMode ? pointedForAssistant(focus.pointed) : '';
   const studyBlock = `${studyState ? `\n\n${studyState}` : ''}${walk?.text ? `\n\n${walk.text}` : ''}${pointedBlock ? `\n\n${pointedBlock}` : ''}${askFirst && !walk?.passed && !pointedBlock ? `\n\n${ASK_WHERE_NOTE}` : ''}`;
-  const draftRequested = modePolicy.requireDraftChange
-    || (spSchemeMode && (studyInfo.hasPage === false || (problemReport && !askFirst)));
+  // The walk-through's own "please check" message: the AI may find the page right and leave it, so a change
+  // is not required (it was, and a correct "this screen is fine" was turned into a rewrite of the page).
+  const draftRequested = draftChangeRequired({
+    policyRequires: modePolicy.requireDraftChange,
+    spSchemeMode,
+    hasPage: studyInfo.hasPage,
+    problemReport,
+    askFirst,
+    asksToCheck: walk?.asksToCheck === true,
+  });
   // A blank study and a message that gives nothing to build from: answer at once with one
   // question and three starts to press, instead of a generic form a minute later.
   if (spSchemeMode && studyInfo.blank === true && isContentFreeRequest(message)) {
