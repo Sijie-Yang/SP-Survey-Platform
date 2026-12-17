@@ -27,7 +27,9 @@ import {
   attachSurveyDesignFiles,
 } from './worker-lib/surveyDesignRequest.mjs';
 import { handleAgentAndMcpRoutes } from './worker-lib/agent/router.mjs';
-import { processAgentQueue } from './worker-lib/agent/runtime/runDispatcher.mjs';
+import { DurableObject } from 'cloudflare:workers';
+import { executeAgentJob, processAgentQueue } from './worker-lib/agent/runtime/runDispatcher.mjs';
+import { enqueueRunnerJob, runNextRunnerJob } from './worker-lib/agent/runtime/runRunner.mjs';
 import { getUserFromBearer } from './worker-lib/auth/supabaseJwt.mjs';
 import { resolveMcpAccessToken } from './worker-lib/oauth/mcpOAuth.mjs';
 import { runWeeklyPaperScan } from './worker-lib/research/paperLibrary.mjs';
@@ -825,6 +827,21 @@ async function assertR2WriteAllowed(env, user, key) {
     return { ok: false, error: 'Key must be under your user prefix', code: 'FORBIDDEN' };
   }
   return { ok: true };
+}
+
+/**
+ * One object per Assistant run (wrangler.jsonc: AGENT_RUNNER): the run starts within milliseconds
+ * of the message and never waits for another researcher's run. See worker-lib/agent/runtime/runRunner.mjs.
+ */
+export class AgentRunner extends DurableObject {
+  async start(job, delaySeconds = 0) {
+    return enqueueRunnerJob(this.ctx.storage, job, { delaySeconds });
+  }
+
+  async alarm() {
+    const done = await runNextRunnerJob(this.ctx.storage, (job) => executeAgentJob(job, this.env));
+    if (done.ran) console.log('[agent runner]', JSON.stringify(done));
+  }
 }
 
 export default {
