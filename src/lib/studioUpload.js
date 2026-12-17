@@ -7,6 +7,7 @@
 import { IMAGE_COMPRESS_TARGET_BYTES } from './mediaUtils';
 import { uploadMediaBatch } from './mediaUploadBatch';
 import { uploadImageToR2 } from './r2';
+import { recordUserStep } from './userSteps';
 import { compressImage } from './templateRequest';
 import { appendUploadedMedia, linkUploadFolder } from './studioProject';
 import { writeStudioProject } from './studioData';
@@ -55,5 +56,6 @@ export async function uploadIntoNewStudy({ projectId, userId, files, folder = 'i
       project = saved.project || project;
     },
   });
+  if (result.uploaded.length) recordUserStep('upload');
   return { ...result, project };
 }

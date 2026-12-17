@@ -4,7 +4,7 @@ import { Link as RouterLink } from 'react-router-dom';
 import PublicHeader, { PublicFooter, GITHUB_REPO_URL } from '../components/layout/PublicHeader';
 import { useRegion } from '../contexts/RegionContext';
 
-export const PRIVACY_UPDATED = '2026-11-26';
+export const PRIVACY_UPDATED = '2026-12-17';
 export const SUPPORT_URL = `${GITHUB_REPO_URL}/issues`;
 
 const p = (en, zh) => ({ en, zh });
@@ -25,6 +25,8 @@ export const PRIVACY_SECTIONS = [
     body: [
       p('Researcher accounts: email address, password (handled by our sign-in provider; we never see it in plain text), nickname, and the projects you create: survey settings, pages, media files, templates and published versions.',
         '研究者账号：邮箱、密码（由登录服务处理，我们看不到明文）、昵称，以及你创建的项目：问卷设置、页面、媒体文件、模板和发布版本。'),
+      p('For researcher accounts we also note which main steps of the workflow the account has reached (opened the workspace, sent a message to the AI assistant, uploaded media, filled a test response, published, opened results, downloaded data) and on which days. It holds no content, no project and no page address, and we use it only to see where the platform is hard to use.',
+        '对研究者账号，我们还会记下这个账号走到了流程里的哪几步（打开工作台、给 AI 助手发消息、上传媒体、试填、发布、打开结果、下载数据）以及是哪几天。里面没有任何内容、项目或页面地址，只用来看平台哪一步不好用。'),
       p('Survey participants: the answers they submit, the images they were shown, timing, and basic technical details of the device (browser type, screen size, and link parameters such as a recruitment platform ID). We do not ask participants for names or email addresses unless a researcher adds such a question.',
         '问卷参与者：提交的回答、看到的图片、用时，以及设备的基本技术信息（浏览器类型、屏幕尺寸、链接参数，例如招募平台 ID）。除非研究者自己加了相关题目，平台不收集参与者姓名或邮箱。'),
       p('Forum posts, feedback and contributions you choose to submit. For rate limits on anonymous feedback we store a one-way hash of the network address, not the address itself.',

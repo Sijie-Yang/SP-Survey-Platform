@@ -23,6 +23,7 @@ import {
   saveProjectFull,
 } from './projectManager';
 import { countOwnerResponses } from './adminResults';
+import { recordUserStep } from './userSteps';
 import { TEST_FILL_REASON } from './practiceRows';
 import { deleteImagesFromR2, isR2Configured, listImagesFromR2, projectR2Prefix } from './r2';
 import { filesInFolder, libraryFiles, moveFiles, objectsToDelete, withFolder, withoutFiles, withoutFolder } from './studioMedia';
@@ -273,7 +274,9 @@ export async function countStudioResponses(projectId, config = {}) {
 export async function countStudioTestFills(projectId) {
   if (!projectId) return null;
   if (isStudioLocalMode()) return 0;
-  return countOwnerResponses(projectId, { filters: TEST_FILL_FILTER });
+  const count = await countOwnerResponses(projectId, { filters: TEST_FILL_FILTER });
+  if (count > 0) recordUserStep('test_fill');
+  return count;
 }
 
 /**

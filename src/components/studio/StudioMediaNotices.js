@@ -17,6 +17,7 @@ import { useOptionalAuth } from '../../contexts/AuthContext';
 import { MEDIA_ACCEPT } from '../../lib/mediaUtils';
 import { pickUploadMedia, uploadMediaBatch } from '../../lib/mediaUploadBatch';
 import { uploadImageToR2 } from '../../lib/r2';
+import { recordUserStep } from '../../lib/userSteps';
 import { newUploadId, prepareUpload, uploadedMediaChange } from '../../lib/studioUpload';
 import { importStudioTemplateMedia, isStudioLocalMode } from '../../lib/studioData';
 import { pageMediaGaps, unusedLibraryFiles } from '../../lib/spSchemeMediaBrief';
@@ -94,6 +95,7 @@ export function StudioUploadDialog({ open, project, config, initialFolder = '', 
           if (!saved.success) throw new Error(saved.error || 'Save failed');
         },
       }));
+      if (result.uploaded.length) recordUserStep('upload');
       if (result.saveError) {
         setError(L(`The images were uploaded, but saving the list failed: ${result.saveError}`, `图片已上传，但保存图片清单失败：${result.saveError}`));
       } else if (result.failures.length) {
