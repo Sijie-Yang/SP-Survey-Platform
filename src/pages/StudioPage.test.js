@@ -68,7 +68,7 @@ jest.mock('../lib/mediaLibraryDownload', () => ({ downloadMediaEntriesZip: jest.
 
 import React from 'react';
 import '@testing-library/jest-dom';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider, useLocation } from 'react-router-dom';
 import { strToU8, zipSync } from 'fflate';
 import { RegionProvider } from '../contexts/RegionContext';
@@ -638,16 +638,59 @@ test('a published study shows its link; the clocks alone never make it look chan
   expect(loadStudioRelease).toHaveBeenCalledWith('p1', expect.objectContaining({ id: 'p1' }));
 });
 
-test('test fills on sample images are shown beside the response count, never in it, with the rule on what counts', async () => {
+test('fills on sample images are shown beside the response count, never in it, with the rule on what counts', async () => {
   loadStudioProject.mockResolvedValue(project());
-  countStudioResponses.mockResolvedValue(0);
+  countStudioResponses.mockResolvedValue(3);
   countStudioTestFills.mockResolvedValue(1);
   openAt('/studio/p1?tab=results');
-  await waitFor(() => expect(screen.getByTestId('studio-response-count')).toHaveTextContent('0'));
+  await waitFor(() => expect(screen.getByTestId('studio-response-count')).toHaveTextContent('3'));
   expect(await screen.findByTestId('studio-test-fills')).toHaveTextContent("Plus 1 test fill(s) on the platform's sample images, not counted in the results.");
-  expect(screen.getByTestId('studio-test-fills-open')).toBeInTheDocument();
+  expect(await screen.findByTestId('results-analysis')).toHaveTextContent('human');
+  expect(screen.queryByTestId('studio-results-preview')).toBeNull();
+  fireEvent.click(screen.getByTestId('studio-test-fills-open'));
+  expect(await screen.findByTestId('results-analysis')).toHaveTextContent('practice');
+  fireEvent.click(screen.getByTestId('studio-test-fills-open'));
+  expect(await screen.findByTestId('results-analysis')).toHaveTextContent('human');
   expect(screen.getByTestId('studio-what-counts')).toHaveTextContent('Every fill through the link counts as a response, your own too. Fills in the preview are not saved.');
   expect(countStudioTestFills).toHaveBeenCalledWith('p1');
+});
+
+test('with test fills only, the results tab shows their analysis as a preview', async () => {
+  loadStudioProject.mockResolvedValue(project());
+  countStudioResponses.mockResolvedValue(0);
+  countStudioTestFills.mockResolvedValue(2);
+  openAt('/studio/p1?tab=results');
+  expect(await screen.findByTestId('studio-results-preview')).toHaveTextContent("A preview of your results. Below is the analysis of your 2 test fill(s) on the platform's sample images. They are not counted in the results and are not in a download.");
+  expect(await screen.findByTestId('results-analysis')).toHaveTextContent('practice');
+  expect(screen.queryByTestId('studio-results-empty')).toBeNull();
+  // Nothing to go back to, and nothing to download.
+  expect(screen.queryByRole('button', { name: 'Back to the results' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Download data' })).toBeNull();
+  expect(screen.queryByTestId('studio-response-count')).toBeNull();
+});
+
+test('an empty image library does not hide the results: one fill through the link shows the analysis', async () => {
+  const open = jest.spyOn(window, 'open').mockImplementation(() => null);
+  loadStudioProject.mockResolvedValue(project({ _surveyConfig: { pages: [], spSite: { html: '<script>SPSite.getMedia("streets")</script>', id: 's' } } }));
+  countStudioResponses.mockResolvedValue(0);
+  countStudioTestFills.mockResolvedValue(0);
+  openAt('/studio/p1?tab=results');
+  const empty = await screen.findByTestId('studio-results-empty');
+  expect(empty).toHaveTextContent('Want to see what the results look like first? Fill the study once yourself.');
+  fireEvent.click(within(empty).getByRole('button', { name: 'Fill it once' }));
+  expect(open).toHaveBeenCalledWith(expect.stringContaining('p1'), '_blank', 'noopener');
+  // Back from the other tab with one test fill: it is counted again and shown.
+  countStudioTestFills.mockResolvedValue(1);
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  act(() => { window.dispatchEvent(new Event('focus')); });
+  expect(await screen.findByTestId('studio-results-preview')).toBeInTheDocument();
+  expect(await screen.findByTestId('results-analysis')).toHaveTextContent('practice');
+  // The next-step line offers the same fill on the other tabs; here it only asks for the images.
+  expect(screen.getByTestId('studio-next-step')).toHaveTextContent(/^Next: upload your images\. The page takes them from the folder streets\. ?Upload images$/);
+  fireEvent.click(screen.getByTestId('studio-tab-survey'));
+  fireEvent.click(within(screen.getByTestId('studio-next-step')).getByRole('button', { name: 'Try it first' }));
+  expect(open).toHaveBeenCalledTimes(2);
+  open.mockRestore();
 });
 
 test('the link sits in the header beside the tabs; images and results are tabs with their counts', async () => {
@@ -1078,7 +1121,7 @@ test('after the first page, an empty image library is the next step: one line, o
   openAt('/studio/p1');
   const step = await screen.findByTestId('studio-next-step');
   expect(step).toHaveAttribute('data-step', 'upload');
-  expect(step).toHaveTextContent('Next: upload your images. The page takes them from the folder streets. Until then the preview and the link show the platform\'s sample images, and a fill is kept only as a test fill, not counted in the results.');
+  expect(step).toHaveTextContent('Next: upload your images. The page takes them from the folder streets. No images at hand? Fill it once yourself first: the link now shows the platform\'s sample images, and the Results tab then shows what the analysis looks like. That fill is a test fill, not counted in the results.');
   fireEvent.click(within(step).getByRole('button', { name: 'Upload images' }));
   // The image library opens with the upload window on the folder the page reads.
   const dialog = await screen.findByRole('dialog');

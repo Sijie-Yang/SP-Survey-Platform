@@ -2701,7 +2701,9 @@ export default function ResultsAnalysis({
   onProjectUpdated,
   analysisBusy = false,
   initialDataSource = 'human',
-  hideHeader = false
+  hideHeader = false,
+  // The host page names the test fills itself and switches between them and the results.
+  hideTestFillNote = false
 }) {
   const {
     t,
@@ -3419,7 +3421,7 @@ export default function ResultsAnalysis({
             // Test fills are named in their own line below, not as responses left out by a filter.
             nLoaded: dataSource === 'human' ? responses.length - testFillCount : responses.length
           }} t={t} tf={tf} />
-          {testFillCount > 0 && dataSource !== 'silicon' && <Alert severity="info" data-testid="results-test-fills" sx={{
+          {testFillCount > 0 && dataSource !== 'silicon' && !hideTestFillNote && <Alert severity="info" data-testid="results-test-fills" sx={{
             mt: 1.5
           }} action={<Button color="inherit" size="small" onClick={() => setDataSource(dataSource === 'practice' ? 'human' : 'practice')}>
               {dataSource === 'practice' ? uiPair(language, 'Back to responses', '回到正式回答') : uiPair(language, 'Show test fills', '查看试填')}

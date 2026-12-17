@@ -58,13 +58,32 @@ export function useStudioResponseCounts(project, config) {
  * the first publish too, with a short note on how responses come in.
  * `onProjectUpdated(patch)` receives what the analysis saved on the project.
  */
-export default function StudioResultsTab({ project, config, counts, published, onProjectUpdated, onOpenShare }) {
+export default function StudioResultsTab({ project, config, counts, published, onProjectUpdated, onOpenShare, onTryFill = null }) {
   const L = useL();
-  const { count, tests, latest, version } = counts;
+  const { count, tests, latest, version, reload } = counts;
   const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState('');
-  // 'human' (the results) or 'practice' (the test fills).
-  const [source, setSource] = useState('human');
+  // 'human' (the results) or 'practice' (the test fills). Until the researcher
+  // picks one: the results, or the test fills while they are all there is, so a
+  // study without images of its own still shows what its analysis looks like.
+  const [picked, setPicked] = useState(null);
+  const onlyTests = count === 0 && tests > 0;
+  const source = picked || (onlyTests ? 'practice' : 'human');
+  const setSource = (next) => setPicked(typeof next === 'function' ? next(source) : next);
+  // The preview: test fills shown in place of results that do not exist yet.
+  const preview = onlyTests && source === 'practice';
+
+  // Nothing yet: count again when the researcher comes back from filling the link in another tab.
+  useEffect(() => {
+    if (count !== 0 || !reload) return undefined;
+    const shown = () => { if (document.visibilityState === 'visible') reload(); };
+    window.addEventListener('focus', reload);
+    document.addEventListener('visibilitychange', shown);
+    return () => {
+      window.removeEventListener('focus', reload);
+      document.removeEventListener('visibilitychange', shown);
+    };
+  }, [count, reload]);
 
   const download = async () => {
     setDownloading(true);
@@ -83,7 +102,16 @@ export default function StudioResultsTab({ project, config, counts, published, o
 
   return (
     <Box data-testid="studio-results" sx={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
-      {(!none || tests > 0) && (
+      {preview && (
+        <Alert severity="info" data-testid="studio-results-preview">
+          <strong>{L('A preview of your results. ', '结果预览。')}</strong>
+          {L(
+            `Below is the analysis of your ${tests} test fill(s) on the platform's sample images. They are not counted in the results and are not in a download. Once you have uploaded your own images, the responses you collect show up here.`,
+            `下面是你 ${tests} 份试填的分析，用的是平台示例图片，不计入正式结果，也不在下载的数据里。上传自己的图片后，收到的回答会显示在这里。`,
+          )}
+        </Alert>
+      )}
+      {!preview && (!none || tests > 0) && (
       <Box sx={{ px: 0.5 }}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: 1.5, sm: 2.5 }, flexWrap: 'wrap' }}>
           <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 0.75 }}>
@@ -138,7 +166,12 @@ export default function StudioResultsTab({ project, config, counts, published, o
             <InsertChartOutlined sx={{ fontSize: 44, color: 'text.disabled' }} />
             <Typography sx={{ fontWeight: 700, mt: 1 }}>{L('No responses yet', '还没有回答')}</Typography>
             <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
-              {published
+              {onTryFill
+                ? L(
+                  'Want to see what the results look like first? Fill the study once yourself. Its image library is still empty, so the link shows the platform\'s sample images: that fill is a test fill, and its analysis shows up here as a preview.',
+                  '想先看看结果长什么样？自己填一份就行。图片库还是空的，链接里是平台的示例图片，所以这一份只算试填，它的分析会作为预览显示在这里。',
+                )
+                : published
                 ? L(
                   'Send the participant link. Each response shows up here with charts for every question, and you can download the data.',
                   '把参与者链接发出去。每收到一份回答，这里就会出现每道题的图表，也可以下载数据。',
@@ -148,7 +181,12 @@ export default function StudioResultsTab({ project, config, counts, published, o
                   '先发布研究，再把参与者链接发出去。回答会出现在这里，每道题都有图表，也可以下载数据。',
                 )}
             </Typography>
-            {onOpenShare && (
+            {onTryFill && (
+              <Button variant="contained" disableElevation sx={{ mt: 2 }} onClick={onTryFill} data-testid="studio-results-try">
+                {L('Fill it once', '试填一份')}
+              </Button>
+            )}
+            {onOpenShare && !onTryFill && (
               <Button variant="outlined" sx={{ mt: 2 }} onClick={onOpenShare}>
                 {published ? L('Get the link', '获取链接') : L('How to publish', '怎么发布')}
               </Button>
@@ -157,7 +195,7 @@ export default function StudioResultsTab({ project, config, counts, published, o
         </StudioCard>
       ) : !loading && (
         <Box sx={{ minWidth: 0 }}>
-          {source === 'practice' && (
+          {source === 'practice' && !preview && (
             <Button size="small" startIcon={<ArrowBack />} onClick={() => setSource('human')} sx={{ mb: 1 }}>
               {L('Back to the results', '回到结果')}
             </Button>
@@ -170,6 +208,7 @@ export default function StudioResultsTab({ project, config, counts, published, o
               onProjectUpdated={onProjectUpdated}
               initialDataSource={source}
               hideHeader
+              hideTestFillNote
             />
           </Suspense>
         </Box>

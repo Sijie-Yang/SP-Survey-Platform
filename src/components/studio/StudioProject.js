@@ -433,9 +433,14 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
     setTab('media');
     if (ask) setUploadAsk({ id: Date.now(), folder });
   };
-  const copyLink = async () => {
+  const shareUrl = () => {
     const origin = window.location.origin;
-    const url = localMode ? legacySurveyShareUrl(origin, project.id) : surveyShareUrl(origin, { id: project.id, publicSlug: project.publicSlug });
+    return localMode ? legacySurveyShareUrl(origin, project.id) : surveyShareUrl(origin, { id: project.id, publicSlug: project.publicSlug });
+  };
+  // Fill the study once through its link, in a new tab. While the library is empty this is a test fill.
+  const tryFill = () => { window.open(shareUrl(), '_blank', 'noopener'); };
+  const copyLink = async () => {
+    const url = shareUrl();
     try {
       await navigator.clipboard.writeText(url);
       setLinkCopied(true);
@@ -608,6 +613,7 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
           config={config}
           counts={counts}
           published={localMode || status.state !== 'draft'}
+          onTryFill={linkShowsSamples ? tryFill : null}
           onProjectUpdated={(patch) => setProject((prev) => (prev ? { ...prev, ...patch } : prev))}
         />
       )}
@@ -677,19 +683,32 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
           data-step="upload"
           sx={{ mb: 2, alignItems: 'center' }}
           action={(
-            <Button color="inherit" size="small" variant="outlined" onClick={() => goUpload(nextStep.folder, !nextStep.template)} disabled={busy} data-testid="studio-next-step-button" sx={{ whiteSpace: 'nowrap' }}>
-              {nextStep.template ? L('Open the image library', '去图片库') : L('Upload images', '上传图片')}
-            </Button>
+            <Box sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, gap: 1 }}>
+              <Button color="inherit" size="small" variant="outlined" onClick={() => goUpload(nextStep.folder, !nextStep.template)} disabled={busy} data-testid="studio-next-step-button" sx={{ whiteSpace: 'nowrap' }}>
+                {nextStep.template ? L('Open the image library', '去图片库') : L('Upload images', '上传图片')}
+              </Button>
+              {linkShowsSamples && tab !== 'results' && (
+                <Button color="inherit" size="small" onClick={tryFill} data-testid="studio-next-step-try" sx={{ whiteSpace: 'nowrap' }}>
+                  {L('Try it first', '先试填一份')}
+                </Button>
+              )}
+            </Box>
           )}
         >
           <strong>{L('Next: upload your images. ', '下一步：上传你的图片。')}</strong>
           {nextStep.need > 0 && L(`One participant sees ${nextStep.need} different images in one question. `, `一位参与者在一道题里要看 ${nextStep.need} 张不同的图片。`)}
           {nextStep.need === 0 && nextStep.folder && L(`The page takes them from the folder ${nextStep.folder}. `, `页面从 ${nextStep.folder} 文件夹取图。`)}
           {nextStep.template && L("You can also take the template's images there in one click. ", '也可以在图片库里一键用模板自带的图片。')}
-          {nextStep.libraryEmpty && L(
-            'Until then the preview and the link show the platform\'s sample images, and a fill is kept only as a test fill, not counted in the results.',
-            '在这之前，预览和链接里是平台的示例图片，这时填的只算试填，不计入结果。',
-          )}
+          {/* The Results tab says the same about a first fill itself. */}
+          {nextStep.libraryEmpty && tab !== 'results' && (linkShowsSamples
+            ? L(
+              'No images at hand? Fill it once yourself first: the link now shows the platform\'s sample images, and the Results tab then shows what the analysis looks like. That fill is a test fill, not counted in the results.',
+              '手头还没有图片？可以先自己试填一份：链接里现在是平台的示例图片，填完到“结果”页就能看到分析的样子。这一份只算试填，不计入正式结果。',
+            )
+            : L(
+              'Until then the preview shows the platform\'s sample images.',
+              '在这之前，预览里是平台的示例图片。',
+            ))}
         </Alert>
       )}
       {nextStep?.step === 'publish' && (
