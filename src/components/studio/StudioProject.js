@@ -27,6 +27,7 @@ import { AutoAwesome, Check, EditOutlined, GavelOutlined, History, MoreHoriz, Ph
 import EthicsPackDialog from '../admin/EthicsPackDialog';
 import { Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
 import SurveyPreview from '../admin/SurveyPreview';
+import { addPointed } from '../../lib/spSitePick';
 import StudioWalkCheck, { walkVerdict } from './StudioWalkCheck';
 import ConfirmDialog from '../layout/ConfirmDialog';
 import { useOptionalAuth } from '../../contexts/AuthContext';
@@ -224,6 +225,8 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
   // A message another card sends to the AI assistant for the researcher.
   const [assistantAsk, setAssistantAsk] = useState(null);
   const [assistantDraft, setAssistantDraft] = useState(null);
+  // What the researcher pointed at in the preview, waiting to go with their next message to the AI.
+  const [pointed, setPointed] = useState([]);
   // The image library is asked to open its upload window ({ id, folder }).
   const [uploadAsk, setUploadAsk] = useState(null);
   const [linkCopied, setLinkCopied] = useState(false);
@@ -424,6 +427,17 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
   // A message for the assistant from another part of the study; on a phone the AI tab opens to show it.
   const askAi = aiChat ? (text) => { setAssistantAsk({ id: Date.now(), text }); if (!wide) setTab('ai'); } : null;
   const draftAi = aiChat ? (text) => { setAssistantDraft({ id: Date.now(), text }); if (!wide) setTab('ai'); } : null;
+  // "Point it out to the AI": the clicked thing becomes a label over the message box, where the researcher
+  // says what to do with it.
+  const pointAi = aiChat && kind === 'page' ? (target) => {
+    setPointed((list) => addPointed(list, target));
+    if (!wide) setTab('ai');
+    // The message box may only just be on screen (narrow screens switch to the AI tab first).
+    [60, 400].forEach((ms) => window.setTimeout(() => {
+      const box = document.querySelector('[data-testid="studio-assistant"] textarea');
+      if (box && document.activeElement !== box) box.focus();
+    }, ms));
+  } : null;
   const reloadStudy = async () => {
     const next = await refresh();
     if (next) savedRef.current(next);
@@ -567,6 +581,7 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
               viewport={viewport}
               showMediaAssignment={false}
               hideSiteImportNotice
+              onPointSite={pointAi}
             />
           </Box>
         </>
@@ -584,6 +599,8 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
       onSaveConfig={(next) => write(() => ({ config: next }))}
       ask={assistantAsk}
       draft={assistantDraft}
+      pointed={pointed}
+      onPointedChange={setPointed}
       bare
       card={!wide}
     />

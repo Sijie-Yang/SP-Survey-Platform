@@ -197,6 +197,8 @@ export default function ChatAssistant({
   onClearEditorFocus,
   steerTarget = 'next-step',
   onSteerTargetChange,
+  // Shown inside the message box, above the text field (Studio: what the researcher pointed at).
+  composerTop = null,
   reviewOptions = null,
   reviewSettings = null,
   onReviewSettingsChange,
@@ -1063,6 +1065,7 @@ export default function ChatAssistant({
               disabled={isLoading}
             />
           ) : null}
+          {composerTop}
           <Box sx={chatComposerRowSx}>
             <TextField
               fullWidth

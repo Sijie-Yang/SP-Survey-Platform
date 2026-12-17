@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Box, Button, CircularProgress, IconButton, Tooltip, Typography } from '@mui/material';
-import { AutoAwesome, CheckCircle, DeleteSweepOutlined, RadioButtonUnchecked, SettingsOutlined } from '@mui/icons-material';
+import { Box, Button, Chip, CircularProgress, IconButton, Tooltip, Typography } from '@mui/material';
+import { AdsClick, AutoAwesome, CheckCircle, DeleteSweepOutlined, RadioButtonUnchecked, SettingsOutlined } from '@mui/icons-material';
 import ChatAssistant from '../admin/ChatAssistant';
 import ConfirmDialog from '../layout/ConfirmDialog';
 import useSurveyAssistant, { chatPropsFromAssistant } from '../../hooks/useSurveyAssistant';
@@ -9,6 +9,9 @@ import { firstRunStage, liveProgressLine, localizeLoadingStatus } from '../../li
 import { useRegion } from '../../contexts/RegionContext';
 import { StudioCard, useL } from './studioUi';
 import { walkFactsFor } from './StudioWalkCheck';
+import { messageWithPointed, pointedLabel, pointedMark } from '../../lib/spSitePick';
+
+const EMPTY = [];
 
 const PENDING_KEY = 'sp-studio-assistant-prompt:';
 
@@ -167,19 +170,33 @@ export function StudioFirstRun({ project, request, onDone, config = null, mode =
  * (the image library's "fit the page to my images"): a new id sends it once.
  * `draft` ({ id, text }) only fills the message box, for the researcher to
  * finish and send ("Change it" under how images are drawn).
+ * `pointed` is what the researcher pointed at in the preview (labels over the
+ * message box; sent with the next message, then cleared with `onPointedChange([])`).
  */
-export default function StudioAssistant({ project, config, defaultMode = 'spscheme', onSaved, onSaveConfig, ask = null, draft = null, bare = false, card = false }) {
+export default function StudioAssistant({ project, config, defaultMode = 'spscheme', onSaved, onSaveConfig, ask = null, draft = null, bare = false, card = false, pointed = EMPTY, onPointedChange = null }) {
   const L = useL();
+  const { language } = useRegion();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const walkFacts = useRef(null);
   walkFacts.current = (message) => walkFactsFor(project, config, message);
+  // What the researcher pointed at for the message being sent (read once, by extraContext).
+  const sendingPointed = useRef(null);
+  const pointedNow = useRef(pointed);
+  pointedNow.current = pointed;
   const assistant = useSurveyAssistant({
     currentProject: project,
     surveyConfig: config,
     defaultMode,
-    // Sent with each message: what the platform's walk-through found on the page as it is now.
-    extraContext: (message) => ({ walkCheck: walkFacts.current?.(message) || null }),
+    // Sent with each message: what the platform's walk-through found on the page as it is now,
+    // and what the researcher pointed at in the preview for this message.
+    extraContext: (message) => {
+      const sent = sendingPointed.current;
+      sendingPointed.current = null;
+      // The message is on its way: the labels over the box have done their work.
+      if (sent?.length) onPointedChange?.([]);
+      return { walkCheck: walkFacts.current?.(message) || null, ...(sent?.length ? { pointed: sent } : {}) };
+    },
     onSurveyConfigChange: (next, meta = {}) => {
       if (meta?.persisted) onSaved?.();
       else if (next) onSaveConfig?.(next);
@@ -261,11 +278,47 @@ export default function StudioAssistant({ project, config, defaultMode = 'spsche
       </Tooltip>
     </Box>
   );
+  // A message sent while things are pointed at takes them along: one line under the words (so the
+  // conversation shows what "this" was) and the things themselves for the platform to find in the code.
+  const sendWithPointed = async (override) => {
+    // The send button hands over its click event, not a message.
+    const given = override && typeof override === 'object' && !override.nativeEvent && !override.target ? override : {};
+    const list = pointedNow.current || [];
+    const typed = String(given.message != null ? given.message : assistant.userMessage || '').trim();
+    if (!list.length || !typed) return assistant.handleSendMessage?.(given);
+    sendingPointed.current = list;
+    try {
+      return await assistant.handleSendMessage?.({ ...given, message: messageWithPointed(typed, list, language) });
+    } finally {
+      sendingPointed.current = null;
+    }
+  };
+  const pointedChips = pointed.length ? (
+    <Box
+      data-testid="studio-pointed"
+      sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.5, px: 1.25, pt: 1 }}
+    >
+      <Typography variant="caption" color="text.secondary" sx={{ mr: 0.25 }}>{L('Pointing at', '指着')}</Typography>
+      {pointed.map((target, index) => (
+        <Chip
+          key={`${index}-${target.path || ''}-${target.text || ''}`}
+          size="small"
+          icon={<AdsClick sx={{ fontSize: 14 }} />}
+          label={`${pointed.length > 1 ? `${pointedMark(index)} ` : ''}${pointedLabel(target, language)}`}
+          onDelete={() => onPointedChange?.(pointed.filter((_, i) => i !== index))}
+          sx={{ maxWidth: '100%', bgcolor: 'rgba(229,55,43,.08)', '& .MuiChip-icon': { color: '#E5372B' } }}
+          data-testid="studio-pointed-chip"
+        />
+      ))}
+    </Box>
+  ) : null;
   const chat = (
     <ChatAssistant
       variant="content"
       fillHeight
       {...chatPropsFromAssistant(assistant)}
+      onSendMessage={sendWithPointed}
+      composerTop={pointedChips}
       settingsOpen={settingsOpen}
       onSettingsOpenChange={setSettingsOpen}
     />
