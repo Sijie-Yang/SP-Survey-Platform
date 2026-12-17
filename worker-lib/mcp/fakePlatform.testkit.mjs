@@ -83,7 +83,7 @@ function matches(row, params) {
     } else if (value.startsWith('gte.')) {
       if (field == null || String(field) < value.slice(4)) return false;
     } else if (value.startsWith('in.(')) {
-      const list = value.slice(4, -1).split(',');
+      const list = value.slice(4, -1).split(',').map((v) => v.replace(/^"(.*)"$/, '$1'));
       if (!list.includes(String(field))) return false;
     }
   }
@@ -94,7 +94,11 @@ function pick(row, select) {
   if (!select || select === '*') return clone(row);
   const out = {};
   select.split(',').map((s) => s.trim()).filter(Boolean).forEach((col) => {
-    if (col in row) out[col] = clone(row[col]);
+    if (col.includes('->')) {
+      // JSON path select (a->b->c): PostgREST names the column after the last key.
+      const parts = col.split(/->>?/);
+      out[parts[parts.length - 1]] = clone(parts.reduce((obj, part) => (obj == null ? obj : obj[part]), row) ?? null);
+    } else if (col in row) out[col] = clone(row[col]);
   });
   return out;
 }
