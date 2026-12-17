@@ -706,9 +706,10 @@ export default function ChatAssistant({
                         {(() => {
                           const tools = collapseRepeatedToolErrors(messageTools(msg));
                           // A run the researcher stopped is over, whatever its last step still says.
-                          const stopped = msg.metadata?.actionType === 'cancelled';
+                          // The steps are in the message before the "Stopped." line.
+                          const stopped = msg.metadata?.actionType === 'cancelled' || messages[index + 1]?.metadata?.actionType === 'cancelled';
                           const running = !stopped && (tools.some((tool) => tool.status === 'running') || Boolean(isLoading && index === messages.length - 1));
-                          const nothingSaved = stopped && stoppedBeforeSaving(tools);
+                          const nothingSaved = !running && stoppedBeforeSaving(tools, { stopped });
                           const failed = tools.some((tool) => tool.status === 'error');
                           const writeDone = writeResultFromTools(tools);
                           // The page writer ran and handed the page back as it was: no tick, and said in plain sight.

@@ -338,8 +338,11 @@ describe('surveyAssistantUtils', () => {
     const draft = { name: 'survey_get_draft', status: 'done', result: { pageCount: 12 } };
     // The chat stops reading the moment Stop is pressed: the write is still marked as running.
     expect(processHeadline([draft, { name: 'sp_scheme_write_page', status: 'running' }], { stopped: true })).toBe('已停止，页面没有改动');
-    expect(processHeadline([draft, { name: 'sp_scheme_write_page', status: 'done', result: { saved: false, stopped: true } }], { stopped: true, language: 'en' }))
+    // Read again from the server: the write's own result says it was stopped, whatever the chat knows.
+    expect(processHeadline([draft, { name: 'sp_scheme_write_page', status: 'done', result: { saved: false, stopped: true } }], { language: 'en' }))
       .toBe('Stopped, the page was not changed');
+    // A write that is simply still going is not a stopped one.
+    expect(processHeadline([draft, { name: 'sp_scheme_write_page', status: 'running' }], { running: true })).toBe('正在写问卷');
     // Stopped after the page was saved: the headline says what was saved.
     expect(processHeadline([
       { name: 'sp_scheme_write_page', status: 'done', result: { saved: true, changed: 'page_changed', libraryFiles: 3 } },
