@@ -125,6 +125,23 @@ describe('model bench', () => {
       assert.equal(saved.reply, '页面已写好。');
     });
 
+    it('a vague change on a study that has a page: passes when the page is written again, fails when the model only asks back', async () => {
+      const asked = await run('assistant-vague-change-zh', [
+        () => says('您想要哪一种音频？1. 配图环境声 2. 独立音频 3. 背景音 4. 录音回答'),
+      ]);
+      // The study already had a page: an untouched page is not a pass.
+      assert.equal(asked.saved.passed, false);
+      assert.equal(asked.saved.writeToolCalledBy, 'nobody');
+      assert.match(asked.saved.reply, /哪一种音频/);
+      assert.match(asked.requests[0].messages[0].content, /do not send back a list of options/);
+      const changed = await run('assistant-vague-change-zh', [
+        () => calls('sp_scheme_write_page', { request: 'play one sound clip with each picture' }),
+        () => says('我按“每张图配一段声音”来做了。'),
+      ]);
+      assert.equal(changed.saved.passed, true);
+      assert.equal(changed.saved.writeToolCalledBy, 'model');
+    });
+
     it('runs with the thinking level the Assistant picks for the model, or with thinking off when asked', async () => {
       // DeepSeek V4.1 Flash on DashScope: the Assistant picks "high"; Qwen 3.6 Flash: "off".
       assert.equal(uiDefaultEffort(resolveModelRoute('qwen-dashscope', 'deepseek-v4.1-flash').model), 'high');

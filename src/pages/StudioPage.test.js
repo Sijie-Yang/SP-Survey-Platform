@@ -585,7 +585,10 @@ test('the example page cannot be published while the image library is empty', as
   expect(await screen.findByTestId('studio-image-need')).toHaveTextContent('One question of this survey shows one participant 6 different images. The image library is still empty.');
   expect(screen.getByTestId('studio-link-no-images')).toHaveTextContent("the link now shows the platform's sample images, and a fill is kept only as a test fill, not counted in the results");
   await publishAnyway();
-  expect(await screen.findByTestId('studio-publish-problems')).toHaveTextContent(/does not have enough images/);
+  // Two questions short of images are named in one line.
+  const problems = await screen.findByTestId('studio-publish-problems');
+  expect(problems).toHaveTextContent(/2 questions do not have enough images \(for example ".+"\)\. Add images in the image library\./);
+  expect(within(problems).getAllByRole('listitem')).toHaveLength(1);
   expect(publishStudioProject).not.toHaveBeenCalled();
 });
 
@@ -1068,4 +1071,83 @@ test('a description typed on the homepage is written by the AI right after signi
   await waitFor(() => expect(createStudioProject).toHaveBeenCalledWith('Rate 10 park photos for restorativeness'));
   await waitFor(() => expect(assistantMock.send).toHaveBeenCalledWith(expect.objectContaining({ message: 'Rate 10 park photos for restorativeness', assistantMode: 'spscheme' })));
   expect(peekGuestStudy()).toBeNull();
+});
+
+test('after the first page, an empty image library is the next step: one line, one button, the upload window', async () => {
+  loadStudioProject.mockResolvedValue(project({ _surveyConfig: { pages: [], spSite: { html: '<script>SPSite.getMedia("streets")</script>', id: 's' } } }));
+  openAt('/studio/p1');
+  const step = await screen.findByTestId('studio-next-step');
+  expect(step).toHaveAttribute('data-step', 'upload');
+  expect(step).toHaveTextContent('Next: upload your images. The page takes them from the folder streets. Until then the preview and the link show the platform\'s sample images, and a fill is kept only as a test fill, not counted in the results.');
+  fireEvent.click(within(step).getByRole('button', { name: 'Upload images' }));
+  // The image library opens with the upload window on the folder the page reads.
+  const dialog = await screen.findByRole('dialog');
+  expect(within(dialog).getByRole('combobox', { name: 'Folder' })).toHaveValue('streets');
+  expect(screen.queryByTestId('studio-next-step')).toBeNull();
+  // Files dropped on the window are taken like chosen ones.
+  fireEvent.drop(within(dialog).getByTestId('studio-upload-drop'), {
+    dataTransfer: { files: [new File([new Uint8Array([1, 2])], 'a.jpg', { type: 'image/jpeg' })] },
+  });
+  expect(within(dialog).getByText(/1 file\(s\) selected\./)).toBeInTheDocument();
+  // Closing it and coming back to the library does not open it again.
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  fireEvent.click(screen.getByTestId('studio-tab-survey'));
+  fireEvent.click(screen.getByTestId('studio-tab-media'));
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+test('a study made from a template is sent to the image library, where its images are one click away', async () => {
+  loadStudioProject.mockResolvedValue(project({ templateId: 't1', _surveyConfig: { pages: [], spSite: { html: '<script>SPSite.getMedia("views")</script>', id: 's' } } }));
+  openAt('/studio/p1');
+  const step = await screen.findByTestId('studio-next-step');
+  expect(step).toHaveTextContent("You can also take the template's images there in one click.");
+  fireEvent.click(within(step).getByRole('button', { name: 'Open the image library' }));
+  expect(await screen.findByRole('button', { name: "Use the template's images" })).toBeInTheDocument();
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+test('the window that stops publishing for missing images offers the upload itself', async () => {
+  loadStudioProject.mockResolvedValue(project({ _surveyConfig: { pages: [], spSite: { html: '<script>SPSite.getMedia("streets")</script>', id: 's' } } }));
+  openAt('/studio/p1');
+  await publishAnyway();
+  expect(await screen.findByTestId('studio-publish-problems')).toHaveTextContent('Upload images first.');
+  fireEvent.click(screen.getByTestId('studio-publish-upload'));
+  await waitFor(() => expect(screen.queryByTestId('studio-publish-problems')).toBeNull());
+  const dialog = await screen.findByRole('dialog');
+  expect(within(dialog).getByRole('combobox', { name: 'Folder' })).toHaveValue('streets');
+});
+
+test('with images in place and nobody answering yet, the next step is to publish', async () => {
+  loadStudioProject.mockResolvedValue(project({ preloadedImages: twelveImages, _surveyConfig: readyPage }));
+  openAt('/studio/p1');
+  const step = await screen.findByTestId('studio-next-step');
+  expect(step).toHaveAttribute('data-step', 'publish');
+  expect(step).toHaveTextContent('Next: publish, then send the link to participants.');
+  fireEvent.click(within(step).getByRole('button', { name: 'Publish' }));
+  // The same road as the Publish button: the walk-through is asked about first.
+  expect(await screen.findByTestId('studio-publish-ask')).toBeInTheDocument();
+});
+
+test('published with no response yet: the next step copies the link; with responses there is no next step', async () => {
+  const published = { releaseManaged: true, publishedVersion: 1, publishedAt: '2026-01-01T10:00:00Z', draftUpdatedAt: '2026-01-01T10:00:00Z', publicSlug: 'campus', preloadedImages: twelveImages, _surveyConfig: readyPage };
+  loadStudioProject.mockResolvedValue(project(published));
+  loadStudioRelease.mockResolvedValue({ config: readyPage, media: { preloadedImages: twelveImages, imageDatasetConfig: {} } });
+  const writeText = jest.fn().mockResolvedValue();
+  Object.assign(navigator, { clipboard: { writeText } });
+  openAt('/studio/p1');
+  const step = await screen.findByTestId('studio-next-step');
+  expect(step).toHaveAttribute('data-step', 'share');
+  fireEvent.click(within(step).getByRole('button', { name: 'Copy the link' }));
+  await waitFor(() => expect(writeText).toHaveBeenCalledWith(expect.stringContaining('campus')));
+  expect(await within(step).findByRole('button', { name: 'Copied' })).toBeInTheDocument();
+});
+
+test('a study that is collecting responses shows no next step', async () => {
+  countStudioResponses.mockResolvedValue(7);
+  loadStudioProject.mockResolvedValue(project({ preloadedImages: twelveImages, _surveyConfig: readyPage }));
+  openAt('/studio/p1');
+  expect(await screen.findByTestId('studio-preview')).toBeInTheDocument();
+  await waitFor(() => expect(countStudioResponses).toHaveBeenCalled());
+  expect(screen.queryByTestId('studio-next-step')).toBeNull();
 });

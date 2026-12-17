@@ -51,6 +51,8 @@ import {
   projectStatus,
 } from '../../lib/studioProject';
 import { studioPublishProblems } from '../../lib/studioPublish';
+import { studioNextStep } from '../../lib/studioNextStep';
+import { legacySurveyShareUrl, surveyShareUrl } from '../../lib/publicSlug';
 import { classicHasUnsavedEdits } from '../../lib/studioState';
 import StudioImportFlow, { CopySpecButton } from './StudioImport';
 import StudioMediaTab from './StudioMediaTab';
@@ -159,6 +161,11 @@ function problemText(problem, L) {
       return L("The page's image list is still empty. Upload images first.", '页面的图片列表还是空的。请先上传图片。');
     case 'media':
       return L(`The question "${problem.question}" does not have enough images. Add images in the image library.`, `题目「${problem.question}」的图片不够。请在图片库里补充图片。`);
+    case 'media-many':
+      return L(
+        `${problem.count} questions do not have enough images (for example "${problem.question}"). Add images in the image library.`,
+        `有 ${problem.count} 道题的图片不够（例如「${problem.question}」）。请在图片库里补充图片。`,
+      );
     case 'config':
       return L(`The survey settings have an error: ${problem.message}`, `问卷设置有错：${problem.message}`);
     default:
@@ -217,6 +224,9 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
   // A message another card sends to the AI assistant for the researcher.
   const [assistantAsk, setAssistantAsk] = useState(null);
   const [assistantDraft, setAssistantDraft] = useState(null);
+  // The image library is asked to open its upload window ({ id, folder }).
+  const [uploadAsk, setUploadAsk] = useState(null);
+  const [linkCopied, setLinkCopied] = useState(false);
   const location = useLocation();
   const [tab, setTab] = useState(() => studioTabFrom(location.search));
   const [menuAnchor, setMenuAnchor] = useState(null);
@@ -250,6 +260,12 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
   const linkShowsSamples = useMemo(
     () => !localMode && status.state === 'live' && !(project?.preloadedImages || []).length && imageDrawPlan(config, []).usesImages,
     [localMode, status.state, project, config],
+  );
+  // The one next thing to do, read from what is stored: upload images, publish, send the link out.
+  const nextStep = useMemo(
+    () => (localMode || !project ? null : studioNextStep(project, { config, status, responses: counts.count })),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [localMode, project, config, status.state, counts.count],
   );
   const releaseUnknown = Boolean(project?.releaseManaged) && release === null;
   // Read each render: the classic editor of this tab may hold edits Studio must not hide.
@@ -412,6 +428,33 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
     const next = await refresh();
     if (next) savedRef.current(next);
   };
+  // Open the image library; with `ask` its upload window opens too (for that folder).
+  const goUpload = (folder = '', ask = true) => {
+    setTab('media');
+    if (ask) setUploadAsk({ id: Date.now(), folder });
+  };
+  const copyLink = async () => {
+    const origin = window.location.origin;
+    const url = localMode ? legacySurveyShareUrl(origin, project.id) : surveyShareUrl(origin, { id: project.id, publicSlug: project.publicSlug });
+    try {
+      await navigator.clipboard.writeText(url);
+      setLinkCopied(true);
+      setTimeout(() => setLinkCopied(false), 1500);
+    } catch {
+      toastError(L(`Copying failed. The link is: ${url}`, `复制失败。链接是：${url}`));
+    }
+  };
+
+  // Publishing stopped because images are missing: the window offers the upload itself.
+  const publishNeedsImages = (publishIssue?.problems || []).find((p) => ['folder-empty', 'slots-empty', 'media'].includes(p.code)) || null;
+
+  // Several questions short of images are one thing to do: one line, not one per question.
+  const publishProblemList = (() => {
+    const all = publishIssue?.problems || [];
+    const media = all.filter((p) => p.code === 'media');
+    if (media.length < 2) return all;
+    return [...all.filter((p) => p.code !== 'media'), { code: 'media-many', count: media.length, question: media[0].question }];
+  })();
 
   const countLabel = (n) => (Number.isFinite(n) ? (
     <Box component="span" sx={{ ml: 0.75, px: 0.75, minWidth: 20, borderRadius: '10px', fontSize: 12, fontWeight: 700, lineHeight: '20px', bgcolor: 'action.selected', color: 'text.secondary', display: 'inline-block', textAlign: 'center' }}>
@@ -555,6 +598,8 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
           onAskAi={kind === 'page' ? askAi : null}
           onDraftAi={draftAi}
           onReload={reloadStudy}
+          uploadAsk={uploadAsk}
+          onUploadAskTaken={() => setUploadAsk(null)}
         />
       )}
       {tab === 'results' && (
@@ -625,7 +670,61 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
 
   const alerts = (
     <>
-      {linkShowsSamples && (
+      {nextStep?.step === 'upload' && tab !== 'media' && (
+        <Alert
+          severity="warning"
+          data-testid="studio-next-step"
+          data-step="upload"
+          sx={{ mb: 2, alignItems: 'center' }}
+          action={(
+            <Button color="inherit" size="small" variant="outlined" onClick={() => goUpload(nextStep.folder, !nextStep.template)} disabled={busy} data-testid="studio-next-step-button" sx={{ whiteSpace: 'nowrap' }}>
+              {nextStep.template ? L('Open the image library', '去图片库') : L('Upload images', '上传图片')}
+            </Button>
+          )}
+        >
+          <strong>{L('Next: upload your images. ', '下一步：上传你的图片。')}</strong>
+          {nextStep.need > 0 && L(`One participant sees ${nextStep.need} different images in one question. `, `一位参与者在一道题里要看 ${nextStep.need} 张不同的图片。`)}
+          {nextStep.need === 0 && nextStep.folder && L(`The page takes them from the folder ${nextStep.folder}. `, `页面从 ${nextStep.folder} 文件夹取图。`)}
+          {nextStep.template && L("You can also take the template's images there in one click. ", '也可以在图片库里一键用模板自带的图片。')}
+          {nextStep.libraryEmpty && L(
+            'Until then the preview and the link show the platform\'s sample images, and a fill is kept only as a test fill, not counted in the results.',
+            '在这之前，预览和链接里是平台的示例图片，这时填的只算试填，不计入结果。',
+          )}
+        </Alert>
+      )}
+      {nextStep?.step === 'publish' && (
+        <Alert
+          severity="info"
+          data-testid="studio-next-step"
+          data-step="publish"
+          sx={{ mb: 2, alignItems: 'center' }}
+          action={(
+            <Button color="inherit" size="small" variant="outlined" onClick={askPublish} disabled={busy} data-testid="studio-next-step-button" sx={{ whiteSpace: 'nowrap' }}>
+              {L('Publish', '发布')}
+            </Button>
+          )}
+        >
+          <strong>{L('Next: publish, then send the link to participants. ', '下一步：发布，然后把链接发给参与者。')}</strong>
+          {L('Once published, participants get that version; later changes take effect when you publish again.', '发布后参与者看到的就是这个版本，之后的修改要再发布才生效。')}
+        </Alert>
+      )}
+      {nextStep?.step === 'share' && (
+        <Alert
+          severity="info"
+          data-testid="studio-next-step"
+          data-step="share"
+          sx={{ mb: 2, alignItems: 'center' }}
+          action={(
+            <Button color="inherit" size="small" variant="outlined" onClick={copyLink} data-testid="studio-next-step-button" sx={{ whiteSpace: 'nowrap' }}>
+              {linkCopied ? L('Copied', '已复制') : L('Copy the link', '复制链接')}
+            </Button>
+          )}
+        >
+          <strong>{L('Next: send the link to participants. ', '下一步：把链接发给参与者。')}</strong>
+          {L('Their answers show up on the Results tab as they come in.', '有人提交后，回答会出现在“结果”页。')}
+        </Alert>
+      )}
+      {linkShowsSamples && tab === 'media' && (
         <Alert severity="warning" data-testid="studio-link-no-images" sx={{ mb: 2 }}>
           {L(
             'The image library is empty: the link now shows the platform\'s sample images, and a fill is kept only as a test fill, not counted in the results. Fills count as responses once you have uploaded your images.',
@@ -768,7 +867,7 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
           {publishIssue?.error && <Alert severity="error">{publishIssue.error}</Alert>}
           {publishIssue?.problems?.length > 0 && (
             <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
-              {publishIssue.problems.map((problem, i) => (
+              {publishProblemList.map((problem, i) => (
                 <Typography component="li" variant="body2" key={`${problem.code}-${i}`} sx={{ mb: 0.5, overflowWrap: 'anywhere' }}>
                   {problemText(problem, L)}
                 </Typography>
@@ -777,7 +876,21 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
           )}
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button onClick={() => setPublishIssue(null)} variant="contained">{L('OK', '知道了')}</Button>
+          {publishNeedsImages ? (
+            <>
+              <Button onClick={() => setPublishIssue(null)}>{L('Not now', '先不传')}</Button>
+              <Button
+                variant="contained"
+                disableElevation
+                data-testid="studio-publish-upload"
+                onClick={() => { const folder = publishNeedsImages.folder || ''; setPublishIssue(null); goUpload(folder); }}
+              >
+                {L('Upload images', '上传图片')}
+              </Button>
+            </>
+          ) : (
+            <Button onClick={() => setPublishIssue(null)} variant="contained">{L('OK', '知道了')}</Button>
+          )}
         </DialogActions>
       </Dialog>
     </Box>
