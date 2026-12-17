@@ -129,6 +129,15 @@ test('walk facts: a finished walk says so and asks before rewriting', () => {
   assert.equal(long.passed, false);
   assert.match(long.text, /not proof that the page is stuck/);
   assert.doesNotMatch(long.text, /fix the page there/);
+  // A halt the walk cannot be sure of (Studio says certain: false): not "fix the page there".
+  const unsure = walkCheckFacts({ verdict: 'stuck', steps: 3, stoppedAt: 'Please rate this nighttime street scene', kind: 'halt', certain: false });
+  assert.equal(unsure.verdict, 'stuck');
+  assert.match(unsure.text, /could not get past the screen "Please rate this nighttime street scene"/);
+  assert.match(unsure.text, /not proof that the page is wrong/);
+  assert.match(unsure.text, /never say something is fixed when nothing wrong was found/);
+  assert.doesNotMatch(unsure.text, /fix the page there|Did NOT reach/);
+  // Certain, or an older Studio that does not say: as before.
+  assert.match(walkCheckFacts({ verdict: 'stuck', steps: 4, stoppedAt: 'x', kind: 'loop', certain: true }).text, /fix the page there/);
   assert.equal(walkCheckFacts(null), null);
 });
 

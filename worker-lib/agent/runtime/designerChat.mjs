@@ -151,11 +151,15 @@ export function walkCheckFacts(raw) {
   } else {
     const at = clip(raw.stoppedAt, 120);
     const button = clip(raw.button, 60);
-    lines.push(`- Did NOT reach the end${at ? `: it stopped at the screen "${at}"` : ''}${button ? ` after pressing "${button}"` : ''}${raw.kind ? ` (${clip(raw.kind, 30)})` : ''}.`);
+    // Not certain (Studio says so): the walk only could not go on. A screen it cannot operate looks the same.
+    if (raw.certain === false) lines.push(`- Did not reach the end: the walk-through could not get past${at ? ` the screen "${at}"` : ' one screen'}${button ? ` after pressing "${button}"` : ''} (nothing it pressed there moved the page on). This is not proof that the page is wrong: the walk-through cannot work every kind of screen.`);
+    else lines.push(`- Did NOT reach the end${at ? `: it stopped at the screen "${at}"` : ''}${button ? ` after pressing "${button}"` : ''}${raw.kind ? ` (${clip(raw.kind, 30)})` : ''}.`);
   }
   const passed = verdict === 'ok' || verdict === 'unmet';
   if (passed) {
     lines.push('When the researcher says the page is stuck, broken or does not go on, and their words do not name a concrete thing to change: the platform could not reproduce it. Do not rewrite the page on a guess. Say plainly that the platform pressed through the whole page and reached the end, then ask ONE short question to find the problem (which screen, what they pressed, phone or computer). If their words do name what is wrong, fix exactly that.');
+  } else if (verdict === 'stuck' && raw.certain === false) {
+    lines.push('When the researcher reports a problem, look at that screen first. Change only what is really wrong there, and never say something is fixed when nothing wrong was found: say that the screen looks right and what you checked.');
   } else if (verdict === 'stuck') {
     lines.push('When the researcher reports a problem, this is probably it: fix the page there.');
   }

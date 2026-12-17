@@ -92,20 +92,29 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
     preloading = preloading.filter(function (im) { return im.src && !im.complete; });
     return preloading.length > 0 || Array.prototype.some.call(document.images, function (im) { return im.src && !im.complete && visible(im); });
   }
+  // "tries" tenths of a second at most. Looked at every 10 ms: a picture is usually there within a few.
   async function imagesReady(tries) {
     var waited = false;
-    for (var w = 0; w < tries && imagesLoading(); w += 1) { waited = true; await wait(100); }
-    if (waited) await wait(30); // their load handlers run just after
+    for (var w = 0; w < tries * 10 && imagesLoading(); w += 1) { waited = true; await wait(10); }
+    if (waited) await wait(10); // their load handlers run just after
   }
 
   // Answers travel to the platform and back; a page usually moves on only
   // after that reply, so count the ones still on their way.
   var inflight = 0;
+  // Who waits for the last reply.
+  var idle = [];
   function track(name) {
     var original = window.SPSite && window.SPSite[name];
     if (typeof original !== 'function') return;
     window.SPSite[name] = function () {
-      var done = function () { inflight = Math.max(0, inflight - 1); };
+      var done = function () {
+        inflight = Math.max(0, inflight - 1);
+        if (inflight) return;
+        var told = idle;
+        idle = [];
+        told.forEach(function (go) { go(); });
+      };
       inflight += 1;
       var p;
       try { p = original.apply(window.SPSite, arguments); } catch (e) { done(); throw e; }
@@ -115,8 +124,10 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
   }
   track('answer');
   track('complete');
+  // Goes on the moment the last reply is in (the page's own "then" has run by then), after 3 s at the latest.
   async function replies() {
-    for (var i = 0; i < 60 && inflight > 0; i += 1) await wait(50);
+    if (inflight <= 0) return;
+    await Promise.race([new Promise(function (resolve) { idle.push(resolve); }), wait(3000)]);
   }
 
   // ---- What is on screen -----------------------------------------------------
@@ -368,6 +379,10 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
     return changed;
   }
 
+  // Roles of something a participant presses. A role that only names a set of things (group, radiogroup,
+  // list) or describes one (img, heading) is not one: a row of 1–7 buttons inside role="group" was taken
+  // for the thing to press, the buttons in it were dropped as "inside it", and the walk stopped there.
+  var PRESS_ROLE_RE = /^(button|radio|option|slider|checkbox|switch|tab|link|menuitem|menuitemradio|menuitemcheckbox|gridcell|treeitem|spinbutton)$/i;
   // Clickable choices the page drew itself: rating buttons, images to pick.
   function optionItems() {
     var forward = forwardButton();
@@ -377,7 +392,7 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
       if (el.querySelector('input,select,textarea') || el.closest('label')) return false;
       if (el.closest('a[href]:not([href="#"])')) return false;
       var s = window.getComputedStyle(el);
-      return el.tagName === 'BUTTON' || el.getAttribute('role') || s.cursor === 'pointer';
+      return el.tagName === 'BUTTON' || PRESS_ROLE_RE.test(String(el.getAttribute('role') || '').trim()) || s.cursor === 'pointer';
     });
     // Keep the outermost clickable element of each nested pair.
     return cands.filter(function (el) { return !cands.some(function (o) { return o !== el && o.contains(el); }); });
@@ -484,13 +499,28 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
 
   // Did the click move the page on? Short delays after it (a fade, a 400 ms
   // pause before the next picture) are run through at once.
+  // The screen has changed: wait until it stops changing (a page that takes the old screen away and
+  // draws the new one a moment later), 60 ms at most. Most pages draw in one go, and this takes 8 ms.
+  async function calm() {
+    var seen = signature();
+    for (var i = 0; i < 7; i += 1) {
+      await wait(8);
+      var next = signature();
+      if (next === seen) return;
+      seen = next;
+    }
+  }
+  // How long to wait before each look at the screen after a press (90 ms in all, as before; most pages
+  // have moved on at the first look).
+  var LOOKS = [0, 4, 8, 16, 30, 32];
   async function settle(before) {
     await replies();
-    for (var i = 0; i < 3; i += 1) {
-      await wait(30);
-      if (signature() !== before) { await wait(30); return true; }
+    for (var i = 0; i < LOOKS.length; i += 1) {
+      await wait(LOOKS[i]);
+      if (inflight > 0) await replies();
+      if (signature() !== before) { await calm(); return true; }
     }
-    if (await fastForward(before, 2500)) { await wait(30); return true; }
+    if (await fastForward(before, 2500)) { await calm(); return true; }
     await replies();
     await wait(60);
     return signature() !== before;
@@ -576,10 +606,10 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
       if (told) {
         // The message may go away at the first choice; that is not the next screen.
         await wait(0);
-        if (scene() !== here || !document.contains(b)) { await wait(30); return 'option'; }
+        if (scene() !== here || !document.contains(b)) { await calm(); return 'option'; }
       } else if (quick) {
         await wait(0);
-        if (scene() !== here) { await wait(30); return 'option'; }
+        if (scene() !== here) { await calm(); return 'option'; }
         if (forwardButton()) break;
       } else if (await settle(base)) return 'option';
     }
@@ -589,7 +619,7 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
       if (!more) break;
       press(more);
       await wait(0);
-      if (scene() !== here) { await wait(30); return 'option'; }
+      if (scene() !== here) { await calm(); return 'option'; }
     }
     if (quick && !forwardButton() && await settle(base)) return 'option';
     b = forwardButton();
@@ -604,7 +634,7 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
       var html = document.body.innerHTML;
       press(item);
       await wait(0);
-      if (scene() !== here) { await wait(30); return 'option'; }
+      if (scene() !== here) { await calm(); return 'option'; }
       if (document.body.innerHTML === html) { dead += 1; continue; }
       dead = 0;
       var after = forwardButton();
@@ -641,7 +671,7 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
       await imagesReady(40);
       var start = signature();
       for (var pass = 0; pass < 3; pass += 1) {
-        for (var i = 0; i < 3 && fillInputs(); i += 1) await wait(30);
+        for (var i = 0; i < 3 && fillInputs(); i += 1) await wait(8);
         var base = signature();
         if (pass === 0 && base !== start && !forwardButton()) return { moved: true };
         var step = await act(base, pass > 0);
