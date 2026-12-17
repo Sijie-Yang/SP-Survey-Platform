@@ -28,13 +28,26 @@ async function rest(env, path, query) {
   return Array.isArray(rows) ? rows : [];
 }
 
-/** Reads rows whose `column` is in `ids`, in batches (URLs stay short). */
-async function restIn(env, path, column, ids, rest_ = '', batch = 80) {
+// Supabase answers at most 1000 rows per request; read on in pages up to `max`.
+const PAGE_ROWS = 1000;
+async function restAll(env, path, query, max) {
+  const out = [];
+  for (let offset = 0; offset < max; offset += PAGE_ROWS) {
+    // eslint-disable-next-line no-await-in-loop
+    const page = await rest(env, path, `${query}&limit=${Math.min(PAGE_ROWS, max - offset)}&offset=${offset}`);
+    out.push(...page);
+    if (page.length < Math.min(PAGE_ROWS, max - offset)) break;
+  }
+  return out;
+}
+
+/** Reads rows whose `column` is in `ids`, in batches (URLs stay short), each paged up to `max` rows. */
+async function restIn(env, path, column, ids, rest_ = '', batch = 80, max = 20000) {
   const out = [];
   const unique = [...new Set(ids.filter(Boolean))];
   for (let i = 0; i < unique.length; i += batch) {
     // eslint-disable-next-line no-await-in-loop
-    out.push(...await rest(env, path, `?${column}=${encodeURIComponent(inList(unique.slice(i, i + batch)))}${rest_}`));
+    out.push(...await restAll(env, path, `?${column}=${encodeURIComponent(inList(unique.slice(i, i + batch)))}${rest_}`, max));
   }
   return out;
 }
@@ -78,7 +91,7 @@ function countResponses(rows, sinceIso) {
   return out;
 }
 
-const RESPONSE_LIGHT = '&select=project_id,created_at,survey_metadata->practice_mode,survey_metadata->practice_reason,survey_metadata->survey_revision&limit=20000';
+const RESPONSE_LIGHT = '&select=id,project_id,created_at,survey_metadata->practice_mode,survey_metadata->practice_reason,survey_metadata->survey_revision&order=id.asc';
 
 /**
  * Platform-wide scan for projects where something seems to have gone wrong.
@@ -92,7 +105,7 @@ export async function findProblems(env, args = {}) {
   const sinceQ = encodeURIComponent(since);
 
   const [runs, feedback, updated] = await Promise.all([
-    rest(env, 'ai_runs', `?created_at=gte.${sinceQ}&select=id,session_id,project_id,user_id,status,assistant_mode,model,error_summary,created_at&order=created_at.desc&limit=2000`),
+    restAll(env, 'ai_runs', `?created_at=gte.${sinceQ}&select=id,session_id,project_id,user_id,status,assistant_mode,model,error_summary,created_at&order=created_at.desc,id.desc`, 5000),
     rest(env, 'site_feedback', `?created_at=gte.${sinceQ}&select=id,created_at,category,status,message,page_url&order=created_at.desc&limit=30`).catch(() => null),
     rest(env, 'projects', `?updated_at=gte.${sinceQ}&select=id,user_id,name,created_at,updated_at,draft_updated_at,release_managed,published_version,published_at&order=updated_at.desc&limit=300`),
   ]);
@@ -100,7 +113,7 @@ export async function findProblems(env, args = {}) {
   // Walk-through failures: the automatic or one-click fix request Studio sends to the Assistant.
   const sessionIds = [...new Set(runs.map((r) => r.session_id))];
   const userMessages = sessionIds.length
-    ? await restIn(env, 'ai_session_events', 'session_id', sessionIds, `&type=eq.user.message&created_at=gte.${sinceQ}&select=session_id,run_id,created_at,payload->content&limit=5000`, 60)
+    ? await restIn(env, 'ai_session_events', 'session_id', sessionIds, `&type=eq.user.message&created_at=gte.${sinceQ}&select=id,session_id,run_id,created_at,payload->content&order=id.asc`, 60, 5000)
     : [];
   const projectOfRun = new Map(runs.map((r) => [r.id, r.project_id]));
   const projectOfSession = new Map(runs.map((r) => [r.session_id, r.project_id]));
@@ -308,7 +321,7 @@ async function overview(env, row) {
   const [email, versions, responseRows, runs] = await Promise.all([
     ownerEmail(env, row.user_id),
     rest(env, 'project_config_versions', `?project_id=eq.${encodeURIComponent(row.id)}&select=version,published_at,change_summary&order=version.desc&limit=5`).catch(() => []),
-    rest(env, 'survey_responses', `?project_id=eq.${encodeURIComponent(row.id)}${RESPONSE_LIGHT}`),
+    restAll(env, 'survey_responses', `?project_id=eq.${encodeURIComponent(row.id)}${RESPONSE_LIGHT}`, 50000),
     rest(env, 'ai_runs', `?project_id=eq.${encodeURIComponent(row.id)}&select=id,session_id,status,assistant_mode,model,error_summary,created_at&order=created_at.desc&limit=200`),
   ]);
   const counts = countResponses(responseRows, null);
