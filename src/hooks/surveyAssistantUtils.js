@@ -412,7 +412,10 @@ export function processHeadline(tools = [], {
   }
   if (verified) return L('Saved and checked', '保存已核对') + library;
   if (saved) return L('Saved', '已保存');
-  return collapsed.some(tool => tool.status === 'error') ? L('Not finished', '生成未完成') : L('Steps', '执行过程');
+  // A step that failed and then worked on a later try (a read with a wrong name, read again) is not a failure of the run.
+  const failed = collapsed.some((tool, index) => tool.status === 'error'
+    && !collapsed.slice(index + 1).some(later => later.name === tool.name && later.status === 'done'));
+  return failed ? L('Not finished', '生成未完成') : L('Steps', '执行过程');
 }
 export function writeResultFromTools(tools = []) {
   return [...tools].reverse().find(tool => isDraftWriteTool(tool?.name) && tool.status === 'done' && tool.result) || null;

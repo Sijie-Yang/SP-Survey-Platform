@@ -374,8 +374,10 @@ export function createDesignerTools({
           return { ...base, summary: 'Draft catalog loaded', pageCount: catalog.length };
         }
         if (view === 'page') {
+          // No page named: the list of pages, so the next call can name one (not an error the researcher then sees as a failed step).
+          if (!args?.pageName) return { ...base, summary: 'Draft catalog loaded (no pageName was given: pick one from catalog)', pageCount: catalog.length };
           const page = (draft.surveyConfig?.pages || []).find((item) => item?.name === args.pageName);
-          if (!page) throw Object.assign(new Error(`Page not found: ${args.pageName}`), { status: 404 });
+          if (!page) throw Object.assign(new Error(`Page not found: ${args.pageName}. Pages: ${catalog.map((item) => item?.pageName).filter(Boolean).slice(0, 30).join(', ')}`), { status: 404 });
           return { ...base, summary: `Page ${args.pageName} loaded`, page };
         }
         if (view === 'question') {

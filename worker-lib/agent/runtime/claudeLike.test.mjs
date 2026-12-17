@@ -142,7 +142,12 @@ test('walk facts: a finished walk says so and asks before rewriting', () => {
   assert.equal(unsure.asksToCheck, false);
   const asked = walkCheckFacts({ verdict: 'stuck', steps: 3, stoppedAt: '输入验证词', kind: 'halt', certain: false, asked: 'check' });
   assert.equal(asked.asksToCheck, true);
-  assert.match(asked.text, /First read the page \(survey_get_draft\)/);
+  assert.match(asked.text, /First read the page's code \(survey_get_draft with view "full"\)/);
+  // The platform read the code itself and gives it with the facts: no read is asked for.
+  const withCode = walkCheckFacts({ verdict: 'stuck', steps: 3, stoppedAt: '输入验证词', kind: 'halt', certain: false, asked: 'check' }, { codeGiven: true });
+  assert.match(withCode.text, /The code of the part it names is given below/);
+  assert.doesNotMatch(withCode.text, /survey_get_draft/);
+  assert.match(withCode.text, /call no write tool/);
   assert.match(asked.text, /call no write tool/);
   assert.equal(walkCheckFacts({ verdict: 'long', steps: 150, kind: 'long', asked: 'check' }).asksToCheck, true);
   assert.equal(walkCheckFacts({ verdict: 'stuck', steps: 3, kind: 'loop', certain: true, asked: 'fix' }).asksToCheck, false);
