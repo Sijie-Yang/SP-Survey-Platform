@@ -52,7 +52,7 @@ import {
 } from './lib/trialNavigation';
 import { SurveyTrialNavProvider } from './contexts/SurveyTrialNavContext';
 import EthicsApprovalNote from './components/EthicsApprovalNote';
-import SpSiteSurvey, { SP_SITE_END_KEY, SP_SITE_REQUESTS_KEY } from './components/SpSiteSurvey';
+import SpSiteSurvey, { SP_SITE_END_KEY, SP_SITE_REQUESTS_KEY, SP_SITE_STATE_TEXT_KEY } from './components/SpSiteSurvey';
 import { siteMatchLevel } from './lib/spSite';
 import { settleUnpickedMedia } from './lib/spSiteCore';
 import { applySurveyLocale, surveyUiStrings, resolveSurveyJsLocale, resolveSurveyUiLanguage } from './lib/surveyLocale';
@@ -1211,6 +1211,8 @@ export default function SurveyApp() {
         // a fact about the response, not as an answer.
         const siteEnded = responses?.[SP_SITE_END_KEY] === 'screened_out' ? 'screened_out' : null;
         if (responses) delete responses[SP_SITE_END_KEY];
+        // Only there to give a refreshed page its storage back; the response keeps __sp_page_state.
+        if (responses) delete responses[SP_SITE_STATE_TEXT_KEY];
         const displayedImages = displayedImagesRef.current || {};
         const displayedMediaGroups = displayedMediaGroupsRef.current || {};
         const displayedMediaCategories = displayedMediaCategoriesRef.current || {};
@@ -1327,7 +1329,8 @@ export default function SurveyApp() {
             if (chosen !== answerLanguageRef.current) applyChosenLanguage(chosen);
             if (sender.currentPageNo !== pageNo) sender.currentPageNo = pageNo;
           }
-        } else if (options?.name) {
+        } else if (options?.name && options.name !== SP_SITE_STATE_TEXT_KEY) {
+          // (The page's storage kept for a refresh is not an answer and never reaches the response.)
           questionLanguageRef.current[options.name] = answerLanguageRef.current;
         }
         scheduleDraftSave(model, imageTracker, finalSurveyJson);

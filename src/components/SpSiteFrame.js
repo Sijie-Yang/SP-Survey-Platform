@@ -16,6 +16,7 @@ export default function SpSiteFrame({
   questions,
   survey = {},
   initialAnswers = {},
+  initialState = null,
   onAnswer,
   onComplete,
   onProblem,
@@ -43,11 +44,11 @@ export default function SpSiteFrame({
   const skips = useRef({ seq: 0, pending: {} });
   // Questions and answers are embedded as boot data so the page can read them
   // synchronously; the key keeps the iframe from reloading on equal props.
-  const bootKey = JSON.stringify({ questions, survey, answers: initialAnswers, allowedHosts, media });
+  const bootKey = JSON.stringify({ questions, survey, answers: initialAnswers, allowedHosts, media, state: initialState || undefined });
   const srcDoc = useMemo(() => {
     const boot = JSON.parse(bootKey);
     return prepareSiteDocument(html, {
-      boot: { questions: boot.questions || [], survey: boot.survey || {}, answers: boot.answers || {}, media: boot.media || {} },
+      boot: { questions: boot.questions || [], survey: boot.survey || {}, answers: boot.answers || {}, media: boot.media || {}, ...(boot.state ? { state: boot.state } : {}) },
       allowedHosts: boot.allowedHosts,
       randomSeed,
       previewScript,

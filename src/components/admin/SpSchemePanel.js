@@ -282,7 +282,7 @@ export default function SpSchemePanel({ config, onChange, currentProject = null,
     setNotice({ severity: 'info', text: L('The model-built page was removed; the survey uses the standard platform style again. Save to apply.', '已移除大模型页面，问卷恢复平台标准样式。点保存后生效。') });
   };
   const siteSlots = useMemo(() => (activeSite ? findImageSlots(activeSite.html) : []), [activeSite]);
-  const siteReadsMedia = Boolean(activeSite && /SPSite\s*\.\s*getMedia\s*\(/.test(activeSite.html));
+  const siteReadsMedia = Boolean(activeSite && /SPSite\s*\.\s*(?:getMedia|draw)\s*\(/.test(activeSite.html));
   const siteFolders = useMemo(() => activeSite?.mediaFolders || [], [activeSite]);
   const folderOptions = useMemo(() => [SITE_MEDIA_ROOT, ...[...new Set([
     ...listAllKnownFolders(currentProject?.preloadedImages || [], {}, null, currentProject?.imageDatasetConfig?.mediaFolders || []),

@@ -342,7 +342,7 @@ test('a walk that reached the end without ever recording some declared questions
   show({ walk, onAskAi });
   await afterWalk();
   const note = await screen.findByTestId('studio-walk-unmet');
-  expect(note).toHaveTextContent('reached the end in 4 steps, but these questions were never recorded on the way: location_evaluations, time_spent');
+  expect(note).toHaveTextContent('reached the end in 4 steps, but these questions were never recorded on the way: location_evaluations, time_spent. The page also threw a script error');
   expect(screen.getByTestId('studio-walk-unmet-errors')).toHaveTextContent('TypeError: pair is undefined');
   expect(screen.queryByTestId('studio-walk-ok')).toBeNull();
   // Never sent by itself: some questions are only shown after certain choices.
@@ -351,6 +351,32 @@ test('a walk that reached the end without ever recording some declared questions
   fireEvent.click(screen.getByTestId('studio-walk-fix'));
   expect(onAskAi.mock.calls[0][0]).toContain('were never recorded on any of the walks: location_evaluations, time_spent');
   expect(onAskAi.mock.calls[0][0]).toContain('TypeError: pair is undefined');
+});
+
+test('questions no walk recorded, with no other sign of trouble: the walk passes and names them in a quiet line', async () => {
+  const onAskAi = jest.fn();
+  const walk = jest.fn(async () => ({ ran: true, finished: true, steps: 42, stuck: null, problems: [], imagesGiven: 40, imagesSeen: 40, neverRecorded: ['coherence', 'complexity', 'mystery'], scriptErrors: [] }));
+  show({ walk, onAskAi, config: config(new Date().toISOString()) });
+  await afterWalk();
+  expect(await screen.findByTestId('studio-walk-ok')).toBeInTheDocument();
+  expect(screen.getByTestId('studio-walk-unmet-soft')).toHaveTextContent('Not met on the way: coherence, complexity, mystery.');
+  expect(screen.queryByTestId('studio-walk-unmet')).toBeNull();
+  expect(onAskAi).not.toHaveBeenCalled();
+  // One of several conditions is the usual reason: publishing does not ask.
+  expect(walkVerdict(project, config(new Date().toISOString()))).toBe('ok');
+});
+
+test('questions no walk recorded and no image ever on screen: named as a skipped part', async () => {
+  const onAskAi = jest.fn();
+  const walk = jest.fn(async () => ({ ran: true, finished: true, steps: 4, stuck: null, problems: [], imagesGiven: 16, imagesSeen: 0, neverRecorded: ['location_evaluations'], scriptErrors: [] }));
+  show({ walk, onAskAi });
+  await afterWalk();
+  expect(await screen.findByTestId('studio-walk-unmet')).toHaveTextContent('None of the study\'s images was on screen either');
+  expect(screen.queryByTestId('studio-walk-noimage')).toBeNull();
+  expect(walkVerdict(project, config())).toBe('unmet');
+  fireEvent.click(screen.getByTestId('studio-walk-fix'));
+  expect(onAskAi.mock.calls[0][0]).toContain('location_evaluations');
+  expect(onAskAi.mock.calls[0][0]).toContain('None of the study\'s images was on screen on the way either.');
 });
 
 test('a finished walk that recorded every question simply passes', async () => {

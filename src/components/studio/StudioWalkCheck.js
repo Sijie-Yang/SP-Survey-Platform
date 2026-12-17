@@ -25,7 +25,8 @@ function walkKey(project, config) {
  * is nothing to say (no page, not walked in this visit, a walk the platform
  * could not judge). 'long' when it was still pressing at its limit: the study
  * may simply be long, or the page goes round somewhere. 'unmet' when it reached
- * the end and some declared questions were never recorded on the way.
+ * the end, some declared questions were never recorded on the way and the page
+ * showed a sign of trouble (walkSkippedPart).
  * @returns {'running'|'stuck'|'long'|'unmet'|'ok'|'none'}
  */
 export function walkVerdict(project, config) {
@@ -34,7 +35,7 @@ export function walkVerdict(project, config) {
   if (walking.has(key)) return 'running';
   const found = walked.get(key);
   if (!found?.ran) return 'none';
-  if (found.finished) return walkMissedQuestions(found).length ? 'unmet' : 'ok';
+  if (found.finished) return walkSkippedPart(found) ? 'unmet' : 'ok';
   // screened: both passes were screened out, which says nothing about the main part.
   if (found.stuck?.kind === 'screened') return 'none';
   // long: still pressing at the limit. Not proof of a dead end, but the end was not seen.
@@ -138,13 +139,22 @@ export const walkSawNoImage = (result) => Boolean(result?.finished && result.ima
  */
 export const walkMissedQuestions = (result) => (result?.finished && Array.isArray(result.neverRecorded) ? result.neverRecorded : []);
 
+/**
+ * Questions no walk recorded, together with a sign that the page went wrong on the way: it threw a
+ * script error, or none of the study's images was ever on screen. Without such a sign the questions
+ * are most likely shown only after certain choices (one of eight conditions, a follow-up), which is
+ * said in a quiet line and asks nothing.
+ */
+export const walkSkippedPart = (result) => walkMissedQuestions(result).length > 0
+  && ((result.scriptErrors || []).length > 0 || Boolean(result.imagesGiven > 0 && result.imagesSeen === 0));
+
 /** What the walk found, as the message the researcher sends to the AI (their language). */
 export function walkFixRequest(result, L) {
   if (walkMissedQuestions(result).length) {
     const names = walkMissedQuestions(result).join(L(', ', '、'));
     const thrown = (result.scriptErrors || []).length
       ? L(` While it ran, the page threw script errors: ${result.scriptErrors.join(' | ')}.`, `页面运行时还报了脚本错误：${result.scriptErrors.join(' | ')}。`)
-      : '';
+      : (result.imagesGiven > 0 && result.imagesSeen === 0 ? L(' None of the study\'s images was on screen on the way either.', '一路上也没有任何一张研究图片出现在屏幕上。') : '');
     return L(
       `The platform walked through the page to the end several times, with different choices, and these declared questions were never recorded on any of the walks: ${names}.${thrown} Please check whether the page skips the part these questions belong to (a part that is never shown, or rounds that throw an error and are passed over). If it does, fix it so that every participant who should answer them gets there and each answer is recorded with SPSite.answer. If they are only shown after certain choices, tell me which, and change nothing.`,
       `平台用几组不同的选项把页面各走到了提交，但这几道声明了的题在每一次试走中都没有被记录：${names}。${thrown}请检查页面有没有跳过这些题所在的部分（比如某一部分没有显示，或某几轮出错后被跳了过去）。如果是，请修好：让应该回答的参与者都能走到那里，每个答案都用 SPSite.answer 记录。如果它们本来就只在某些选择下才出现，请告诉我是哪些选择，不要改动。`,
@@ -337,18 +347,19 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
       {!autoAsked && button}
     </>
   );
-  if (walkMissedQuestions(result).length) {
+  const missedNames = (names) => names.slice(0, 6).join(L(', ', '、')) + (names.length > 6 ? L(` and ${names.length - 6} more`, ` 等 ${names.length} 道`) : '');
+  if (walkSkippedPart(result)) {
     const names = walkMissedQuestions(result);
-    const shown = names.slice(0, 6).join(L(', ', '、')) + (names.length > 6 ? L(` and ${names.length - 6} more`, ` 等 ${names.length} 道`) : '');
+    const shown = missedNames(names);
     return (
       <Alert severity="warning" sx={{ mb: 1.5 }} data-testid="studio-walk-unmet">
         {L(
-          `The walk-through reached the end in ${result.steps} steps, but these questions were never recorded on the way: ${shown}. If they are only shown after certain choices, this is fine; otherwise the page skips that part.`,
-          `自动试走用 ${result.steps} 步走到了提交，但这几道题一路上都没有被记录：${shown}。如果它们只在某些选择下才出现，可以忽略；否则说明页面跳过了这一部分。`,
+          `The walk-through reached the end in ${result.steps} steps, but these questions were never recorded on the way: ${shown}. ${(result.scriptErrors || []).length ? 'The page also threw a script error' : 'None of the study\'s images was on screen either'}, so the page probably skips that part. Please look at the preview below.`,
+          `自动试走用 ${result.steps} 步走到了提交，但这几道题一路上都没有被记录：${shown}。${(result.scriptErrors || []).length ? '页面运行时还报了脚本错误' : '一路上也没有看到研究的图片'}，页面很可能跳过了这一部分。请看一下下面的预览。`,
         )}
         {(result.scriptErrors || []).length > 0 && (
           <Typography variant="body2" sx={{ mt: 0.5 }} data-testid="studio-walk-unmet-errors">
-            {L(`The page also threw script errors while it ran: ${result.scriptErrors[0]}`, `页面运行时还报了脚本错误：${result.scriptErrors[0]}`)}
+            {L(`The script error: ${result.scriptErrors[0]}`, `脚本错误：${result.scriptErrors[0]}`)}
           </Typography>
         )}
         {askButton(L('Let AI check it', '让 AI 检查'))}
@@ -367,10 +378,21 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
     );
   }
   if (result.finished) {
+    const missed = walkMissedQuestions(result);
     return (
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, mb: 1.5, color: 'success.main' }} data-testid="studio-walk-ok">
-        <CheckCircleOutline fontSize="small" />
-        <Typography variant="body2">{L(`Walk-through passed: the platform pressed through ${result.steps} steps and reached the end.`, `自动试走通过：平台点了 ${result.steps} 步，走到了提交。`)}</Typography>
+      <Box sx={{ mb: 1.5 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, color: 'success.main' }} data-testid="studio-walk-ok">
+          <CheckCircleOutline fontSize="small" />
+          <Typography variant="body2">{L(`Walk-through passed: the platform pressed through ${result.steps} steps and reached the end.`, `自动试走通过：平台点了 ${result.steps} 步，走到了提交。`)}</Typography>
+        </Box>
+        {missed.length > 0 && (
+          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.25, ml: 3.25 }} data-testid="studio-walk-unmet-soft">
+            {L(
+              `Not met on the way: ${missedNames(missed)}. Questions shown only after certain choices are normally among these.`,
+              `试走时没有遇到的题：${missedNames(missed)}。只在某些选择下才出现的题，通常就在这里面。`,
+            )}
+          </Typography>
+        )}
       </Box>
     );
   }

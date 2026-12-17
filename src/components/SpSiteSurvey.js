@@ -9,6 +9,34 @@ export const SP_SITE_REQUESTS_KEY = '__sp_requests';
 export const SP_SITE_REQUESTS_MAX = 3000;
 /** Response key holding what the page saved in its own storage (latest value per key). */
 export const SP_SITE_STATE_KEY = '__sp_page_state';
+/**
+ * The same values as the page wrote them (text, by storage area), kept with the draft only: after a
+ * refresh the page gets its storage back exactly as it left it. Removed when the response is submitted.
+ */
+export const SP_SITE_STATE_TEXT_KEY = '__sp_page_text';
+const STATE_AREAS = ['localStorage', 'sessionStorage'];
+
+/** Fold one saved value into the text kept for a resume: null removes the key, an oversized value is not kept. */
+export function applyPageText(prev, area, key, value) {
+  if (!STATE_AREAS.includes(area)) return prev;
+  const next = { ...(prev && typeof prev === 'object' ? prev : {}) };
+  const items = { ...(next[area] && typeof next[area] === 'object' ? next[area] : {}) };
+  if (value == null || value.length > SP_SITE_STATE_MAX_CHARS) delete items[key];
+  else items[key] = value;
+  next[area] = items;
+  return next;
+}
+
+/** What a resumed page gets back in its storage: text values only, null when there is nothing. */
+export function pageTextForResume(kept) {
+  if (!kept || typeof kept !== 'object') return null;
+  const out = {};
+  STATE_AREAS.forEach((area) => {
+    const items = Object.entries(kept[area] && typeof kept[area] === 'object' ? kept[area] : {}).filter(([, v]) => typeof v === 'string');
+    if (items.length) out[area] = Object.fromEntries(items);
+  });
+  return Object.keys(out).length ? out : null;
+}
 /** Set when the page ended the survey early (SPSite.complete({ screenedOut: true })); moved into survey_metadata on submit. */
 export const SP_SITE_END_KEY = '__sp_end';
 const SP_SITE_STATE_MAX_CHARS = 200000;
@@ -84,6 +112,8 @@ export default function SpSiteSurvey({ model, surveyJson, language, mediaPool = 
     return JSON.parse(JSON.stringify(Object.fromEntries(Object.entries(collectSurveyDataWithTrials(model) || {}).filter(([name]) => names.has(name)))));
     // Read once per model; later answers flow from the site.
   }, [model]); // eslint-disable-line react-hooks/exhaustive-deps
+  // What the page had in its own storage when the draft was last saved; read once, like the answers.
+  const initialState = useMemo(() => pageTextForResume(model.getValue(SP_SITE_STATE_TEXT_KEY)), [model]);
   // Fixed for the life of the page: a changed seed would reload the frame.
   const seed = useMemo(() => randomSeed, [model]); // eslint-disable-line react-hooks/exhaustive-deps
   const [captured, setCaptured] = useState(() => (Array.isArray(model.getValue(SP_SITE_REQUESTS_KEY)) ? model.getValue(SP_SITE_REQUESTS_KEY).length : 0));
@@ -158,6 +188,7 @@ export default function SpSiteSurvey({ model, surveyJson, language, mediaPool = 
   const onState = (area, key, value) => {
     if (!key) return;
     model.setValue(SP_SITE_STATE_KEY, applyPageState(model.getValue(SP_SITE_STATE_KEY), area, key, value));
+    if (STATE_AREAS.includes(area)) model.setValue(SP_SITE_STATE_TEXT_KEY, applyPageText(model.getValue(SP_SITE_STATE_TEXT_KEY), area, key, value));
     // The page's own finish (it saves {"done": true}) submits; the page stays on screen.
     if (showBar && area !== 'sp-media' && pageSaysFinished(value)) complete();
   };
@@ -192,6 +223,7 @@ export default function SpSiteSurvey({ model, surveyJson, language, mediaPool = 
             language: language || surveyJson.locale || 'en',
           }}
           initialAnswers={initialAnswers}
+          initialState={initialState}
           onAnswer={onAnswer}
           onCapture={onCapture}
           onState={onState}
