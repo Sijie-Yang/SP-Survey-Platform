@@ -334,6 +334,21 @@ describe('surveyAssistantUtils', () => {
     expect(parseRoute('')).toEqual({ provider: '', model: '' });
   });
 
+  test('a run stopped while the page was being written says that nothing changed', () => {
+    const draft = { name: 'survey_get_draft', status: 'done', result: { pageCount: 12 } };
+    // The chat stops reading the moment Stop is pressed: the write is still marked as running.
+    expect(processHeadline([draft, { name: 'sp_scheme_write_page', status: 'running' }], { stopped: true })).toBe('已停止，页面没有改动');
+    expect(processHeadline([draft, { name: 'sp_scheme_write_page', status: 'done', result: { saved: false, stopped: true } }], { stopped: true, language: 'en' }))
+      .toBe('Stopped, the page was not changed');
+    // Stopped after the page was saved: the headline says what was saved.
+    expect(processHeadline([
+      { name: 'sp_scheme_write_page', status: 'done', result: { saved: true, changed: 'page_changed', libraryFiles: 3 } },
+      { name: 'survey_get_draft', status: 'done', verification: true, result: { pageCount: 4, verified: true } },
+    ], { stopped: true })).toBe('页面已改动，保存已核对 · 图片库现有 3 个文件');
+    // Stopped before any write began: not claimed either way.
+    expect(processHeadline([draft], { stopped: true })).not.toMatch(/没有改动/);
+  });
+
   test('headlines process from real tool pageCount and remembers expand state', () => {
     expect(processHeadline([
       { name: 'survey_submit_generated_draft', status: 'done', result: { pageCount: 6, verified: true } },

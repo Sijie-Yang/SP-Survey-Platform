@@ -337,6 +337,37 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
     return false;
   }
 
+  // Rows of radio buttons with the same number of choices that may not get the same answer ("most" and
+  // "least" out of four photos): the page keeps its forward button off while two rows agree. Each row
+  // takes the choice one further along than the row before it.
+  function spreadRadios() {
+    var groups = {};
+    var order = [];
+    Array.prototype.slice.call(document.querySelectorAll('input[type=radio]')).forEach(function (el) {
+      if (el.disabled) return;
+      var lab = el.closest('label') || (el.id && document.querySelector('label[for="' + el.id + '"]'));
+      if (!visible(el) && !(lab && visible(lab))) return;
+      var k = groupKey(el);
+      if (!groups[k]) { groups[k] = []; order.push(k); }
+      groups[k].push(el);
+    });
+    var n = order.length ? groups[order[0]].length : 0;
+    if (order.length < 2 || n < order.length) return false;
+    if (!order.every(function (k) { return groups[k].length === n; })) return false;
+    var first = 0;
+    groups[order[0]].forEach(function (el, i) { if (el.checked) first = i; });
+    var changed = false;
+    order.forEach(function (k, g) {
+      var pick = groups[k][(first + g) % n];
+      if (pick.checked) return;
+      var lab = pick.closest('label');
+      if (!visible(pick) && lab) lab.click(); else pick.click();
+      if (!pick.checked) { pick.checked = true; pick.dispatchEvent(new Event('input', { bubbles: true })); pick.dispatchEvent(new Event('change', { bubbles: true })); }
+      changed = true;
+    });
+    return changed;
+  }
+
   // Clickable choices the page drew itself: rating buttons, images to pick.
   function optionItems() {
     var forward = forwardButton();
@@ -585,6 +616,12 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
     b = forwardButton();
     if (b) { press(b); if (await settle(base)) return 'button'; }
     if (!b && lockedForward() && fillToTotal()) {
+      b = forwardButton();
+      if (b) { press(b); if (await settle(base)) return 'button'; }
+    }
+    // Every row answered and the button still off: rows that must differ from one another.
+    if (!b && lockedForward() && spreadRadios()) {
+      await wait(0);
       b = forwardButton();
       if (b) { press(b); if (await settle(base)) return 'button'; }
     }

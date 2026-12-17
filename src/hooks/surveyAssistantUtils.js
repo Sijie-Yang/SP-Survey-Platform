@@ -342,13 +342,21 @@ export function pageWriteFacts(tools = []) {
     libraryFiles: Number.isFinite(files) ? files : null
   };
 }
+/** A stopped run whose write never finished: nothing was saved. */
+export function stoppedBeforeSaving(tools = []) {
+  const writes = tools.filter(tool => tool?.name === 'sp_scheme_write_page' || isDraftWriteTool(tool?.name));
+  return writes.length > 0 && writes.every(tool => tool.status !== 'done' || tool.result?.stopped === true);
+}
 export function processHeadline(tools = [], {
   running = false,
+  stopped = false,
   language = 'zh'
 } = {}) {
   const zh = !/^en/i.test(String(language || ''));
   const L = (en, cn) => zh ? cn : en;
   const collapsed = collapseRepeatedToolErrors(tools);
+  // Stopped by the researcher while the page was still being written: the writer saves nothing then.
+  if (stopped && stoppedBeforeSaving(collapsed)) return L('Stopped, the page was not changed', '已停止，页面没有改动');
   if (running) {
     // While it runs: only what is true right now (no page count from an earlier read).
     const writes = (tool) => tool?.name === 'sp_scheme_write_page' || isDraftWriteTool(tool?.name);
