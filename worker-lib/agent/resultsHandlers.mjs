@@ -1,5 +1,6 @@
 import { readAllResponsePages, responseCursorFilter } from '../../src/lib/responsePagination.js';
-import { recordedRevisionSelection, recordedSurveyConfig } from '../../src/lib/recordedSurvey.js';
+import { ALL_VERSIONS, recordedRevisionSelection, recordedSurveyConfig, revisionVersionLabels } from '../../src/lib/recordedSurvey.js';
+import { mergeVersionRows } from '../../src/lib/mergedVersions.js';
 /**
  * Survey response list / export / light summary for Agent + MCP.
  */
@@ -14,7 +15,7 @@ import {
   buildQuestionSummaryCsv,
 } from '../../src/lib/questionSummaryExport.js';
 import { createAnalysisScope, toToolFilters } from '../../src/lib/analysisScope.js';
-import { rowIsResult } from '../../src/lib/practiceRows.js';
+import { isTestFill, rowIsResult } from '../../src/lib/practiceRows.js';
 import { linkSameScreenMedia, storedResponseRow } from '../../src/lib/sameScreenMedia.js';
 import { buildDatasetPackageFiles, datasetFolderName, readDatasetMeta } from '../../src/lib/datasetPackage.js';
 import {
@@ -31,9 +32,28 @@ function draftConfig(row) {
 }
 
 function requireKnownRevision(rows, revision) {
-  if (revision && !rows.some((r) => (r.survey_metadata?.survey_revision || 'historical_unknown') === revision)) {
+  if (revision && revision !== ALL_VERSIONS && !rows.some((r) => (r.survey_metadata?.survey_revision || 'historical_unknown') === revision)) {
     throw Object.assign(new Error('Requested survey revision was not found in these responses.'), { status: 400, code: 'UNKNOWN_SURVEY_REVISION' });
   }
+}
+
+/**
+ * The questions and the rows for the version asked for. One version: its
+ * recorded questions (the newest version's when none is named, unless
+ * `keepUnset`). surveyRevision "all_versions": every version together, by the
+ * rule in mergedVersions.js (same answer format = one question).
+ */
+function versionView(all, draft, opts, { keepUnset = false } = {}) {
+  if (opts.surveyRevision === ALL_VERSIONS) {
+    const labels = revisionVersionLabels(all);
+    const merged = mergeVersionRows(all.filter((row) => !isTestFill(row)), draft, {
+      nameOf: (id) => (id === 'historical_unknown' ? 'earlier' : labels[id] || String(id).slice(-6)),
+    });
+    return { surveyConfig: merged.config, rows: [...merged.rows, ...all.filter(isTestFill)] };
+  }
+  requireKnownRevision(all, opts.surveyRevision);
+  if (!keepUnset) opts.surveyRevision = recordedRevisionSelection(all, opts.surveyRevision);
+  return { surveyConfig: recordedSurveyConfig(all, draft, opts.surveyRevision), rows: all };
 }
 
 export function parseResultsQuery(raw = {}) {
@@ -63,7 +83,7 @@ function filterRows(rows, filters, surveyConfig) {
     includePractice: filters.dataSource === 'practice' ? true : filters.includePractice,
   });
   let out = Array.isArray(rows) ? [...rows] : [];
-  if (filters.surveyRevision) {
+  if (filters.surveyRevision && filters.surveyRevision !== ALL_VERSIONS) {
     out = out.filter((r) => (r.survey_metadata?.survey_revision || 'historical_unknown') === filters.surveyRevision);
   }
   if (scope.dataSource === 'practice') {
@@ -258,11 +278,9 @@ export async function exportResponses(env, ctx, projectId, filters = {}) {
   }
 
   const all = await loadScopedResponses(env, projectId, opts);
-  requireKnownRevision(all, opts.surveyRevision);
-  opts.surveyRevision = format === 'json' ? opts.surveyRevision : recordedRevisionSelection(all, opts.surveyRevision);
-  const surveyConfig = recordedSurveyConfig(all, draftConfig(project), opts.surveyRevision);
+  const { surveyConfig, rows: versionRows } = versionView(all, draftConfig(project), opts, { keepUnset: format === 'json' });
   // Questions answered on the same screen as an image question get that image (analysis only).
-  const analysed = linkSameScreenMedia(all, surveyConfig);
+  const analysed = linkSameScreenMedia(versionRows, surveyConfig);
   const filtered = filterRows(analysed, opts, surveyConfig);
   if (filtered.length > EXPORT_MAX) {
     throw Object.assign(
@@ -388,9 +406,7 @@ export async function summarizeResponses(env, ctx, projectId, filters = {}) {
   const project = await loadOwned(env, { ...ctx, projectId });
   const opts = parseFilters({ ...filters, projectId, limit: EXPORT_MAX });
   const all = await loadScopedResponses(env, projectId, opts);
-  requireKnownRevision(all, opts.surveyRevision);
-  opts.surveyRevision = recordedRevisionSelection(all, opts.surveyRevision);
-  const surveyConfig = recordedSurveyConfig(all, draftConfig(project), opts.surveyRevision);
+  const { surveyConfig, rows: versionRows } = versionView(all, draftConfig(project), opts);
   if (all.length > EXPORT_MAX) {
     throw Object.assign(
       new Error(`Too many responses (${all.length}). Narrow by date or questionName (max ${EXPORT_MAX}); statistics were not truncated or sampled.`),
@@ -401,12 +417,12 @@ export async function summarizeResponses(env, ctx, projectId, filters = {}) {
   const payload = opts.view === 'question' || opts.questionName
     ? computeResultsQuestion({
       scope: { ...opts, projectId, surveyRevision: opts.surveyRevision },
-      rows: linkSameScreenMedia(all, surveyConfig),
+      rows: linkSameScreenMedia(versionRows, surveyConfig),
       surveyConfig,
     })
     : computeResultsOverview({
       scope: { ...opts, projectId, surveyRevision: opts.surveyRevision },
-      rows: all,
+      rows: versionRows,
       surveyConfig,
     });
   payload.catalogOffset = opts.catalogOffset;

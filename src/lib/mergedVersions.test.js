@@ -101,3 +101,22 @@ test('a version that recorded no question definitions is read with today\'s surv
   expect(merged.split).toEqual([]);
   expect(merged.rows.every((r) => rowCountsForQuestion(r, 'age'))).toBe(true);
 });
+
+test('the analysis scope "all versions" leaves no response out for its version', () => {
+  const { filterRowsByScope, resolveScopeRevision } = require('./analysisScope');
+  const { computeResultsOverview } = require('./resultsWorkbench');
+  const rows = [
+    row('a', 'r1', 1, [safe5, age], { safe: 2, age: 'young' }),
+    row('b', 'r2', 2, [{ ...safe5, title: 'How safe does it feel?' }, age], { safe: 4, age: 'old' }),
+    row('c', 'r2', 2, [{ ...safe5, title: 'How safe does it feel?' }, age], { safe: 5, age: 'old' }),
+  ];
+  expect(resolveScopeRevision(rows, { surveyRevision: ALL_VERSIONS })).toBe(ALL_VERSIONS);
+  expect(filterRowsByScope(rows, { surveyRevision: ALL_VERSIONS })).toHaveLength(3);
+  // Without it, the newest version alone is taken, as before.
+  expect(filterRowsByScope(rows, { surveyRevision: resolveScopeRevision(rows, {}) })).toHaveLength(2);
+  const merged = mergeVersionRows(rows, null, { nameOf });
+  const overview = computeResultsOverview({ scope: { surveyRevision: ALL_VERSIONS }, rows: merged.rows, surveyConfig: merged.config });
+  expect(overview.counts.nIncluded).toBe(3);
+  expect(overview.counts.nParticipants).toBe(3);
+  expect(overview.scope.surveyRevision).toBe(ALL_VERSIONS);
+});

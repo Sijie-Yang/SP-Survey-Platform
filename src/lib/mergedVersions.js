@@ -18,11 +18,10 @@
  *
  * Saved rows are never changed: this works on copies, for the analysis only.
  */
-import { recordedSurveyConfig, revisionNewestVersion } from './recordedSurvey.js';
+import { ALL_VERSIONS, recordedSurveyConfig, revisionNewestVersion } from './recordedSurvey.js';
 import { rememberStoredRow } from './sameScreenMedia.js';
 
-/** The value that stands for "all versions" where a version id is expected. */
-export const ALL_VERSIONS = 'all_versions';
+export { ALL_VERSIONS };
 
 const revisionOf = (row) => row?.survey_metadata?.survey_revision || 'historical_unknown';
 

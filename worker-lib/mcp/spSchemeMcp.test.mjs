@@ -1284,6 +1284,35 @@ describe('replies small enough for a model', () => {
     assert.ok(small.body.question.metrics.length > 0);
   });
 
+  it('summarises every version together when asked for all_versions; the default stays the newest version', async () => {
+    const q = (extra = {}) => ({ type: 'rating', name: 'safe', title: 'How safe?', rateMin: 1, rateMax: 5, ...extra });
+    const contract = (question) => ({ version: 2, title: 'Study', locale: 'en', questions: [question] });
+    const answer = (id, revision, version, question, value) => ({
+      id, project_id: 'proj_1_abc', participant_id: id, created_at: `2026-11-0${version}T00:00:00Z`, responses: { safe: value },
+      survey_metadata: { survey_revision: revision, published_version: version, survey_response_contract: contract(question), timing: { total_seconds: 300 } },
+    });
+    const responses = [
+      answer('a', 'rev1', 1, q(), 2),
+      answer('b', 'rev1', 1, q(), 3),
+      answer('c', 'rev2', 2, q({ title: 'How safe does it feel?' }), 4),
+    ];
+    db = fakeSupabase({ projects: [projectRow({ survey_config_draft: { title: 'Study', pages: [{ name: 'p1', elements: [q({ title: 'How safe does it feel?' })] }] } })], responses });
+    const env = baseEnv();
+    const newest = await callTool(env, 'survey_results_summary', { projectId: 'proj_1_abc', verbose: true });
+    assert.equal(newest.isError, false, JSON.stringify(newest.body).slice(0, 300));
+    assert.equal(newest.body.counts.nResponses, 1);
+    const all = await callTool(env, 'survey_results_summary', { projectId: 'proj_1_abc', surveyRevision: 'all_versions', verbose: true });
+    assert.equal(all.isError, false, JSON.stringify(all.body).slice(0, 300));
+    assert.equal(all.body.counts.nResponses, 3);
+    const one = await callTool(env, 'survey_results_summary', { projectId: 'proj_1_abc', surveyRevision: 'all_versions', view: 'question', questionName: 'safe', verbose: true });
+    assert.equal(one.isError, false, JSON.stringify(one.body).slice(0, 300));
+    assert.match(JSON.stringify(one.body.question), /How safe does it feel\?/);
+    const csv = await callTool(env, 'survey_export_responses', { projectId: 'proj_1_abc', surveyRevision: 'all_versions', format: 'wide_csv', inline: true });
+    assert.equal(csv.isError, false, JSON.stringify(csv.body).slice(0, 300));
+    assert.equal(csv.body.n, 3);
+    assert.equal(csv.body.wideCsv.trim().split('\n').length, 4);
+  });
+
   it('hands large exports over as a download link for the same export', async () => {
     db = fakeSupabase({ projects: [projectRow({ survey_config_draft: survey })], responses: pairs });
     const env = baseEnv();

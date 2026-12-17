@@ -3166,7 +3166,7 @@ export default function ResultsAnalysis({
     projectId: currentProject?.id,
     dataSource,
     siliconRunId,
-    surveyRevision: revisionFilter || null,
+    surveyRevision: allVersions ? ALL_VERSIONS : revisionFilter || null,
     dateFrom,
     dateTo,
     timezone,
@@ -3174,7 +3174,7 @@ export default function ResultsAnalysis({
     includePractice: dataSource === 'practice' ? true : includePractice,
     excludeFlagged,
     demographicFilters
-  }), [currentProject?.id, dataSource, siliconRunId, revisionFilter, dateFrom, dateTo, timezone, sessionFilter, includePractice, excludeFlagged, demographicFilters]);
+  }), [currentProject?.id, dataSource, siliconRunId, revisionFilter, allVersions, dateFrom, dateTo, timezone, sessionFilter, includePractice, excludeFlagged, demographicFilters]);
   // SP-Scheme pages: say how much of the data the platform can analyse.
   const siteMatch = useMemo(() => (surveyConfig?.spSite?.html ? siteMatchLevel(surveyConfig) : null), [surveyConfig]);
   const siteConverted = Boolean(surveyConfig?.spSite?.convertedFrom);
@@ -3337,7 +3337,7 @@ export default function ResultsAnalysis({
     date_from: dateFrom || null,
     date_to: dateTo || null,
     session_id: sessionFilter || null,
-    survey_revision: revisionFilter || null,
+    survey_revision: allVersions ? ALL_VERSIONS : revisionFilter || null,
     include_practice: includePractice,
     exclude_flagged: excludeFlagged,
     data_source: dataSource
