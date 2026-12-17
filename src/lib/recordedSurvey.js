@@ -4,6 +4,12 @@ function hasRecordedStudyArea(question) {
   return areas.some((area) => area?.id && area?.boundary?.coordinates?.[0]?.length);
 }
 
+/**
+ * Where a version id is expected, this value stands for "all versions together"
+ * (mergedVersions.js): no response is left out for its version.
+ */
+export const ALL_VERSIONS = 'all_versions';
+
 export function recordedRevisionSelection(responses, requested = '') {
   const ids = [...new Set((responses || []).map((r) => r.survey_metadata?.survey_revision || 'historical_unknown'))];
   if (requested && ids.includes(requested)) return requested;

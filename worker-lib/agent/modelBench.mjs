@@ -142,6 +142,15 @@ export const BENCH_PROMPTS = Object.freeze([
     text: ASSISTANT_REQUEST,
   },
   {
+    // A short change request that can be read several ways, on a study that already has a page (as a
+    // researcher wrote on 2026-12-02 and got four options back): the Assistant must change the page on
+    // the most common reading and say which one it took, not answer with a list of questions.
+    id: 'assistant-vague-change-zh',
+    assistant: true,
+    text: '增加音频数据',
+    currentHtml: pageTiedToFileNames,
+  },
+  {
     // The same run with thinking off, whatever the model's default is.
     id: 'assistant-no-thinking-zh',
     assistant: true,
@@ -337,7 +346,10 @@ async function runAssistantBench(env, job, prompt, route, pageChat) {
   const { studyStateText } = await import('./runtime/studyState.mjs');
 
   const projectId = 'bench_study';
-  let page = '';
+  // A description with a page of its own starts on a study that already has that page.
+  const startPage = prompt.currentHtml ? prompt.currentHtml() : '';
+  let page = startPage;
+  let writes = 0;
   const row = () => ({
     id: projectId,
     name: 'Bench study',
@@ -360,7 +372,7 @@ async function runAssistantBench(env, job, prompt, route, pageChat) {
     chat: pageChat,
     io: {
       loadOwned: async () => row(),
-      importSpScheme: async (_env, _ctx, args) => { page = args.html; return { imported: true, draftUpdatedAt: 'bench-2', summary: {} }; },
+      importSpScheme: async (_env, _ctx, args) => { page = args.html; writes += 1; return { imported: true, draftUpdatedAt: 'bench-2', summary: {} }; },
       getDraft: async () => ({ draftUpdatedAt: 'bench-2', surveyConfig: { title: 'Bench study', spSite: { note: 'page' } } }),
       loadSampleLibrary: async () => [],
     },
@@ -414,7 +426,8 @@ async function runAssistantBench(env, job, prompt, route, pageChat) {
   const wrote = toolCalls.filter((call) => call.name === SP_SCHEME_WRITE_TOOL);
   return {
     assistantRun: true,
-    passed: Boolean(page),
+    // On a study that already had a page, passing means the page was written again and is not the same page.
+    passed: startPage ? writes > 0 && page !== startPage : Boolean(page),
     writeToolCalledBy: wrote.length ? wrote[0].by : 'nobody',
     toolCalls,
     // What the model said at a step where it made no call although the page was not written yet.

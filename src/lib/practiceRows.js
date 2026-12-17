@@ -30,6 +30,9 @@ export function rowIsResult(row, includePractice = false) {
 
 /** Whether a row that is shown counts toward one question. */
 export function rowCountsForQuestion(row, questionName) {
+  // Several versions looked at together (mergedVersions.js): a response does not
+  // count toward a question its version did not have.
+  if (row?._spAsked && !row._spAsked.has(questionName)) return false;
   if (!isPracticeRow(row)) return true;
   const practised = row.survey_metadata.practice_question;
   return !practised || practised === questionName;

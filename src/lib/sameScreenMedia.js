@@ -127,6 +127,12 @@ export function linkSameScreenMedia(rows, surveyConfig) {
   return changed ? out : rows;
 }
 
+/** Note that `copy` is an analysis copy of the saved row `row` (raw exports then write the saved row). */
+export function rememberStoredRow(copy, row) {
+  if (copy && row && copy !== row) STORED.set(copy, STORED.get(row) || row);
+  return copy;
+}
+
 /** The row exactly as it was saved (for raw exports). */
 export function storedResponseRow(row) {
   return STORED.get(row) || row;

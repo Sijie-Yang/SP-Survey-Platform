@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Box,
@@ -116,7 +116,7 @@ function FileTile({ file, selected, selecting, onToggle, onOpen }) {
  * drop files on the tab). Tagging, pre-annotation and image features stay in
  * the classic editor's library.
  */
-export default function StudioMediaTab({ project, config, busy, queue, applyWrite, onSaveConfig, onAskAi = null, onDraftAi = null, onReload }) {
+export default function StudioMediaTab({ project, config, busy, queue, applyWrite, onSaveConfig, onAskAi = null, onDraftAi = null, onReload, uploadAsk = null, onUploadAskTaken = () => {} }) {
   const L = useL();
   const [folder, setFolder] = useState(ALL_FILES);
   const [shown, setShown] = useState(PAGE);
@@ -135,6 +135,15 @@ export default function StudioMediaTab({ project, config, busy, queue, applyWrit
   const [working, setWorking] = useState(false);
   const [zip, setZip] = useState(null);
   const [note, setNote] = useState('');
+
+  // Another part of the study (the "next step" line, the publish window) asks for the upload window.
+  const askId = uploadAsk?.id;
+  useEffect(() => {
+    if (!askId) return;
+    setUpload({ folder: uploadAsk.folder || '' });
+    onUploadAskTaken();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [askId]);
 
   const files = useMemo(() => libraryFiles(project), [project]);
   const folders = useMemo(() => libraryFolders(project), [project]);

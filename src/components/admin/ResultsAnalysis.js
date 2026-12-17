@@ -18,6 +18,7 @@ import { getPresetSkill } from '../../lib/presetSkills';
 import { ImageResolverContext } from './imageResolverContext';
 import { summarizeQuality, QUALITY_FLAG_LABELS, attentionCheckQuestionStats } from '../../lib/quality';
 import { isTestFill, rowCountsForQuestion, rowIsResult } from '../../lib/practiceRows';
+import { ALL_VERSIONS, mergeVersionRows } from '../../lib/mergedVersions';
 import { computeQuestionIrr } from '../../lib/reliability';
 import { expandQuestionAnswerUnits, normalizeBooleanAnswer } from '../../lib/responseAnswerUnits';
 import { siteMatchLevel } from '../../lib/spSite';
@@ -2578,6 +2579,12 @@ export function QuestionCard({
         }}>
             {question.title || question.name}
           </Typography>
+          {Array.isArray(question.spOtherWordings) && question.spOtherWordings.length > 0 && <Typography variant="caption" color="text.secondary" component="div" data-testid="question-other-wordings" sx={{
+          mb: 0.3
+        }}>
+              {isChineseLanguage(language) ? '其他版本的写法：' : 'Worded differently in '}
+              {question.spOtherWordings.map(w => `${w.version}${isChineseLanguage(language) ? '「' : ' "'}${w.title}${isChineseLanguage(language) ? '」' : '"'}`).join(isChineseLanguage(language) ? '；' : '; ')}
+            </Typography>}
           <ConditionWordingSummary question={question} surveyConfig={surveyConfig} responses={allResponses} />
           <Box sx={{
           display: 'flex',
@@ -2591,6 +2598,9 @@ export function QuestionCard({
             fontSize: '0.7rem'
           }} />}
             {aiAnalysis && unanalysedType && <Chip label={isChineseLanguage(language) ? 'AI 分析' : 'AI analysis'} size="small" color="secondary" variant="outlined" sx={{
+            fontSize: '0.7rem'
+          }} />}
+            {question.spVersions && <Chip data-testid="question-versions" label={isChineseLanguage(language) ? `只有 ${question.spVersions}` : `${question.spVersions} only`} size="small" color="info" variant="outlined" sx={{
             fontSize: '0.7rem'
           }} />}
             {question.isAttentionCheck && <Chip label="Attention check" size="small" color="warning" variant="outlined" sx={{
@@ -2743,9 +2753,38 @@ export default function ResultsAnalysis({
   const [dateTo, setDateTo] = useState('');
   const [sessionFilter, setSessionFilter] = useState('');
   const [requestedRevision, setRevisionFilter] = useState('');
-  const revisionFilter = recordedRevisionSelection(responses, requestedRevision);
+  const [dataSource, setDataSource] = useState(initialDataSource === 'practice' ? 'practice' : 'human');
+  // Versions are told apart among the responses that can be results. Test fills
+  // (the link filled on the platform's sample images) are one entry of their own
+  // beside the versions, whatever draft they were filled on.
+  const versionRows = useMemo(() => responses.filter(row => !isTestFill(row)), [responses]);
+  const testFillRevision = useMemo(() => {
+    const fills = responses.filter(isTestFill);
+    if (!fills.length) return '';
+    const newest = fills.reduce((a, b) => (String(b.created_at || '') > String(a.created_at || '') ? b : a));
+    return newest.survey_metadata?.survey_revision || 'historical_unknown';
+  }, [responses]);
+  const showsTestFills = dataSource === 'practice';
+  // Newest published version first, named by the versions (v1, v2…) that used it.
+  const revisionOptions = useMemo(() => [...new Set(versionRows.map(r => r.survey_metadata?.survey_revision || 'historical_unknown'))]
+    .sort((a, b) => revisionNewestVersion(responses, b) - revisionNewestVersion(responses, a)), [versionRows, responses]);
+  const revisionLabels = useMemo(() => revisionVersionLabels(responses, { beforeRelease: uiPair(language, 'Before publishing', '发布前') }), [responses, language]);
+  // Responses from several versions open together (mergedVersions.js): questions
+  // with the same answer format are one question, the others are shown per version.
+  const allVersions = !showsTestFills && revisionOptions.length > 1 && (!requestedRevision || requestedRevision === ALL_VERSIONS || !revisionOptions.includes(requestedRevision));
+  const revisionFilter = showsTestFills || allVersions ? '' : recordedRevisionSelection(versionRows, requestedRevision);
+  const mergedVersions = useMemo(() => (allVersions ? mergeVersionRows(versionRows, currentSurveyConfig, {
+    nameOf: (id) => (id === 'historical_unknown' ? uiPair(language, 'earlier', '早期') : revisionLabels[id] || String(id).slice(-6)),
+  }) : null), [allVersions, versionRows, currentSurveyConfig, revisionLabels, language]);
   // A page written in two languages declares its texts as { en, zh }: every screen and export below reads one string, in the researcher's language.
-  const surveyConfig = useMemo(() => plainSurveyTexts(recordedSurveyConfig(responses, currentSurveyConfig, revisionFilter), language), [revisionFilter, responses, currentSurveyConfig, language]);
+  const surveyConfig = useMemo(
+    () => plainSurveyTexts(mergedVersions
+      ? mergedVersions.config
+      : showsTestFills
+        ? recordedSurveyConfig(responses, currentSurveyConfig, testFillRevision)
+        : recordedSurveyConfig(versionRows, currentSurveyConfig, revisionFilter), language),
+    [mergedVersions, revisionFilter, showsTestFills, testFillRevision, responses, versionRows, currentSurveyConfig, language],
+  );
   const [recordPage, setRecordPage] = useState(0);
   const [recordsPerPage, setRecordsPerPage] = useState(25);
   const [includePractice, setIncludePractice] = useState(() => readIncludePracticeFromConfig(surveyConfig));
@@ -2757,7 +2796,6 @@ export default function ResultsAnalysis({
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [selectedQuestionName, setSelectedQuestionName] = useState('');
   const [perceptionOpen, setPerceptionOpen] = useState(false);
-  const [dataSource, setDataSource] = useState(initialDataSource === 'practice' ? 'practice' : 'human');
   const [siliconRunId, setSiliconRunId] = useState('');
   const [siliconAgreementFiles, setSiliconAgreementFiles] = useState([]);
   const [demographicFilters, setDemographicFilters] = useState([]);
@@ -2969,30 +3007,34 @@ export default function ResultsAnalysis({
     return map;
   }, [allQuestions]);
   // Questions answered on the same screen as an image question get that image (analysis only; saved rows are untouched).
-  const analysisRows = useMemo(() => linkSameScreenMedia(responses, surveyConfig), [responses, surveyConfig]);
+  const analysisRows = useMemo(() => linkSameScreenMedia(mergedVersions ? [...mergedVersions.rows, ...responses.filter(isTestFill)] : responses, surveyConfig), [mergedVersions, responses, surveyConfig]);
   // Everything the filters leave, whatever version it was answered on: the version buttons count these.
-  const scopeRows = useMemo(() => {
-    return analysisRows.filter(row => {
-      if (currentProject?.id && row.project_id && row.project_id !== currentProject.id) return false;
-      if (!responseWithinDateRange(row, dateFrom, dateTo)) return false;
-      if (sessionFilter && row.survey_metadata?.session_id !== sessionFilter) return false;
-      if (dataSource === 'practice') {
-        if (!row.survey_metadata?.practice_mode) return false;
-      } else if (dataSource === 'silicon') {
-        if (row.source !== 'silicon' && !row.survey_metadata?.silicon_run_id) return false;
-      } else if (!rowIsResult(row, includePractice)) return false;
-      if (dataSource !== 'silicon' && (row.source === 'silicon' || row.survey_metadata?.silicon_run_id)) return false;
-      return true;
-    });
-  }, [analysisRows, currentProject?.id, dataSource, dateFrom, dateTo, sessionFilter, includePractice]);
+  const rowsOfSource = useCallback((source) => analysisRows.filter(row => {
+    if (currentProject?.id && row.project_id && row.project_id !== currentProject.id) return false;
+    if (!responseWithinDateRange(row, dateFrom, dateTo)) return false;
+    if (sessionFilter && row.survey_metadata?.session_id !== sessionFilter) return false;
+    if (source === 'practice') {
+      if (!row.survey_metadata?.practice_mode) return false;
+    } else if (source === 'silicon') {
+      if (row.source !== 'silicon' && !row.survey_metadata?.silicon_run_id) return false;
+    } else if (!rowIsResult(row, includePractice)) return false;
+    if (source !== 'silicon' && (row.source === 'silicon' || row.survey_metadata?.silicon_run_id)) return false;
+    return true;
+  }), [analysisRows, currentProject?.id, dateFrom, dateTo, sessionFilter, includePractice]);
+  const scopeRows = useMemo(() => rowsOfSource(dataSource), [rowsOfSource, dataSource]);
+  // The version buttons: each version's responses, and the practice and test fills as one more entry.
   const revisionCounts = useMemo(() => {
     const counts = {};
-    scopeRows.forEach(row => {
+    (showsTestFills ? rowsOfSource('human') : scopeRows).forEach(row => {
       const id = row.survey_metadata?.survey_revision || 'historical_unknown';
       counts[id] = (counts[id] || 0) + 1;
     });
     return counts;
-  }, [scopeRows]);
+  }, [scopeRows, rowsOfSource, showsTestFills]);
+  const practiceRowCount = useMemo(
+    () => (dataSource === 'silicon' ? 0 : (showsTestFills ? scopeRows : rowsOfSource('practice')).length),
+    [scopeRows, rowsOfSource, showsTestFills, dataSource],
+  );
   const dateFilteredResponses = useMemo(() => (revisionFilter
     ? scopeRows.filter(row => (row.survey_metadata?.survey_revision || 'historical_unknown') === revisionFilter)
     : scopeRows), [scopeRows, revisionFilter]);
@@ -3050,10 +3092,6 @@ export default function ResultsAnalysis({
   const mapEntries = useMemo(() => mapSpec ? [{ id: 'all', rows: filteredResponses, spec: mapSpec }] : [], [filteredResponses, mapSpec]);
   const { maps: overviewMaps, progress: mapProgress } = useGeographicEvaluativeMaps(mapEntries);
   const mapSample = overviewMaps?.all || null;
-  // Newest published version first, named by the versions (v1, v2…) that used it.
-  const revisionOptions = [...new Set(responses.map(r => r.survey_metadata?.survey_revision || 'historical_unknown'))]
-    .sort((a, b) => revisionNewestVersion(responses, b) - revisionNewestVersion(responses, a));
-  const revisionLabels = revisionVersionLabels(responses, { beforeRelease: uiPair(language, 'Before publishing', '发布前') });
   useEffect(() => {
     setRecordPage(0);
   }, [dateFrom, dateTo, sessionFilter, revisionFilter, includePractice, dateFilteredResponses.length]);
@@ -3128,7 +3166,7 @@ export default function ResultsAnalysis({
     projectId: currentProject?.id,
     dataSource,
     siliconRunId,
-    surveyRevision: revisionFilter || null,
+    surveyRevision: allVersions ? ALL_VERSIONS : revisionFilter || null,
     dateFrom,
     dateTo,
     timezone,
@@ -3136,7 +3174,7 @@ export default function ResultsAnalysis({
     includePractice: dataSource === 'practice' ? true : includePractice,
     excludeFlagged,
     demographicFilters
-  }), [currentProject?.id, dataSource, siliconRunId, revisionFilter, dateFrom, dateTo, timezone, sessionFilter, includePractice, excludeFlagged, demographicFilters]);
+  }), [currentProject?.id, dataSource, siliconRunId, revisionFilter, allVersions, dateFrom, dateTo, timezone, sessionFilter, includePractice, excludeFlagged, demographicFilters]);
   // SP-Scheme pages: say how much of the data the platform can analyse.
   const siteMatch = useMemo(() => (surveyConfig?.spSite?.html ? siteMatchLevel(surveyConfig) : null), [surveyConfig]);
   const siteConverted = Boolean(surveyConfig?.spSite?.convertedFrom);
@@ -3299,7 +3337,7 @@ export default function ResultsAnalysis({
     date_from: dateFrom || null,
     date_to: dateTo || null,
     session_id: sessionFilter || null,
-    survey_revision: revisionFilter || null,
+    survey_revision: allVersions ? ALL_VERSIONS : revisionFilter || null,
     include_practice: includePractice,
     exclude_flagged: excludeFlagged,
     data_source: dataSource
@@ -3425,21 +3463,41 @@ export default function ResultsAnalysis({
           }}>
             <ResultsViewTabs t={t} value={view} onChange={setView} />
           </Box>
-          <ResultsVersionSwitch t={t} tf={tf} options={revisionOptions} labels={revisionLabels} counts={revisionCounts} value={revisionFilter} onChange={setRevisionFilter} />
+          <ResultsVersionSwitch
+            t={t}
+            tf={tf}
+            options={revisionOptions}
+            labels={revisionLabels}
+            counts={revisionCounts}
+            value={revisionFilter || (!showsTestFills && revisionOptions.length === 1 ? revisionOptions[0] : '')}
+            onChange={(id) => { setRevisionFilter(id); if (dataSource === 'practice') setDataSource('human'); }}
+            all={revisionOptions.length > 1 ? {
+              shown: allVersions,
+              name: uiPair(language, 'All', '全部'),
+              onShow: () => { setRevisionFilter(ALL_VERSIONS); if (dataSource === 'practice') setDataSource('human'); },
+            } : null}
+            hint={showsTestFills || revisionOptions.length < 2 ? '' : allVersions
+              ? uiPair(
+                language,
+                `Shown now: all ${revisionOptions.length} versions together. A question whose answer format did not change is one question; the others show their versions.${mergedVersions?.split.length ? (mergedVersions.split.length === 1 ? ' 1 question changed its answer format and is shown once per version.' : ` ${mergedVersions.split.length} questions changed their answer format and are shown once per version.`) : ''}`,
+                `现在是 ${revisionOptions.length} 个版本合在一起看。答案格式没变的题合成一道，其余的题会标出版本。${mergedVersions?.split.length ? `有 ${mergedVersions.split.length} 道题的答案格式变过，按版本分开显示。` : ''}`,
+              )
+              : uiPair(language, 'Shown now: this version only. Press All to look at every version together.', '现在只看这一个版本。点“全部”可以把各版本合在一起看。')}
+            testFills={practiceRowCount > 0 ? {
+              count: practiceRowCount,
+              shown: showsTestFills,
+              name: practiceCount > 0 ? uiPair(language, 'Practice and test fills', '练习和试填') : uiPair(language, 'Test fills', '试填'),
+              hint: showsTestFills
+                ? uiPair(language, `Shown now: ${testFillCount} test fill(s), filled through the link on the platform's sample images before the study had images of its own${practiceCount > 0 ? `, and ${practiceCount} practice run(s)` : ''}. They are not part of the results or of a download.`, `现在看的是 ${testFillCount} 份试填${practiceCount > 0 ? `和 ${practiceCount} 份练习` : ''}：研究还没有自己的图片时，用链接在平台示例图片上填的。不计入结果，也不在下载的数据里。`)
+                : uiPair(language, 'Test fills are not part of the results. Press it to look at them.', '试填不计入结果，点它可以查看。'),
+              onShow: () => setDataSource('practice'),
+            } : null}
+          />
           <ResultsScopeChips revisionLabels={revisionLabels} hideRevision={revisionOptions.length > 1} scope={analysisScope} counts={{
             nIncluded: filteredResponses.length,
-            // Test fills are named in their own line below, not as responses left out by a filter.
+            // Test fills have their own button beside the versions; they are not responses left out by a filter.
             nLoaded: dataSource === 'human' ? responses.length - testFillCount : responses.length
           }} t={t} tf={tf} />
-          {testFillCount > 0 && dataSource !== 'silicon' && <Alert severity="info" data-testid="results-test-fills" sx={{
-            mt: 1.5
-          }} action={<Button color="inherit" size="small" onClick={() => setDataSource(dataSource === 'practice' ? 'human' : 'practice')}>
-              {dataSource === 'practice' ? uiPair(language, 'Back to responses', '回到正式回答') : uiPair(language, 'Show test fills', '查看试填')}
-            </Button>}>
-            {dataSource === 'practice'
-              ? uiPair(language, `Shown here: practice and test fills (${testFillCount} test fill(s) on the platform's sample images). They are not part of the results or of a download.`, `这里显示的是练习和试填（其中 ${testFillCount} 份是在平台示例图片上的试填）。它们不计入结果，也不在下载的数据里。`)
-              : uiPair(language, `${testFillCount} test fill(s) are kept apart: filled through the link on the platform's sample images, before the study had images of its own. They are not part of the results.`, `另有 ${testFillCount} 份试填：研究还没有自己的图片时，用链接在平台示例图片上填的。不计入结果。`)}
-          </Alert>}
           {demographicFilters.length > 0 && <Chip size="small" variant="outlined" sx={{
             mt: 1
           }} label={tf(t.resultsAttributeFilters, {

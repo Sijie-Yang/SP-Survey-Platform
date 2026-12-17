@@ -56,6 +56,7 @@ export function StudioUploadDialog({ open, project, config, initialFolder = '', 
   const [skipped, setSkipped] = useState(() => (initialFiles ? pickUploadMedia(initialFiles).skipped : 0));
   const [progress, setProgress] = useState(null);
   const [error, setError] = useState('');
+  const [over, setOver] = useState(false);
   const uploading = progress !== null;
   const userId = auth?.user?.id || (isStudioLocalMode() ? 'local' : null);
   const target = showFolder ? cleanFolderName(folder) : defaultUploadFolder(config);
@@ -136,7 +137,25 @@ export function StudioUploadDialog({ open, project, config, initialFolder = '', 
             )}
           />
         )}
-        <Box>
+        <Box
+          data-testid="studio-upload-drop"
+          onDragOver={(e) => { e.preventDefault(); if (!uploading) setOver(true); }}
+          onDragLeave={() => setOver(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setOver(false);
+            if (!uploading && e.dataTransfer?.files?.length) choose(e.dataTransfer.files);
+          }}
+          sx={{
+            p: 2,
+            textAlign: 'center',
+            border: '1.5px dashed',
+            borderColor: over ? 'primary.main' : 'divider',
+            bgcolor: over ? 'action.hover' : 'transparent',
+            borderRadius: '10px',
+            transition: 'border-color 120ms ease, background-color 120ms ease',
+          }}
+        >
           <input
             ref={inputRef}
             type="file"
@@ -155,7 +174,7 @@ export function StudioUploadDialog({ open, project, config, initialFolder = '', 
           <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
             {files.length
               ? L(`${files.length} file(s) selected.`, `已选 ${files.length} 个文件。`)
-              : L('Images, video or audio. You can choose many at once.', '图片、视频或音频，可以一次选很多个。')}
+              : L('Or drop files here. Images, video or audio, many at once.', '也可以把文件拖到这里。图片、视频或音频，可以一次很多个。')}
             {skipped ? L(` ${skipped} file(s) are not images, video or audio and were left out.`, ` 有 ${skipped} 个文件不是图片、视频或音频，已跳过。`) : ''}
           </Typography>
         </Box>

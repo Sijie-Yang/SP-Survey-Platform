@@ -40,34 +40,70 @@ function revisionName(id, labels, t) {
 
 /**
  * The versions that have responses, as buttons on the page itself: which one
- * is shown, how many responses each holds, one press to switch. Shown only
- * when responses come from more than one version (their questions differ, so
- * they are analysed one at a time).
+ * is shown, how many responses each holds, one press to switch. Shown when
+ * responses come from more than one version, or when the study has test fills.
+ * With several versions the first button is all of them together (`all`: shown,
+ * name, onShow); test fills are one more button after the versions
+ * (`testFills`: count, shown, name, hint, onShow). `hint` is the line under the buttons.
  */
-export function ResultsVersionSwitch({ t, tf, options = [], labels = {}, counts = {}, value, onChange }) {
-  if (options.length < 2) return null;
+export function ResultsVersionSwitch({ t, tf, options = [], labels = {}, counts = {}, value, onChange, testFills = null, all = null, hint: versionHint = '' }) {
+  if (options.length < 2 && !testFills) return null;
   const total = options.reduce((sum, id) => sum + (counts[id] || 0), 0);
+  const pill = { textTransform: 'none', borderRadius: 5, fontWeight: 600, minHeight: 32 };
+  const hint = testFills?.shown
+    ? testFills.hint
+    : [versionHint, testFills ? testFills.hint : ''].filter(Boolean).join(/[。！？]$/.test(versionHint) ? '' : ' ');
   return (
     <Box data-testid="results-version-switch" sx={{ border: 1, borderColor: 'primary.light', bgcolor: 'rgba(25, 118, 210, 0.04)', borderRadius: 1.5, p: 1.5, mb: 2 }}>
       <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ alignItems: 'center' }}>
         <Typography variant="subtitle2" sx={{ mr: 0.5 }}>{t.resultsRevision}</Typography>
-        {options.map((id) => (
+        {all && (
           <Button
-            key={id}
             size="small"
-            data-testid={`results-version-${id}`}
-            aria-pressed={id === value}
-            variant={id === value ? 'contained' : 'outlined'}
+            data-testid="results-version-all"
+            aria-pressed={Boolean(all.shown)}
+            variant={all.shown ? 'contained' : 'outlined'}
             disableElevation
-            onClick={() => { if (id !== value) onChange(id); }}
-            sx={{ textTransform: 'none', borderRadius: 5, fontWeight: 600, minHeight: 32 }}
+            onClick={() => { if (!all.shown) all.onShow(); }}
+            sx={pill}
           >
-            {tf(t.resultsVersionCount, { name: revisionName(id, labels, t), n: counts[id] || 0 })}
+            {tf(t.resultsVersionCount, { name: all.name, n: total })}
           </Button>
-        ))}
+        )}
+        {options.map((id) => {
+          const on = !testFills?.shown && !all?.shown && id === value;
+          return (
+            <Button
+              key={id}
+              size="small"
+              data-testid={`results-version-${id}`}
+              aria-pressed={on}
+              variant={on ? 'contained' : 'outlined'}
+              disableElevation
+              onClick={() => { if (!on) onChange(id); }}
+              sx={pill}
+            >
+              {tf(t.resultsVersionCount, { name: revisionName(id, labels, t), n: counts[id] || 0 })}
+            </Button>
+          );
+        })}
+        {testFills && (
+          <Button
+            size="small"
+            data-testid="results-version-test-fills"
+            aria-pressed={Boolean(testFills.shown)}
+            variant={testFills.shown ? 'contained' : 'outlined'}
+            color="warning"
+            disableElevation
+            onClick={() => { if (!testFills.shown) testFills.onShow(); }}
+            sx={pill}
+          >
+            {tf(t.resultsVersionCount, { name: testFills.name, n: testFills.count })}
+          </Button>
+        )}
       </Stack>
-      <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-        {tf(t.resultsVersionSwitchHint, { total, n: options.length, name: revisionName(value, labels, t), shown: counts[value] || 0 })}
+      <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }} data-testid="results-version-hint">
+        {hint}
       </Typography>
     </Box>
   );
@@ -150,7 +186,7 @@ export function ResultsFilterForm({
       )}
       {revisionOptions.some((id) => id !== 'historical_unknown') && (
         <TextField select size="small" label={t.resultsRevision} InputLabelProps={{ shrink: true }} value={revisionFilter} onChange={(e) => onChange({ revisionFilter: e.target.value })} SelectProps={{ native: true }}>
-          {revisionOptions.length <= 1 && <option value="">{t.resultsAllRevisions}</option>}
+          <option value="">{t.resultsAllRevisions}</option>
           {revisionOptions.map((id) => <option key={id} value={id}>{revisionName(id, revisionLabels, t)}</option>)}
         </TextField>
       )}
