@@ -61,4 +61,14 @@ describe('task boundaries', () => {
     assert.equal(classifyUserIntent('告诉我如何设计问卷').goal, 'answer');
     assert.equal(classifyUserIntent('这个问卷现在有几页').goal, 'answer');
   });
+
+  it('a short request to add or take away something on the page is a change (a researcher wrote "增加音频数据" on 2026-12-02)', () => {
+    for (const text of ['增加音频数据', '加上录音', '去掉欢迎页的说明', '把背景换成浅蓝色', '插入一段视频', 'add an audio clip', 'remove the slider']) {
+      assert.equal(classifyUserIntent(text).draftWrite, true, text);
+    }
+    // Asking why, or whether it has happened, stays a question.
+    for (const text of ['为什么添加图片后预览没变', '我的图片更新了吗', 'Why did the image change?', '音频是什么格式']) {
+      assert.equal(classifyUserIntent(text).goal, 'answer', text);
+    }
+  });
 });

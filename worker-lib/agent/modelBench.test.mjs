@@ -125,14 +125,18 @@ describe('model bench', () => {
       assert.equal(saved.reply, '页面已写好。');
     });
 
-    it('a vague change on a study that has a page: passes when the page is written again, fails when the model only asks back', async () => {
+    it('a vague change on a study that has a page: the page is written again, by the platform when the model only asks back', async () => {
       const asked = await run('assistant-vague-change-zh', [
         () => says('您想要哪一种音频？1. 配图环境声 2. 独立音频 3. 背景音 4. 录音回答'),
+        () => says('请问是哪一种？'),
+        () => says('我按最常见的理解加了音频。'),
       ]);
-      // The study already had a page: an untouched page is not a pass.
-      assert.equal(asked.saved.passed, false);
-      assert.equal(asked.saved.writeToolCalledBy, 'nobody');
-      assert.match(asked.saved.reply, /哪一种音频/);
+      // The request is read as a change (taskIntent), so a model that asks back twice does not end the
+      // run: the platform makes the write call with the researcher's words (2026-12-17: both real
+      // models only asked back while this request was read as a question).
+      assert.equal(asked.saved.passed, true);
+      assert.equal(asked.saved.writeToolCalledBy, 'platform');
+      assert.deepEqual(asked.saved.intent, ['draft_edit']);
       assert.match(asked.requests[0].messages[0].content, /do not send back a list of options/);
       const changed = await run('assistant-vague-change-zh', [
         () => calls('sp_scheme_write_page', { request: 'play one sound clip with each picture' }),
