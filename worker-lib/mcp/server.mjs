@@ -425,7 +425,7 @@ const TOOLS = [
   },
   {
     name: 'model_bench_result',
-    description: 'PLATFORM ADMINS ONLY. Results of a model bench: per model and description, passed, first try, repair rounds, question count, problems, time and token use; for an Assistant run, who called the write tool (writeToolCalledBy: model, platform or nobody), the tool calls in order and what the model said when it made no call. includeHtml {promptId, model} also returns that page. Needs surveys:read.',
+    description: 'PLATFORM ADMINS ONLY. Results of a model bench: per model and description, passed, first try, repair rounds, question count, problems, time and token use; for an Assistant run, who called the write tool (writeToolCalledBy: model, platform or nobody), the tool calls in order (with the request the page writer was given) and what the model said when it made no call. questions = what the page declares (name, type, imageCount, trialCount; "custom" gets no chart of its own in Results); queueWaitMs = how long the job waited in the run queue. includeHtml {promptId, model} also returns that page. Needs surveys:read.',
     inputSchema: {
       type: 'object',
       properties: {

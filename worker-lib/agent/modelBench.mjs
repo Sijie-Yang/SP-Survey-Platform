@@ -16,6 +16,7 @@
  */
 
 import { buildExampleSite } from '../../src/lib/spScheme.js';
+import { extractEmbeddedScheme, flatElements } from '../../src/lib/spSiteCore.js';
 import { writeSpSchemePage, MAX_REPAIR_ROUNDS } from './spSchemeGenerate.mjs';
 import { listProviderCredentials, listProviderProfiles, resolveAssistantBinding } from './credentials.mjs';
 import { loadActiveSubsidy } from './subsidy.mjs';
@@ -96,6 +97,13 @@ export const BENCH_PROMPTS = Object.freeze([
   {
     id: 'rating-en',
     text: 'Participants rate 30 street-view images, one at a time, on four perceptions: safe, lively, beautiful and boring, each on a 7-point scale. Start with consent, end with a thank-you page.',
+  },
+  {
+    // The same task as an Assistant model words it when it passes the request on (bench of 2026-12-17:
+    // with "random pairs, random sides, no repeats" spelled out the writer made the page draw by itself
+    // and declared both questions "custom", so Results had no ranking). The questions must be "imagepicker".
+    id: 'pairwise-spelled-out-zh',
+    text: '创建一个单页街景感知调查，包含两道两两比较题。第一题：哪条街看起来更安全？共 5 组。第二题：哪条街更漂亮？共 5 组。每组并排显示两张街景照片，参与者点选其中一张。图片从媒体库随机抽取并随机配对，左右位置随机，同一题内图片不重复。包含欢迎页和结束感谢页，界面语言为中文。',
   },
   {
     id: 'pick-zh',
@@ -244,7 +252,7 @@ export async function startModelBench(env, userId, args = {}, { dispatch, now = 
     if (write) await write(key, queued);
     else await putPrefixObject(env, key, JSON.stringify(queued), 'application/json');
     // eslint-disable-next-line no-await-in-loop
-    await dispatch({ kind: 'model-bench', userId, benchId, provider, model, promptId });
+    await dispatch({ kind: 'model-bench', userId, benchId, provider, model, promptId, queuedAt: now().getTime() });
   }
   return { benchId, provider, model, prompts: ids, startedAt, next: 'Call model_bench_result with this benchId in a few minutes.' };
 }
@@ -253,13 +261,31 @@ function slug(value) {
   return String(value).toLowerCase().replace(/[^a-z0-9.-]+/g, '-').slice(0, 80);
 }
 
+/**
+ * The questions a page declares, as Results will treat them: name, type and, for a question the platform
+ * draws images for, how many images in how many rounds. "custom" = the page records in its own format.
+ */
+export function pageQuestions(html) {
+  const scheme = extractEmbeddedScheme(html);
+  if (!scheme || scheme.__invalid) return [];
+  const survey = scheme.survey && typeof scheme.survey === 'object' ? scheme.survey : scheme;
+  return flatElements(survey.pages).slice(0, 60).map(({ element }) => ({
+    name: String(element.name || ''),
+    type: String(element.type || ''),
+    ...(element.imageCount != null ? { imageCount: element.imageCount } : {}),
+    ...(element.trialCount != null ? { trialCount: element.trialCount } : {}),
+  }));
+}
+
 /** Queue job: one description through one model; writes its result. */
 export async function runModelBenchJob(env, job, { chat, write, resolveRoute = benchRoute } = {}) {
   const prompt = BENCH_PROMPTS.find((p) => p.id === job.promptId);
   const key = benchKey(job.benchId, `${slug(job.provider)}__${slug(job.model)}__${job.promptId}`);
   const save = write || ((body) => putPrefixObject(env, key, JSON.stringify(body), 'application/json'));
-  const base = { provider: job.provider, model: job.model, promptId: job.promptId };
   const started = Date.now();
+  // How long the job sat in the queue before a worker took it up (the same queue Assistant runs wait in).
+  const waited = Number(job.queuedAt) > 0 ? Math.max(0, started - Number(job.queuedAt)) : null;
+  const base = { provider: job.provider, model: job.model, promptId: job.promptId, ...(waited == null ? {} : { queueWaitMs: waited }) };
   const calls = [];
   try {
     if (!prompt) throw fail(`Unknown prompt ${job.promptId}`);
@@ -320,6 +346,7 @@ export async function runModelBenchJob(env, job, { chat, write, resolveRoute = b
       // A large page: how it was changed, and whether its data came back character for character.
       ...(written.largePage ? { largePage: written.largePage } : {}),
       ...(prompt.keeps ? { dataKept: written.html.includes(prompt.keeps()) } : {}),
+      questions: pageQuestions(written.html),
       htmlChars: written.html.length,
       html: written.html,
     });
@@ -422,6 +449,8 @@ async function runAssistantBench(env, job, prompt, route, pageChat) {
     step: event.payload.step,
     name: event.payload.name,
     by: event.payload.argumentOrigin === 'platform' ? 'platform' : 'model',
+    // What the page writer was asked for, in the caller's words: the model words it its own way.
+    ...(event.payload.name === SP_SCHEME_WRITE_TOOL ? { request: String(event.payload.args?.request || '').slice(0, 1500) } : {}),
   }));
   const wrote = toolCalls.filter((call) => call.name === SP_SCHEME_WRITE_TOOL);
   return {
@@ -441,6 +470,7 @@ async function runAssistantBench(env, job, prompt, route, pageChat) {
     writeToolDescriptionChars: write.description.length,
     toolsOfferedToModel: registry.list().map((tool) => tool.name),
     steps: result?.steps ?? null,
+    questions: pageQuestions(page),
     htmlChars: page.length,
     html: page,
   };
