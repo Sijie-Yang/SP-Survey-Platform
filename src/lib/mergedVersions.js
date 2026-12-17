@@ -124,7 +124,9 @@ export function mergeVersionRows(rows = [], currentConfig = null, { nameOf = (re
     if (formats.length > 1) { if (formats[0] === entry) split.push(entry.source); } else if (!entry.everyVersion) partial.push(entry.name);
   });
 
-  const elements = order.map((entry) => {
+  // A question's formats stay next to each other, newest first, where the question first appears.
+  const shown = [...new Set(order.map((entry) => entry.source))].flatMap((source) => byName.get(source));
+  const elements = shown.map((entry) => {
     const formats = byName.get(entry.source);
     const several = formats.length > 1;
     const element = { ...entry.question, name: entry.name };

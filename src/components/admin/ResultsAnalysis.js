@@ -3479,8 +3479,8 @@ export default function ResultsAnalysis({
             hint={showsTestFills || revisionOptions.length < 2 ? '' : allVersions
               ? uiPair(
                 language,
-                `Shown now: all ${revisionOptions.length} versions together. A question with the same answer format in every version is one question; a question that changed, or that only some versions have, is shown with its versions.${mergedVersions?.split.length ? ` ${mergedVersions.split.length} question(s) changed their answer format and are shown per version.` : ''}`,
-                `现在是 ${revisionOptions.length} 个版本合在一起看。答案格式相同的题合并成一道；格式变过的题、只有部分版本有的题，会标出是哪些版本的。${mergedVersions?.split.length ? `有 ${mergedVersions.split.length} 道题的答案格式变过，已按版本分开显示。` : ''}`,
+                `Shown now: all ${revisionOptions.length} versions together. A question whose answer format did not change is one question; the others show their versions.${mergedVersions?.split.length ? (mergedVersions.split.length === 1 ? ' 1 question changed its answer format and is shown once per version.' : ` ${mergedVersions.split.length} questions changed their answer format and are shown once per version.`) : ''}`,
+                `现在是 ${revisionOptions.length} 个版本合在一起看。答案格式没变的题合成一道，其余的题会标出版本。${mergedVersions?.split.length ? `有 ${mergedVersions.split.length} 道题的答案格式变过，按版本分开显示。` : ''}`,
               )
               : uiPair(language, 'Shown now: this version only. Press All to look at every version together.', '现在只看这一个版本。点“全部”可以把各版本合在一起看。')}
             testFills={practiceRowCount > 0 ? {

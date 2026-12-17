@@ -361,7 +361,7 @@ test('all versions together: a reworded question is one card, a question whose s
   const box = await screen.findByTestId('results-version-switch');
   expect(within(box).getByTestId('results-version-all').textContent).toBe('All · 3');
   expect(within(box).getByTestId('results-version-sha256:two').textContent).toBe('v2 · 2');
-  expect(within(box).getByTestId('results-version-hint').textContent).toMatch(/1 question\(s\) changed their answer format and are shown per version\.$/);
+  expect(within(box).getByTestId('results-version-hint').textContent).toMatch(/1 question changed its answer format and is shown once per version\.$/);
   fireEvent.click(screen.getByRole('tab', { name: /^Questions$/i }));
   // One card for the reworded question, with all three answers and the older wording named.
   expect(await screen.findByText('How comfortable?')).toBeTruthy();

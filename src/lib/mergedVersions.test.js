@@ -56,7 +56,7 @@ test('a question whose scale changed is shown once per scale, each with its vers
   const merged = mergeVersionRows(rows, null, { nameOf });
   expect(merged.split).toEqual(['safe']);
   const byName = Object.fromEntries(merged.config.pages[0].elements.map((q) => [q.name, q]));
-  expect(Object.keys(byName)).toEqual(['safe', 'age', 'safe__v1']);
+  expect(Object.keys(byName)).toEqual(['safe', 'safe__v1', 'age']);
   expect(byName.safe).toMatchObject({ rateMax: 7, title: 'How safe? (v3, v2)', spVersions: 'v3, v2', spVersionSplit: true });
   expect(byName.safe__v1).toMatchObject({ rateMax: 5, title: 'How safe? (v1)', spVersions: 'v1', spVersionSplit: true });
   const [a, b, c] = merged.rows;
