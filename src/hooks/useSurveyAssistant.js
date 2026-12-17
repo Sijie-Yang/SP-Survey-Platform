@@ -50,7 +50,8 @@ export default function useSurveyAssistant({
   hasUnsavedChanges = false,
   lastSavedConfig = null,
   onPrepareWrite = null,
-  defaultMode = null
+  defaultMode = null,
+  extraContext = null
 } = {}) {
   const platformMode = detectPlatformMode();
   const language = useContext(RegionContext)?.language || 'en';
@@ -828,7 +829,8 @@ export default function useSurveyAssistant({
           workingCopy: liveEditorSelection?.workingCopy || null,
           baseline: liveEditorSelection?.baseline || null,
           draftUpdatedAt: currentProject?.draftUpdatedAt || null,
-          projectId: request.projectId
+          projectId: request.projectId,
+          ...(typeof extraContext === 'function' ? extraContext() || {} : {})
         },
         onStarted: started => {
           writeSessionId(pendingStorage, request.projectId, started.sessionId);
@@ -883,15 +885,7 @@ export default function useSurveyAssistant({
       clearPendingRun(pendingStorage, request.projectId);
       setActiveRunId('');
       if (result.sessionId) setAiSessionId(result.sessionId);
-      if (result.intent === 'generate') {
-        setLoadingStatus('Generating survey...');
-      } else if (result.intent === 'adjust') {
-        setLoadingStatus('Adjusting survey...');
-      } else {
-        setLoadingStatus('Processing...');
-      }
-      await new Promise(resolve => setTimeout(resolve, 500));
-      if (!stillCurrent()) return;
+
       setIsLoading(false);
       setLoadingStatus('');
       if (result.success) {

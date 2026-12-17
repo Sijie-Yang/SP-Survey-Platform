@@ -355,10 +355,16 @@ describe('surveyAssistantUtils', () => {
     expect(pageWriteFacts([{ name: 'survey_get_draft', status: 'done', result: {} }])).toBeNull();
     expect(processHeadline([
       { name: 'survey_validate', status: 'done', result: { pageCount: 3 } },
-    ], { running: true })).toBe('已完成 3 页，正在检查题目设置');
+    ], { running: true })).toBe('正在处理');
     expect(processHeadline([
       { name: 'survey_get_draft', status: 'running' },
-    ], { running: true })).toBe('正在生成问卷');
+    ], { running: true })).toBe('正在处理');
+    expect(processHeadline([
+      { name: 'sp_scheme_write_page', status: 'running' },
+    ], { running: true })).toBe('正在写问卷');
+    expect(processHeadline([
+      { name: 'sp_scheme_write_page', status: 'done', result: { saved: true } },
+    ], { running: true })).toBe('已保存，正在核对');
     expect(writeResultFromTools([
       { name: 'survey_get_draft', status: 'done', result: { title: 'old' } },
       { name: 'survey_submit_generated_draft', status: 'done', result: { pageCount: 2 } },

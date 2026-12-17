@@ -44,7 +44,7 @@ test('the assistant step headline follows the interface language', () => {
   const tools = [{ name: 'sp_scheme_write_page', status: 'done', result: { pageCount: 2, verified: true } }];
   expect(processHeadline(tools, { language: 'en' })).toBe('Made 2 pages, saved and checked');
   expect(processHeadline(tools, { language: 'zh' })).toBe('已生成 2 页问卷，保存已核对');
-  expect(processHeadline([], { running: true, language: 'en' })).toBe('Making the survey');
+  expect(processHeadline([], { running: true, language: 'en' })).toBe('Working');
   expect(processHeadline([], { running: true, language: 'en' })).not.toMatch(/[一-鿿]/);
 });
 

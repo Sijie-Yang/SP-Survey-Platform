@@ -14,6 +14,8 @@
 
 import { writeSpSchemePage } from '../spSchemeGenerate.mjs';
 import { importSpScheme } from '../spSchemeAgent.mjs';
+import { updateProjectMeta } from '../projectHandlers.mjs';
+import { isContentFreeRequest } from './openingQuestion.mjs';
 import { loadOwned } from '../projectLifecycle.mjs';
 import { loadSampleLibrary } from '../sampleLibrary.mjs';
 import { getDraft } from '../projectHandlers.mjs';
@@ -66,11 +68,14 @@ export function createSpSchemePageTool({
   route,
   chat,
   io = {},
+  userMessage = '',
 }) {
   const load = io.loadOwned || loadOwned;
   const save = io.importSpScheme || importSpScheme;
   const readDraft = io.getDraft || getDraft;
   const readSamples = io.loadSampleLibrary || loadSampleLibrary;
+  const rename = io.renameProject
+    || ((projectId, name) => updateProjectMeta(env, accessToken, projectId, { name }, accessToken ? null : owner));
   const owner = ownerUserId || userId;
   const ctx = accessToken
     ? { accessToken, userId: owner }
@@ -92,7 +97,7 @@ export function createSpSchemePageTool({
         request: { type: 'string', description: 'What to build or change, in full.' },
       },
     },
-    async execute(args) {
+    async execute(args, runCtx = {}) {
       const projectId = getProjectId?.();
       if (!projectId) throw new Error('projectId is required');
       const text = String(args?.request || '').trim();
@@ -117,6 +122,7 @@ export function createSpSchemePageTool({
         // An empty library: the writer is told so, and what the preview shows in its place.
         sampleLibrary: mediaLibrary.length ? null : await readSamples(env),
         mediaPrefix: row?.user_id ? `${row.user_id}/${projectId}/` : null,
+        onProgress: typeof runCtx?.reportProgress === 'function' ? runCtx.reportProgress : null,
       });
       if (!written.passed) {
         return {
@@ -155,6 +161,12 @@ export function createSpSchemePageTool({
           problems: imported?.summary?.problems || [],
         };
       }
+      // A new study still named after the words typed to start it ("我想研究新加坡组屋区…"):
+      // it takes the page's own title, once, on the first page.
+      const title = String(written.check.title || '').trim();
+      if (!currentHtml && title && isPromptName(row?.name, userMessage) && title !== row?.name) {
+        await Promise.resolve(rename(projectId, title.slice(0, 80))).catch(() => null);
+      }
       // The same view of the draft survey_get_draft returns, so the runtime can verify it.
       const draft = await readDraft(env, accessToken, projectId, request, accessToken ? null : owner);
       return {
@@ -177,4 +189,19 @@ export function createSpSchemePageTool({
       };
     },
   };
+}
+
+/** The name Studio gives a new study: the first line of what was typed, cut at 40 characters. */
+export function nameFromPrompt(text) {
+  const first = String(text || '').split('\n').map((line) => line.trim()).find(Boolean) || '';
+  return first.length > 40 ? `${first.slice(0, 40)}…` : first;
+}
+
+/** The study's name is still the words typed to start it (or the empty default), not one the researcher chose. */
+export function isPromptName(name, message) {
+  const current = String(name || '').trim();
+  if (!current || current === '新研究' || current === 'New study') return true;
+  if (isContentFreeRequest(current)) return true;
+  const typed = nameFromPrompt(message);
+  return Boolean(typed) && current === typed;
 }

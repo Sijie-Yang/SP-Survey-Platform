@@ -35,6 +35,7 @@ export function localizeLoadingStatus(status, t = {}) {
   if (step) return (t.aiSidebarStatusStep || 'Working on step {step}…').replace('{step}', step[1]);
   const map = {
     'Thinking…': t.aiSidebarStatusThinking,
+    'Writing the reply…': t.aiSidebarStatusReplying || status,
     'Thinking...': t.aiSidebarStatusThinking,
     'Queued…': t.aiSidebarStatusQueued,
     'Continuing survey generation…': t.aiSidebarStatusRunning,
@@ -50,4 +51,87 @@ export function localizeLoadingStatus(status, t = {}) {
   };
   if (/^Repairing configuration/.test(status)) return status;
   return map[status] || status;
+}
+
+const zhOf = (language) => !/^en/i.test(String(language || ''));
+const count = (n, zh) => Number(n || 0).toLocaleString(zh ? 'zh-CN' : 'en-US');
+
+/**
+ * One plain line under the running status: what the AI is doing right now,
+ * from the run's latest progress (its thinking, the page writer's round and
+ * how much of the page it has written). '' when there is nothing to add.
+ * A reply being written is shown in the chat bubble itself, not here.
+ */
+export function liveProgressLine(live, language = 'zh') {
+  if (!live || typeof live !== 'object') return '';
+  const zh = zhOf(language);
+  const L = (en, cn) => (zh ? cn : en);
+  if (live.phase === 'thinking') {
+    const text = String(live.text || '').trim();
+    return text ? L(`Thinking: ${text}`, `思考：${text}`) : '';
+  }
+  if (live.phase === 'calling') {
+    return L(`Writing down what to change · ${count(live.chars, zh)} characters`, `正在写下要改什么 · ${count(live.chars, zh)} 字`);
+  }
+  if (live.phase === 'writing') {
+    const written = Number(live.chars) > 0 ? L(` · ${count(live.chars, zh)} characters written`, ` · 已写 ${count(live.chars, zh)} 字`) : '';
+    if (live.why === 'problems') {
+      return L(`The platform check found ${live.problems} problem(s); fixing them`, `平台检查发现 ${live.problems} 处问题，正在修改`);
+    }
+    const what = {
+      write: L('Writing the page', '正在写页面'),
+      repair: L('Fixing what the check found', '正在按检查结果修改页面'),
+      'fit-library': L('Fitting the page to the media library', '正在让页面用上图片库里的文件'),
+      resume: L('Making the page continue after a refresh', '正在让页面刷新后能接着做'),
+      'image-facts': L('Checking how the page draws images', '正在核对页面怎么抽图'),
+    }[live.why] || L('Writing the page', '正在写页面');
+    const round = Number(live.round) > 0 ? L(` (round ${Number(live.round) + 1})`, `（第 ${Number(live.round) + 1} 轮）`) : '';
+    return `${what}${round}${written}`;
+  }
+  return '';
+}
+
+// What each tool did, in the researcher's words (the step list under a reply).
+const TOOL_LABELS = {
+  sp_scheme_write_page: ['Wrote the page', '写参与者页面'],
+  survey_get_draft: ['Read the survey', '读取问卷'],
+  survey_capabilities: ['Looked up the question types', '查看可用题型'],
+  survey_preview_urls: ['Got the preview link', '获取预览链接'],
+  survey_get_media_dataset: ['Read the media library', '读取图片库'],
+  media_list: ['Read the media library', '读取图片库'],
+  survey_apply_operations: ['Changed the survey', '修改问卷'],
+  survey_apply_main_page: ['Changed the survey', '修改问卷'],
+  survey_submit_generated_draft: ['Saved the survey', '保存问卷'],
+  survey_validate: ['Checked the survey', '检查问卷'],
+  survey_preflight: ['Checked the survey', '检查问卷'],
+  survey_results_summary: ['Read the results', '读取结果'],
+  survey_update_project: ['Changed the study settings', '修改研究设置'],
+};
+
+export function toolLabel(tool, language = 'zh') {
+  const zh = zhOf(language);
+  if (tool?.verification) return zh ? '核对保存结果' : 'Checked what was saved';
+  const pair = TOOL_LABELS[tool?.name];
+  return pair ? pair[zh ? 1 : 0] : String(tool?.name || '');
+}
+
+/** A tool's one-line result in the researcher's language: the platform's own English lines are translated. */
+export function toolSummaryText(summary, language = 'zh') {
+  const text = String(summary || '').trim();
+  if (!text || !zhOf(language)) return text;
+  const rules = [
+    [/^Draft catalog loaded$/i, '读到了问卷'],
+    [/^Draft ".*" loaded$/i, '读到了问卷'],
+    [/^Draft loaded$/i, '读到了问卷'],
+    [/^Question (.+) loaded$/i, '看了题目 $1'],
+    [/^Page (.+) loaded$/i, '看了页面 $1'],
+    [/^Saved draft verified$/i, '已核对：保存的就是这一版'],
+    [/^Save submitted; verification did not complete$/i, '已保存，但没能核对'],
+    [/^Saved draft does not match the intended result$/i, '保存的内容和预期不一致'],
+    [/^Changed the page and saved it$/i, '改好页面并保存了'],
+    [/^Wrote the page and saved it$/i, '写好页面并保存了'],
+    [/^Nothing changed: the page writer returned the page exactly as it was$/i, '页面没有变化'],
+  ];
+  for (const [pattern, out] of rules) if (pattern.test(text)) return text.replace(pattern, out);
+  return text;
 }

@@ -1,3 +1,4 @@
+import { isContentFreeRequest, openingReply } from './openingQuestion.mjs';
 import { createToolRegistry } from './tools.mjs';
 import { createDesignerTools } from './designerTools.mjs';
 import { createPlatformTools } from './platformTools.mjs';
@@ -16,6 +17,7 @@ import {
   createRun,
   createRunCancellationCheck,
   createSession,
+  dropRunProgress,
   finishRun,
   getRunStatus,
   findActiveProjectSession,
@@ -121,6 +123,40 @@ The study is one web page built with SP-Scheme: the page holds the welcome, cons
 - The box on the study page where the researcher confirms how images are drawn is called "How images are drawn" (in Chinese always “抽图说明”): use that one name.
 - Reply in the researcher's language.
 - Write each reply as a short chat message to a colleague: plain sentences, no headings, no tables, and never tool or field names (sp_scheme_write_page, imagePlan, mediaNotes, awaitsUpload…). A short list is fine only for file or folder names.`;
+
+/**
+ * What the platform's walk-through (Studio presses through the page like a
+ * participant) found on the page as it is now, as text for the model; null
+ * when the page was not walked. `passed` when it reached the end.
+ */
+export function walkCheckFacts(raw) {
+  if (!raw || typeof raw !== 'object' || !raw.verdict) return null;
+  const clip = (value, max) => String(value || '').replace(/\s+/g, ' ').trim().slice(0, max);
+  const names = (list) => (Array.isArray(list) ? list : []).slice(0, 12).map((item) => clip(typeof item === 'object' ? `${item.name}: ${item.count}` : item, 60)).filter(Boolean);
+  const verdict = clip(raw.verdict, 20);
+  const steps = Number(raw.steps) || 0;
+  const lines = ['Platform walk-through of the page as it is now (the platform pressed through it like a participant, with sample answers):'];
+  if (verdict === 'running') {
+    lines.push('- Still running; no result yet.');
+  } else if (verdict === 'ok' || verdict === 'unmet') {
+    lines.push(`- Reached the end and submitted (${steps} presses).`);
+    const counts = names(raw.recordCounts);
+    if (counts.length) lines.push(`- Records one participant stored per question: ${counts.join(', ')}.`);
+    const missed = names(raw.neverRecorded);
+    if (missed.length) lines.push(`- Questions never recorded on the way (maybe shown only after certain choices): ${missed.join(', ')}.`);
+  } else {
+    const at = clip(raw.stoppedAt, 120);
+    const button = clip(raw.button, 60);
+    lines.push(`- Did NOT reach the end${at ? `: it stopped at the screen "${at}"` : ''}${button ? ` after pressing "${button}"` : ''}${raw.kind ? ` (${clip(raw.kind, 30)})` : ''}.`);
+  }
+  const passed = verdict === 'ok' || verdict === 'unmet';
+  if (passed) {
+    lines.push('When the researcher says the page is stuck, broken or does not go on, and their words do not name a concrete thing to change: the platform could not reproduce it. Do not rewrite the page on a guess. Say plainly that the platform pressed through the whole page and reached the end, then ask ONE short question to find the problem (which screen, what they pressed, phone or computer). If their words do name what is wrong, fix exactly that.');
+  } else if (verdict !== 'running') {
+    lines.push('When the researcher reports a problem, this is probably it: fix the page there.');
+  }
+  return { passed, verdict, text: lines.join('\n') };
+}
 
 export async function runDesignerChat(env, userId, body, request, ctx) {
   const projectId = body?.projectId || null;
@@ -411,6 +447,7 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
         getProjectId: () => boundProjectId,
         request,
         route: pageRoute,
+        userMessage: message,
       }),
     ]
     : [...coreTools, ...domainTools];
@@ -447,12 +484,50 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
     projectId: boundProjectId,
   });
   const studyState = studyInfo.text;
-  const studyBlock = studyState ? `\n\n${studyState}` : '';
+  // The platform's own walk-through of the page as it is now (Studio sends it with the message).
+  const walk = spSchemeMode ? walkCheckFacts(focus.walkCheck) : null;
+  const studyBlock = `${studyState ? `\n\n${studyState}` : ''}${walk?.text ? `\n\n${walk.text}` : ''}`;
   // SP-Scheme mode: a study with no page yet is written from whatever the
   // researcher typed (no "Shall I proceed?"), and a message that reports a
   // problem with the page (an error it showed, "doesn't work") is a request to fix it.
+  // A problem report on a page the walk-through finished: check with the researcher before
+  // rewriting a page that works (a rewrite on a guess can break what was fine).
+  const reportOnWorkingPage = Boolean(walk?.passed && reportsPageProblem(message) && !modePolicy.requireDraftChange);
   const draftRequested = modePolicy.requireDraftChange
-    || (spSchemeMode && (studyInfo.hasPage === false || reportsPageProblem(message)));
+    || (spSchemeMode && (studyInfo.hasPage === false || (reportsPageProblem(message) && !reportOnWorkingPage)));
+  // A new study and a message that gives nothing to build from: answer at once with one
+  // question and three starts to press, instead of a generic form a minute later.
+  if (spSchemeMode && studyInfo.hasPage === false && isContentFreeRequest(message)) {
+    const opening = openingReply(message, body?.language || body?.locale || '');
+    await emit(createEvent('assistant.message', {
+      content: opening.content,
+      suggestions: opening.suggestions,
+      runId: run.id,
+    }));
+    await finishRun(env, run.id, {
+      status: 'completed',
+      result: {
+        assistantMode,
+        intent: 'clarify',
+        message: opening.content,
+        draftMutated: false,
+        persisted: false,
+        taskStatus: 'completed',
+      },
+    });
+    await emit(createEvent('run.status', { status: 'completed', assistantMode, taskStatus: 'completed' }));
+    return {
+      success: true,
+      runtime: 'sp-agent-runtime/0.2',
+      sessionId: session.id,
+      runId: run.id,
+      assistantMode,
+      intent: 'clarify',
+      message: opening.content,
+      suggestions: opening.suggestions,
+      events: await listEvents(env, session.id),
+    };
+  }
   const runMeter = usageMeter(env, {
     userId,
     binding,
@@ -728,6 +803,8 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
       draftUpdatedAt: result.latestDraft?.draftUpdatedAt || null,
       draftMutated: Boolean(result.latestDraft?.surveyConfig),
     }));
+    // After the end is logged (sequence numbers only grow): the live progress is no longer needed.
+    await dropRunProgress(env, run.id).catch(() => null);
 
     const events = await listEvents(env, session.id);
     const latestDraft = result.latestDraft;

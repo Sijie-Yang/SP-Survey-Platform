@@ -16,6 +16,7 @@ export const EVENT_TYPES = [
   'user.message',
   'assistant.delta',
   'assistant.message',
+  'assistant.progress',
   'tool.call',
   'tool.result',
   'tool.outcome.unknown',
@@ -202,6 +203,16 @@ export function eventsToUiMessages(events = []) {
           assistant.content += content;
         }
       }
+      if (assistant.metadata?.live) {
+        const { live, ...rest } = assistant.metadata;
+        assistant.metadata = rest;
+      }
+      if (Array.isArray(ev.payload?.suggestions) && ev.payload.suggestions.length) {
+        assistant.metadata = {
+          ...(assistant.metadata || {}),
+          suggestions: ev.payload.suggestions.map((item) => String(item || '')).filter(Boolean).slice(0, 4),
+        };
+      }
       if (ev.payload?.questionModeWriteRefused) {
         assistant.metadata = {
           ...(assistant.metadata || {}),
@@ -250,6 +261,21 @@ export function eventsToUiMessages(events = []) {
           stopReason: ev.payload?.stopReason,
         },
       });
+    } else if (ev.type === 'assistant.progress' && !isReviewSubRunEvent(ev)) {
+      // Only the latest state counts; it goes when the run's answer or end arrives.
+      if (!assistant) {
+        assistant = {
+          id: `event-${ev.seq ?? messages.length}`,
+          role: 'assistant',
+          content: '',
+          tools: [],
+          runId: ev.runId || ev.run_id || null,
+          createdAt: ev.createdAt || ev.created_at,
+        };
+        messages.push(assistant);
+      }
+      const { turnId, ...live } = ev.payload || {};
+      assistant.metadata = { ...(assistant.metadata || {}), live };
     } else if (ev.type === 'run.stage' && assistant) {
       assistant.metadata = {
         ...(assistant.metadata || {}),
@@ -299,8 +325,9 @@ export function eventsToUiMessages(events = []) {
         if (tool.status === 'running') tool.status = 'unknown';
       });
       if (assistant) {
+        const { live, ...rest } = assistant.metadata || {};
         assistant.metadata = {
-          ...(assistant.metadata || {}),
+          ...rest,
           persisted: ev.payload?.persisted === true,
           verified: ev.payload?.verified === true,
           verifyFailed: ev.payload?.verifyFailed === true,

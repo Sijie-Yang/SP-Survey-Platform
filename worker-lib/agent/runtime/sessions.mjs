@@ -229,6 +229,21 @@ export async function listEvents(env, sessionId) {
   return Array.isArray(rows) ? rows : [];
 }
 
+/**
+ * A finished run's live progress events (its thinking, page-writer progress)
+ * are only for watching it work: removed when it ends, so the session's log
+ * keeps only what happened.
+ */
+export async function dropRunProgress(env, runId) {
+  if (!runId) return;
+  await supabaseRest(env, {
+    path: '/rest/v1/ai_session_events',
+    method: 'DELETE',
+    serviceRole: true,
+    query: `?run_id=eq.${encodeURIComponent(runId)}&type=eq.assistant.progress`,
+  });
+}
+
 export async function listEventsAfter(env, sessionId, after = 0, limit = 500) {
   const safeAfter = Math.max(0, Number(after) || 0);
   const safeLimit = Math.max(1, Math.min(1000, Number(limit) || 500));
