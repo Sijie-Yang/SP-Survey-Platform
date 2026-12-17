@@ -33,7 +33,7 @@ import DemographicFilterBar from './DemographicFilterBar';
 import GeographicEvaluativePanel, { AnalysisProgressBar, useGeographicEvaluativeMaps } from './GeographicEvaluativePanel';
 import { computeResultsOverview } from '../../lib/resultsWorkbench';
 import { createResultsReport, deleteResultsReport, readResultsReport, reportStaleness, writeResultsReport } from '../../lib/resultsReportStore';
-import { ResultsFilterForm, ResultsFilterShell, ResultsReportCard, ResultsScopeChips, ResultsToolbar, ResultsViewTabs } from './ResultsWorkbenchChrome';
+import { ResultsFilterForm, ResultsFilterShell, ResultsReportCard, ResultsScopeChips, ResultsToolbar, ResultsVersionSwitch, ResultsViewTabs } from './ResultsWorkbenchChrome';
 import useMediaQuery from '@mui/material/useMediaQuery';
 import { buildResponsesWideCsv, downloadResponsesWideCsv } from '../../lib/responsesWideExport';
 import { collectShownStimuli, downloadQuestionExportZip, downloadResultsExportZip, downloadSiteResultsZip, downloadDataQualityCsv } from '../../lib/questionSummaryExport';
@@ -2970,11 +2970,11 @@ export default function ResultsAnalysis({
   }, [allQuestions]);
   // Questions answered on the same screen as an image question get that image (analysis only; saved rows are untouched).
   const analysisRows = useMemo(() => linkSameScreenMedia(responses, surveyConfig), [responses, surveyConfig]);
-  const dateFilteredResponses = useMemo(() => {
+  // Everything the filters leave, whatever version it was answered on: the version buttons count these.
+  const scopeRows = useMemo(() => {
     return analysisRows.filter(row => {
       if (currentProject?.id && row.project_id && row.project_id !== currentProject.id) return false;
       if (!responseWithinDateRange(row, dateFrom, dateTo)) return false;
-      if (revisionFilter && (row.survey_metadata?.survey_revision || 'historical_unknown') !== revisionFilter) return false;
       if (sessionFilter && row.survey_metadata?.session_id !== sessionFilter) return false;
       if (dataSource === 'practice') {
         if (!row.survey_metadata?.practice_mode) return false;
@@ -2984,7 +2984,18 @@ export default function ResultsAnalysis({
       if (dataSource !== 'silicon' && (row.source === 'silicon' || row.survey_metadata?.silicon_run_id)) return false;
       return true;
     });
-  }, [analysisRows, currentProject?.id, dataSource, dateFrom, dateTo, sessionFilter, revisionFilter, includePractice]);
+  }, [analysisRows, currentProject?.id, dataSource, dateFrom, dateTo, sessionFilter, includePractice]);
+  const revisionCounts = useMemo(() => {
+    const counts = {};
+    scopeRows.forEach(row => {
+      const id = row.survey_metadata?.survey_revision || 'historical_unknown';
+      counts[id] = (counts[id] || 0) + 1;
+    });
+    return counts;
+  }, [scopeRows]);
+  const dateFilteredResponses = useMemo(() => (revisionFilter
+    ? scopeRows.filter(row => (row.survey_metadata?.survey_revision || 'historical_unknown') === revisionFilter)
+    : scopeRows), [scopeRows, revisionFilter]);
   const handleDeleteResponse = async () => {
     if (adminMode || !deleteTarget) return;
     setDeleting(true);
@@ -3414,7 +3425,8 @@ export default function ResultsAnalysis({
           }}>
             <ResultsViewTabs t={t} value={view} onChange={setView} />
           </Box>
-          <ResultsScopeChips revisionLabels={revisionLabels} scope={analysisScope} counts={{
+          <ResultsVersionSwitch t={t} tf={tf} options={revisionOptions} labels={revisionLabels} counts={revisionCounts} value={revisionFilter} onChange={setRevisionFilter} />
+          <ResultsScopeChips revisionLabels={revisionLabels} hideRevision={revisionOptions.length > 1} scope={analysisScope} counts={{
             nIncluded: filteredResponses.length,
             // Test fills are named in their own line below, not as responses left out by a filter.
             nLoaded: dataSource === 'human' ? responses.length - testFillCount : responses.length
@@ -3479,9 +3491,6 @@ export default function ResultsAnalysis({
           }}>
         {mapSample.mode === 'intensity' ? `Map overlap N ${mapSample.denominator ?? 0}, unfamiliar ${mapSample.unfamiliar}, skipped ${mapSample.skipped}, missing ${mapSample.missing}. Strength is the share of completed people who covered each cell.` : `Map paired N ${mapSample.pairedN}, unfamiliar ${mapSample.unfamiliar}, skipped ${mapSample.skipped}, missing ${mapSample.missing}. Explicit “no area” is included in the paired count.`}
       </Typography>}
-      {revisionOptions.length > 1 && <Alert severity="info" sx={{
-            mb: 2
-          }}>{t.resultsMixedRevisions}</Alert>}
       {dateFilteredResponses.some(r => !r.survey_metadata?.survey_response_contract?.questions) && <Alert severity="warning" sx={{
             mb: 2
           }}>{uiPair(language, 'Some historical responses have no recorded question definitions. Their original settings cannot be fully restored; analysis may use current settings as a reference. Verify against raw JSON.', '部分历史答卷没有保存题目定义，无法还原当时的全部设置。当前分析可能使用现有题目作为参考，请结合原始 JSON 复核。')}</Alert>}
