@@ -78,6 +78,20 @@ describe('SP-Scheme page writer', () => {
     assert.doesNotMatch(rules, /as in the example page/);
   });
 
+  it('tells the model a plain choice between images is the platform\'s own draw, however the request words the randomness', async () => {
+    // Real runs of 2026-12-17: asked for "two pairwise questions, 5 rounds each" the writer declared
+    // "imagepicker"; with "random pairs, random sides, no repeats in a question" spelled out (as an
+    // Assistant model words the request it passes on) it declared "custom" and drew in the page, so
+    // Results had no ranking. With the last sentence in the rules: "imagepicker" again (3 of 3 trials),
+    // and pairs named by the researcher (street01_before / _after) stay with the page.
+    const { chat, calls } = fakeChat([fenced(GOOD, 'Made it.'), 'OK']);
+    await writeSpSchemePage({ chat, route: ROUTE, request: 'Two pairwise questions' });
+    const rules = calls[0].messages[0].content;
+    assert.match(rules, /A plain choice between images .* is the platform's own draw, never "custom": declare "imagepicker"/);
+    assert.match(rules, /"random pairs", "random left and right", "no repeats" in a request are exactly what "imagepicker" does, never a reason for "custom"/);
+    assert.match(rules, /only when the researcher says which images belong together or names the files/);
+  });
+
   it('stops after the repair rounds and reports what is still wrong', async () => {
     const { chat, calls } = fakeChat([fenced(PLAIN)]);
     const out = await writeSpSchemePage({ chat, route: ROUTE, request: 'x' });

@@ -21,6 +21,7 @@ describe('model bench', () => {
     assert.equal(jobs.some((job) => job.promptId === 'assistant-zh'), true);
     assert.equal(jobs.some((job) => job.promptId === 'assistant-hidden-tool-zh'), true);
     assert.equal(jobs[0].kind, 'model-bench');
+    assert.equal(Number.isFinite(jobs[0].queuedAt), true);
     assert.match(writes[0].key, /^_admin-model-bench\/bench-0001\/openrouter__a-b-free__/);
     await assert.rejects(startModelBench({}, 'u1', { provider: 'p', model: 'm', prompts: ['nope'] }, { dispatch: async () => {}, resolveRoute: route }), /Unknown prompt/);
     await assert.rejects(startModelBench({}, 'u1', { provider: 'p', model: 'm' }, {
@@ -34,10 +35,13 @@ describe('model bench', () => {
     // The page, then "OK" to the platform's image facts.
     let n = 0;
     const chat = async () => ({ content: (n += 1) === 1 ? `Done.\n\`\`\`html\n${GOOD}\n\`\`\`` : 'OK', usage: { prompt_tokens: 10, completion_tokens: 20 } });
-    await runModelBenchJob({}, { userId: 'u1', benchId: 'b', provider: 'x', model: 'm', promptId: 'pairwise-zh' }, {
+    await runModelBenchJob({}, { userId: 'u1', benchId: 'b', provider: 'x', model: 'm', promptId: 'pairwise-zh', queuedAt: Date.now() - 4000 }, {
       chat, resolveRoute: route, write: async (body) => { saved = body; },
     });
     assert.equal(saved.status, 'done');
+    // How long the job waited in the queue, and what the page declares.
+    assert.equal(saved.queueWaitMs >= 4000 && saved.queueWaitMs < 9000, true);
+    assert.equal(saved.questions.some((q) => q.type === 'imagepicker' && q.imageCount === 2), true);
     assert.equal(saved.passed, true);
     assert.equal(saved.firstTry, true);
     assert.equal(saved.rounds, 2);
@@ -165,8 +169,10 @@ describe('model bench', () => {
       assert.match(thinking.requests[0].messages.at(-1).content, /^\[Platform\] The platform ran survey_get_draft for you/);
       assert.deepEqual(thinking.saved.toolCalls, [
         { step: 0, name: 'survey_get_draft', by: 'platform' },
-        { step: 0, name: 'sp_scheme_write_page', by: 'model' },
+        { step: 0, name: 'sp_scheme_write_page', by: 'model', request: 'two pairwise questions' },
       ]);
+      // The questions the page declares, as Results will treat them.
+      assert.deepEqual(thinking.saved.questions.find((q) => q.type === 'imagepicker'), { name: 'safety_duel', type: 'imagepicker', imageCount: 2, trialCount: 3 });
       assert.equal(thinking.saved.passed, true);
       const plain = await run('assistant-no-thinking-zh', [() => calls('survey_get_draft', { view: 'catalog' }), ...write]);
       assert.equal(plain.saved.effort, 'none');
