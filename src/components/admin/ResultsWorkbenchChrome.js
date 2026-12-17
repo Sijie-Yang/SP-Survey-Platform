@@ -54,7 +54,7 @@ export function ResultsVersionSwitch({ t, tf, options = [], labels = {}, counts 
     : [
       options.length > 1 ? tf(t.resultsVersionSwitchHint, { total, n: options.length, name: revisionName(value, labels, t), shown: counts[value] || 0 }) : '',
       testFills ? testFills.hint : '',
-    ].filter(Boolean).join(' ');
+    ].filter(Boolean).join(/[。！？]$/.test(options.length > 1 ? t.resultsVersionSwitchHint : '') ? '' : ' ');
   return (
     <Box data-testid="results-version-switch" sx={{ border: 1, borderColor: 'primary.light', bgcolor: 'rgba(25, 118, 210, 0.04)', borderRadius: 1.5, p: 1.5, mb: 2 }}>
       <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ alignItems: 'center' }}>
