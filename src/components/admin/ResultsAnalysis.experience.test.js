@@ -128,18 +128,44 @@ test('a test fill on sample images counts for its questions; a one-question prac
   expect(buildQuestionCardProps(q, [otherPractice]).totalResponses).toBe(0);
 });
 
-test('a test fill stays out of the results even when practice is included, and one line leads to it', async () => {
-  const testFill = {id: 'fill', participant_id: 'p9', responses: {q: 4}, survey_metadata: {practice_mode: true, practice_reason: 'preview_media_library'}};
+test('a test fill stays out of the results even when practice is included; it is one more button beside the version', async () => {
+  const testFill = {id: 'fill', participant_id: 'p9', responses: {q: 4}, survey_metadata: {practice_mode: true, practice_reason: 'preview_media_library', survey_revision: 'sha256:draft'}};
   const previousFetch = global.fetch;
   global.fetch = jest.fn().mockResolvedValue({ok: true, json: async () => ({responses: [...responses, testFill]})});
   try {
     render(<RegionProvider><ResultsAnalysis currentProject={{id: 'project', name: 'Project'}} surveyConfig={{...config, includeResearcherPractice: true}} /></RegionProvider>);
     await screen.findByText(/2 \/ 2 submissions in analysis/);
-    expect(screen.getByTestId('results-test-fills').textContent).toMatch(/1 test fill\(s\) are kept apart/);
-    fireEvent.click(screen.getByRole('button', { name: 'Show test fills' }));
+    const box = screen.getByTestId('results-version-switch');
+    // The draft the fill was made on is not a version of its own.
+    expect(within(box).queryByTestId('results-version-sha256:draft')).toBeNull();
+    const version = within(box).getByTestId('results-version-historical_unknown');
+    const fills = within(box).getByTestId('results-version-test-fills');
+    expect(version.textContent).toMatch(/· 2$/);
+    expect(version.getAttribute('aria-pressed')).toBe('true');
+    expect(fills.textContent).toBe('Test fills · 1');
+    expect(within(box).getByTestId('results-version-hint').textContent).toBe('Test fills are not part of the results. Press it to look at them.');
+    fireEvent.click(fills);
     await screen.findByText(/1 \/ 3 submissions in analysis/);
-    expect(screen.getByTestId('results-test-fills').textContent).toMatch(/not part of the results or of a download/);
-    expect(screen.getByRole('button', { name: 'Back to responses' })).toBeTruthy();
+    expect(fills.getAttribute('aria-pressed')).toBe('true');
+    expect(version.getAttribute('aria-pressed')).toBe('false');
+    expect(within(box).getByTestId('results-version-hint').textContent).toMatch(/^Shown now: 1 test fill\(s\), filled through the link on the platform's sample images.+not part of the results or of a download\.$/);
+    fireEvent.click(version);
+    await screen.findByText(/2 \/ 2 submissions in analysis/);
+    expect(version.getAttribute('aria-pressed')).toBe('true');
+  } finally { global.fetch = previousFetch; }
+});
+
+test('test fills made on different drafts are one entry, shown together', async () => {
+  const fill = (id, revision, created) => ({id, participant_id: id, created_at: created, responses: {q: 4}, survey_metadata: {practice_mode: true, practice_reason: 'preview_media_library', survey_revision: revision}});
+  const previousFetch = global.fetch;
+  global.fetch = jest.fn().mockResolvedValue({ok: true, json: async () => ({responses: [fill('a', 'sha256:one', '2026-12-01T00:00:00Z'), fill('b', 'sha256:two', '2026-12-02T00:00:00Z'), fill('c', 'sha256:two', '2026-12-03T00:00:00Z')]})});
+  try {
+    render(<RegionProvider><ResultsAnalysis currentProject={{id: 'project', name: 'Project'}} surveyConfig={config} initialDataSource="practice" /></RegionProvider>);
+    await screen.findByText(/3 \/ 3 submissions in analysis/);
+    const box = screen.getByTestId('results-version-switch');
+    expect(within(box).getAllByRole('button')).toHaveLength(1);
+    expect(within(box).getByTestId('results-version-test-fills').textContent).toBe('Test fills · 3');
+    expect(within(box).getByTestId('results-version-test-fills').getAttribute('aria-pressed')).toBe('true');
   } finally { global.fetch = previousFetch; }
 });
 

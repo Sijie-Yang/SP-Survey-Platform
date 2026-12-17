@@ -638,19 +638,15 @@ test('a published study shows its link; the clocks alone never make it look chan
   expect(loadStudioRelease).toHaveBeenCalledWith('p1', expect.objectContaining({ id: 'p1' }));
 });
 
-test('fills on sample images are shown beside the response count, never in it, with the rule on what counts', async () => {
+test('with real responses the results tab opens on them; test fills are not in the count', async () => {
   loadStudioProject.mockResolvedValue(project());
   countStudioResponses.mockResolvedValue(3);
   countStudioTestFills.mockResolvedValue(1);
   openAt('/studio/p1?tab=results');
   await waitFor(() => expect(screen.getByTestId('studio-response-count')).toHaveTextContent('3'));
-  expect(await screen.findByTestId('studio-test-fills')).toHaveTextContent("Plus 1 test fill(s) on the platform's sample images, not counted in the results.");
+  // The analysis itself has the test fills as a button beside the versions.
   expect(await screen.findByTestId('results-analysis')).toHaveTextContent('human');
   expect(screen.queryByTestId('studio-results-preview')).toBeNull();
-  fireEvent.click(screen.getByTestId('studio-test-fills-open'));
-  expect(await screen.findByTestId('results-analysis')).toHaveTextContent('practice');
-  fireEvent.click(screen.getByTestId('studio-test-fills-open'));
-  expect(await screen.findByTestId('results-analysis')).toHaveTextContent('human');
   expect(screen.getByTestId('studio-what-counts')).toHaveTextContent('Every fill through the link counts as a response, your own too. Fills in the preview are not saved.');
   expect(countStudioTestFills).toHaveBeenCalledWith('p1');
 });
@@ -663,8 +659,7 @@ test('with test fills only, the results tab shows their analysis as a preview', 
   expect(await screen.findByTestId('studio-results-preview')).toHaveTextContent("A preview of your results. Below is the analysis of your 2 test fill(s) on the platform's sample images. They are not counted in the results and are not in a download.");
   expect(await screen.findByTestId('results-analysis')).toHaveTextContent('practice');
   expect(screen.queryByTestId('studio-results-empty')).toBeNull();
-  // Nothing to go back to, and nothing to download.
-  expect(screen.queryByRole('button', { name: 'Back to the results' })).toBeNull();
+  // Nothing to download.
   expect(screen.queryByRole('button', { name: 'Download data' })).toBeNull();
   expect(screen.queryByTestId('studio-response-count')).toBeNull();
 });

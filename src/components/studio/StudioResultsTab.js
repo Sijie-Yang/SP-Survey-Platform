@@ -4,10 +4,9 @@ import {
   Box,
   Button,
   CircularProgress,
-  Link,
   Typography,
 } from '@mui/material';
-import { ArrowBack, DownloadOutlined, InsertChartOutlined } from '@mui/icons-material';
+import { DownloadOutlined, InsertChartOutlined } from '@mui/icons-material';
 import { countStudioResponses, countStudioTestFills } from '../../lib/studioData';
 import { downloadStudioResults } from '../../lib/studioResults';
 import { StudioCard, useL } from './studioUi';
@@ -63,15 +62,13 @@ export default function StudioResultsTab({ project, config, counts, published, o
   const { count, tests, latest, version, reload } = counts;
   const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState('');
-  // 'human' (the results) or 'practice' (the test fills). Until the researcher
-  // picks one: the results, or the test fills while they are all there is, so a
-  // study without images of its own still shows what its analysis looks like.
-  const [picked, setPicked] = useState(null);
+  // The analysis opens on the results, or on the test fills while they are all
+  // there is, so a study without images of its own still shows what its analysis
+  // looks like. Its version buttons switch between the two from there.
   const onlyTests = count === 0 && tests > 0;
-  const source = picked || (onlyTests ? 'practice' : 'human');
-  const setSource = (next) => setPicked(typeof next === 'function' ? next(source) : next);
+  const source = onlyTests ? 'practice' : 'human';
   // The preview: test fills shown in place of results that do not exist yet.
-  const preview = onlyTests && source === 'practice';
+  const preview = onlyTests;
 
   // Nothing yet: count again when the researcher comes back from filling the link in another tab.
   useEffect(() => {
@@ -111,7 +108,7 @@ export default function StudioResultsTab({ project, config, counts, published, o
           )}
         </Alert>
       )}
-      {!preview && (!none || tests > 0) && (
+      {!preview && !none && (
       <Box sx={{ px: 0.5 }}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: 1.5, sm: 2.5 }, flexWrap: 'wrap' }}>
           <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 0.75 }}>
@@ -138,22 +135,6 @@ export default function StudioResultsTab({ project, config, counts, published, o
               `${latest} of them answered the current version (v${version}); ${count - latest} answered an earlier one. The analysis shows one version at a time: pick it at the top of the analysis.`,
               `其中 ${latest} 份答的是当前版本（v${version}），${count - latest} 份答的是更早的版本。分析一次显示一个版本，可以在下面分析的顶部切换。`,
             )}
-          </Typography>
-        )}
-        {tests > 0 && (
-          <Typography variant="body2" sx={{ mt: 1, color: 'warning.dark' }} data-testid="studio-test-fills">
-            {source === 'practice'
-              ? L('You are looking at the test fills. ', '正在看试填。')
-              : L(`Plus ${tests} test fill(s) on the platform's sample images, not counted in the results. `, `另有 ${tests} 份试填（在平台示例图片上填的），不计入结果。`)}
-            <Link
-              component="button"
-              type="button"
-              onClick={() => setSource((s) => (s === 'practice' ? 'human' : 'practice'))}
-              sx={{ verticalAlign: 'baseline', fontSize: 'inherit' }}
-              data-testid="studio-test-fills-open"
-            >
-              {source === 'practice' ? L('Back to the results', '回到结果') : L('Look at them', '查看')}
-            </Link>
           </Typography>
         )}
         {error && <Alert severity="error" sx={{ mt: 1.5 }}>{error}</Alert>}
@@ -195,11 +176,6 @@ export default function StudioResultsTab({ project, config, counts, published, o
         </StudioCard>
       ) : !loading && (
         <Box sx={{ minWidth: 0 }}>
-          {source === 'practice' && !preview && (
-            <Button size="small" startIcon={<ArrowBack />} onClick={() => setSource('human')} sx={{ mb: 1 }}>
-              {L('Back to the results', '回到结果')}
-            </Button>
-          )}
           <Suspense fallback={<Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}><CircularProgress aria-label={L('Loading', '加载中')} /></Box>}>
             <ResultsAnalysis
               key={source}
@@ -208,7 +184,6 @@ export default function StudioResultsTab({ project, config, counts, published, o
               onProjectUpdated={onProjectUpdated}
               initialDataSource={source}
               hideHeader
-              hideTestFillNote
             />
           </Suspense>
         </Box>
