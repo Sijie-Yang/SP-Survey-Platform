@@ -24,6 +24,8 @@ test('wording, notes, "required" and image settings do not change the answer for
   const choice = answerFormatKey(age);
   expect(answerFormatKey({ ...age, choices: [{ value: 'young', text: 'Younger than 30' }, { value: 'old', text: '30+' }] })).toBe(choice);
   expect(answerFormatKey({ ...age, choices: ['young', 'old'] })).toBe(choice);
+  // The same options in another order (a real study, 2026-12: 男/女 → 女/男) are the same format.
+  expect(answerFormatKey({ ...age, choices: ['old', 'young'] })).toBe(choice);
   expect(answerFormatKey({ ...age, choices: [...age.choices, { value: 'none', text: 'Prefer not to say' }] })).not.toBe(choice);
 });
 

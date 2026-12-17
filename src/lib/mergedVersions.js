@@ -68,7 +68,8 @@ function looseFormatKey(question) {
 function splitReason(question, newest) {
   if ((question?.type || 'text') !== (newest?.type || 'text')) return 'type';
   if (SCALE_KEYS.some((key) => stable(question?.[key]) !== stable(newest?.[key]))) return 'scale';
-  if (VALUE_LIST_KEYS.some((key) => stable((question?.[key] || []).map(itemValue)) !== stable((newest?.[key] || []).map(itemValue)))) return 'options';
+  const values = (list) => stable((list || []).map((item) => stable(itemValue(item))).sort());
+  if (VALUE_LIST_KEYS.some((key) => values(question?.[key]) !== values(newest?.[key]))) return 'options';
   return 'format';
 }
 
@@ -82,7 +83,8 @@ export function answerFormatKey(question) {
   const format = {};
   FORMAT_KEYS.forEach((key) => { if (question?.[key] !== undefined && question[key] !== null) format[key] = question[key]; });
   VALUE_LIST_KEYS.forEach((key) => {
-    if (Array.isArray(question?.[key]) && question[key].length) format[key] = question[key].map(itemValue);
+    // The same options in another order are the same options.
+    if (Array.isArray(question?.[key]) && question[key].length) format[key] = question[key].map((item) => stable(itemValue(item))).sort();
   });
   if (!format.type) format.type = 'text';
   return stable(format);
