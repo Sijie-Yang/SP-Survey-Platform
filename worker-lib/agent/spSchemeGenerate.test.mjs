@@ -13,6 +13,17 @@ import {
 } from './spSchemeGenerate.mjs';
 
 const GOOD = buildExampleSite().trim();
+// The example page plus a script as a model wrote it on production: a function body inside a
+// string concatenation whose lines still start with "+".
+const BROKEN_SCRIPT = GOOD.replace('</body>', `<script>
+var list = ['a', 'b'];
+var html = '<select>'
+  + list.map(function (c) {
+  +   return '<option>' + c + '</option>';
+  + }).join('')
+  + '</select>';
+</script>
+</body>`);
 const PLAIN = '<!doctype html><html><head><title>x</title></head><body><p>Hello</p></body></html>';
 const ROUTE = { apiKey: 'sk', provider: 'deepseek', baseUrl: 'https://x', model: 'deepseek-flash', modelRecord: { maxTokens: 8000 } };
 
@@ -98,6 +109,44 @@ describe('SP-Scheme page writer', () => {
     assert.equal(calls.length, 3);
     assert.equal(out.passed, false);
     assert.ok(out.check.problems.length > 0);
+  });
+
+  it('never passes a page whose script has a syntax error, and hands the line back', async () => {
+    const check = checkGeneratedPage(BROKEN_SCRIPT);
+    assert.equal(check.ok, false);
+    assert.equal(check.scriptErrors, 1);
+    assert.match(check.problems[0].message, /syntax error at line \d+ of the page/);
+
+    const { chat, calls } = fakeChat([fenced(BROKEN_SCRIPT, 'Made it.'), fenced(GOOD, 'Fixed.'), 'OK']);
+    const out = await writeSpSchemePage({ chat, route: ROUTE, request: 'Make the age question a dropdown' });
+    assert.equal(out.passed, true);
+    assert.equal(out.html, GOOD);
+    assert.equal(out.repairs, 1);
+    const repair = calls[1].messages.at(-1).content;
+    assert.match(repair, /found these problems/);
+    assert.match(repair, /The line is: `\+ {3}return '<option>' \+ c \+ '<\/option>';`/);
+  });
+
+  it('does not save a page that still has the syntax error after the repair rounds', async () => {
+    const { chat, calls } = fakeChat([fenced(BROKEN_SCRIPT)]);
+    const out = await writeSpSchemePage({ chat, route: ROUTE, request: 'x' });
+    assert.equal(calls.length, 3);
+    assert.equal(out.passed, false);
+    assert.match(out.check.problems[0].message, /syntax error/);
+  });
+
+  it('says up front when the current page already cannot run', async () => {
+    const { chat, calls } = fakeChat([fenced(GOOD), 'OK']);
+    const out = await writeSpSchemePage({ chat, route: ROUTE, request: 'Make the button green', currentHtml: BROKEN_SCRIPT });
+    assert.equal(out.passed, true);
+    const first = calls[0].messages[1].content;
+    assert.match(first, /Make the button green/);
+    assert.match(first, /cannot run as it is\. Correct this too/);
+    assert.match(first, /The line is: `\+ {3}return/);
+    // A page that runs gets no such note.
+    const fine = fakeChat([fenced(GOOD), 'OK']);
+    await writeSpSchemePage({ chat: fine.chat, route: ROUTE, request: 'Make the button green', currentHtml: GOOD });
+    assert.doesNotMatch(fine.calls[0].messages[1].content, /cannot run as it is/);
   });
 
   it('changes the current page when one is given', async () => {

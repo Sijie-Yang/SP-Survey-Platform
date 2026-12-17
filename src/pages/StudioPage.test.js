@@ -415,6 +415,10 @@ test('describing a study creates it, waits for the first version on the new-stud
   fireEvent.change(box, { target: { value: 'Compare street photos for cycling safety\n20 pairs' } });
   fireEvent.click(screen.getByRole('button', { name: 'Make it with AI' }));
   expect(await screen.findByTestId('studio-first-run')).toBeInTheDocument();
+  // The wait is shown as four stages; the first one is running, the others wait.
+  expect(screen.getByTestId('studio-first-run-stage-0')).toHaveAttribute('data-state', 'active');
+  expect(screen.getByTestId('studio-first-run-stage-3')).toHaveAttribute('data-state', 'waiting');
+  expect(screen.getByTestId('studio-first-run-time')).toBeInTheDocument();
   expect(createStudioProject).toHaveBeenCalledWith('Compare street photos for cycling safety');
   await waitFor(() => expect(assistantMock.send).toHaveBeenCalledWith({ message: 'Compare street photos for cycling safety\n20 pairs', assistantMode: 'spscheme' }));
   expect(router.state.location.pathname).toBe('/studio');

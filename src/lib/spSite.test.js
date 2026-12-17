@@ -52,6 +52,25 @@ describe('buildSiteQuestions', () => {
     ]);
   });
 
+  test('a question with rounds has its text options at the question too, files stay per round', () => {
+    // As on production (2026-12-17): "which elements do you notice" per image, 12 rounds; the page read question.choices.
+    const [elements] = buildSiteQuestions({
+      pages: [{
+        name: 'rating',
+        elements: [{
+          type: 'imagecheckbox', name: 'elements', title: 'What do you notice?', trialCount: 2,
+          choices: [{ value: 'trees', text: 'Trees' }, { value: 'cars', text: 'Cars' }],
+          trialMediaSets: [media(1, 't0_'), media(1, 't1_')],
+        }],
+      }],
+    });
+    expect(elements.choices).toEqual([{ value: 'trees', text: 'Trees' }, { value: 'cars', text: 'Cars' }]);
+    expect(elements.trials[1].choices).toEqual(elements.choices);
+    expect(elements.trials[1].media[0].name).toBe('t1_0.jpg');
+    // A choice between drawn files differs from round to round: nothing at the question itself.
+    expect(byName.duel.choices).toBeUndefined();
+  });
+
   test('passes slider bounds and the drawn image', () => {
     expect(byName.scales.media[0].url).toBe(media(1)[0].url);
     expect(byName.scales.dimensions[0]).toMatchObject({ id: 'safety', min: 1, max: 7, step: 1 });

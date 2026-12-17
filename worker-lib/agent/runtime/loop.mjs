@@ -901,6 +901,8 @@ async function executeToolCall(call, mode, registry, ctx, signal, checkCancelled
       ...ctx,
       signal,
       toolCallId: call.id,
+      // A tool that takes long (the page writer) asks this itself, so "stop" does not wait for it to finish.
+      checkCancelled,
     });
     if (mode === 'exclusive') {
       await ctx?.recordToolExecution?.({

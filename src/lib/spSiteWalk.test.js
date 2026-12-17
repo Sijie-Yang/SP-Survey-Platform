@@ -183,8 +183,13 @@ describe('walkStudyPage: which walks are made, and what they say together', () =
     const result = await walkStudyPage(config, pool, 'u1/p1/', { walker });
     expect(result.finished).toBe(false);
     expect(result.stuck).toMatchObject({ kind: 'few_files', was: 'halt', screen: 'Survey not ready yet', folders: [{ folder: 'streets', count: 10 }] });
-    // One walk on the real files, then the three walks with more files.
-    expect(walker).toHaveBeenCalledTimes(4);
+    // The three walks start together each time (two of them are stopped when the first one is stuck):
+    // once on the real files, once with more files.
+    expect(walker).toHaveBeenCalledTimes(6);
+    // The walks that started together share one stop signal, and it has been used.
+    expect(walker.mock.calls.every(([, options]) => options.signal?.aborted)).toBe(true);
+    expect(walker.mock.calls[0][1].signal).toBe(walker.mock.calls[2][1].signal);
+    expect(walker.mock.calls[0][1].signal).not.toBe(walker.mock.calls[3][1].signal);
   });
 
   test('going in circles on few files is not called a small library (a page may show the same pictures again)', async () => {
@@ -197,7 +202,8 @@ describe('walkStudyPage: which walks are made, and what they say together', () =
     const walker = jest.fn(async () => stuckAt('loop', { screen: 'Round 3' }));
     const result = await walkStudyPage(config, pool, 'u1/p1/', { walker });
     expect(result.stuck).toMatchObject({ kind: 'loop', screen: 'Round 3' });
-    expect(walker).toHaveBeenCalledTimes(2);
+    // Three walks started together on the real files, three with more files; the first of each is the one read.
+    expect(walker).toHaveBeenCalledTimes(6);
   });
 
   test('the first walk ends early, the second needs more files: the small library is named first', async () => {
@@ -305,17 +311,19 @@ describe('walkStudyPage: what it adds to a walk (stress test, round 3)', () => {
       ? { ...done, mismatches: [{ name: 'a', error: stuck.error }, { name: 'b', error: 'b: Expected true or false' }] }
       : { ran: true, finished: false, steps: 5, stuck, problems: [], imagesSeen: 0 }));
     const result = await walkStudyPage(config, [], 'u1/p1/', { walker });
-    expect(walker).toHaveBeenCalledTimes(2);
-    expect(walker.mock.calls[1][1].lenient).toBe(true);
+    // The three walks that start together, then the one more that lets the values through.
+    expect(walker).toHaveBeenCalledTimes(4);
+    expect(walker.mock.calls.map(([, options]) => Boolean(options.lenient))).toEqual([false, false, false, true]);
     expect(result.finished).toBe(false);
     expect(result.stuck.kind).toBe('mismatch');
     expect(result.stuck.others).toEqual([{ name: 'b', error: 'b: Expected true or false' }]);
   });
 
-  test('a walk stuck for another reason is not walked again', async () => {
+  test('a walk stuck for another reason is not walked again (only the three that start together)', async () => {
     const walker = jest.fn(async () => ({ ran: true, finished: false, steps: 5, stuck: { kind: 'loop', screen: 'S', button: '', answered: [], error: '' }, problems: [], imagesSeen: 0 }));
     await walkStudyPage(config, [], 'u1/p1/', { walker });
-    expect(walker).toHaveBeenCalledTimes(1);
+    expect(walker).toHaveBeenCalledTimes(3);
+    expect(walker.mock.calls.some(([, options]) => options.lenient)).toBe(false);
   });
 });
 

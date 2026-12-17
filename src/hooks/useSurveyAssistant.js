@@ -1140,9 +1140,11 @@ export default function useSurveyAssistant({
           }
         }
       } else if (stillCurrent()) {
-        conversationHistoryRef.current?.addMessage('assistant', `❌ Error: ${result.error}`, {
-          actionType: 'error',
-          error: true
+        // Stopped by the researcher: said as that, not as an error.
+        const stopped = result.code === 'CANCELLED';
+        conversationHistoryRef.current?.addMessage('assistant', stopped ? uiPair(language, 'Stopped.', '已停止。') : `❌ Error: ${result.error}`, {
+          actionType: stopped ? 'cancelled' : 'error',
+          error: !stopped
         });
         refreshConversation();
       }
