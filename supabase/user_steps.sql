@@ -4,6 +4,8 @@
 -- Prerequisite: public.is_platform_admin() and public.admins (admin_projects_rls.sql),
 -- public.ai_runs (ai_runtime.sql), public.project_config_versions (agent_mcp_platform.sql).
 --
+-- ('guest_keep' = signed up after trying the AI without an account, see
+-- guest_ai_stats.sql.)
 -- 1) public.user_steps: ONE row per account per step (seven steps at most per
 --    account): the first time, the last time and on how many days. No content,
 --    no project, no page address. The table stays tiny and a write is one
@@ -27,7 +29,7 @@ CREATE TABLE IF NOT EXISTS public.user_steps (
 -- (Re)added by name so an older copy of the table is upgraded.
 ALTER TABLE public.user_steps DROP CONSTRAINT IF EXISTS user_steps_step_check;
 ALTER TABLE public.user_steps ADD CONSTRAINT user_steps_step_check
-  CHECK (step IN ('open', 'ai_message', 'upload', 'test_fill', 'publish', 'results_view', 'export'));
+  CHECK (step IN ('open', 'ai_message', 'upload', 'test_fill', 'publish', 'results_view', 'export', 'guest_keep'));
 
 -- No policies: only the two functions below touch it.
 ALTER TABLE public.user_steps ENABLE ROW LEVEL SECURITY;
@@ -42,7 +44,7 @@ AS $$
   INSERT INTO public.user_steps (user_id, step)
   SELECT auth.uid(), p_step
   WHERE auth.uid() IS NOT NULL
-    AND p_step IN ('open', 'ai_message', 'upload', 'test_fill', 'publish', 'results_view', 'export')
+    AND p_step IN ('open', 'ai_message', 'upload', 'test_fill', 'publish', 'results_view', 'export', 'guest_keep')
   ON CONFLICT (user_id, step) DO UPDATE
     SET days = public.user_steps.days
           + CASE WHEN (public.user_steps.last_at AT TIME ZONE 'utc')::date < (now() AT TIME ZONE 'utc')::date THEN 1 ELSE 0 END,

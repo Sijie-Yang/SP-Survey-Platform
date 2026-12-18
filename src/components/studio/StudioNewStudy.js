@@ -6,6 +6,7 @@ import StreetscapeAtmosphere from '../StreetscapeAtmosphere';
 import { studioPathForProject } from '../../lib/adminDeepLink';
 import StudioImportFlow, { studyNameFromPrompt } from './StudioImport';
 import { takeGuestStudy } from '../../lib/guestStudy';
+import { recordUserStep } from '../../lib/userSteps';
 import { importGuestPage } from '../../lib/guestStudyImport';
 import { useOptionalAuth } from '../../contexts/AuthContext';
 import StudioTemplateStart from './StudioTemplateStart';
@@ -30,6 +31,7 @@ export default function StudioNewStudy({ onProjectsChanged = () => {} }) {
   const userId = auth?.user?.id || null;
   // What a visitor made or described on the homepage before signing in, taken once.
   const [guest] = useState(() => (userId && !templateId ? takeGuestStudy() : null));
+  useEffect(() => { if (guest) recordUserStep('guest_keep'); }, [guest]);
   const [claiming, setClaiming] = useState(Boolean(guest?.html));
   const [claimError, setClaimError] = useState('');
   const claimed = useRef(false);
