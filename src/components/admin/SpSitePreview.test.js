@@ -1,6 +1,6 @@
 import React from 'react';
 import '@testing-library/jest-dom';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import SpSitePreview from './SpSitePreview';
 
 const frameProps = {};
@@ -38,4 +38,26 @@ test('the preview has a "next screen" button that asks the page to skip one scre
   expect(screen.getByTestId('sp-site-preview-skipnote')).toHaveTextContent('The survey link runs as a real survey.');
   fireEvent.click(screen.getByTestId('sp-site-preview-skip'));
   expect(await screen.findByText(/could not be skipped automatically/)).toBeInTheDocument();
+});
+
+describe('when the page ends the survey in the preview', () => {
+  const withQuestion = { pages: [{ name: 'p1', elements: [{ type: 'text', name: 'age' }] }], spSite: { html: '<p>page</p>', id: 's1' } };
+
+  test('a page with declared questions is covered by what participants see after submitting', () => {
+    render(<SpSitePreview config={withQuestion} />);
+    expect(screen.queryByTestId('sp-site-preview-end')).toBeNull();
+    act(() => frameProps.onComplete());
+    // The page's own last words ("Submitting…") are no longer what the researcher looks at.
+    expect(screen.getByTestId('sp-site-preview-end')).toHaveTextContent('Thank you!');
+    expect(screen.getByTestId('sp-site-preview-end')).toHaveTextContent('Nothing is submitted from the preview.');
+    fireEvent.click(screen.getByTestId('sp-site-preview-end-restart'));
+    expect(screen.queryByTestId('sp-site-preview-end')).toBeNull();
+  });
+
+  test('a page recorded as it is stays on screen, as on the survey link', () => {
+    render(<SpSitePreview config={config} />);
+    act(() => frameProps.onComplete());
+    expect(screen.queryByTestId('sp-site-preview-end')).toBeNull();
+    expect(screen.getByText(/the page stays on screen/)).toBeInTheDocument();
+  });
 });
