@@ -8,6 +8,7 @@ import {
   formatToolDiagnostics,
   shouldShowToolDiagnostics,
   hasAppliedSurveyChange,
+  libraryFromTools,
   linkToCopyFromTools,
   recruitmentFromTools,
   removedAnalysesFromTools,
@@ -683,3 +684,41 @@ describe('the link under a reply that set up recruitment or a short link', () =>
   });
 });
 
+
+describe('the AI tidies the image library', () => {
+  const tidy = (result) => ({ name: 'survey_organize_media', status: 'done', result: { pageChanged: false, ...result } });
+
+  it('one move, several moves, out of folders', () => {
+    expect(processHeadline([tidy({ saved: true, librarySaved: true, moved: 12, toFolder: 'night' })])).toBe('已把 12 个文件移到文件夹 night · 页面没有改动');
+    expect(processHeadline([tidy({ saved: true, librarySaved: true, moved: 1, toFolder: 'night' })], { language: 'en' })).toBe('1 file moved to folder night · page not changed');
+    expect(processHeadline([tidy({ saved: true, librarySaved: true, moved: 3, toFolder: '/' })])).toBe('已把 3 个文件移出文件夹 · 页面没有改动');
+    expect(processHeadline([tidy({ saved: true, librarySaved: true, moved: 5, toFolder: 'day' }), tidy({ saved: true, librarySaved: true, moved: 7, toFolder: 'night' })])).toBe('已移动 12 个文件 · 页面没有改动');
+  });
+
+  it('a folder added or removed, also next to a move', () => {
+    expect(processHeadline([tidy({ saved: true, librarySaved: true, folderAdded: 'night' })])).toBe('已新建文件夹 night · 页面没有改动');
+    expect(processHeadline([tidy({ saved: true, librarySaved: true, folderRemoved: 'old' })], { language: 'en' })).toBe('Empty folder old removed · page not changed');
+    expect(processHeadline([tidy({ saved: true, librarySaved: true, folderAdded: 'night' }), tidy({ saved: true, librarySaved: true, moved: 4, toFolder: 'night' })])).toBe('已把 4 个文件移到文件夹 night · 已新建文件夹 night · 页面没有改动');
+  });
+
+  it('says when a folder the survey reads is left empty', () => {
+    expect(processHeadline([tidy({ saved: true, librarySaved: true, moved: 8, toFolder: 'archive', surveyFoldersNowEmpty: ['streets'] })])).toBe('已把 8 个文件移到文件夹 archive · 问卷要用的文件夹 streets 现在是空的');
+  });
+
+  it('nothing done: why', () => {
+    expect(processHeadline([tidy({ saved: false, nothingMoved: true, notFound: ['x.jpg'] })])).toBe('没有移动文件：有文件名对不上');
+    expect(processHeadline([tidy({ saved: false, nothingMoved: true, noMatch: true })])).toBe('没有移动文件：没有符合的文件');
+    expect(processHeadline([tidy({ saved: false, notEmpty: true, filesInside: 3 })])).toBe('没有删除文件夹：里面还有文件');
+    expect(processHeadline([tidy({ saved: true, settingUnchanged: true })])).toBe('图片库本来就是这样，没有改动');
+    // Only listed: the plain lines stay.
+    expect(processHeadline([{ name: 'survey_organize_media', status: 'done', result: { saved: false, listed: true } }])).not.toMatch(/文件夹|图片库/);
+    expect(libraryFromTools([{ name: 'survey_organize_media', status: 'done', result: { listed: true } }])).toEqual([]);
+  });
+
+  it('Studio reads the study again after a change of the library, so the Image library tab shows it', () => {
+    const event = (name, result, run = 'r1') => ({ type: 'tool.result', run_id: run, payload: { name, ok: true, result } });
+    expect(studyChangedByRun([event('survey_organize_media', { saved: true, librarySaved: true, moved: 2 })], 'r1')).toBe(true);
+    expect(studyChangedByRun([event('survey_organize_media', { saved: false, nothingMoved: true })], 'r1')).toBe(false);
+    expect(studyChangedByRun([event('survey_organize_media', { saved: false, listed: true })], 'r1')).toBe(false);
+  });
+});

@@ -1166,5 +1166,53 @@ export async function updateMediaDataset(env, ctx, projectId, body = {}) {
   };
 }
 
+/**
+ * The study's image library as stored, with what a tidy-up needs to know of the study
+ * (mediaOrganize.mjs): the draft survey, whether a version is published, the draft's stamp.
+ */
+export async function readMediaLibrary(env, ctx, projectId) {
+  const row = await loadOwned(env, { ...ctx, projectId });
+  const ownerId = ctx.userId || row.user_id;
+  return {
+    preloadedImages: Array.isArray(row.preloaded_images) ? row.preloaded_images : [],
+    imageDatasetConfig: row.image_dataset_config && typeof row.image_dataset_config === 'object' ? row.image_dataset_config : {},
+    prefix: projectMediaPrefix(ownerId, projectId),
+    surveyConfig: draftConfig(row),
+    publishedVersion: Number(row.published_version || 0),
+  };
+}
+
+/**
+ * Save where the library lists its files and its folder list. Only the fields passed are written;
+ * no stored object is touched. The folder settings keep their other fields (the caller passes the
+ * whole object it read, changed).
+ */
+export async function saveMediaLibrary(env, ctx, projectId, { preloadedImages, imageDatasetConfig } = {}) {
+  const row = await loadOwned(env, { ...ctx, projectId });
+  const ownerId = ctx.userId || row.user_id;
+  const now = new Date().toISOString();
+  const body = { updated_at: now };
+  if (Array.isArray(preloadedImages)) {
+    body.preloaded_images = preloadedImages;
+    body.preloaded_at = now;
+  }
+  if (imageDatasetConfig && typeof imageDatasetConfig === 'object') {
+    const safe = sanitizeMediaFolderConfig(imageDatasetConfig);
+    body.image_dataset_config = { ...imageDatasetConfig, mediaFolderTags: safe.mediaFolderTags, mediaFolders: safe.mediaFolders };
+  }
+  if (Object.keys(body).length === 1) return { success: true, projectId, unchanged: true };
+  await supabaseRest(env, {
+    path: '/rest/v1/projects',
+    method: 'PATCH',
+    accessToken: ctx.accessToken,
+    serviceRole: Boolean(ctx.serviceRole),
+    query: ctx.serviceRole
+      ? `?id=eq.${encodeURIComponent(projectId)}&user_id=eq.${encodeURIComponent(ownerId)}`
+      : `?id=eq.${encodeURIComponent(projectId)}`,
+    body,
+  });
+  return { success: true, projectId };
+}
+
 // Re-export helpers used by update path
 export { normalizeProjectMetadata, metadataFromRow, projectCardFromRow, createDefaultSurveyConfig };

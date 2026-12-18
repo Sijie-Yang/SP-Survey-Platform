@@ -213,6 +213,10 @@ export function recruitmentFromTools(tools = []) {
   const links = tools.filter(tool => tool?.name === 'survey_set_short_link' && isDone(tool) && tool.result.listed !== true).map(tool => tool.result);
   return { recruitment, links };
 }
+/** What the AI did in the image library in these steps (a folder added or removed, files moved); listing is left out. */
+export function libraryFromTools(tools = []) {
+  return tools.filter(tool => tool?.name === 'survey_organize_media' && isDone(tool) && tool.result.listed !== true).map(tool => tool.result);
+}
 /**
  * The link these steps ended with, for the copy button under the reply: the link to paste on the
  * recruitment platform when one is set, else a short link that was just set. null when there is none.
@@ -245,6 +249,8 @@ export function studyChangedByRun(events = [], runId = '') {
     if (event.payload.name === 'survey_update_settings') return result.saved === true && result.settingUnchanged !== true;
     // The short link is part of the study (its participant link), not of the survey draft.
     if (event.payload.name === 'survey_set_short_link') return result.shortLinkSaved === true;
+    // Files moved or a folder added: the Image library tab shows it without a reload.
+    if (event.payload.name === 'survey_organize_media') return result.librarySaved === true;
     return false;
   });
 }
@@ -538,6 +544,38 @@ export function processHeadline(tools = [], {
     }
     const changed = recruit.recruitment.some(result => result.recruitmentSaved === true) || recruit.links.some(result => result.shortLinkSaved === true);
     return parts.join(L(' · ', ' · ')) + (changed ? L(' · page not changed', ' · 页面没有改动') : '');
+  }
+  // The image library tidied by the AI: folders and where files are listed. The page is not changed.
+  const tidied = libraryFromTools(collapsed);
+  if (tidied.length && !wrotePage && !codeSteps.length && !study.settings.length) {
+    const moves = tidied.filter(result => result.moved > 0);
+    const movedCount = moves.reduce((sum, result) => sum + result.moved, 0);
+    const added = tidied.filter(result => result.folderAdded).map(result => result.folderAdded);
+    const removedFolders = tidied.filter(result => result.folderRemoved).map(result => result.folderRemoved);
+    const parts = [];
+    if (moves.length === 1) {
+      const to = moves[0].toFolder;
+      parts.push(to && to !== '/'
+        ? L(`${movedCount} file${movedCount === 1 ? '' : 's'} moved to folder ${to}`, `已把 ${movedCount} 个文件移到文件夹 ${to}`)
+        : L(`${movedCount} file${movedCount === 1 ? '' : 's'} moved out of folders`, `已把 ${movedCount} 个文件移出文件夹`));
+    } else if (moves.length > 1) {
+      parts.push(L(`${movedCount} files moved`, `已移动 ${movedCount} 个文件`));
+    }
+    if (added.length) parts.push(L(`Folder ${added.join(', ')} added`, `已新建文件夹 ${added.join('、')}`));
+    if (removedFolders.length) parts.push(L(`Empty folder ${removedFolders.join(', ')} removed`, `已删除空文件夹 ${removedFolders.join('、')}`));
+    if (parts.length) {
+      const emptied = [...new Set(moves.flatMap(result => (Array.isArray(result.surveyFoldersNowEmpty) ? result.surveyFoldersNowEmpty : [])))];
+      const warn = emptied.length
+        ? L(` · folder ${emptied.join(', ')}, which the survey reads, is empty now`, ` · 问卷要用的文件夹 ${emptied.join('、')} 现在是空的`)
+        : L(' · page not changed', ' · 页面没有改动');
+      return parts.join(L(' · ', ' · ')) + warn;
+    }
+    const last = tidied[tidied.length - 1];
+    if (last.notEmpty === true) return L('Folder not removed: it still holds files', '没有删除文件夹：里面还有文件');
+    if (last.noMatch === true) return L('No file moved: none matches', '没有移动文件：没有符合的文件');
+    if (last.nothingMoved === true) return L('No file moved: a file name does not match', '没有移动文件：有文件名对不上');
+    if (last.notFound === true) return L('Nothing changed: there is no such folder', '没有改动：没有这个文件夹');
+    if (last.settingUnchanged === true) return L('The image library already was this way', '图片库本来就是这样，没有改动');
   }
   // Only an analysis was saved to the Results page: the survey itself is as it was.
   const analyses = savedAnalysesFromTools(collapsed);

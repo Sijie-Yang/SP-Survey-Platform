@@ -79,6 +79,16 @@ export function asksToPublishNow(message) {
     .some((piece) => PUBLISH_NOW_ZH.test(piece) || PUBLISH_NOW_ZH_READY.test(piece) || PUBLISH_NOW_EN.test(piece));
 }
 
+// The image library's own actions: a new folder, files moved into a folder or out of folders, an empty folder
+// removed, the library tidied. The survey is not changed by any of them.
+const MEDIA_ORGANIZE = /(?:(?:新建|创建|建立?|加|添加|增加)(?:一个|个|几个|两个|三个)?[^，,。；;]{0,16}(?:文件夹|目录)|(?:移到|移动|移进|移入|移至|挪到|挪进|放到|放进|放入|放在|搬到|搬进|归到|归入|归类|分到|分进|拖到|拖进|转移)[^，,。；;]{0,40}(?:文件夹|目录|根目录)|(?:文件夹|目录)[^，,。；;]{0,24}(?:移|挪|拿|搬)出|整理(?:一下|下)?[^，,。；;]{0,12}(?:图片库|媒体库|素材库|文件夹)|(?:图片库|媒体库|素材库)[^，,。；;]{0,12}整理|(?:删除?|删掉|去掉|移除)[^，,。；;图片照]{0,16}(?:文件夹|目录)(?![里中内下的])|(?:文件夹|目录)\s*[\w\-"“”'「」]{0,24}\s*(?:也|都|给|直接)?(?:删除?|删掉|去掉|移除)|\b(?:create|make|add)\b[^.;]{0,24}\bfolders?\b|\bnew folder\b|\b(?:move|put|sort|group)\b[^;]{0,80}\b(?:in|into|to|out of|under)\b[^.;]{0,40}\b(?:folders?|library root)\b|\b(?:organi[sz]e|tidy(?: up)?|clean up|sort out)\b[^.;]{0,30}\b(?:image|media) library\b|\b(?:remove|delete)\b (?:the |this |that |an? )?(?:empty )?folders?\b(?!'s| of| with))/i;
+const NOT_MEDIA_ORGANIZE = /(?:怎么|如何|在哪|是什么|what(?:'s| is)|where is|how (?:do|can|to)\b)/i;
+
+/** The clause asks for the image library to be tidied: a folder added or removed, files moved. */
+function asksMediaLibrary(clause) {
+  return MEDIA_ORGANIZE.test(clause) && !NOT_MEDIA_ORGANIZE.test(clause) && !MAKES_SURVEY.test(clause);
+}
+
 /** The clause asks for the recruitment platform (its code, its return link) or the study's short link to be set. */
 function asksRecruitment(clause) {
   if (!RECRUITMENT.test(clause) && !SHORT_LINK.test(clause)) return false;
@@ -112,13 +122,19 @@ function classifyClause(clause) {
     const rest = classifyClauseBase(clause, { publish: false });
     if (rest === 'draft_edit' || rest === 'project_meta' || rest === 'recruitment') return [rest, 'publish'];
   }
+  // "把这些图放进 night 文件夹，让第二题只用 night 的图": the files are moved and the survey is changed.
+  if (kind === 'media_library') {
+    const rest = classifyClauseBase(clause.replace(MEDIA_ORGANIZE, ' '), { media: false });
+    if (rest === 'draft_edit') return ['media_library', 'draft_edit'];
+  }
   return kind ? [kind] : [];
 }
 
-function classifyClauseBase(clause, { publish = true } = {}) {
+function classifyClauseBase(clause, { publish = true, media = true } = {}) {
   if (!clause) return null;
   if (CONTINUE.test(clause)) return 'draft_edit';
   if (isExplanationOrNegation(clause) || WHY.test(clause)) return 'answer';
+  if (media && asksMediaLibrary(clause)) return 'media_library';
   if (DELETE.test(clause)) return 'delete';
   if (publish && PUBLISH.test(clause)) return 'publish';
   if (asksStudySetting(clause)) return 'project_meta';
@@ -148,7 +164,7 @@ export function classifyUserIntent(message, assistantMode = 'agent') {
   let goals = unique;
   if (continuePrior && !goals.includes('draft_edit')) goals = ['draft_edit', ...goals];
   if (explanation) {
-    goals = goals.map((goal) => (goal === 'publish' || goal === 'delete' || goal === 'draft_edit' || goal === 'results_analysis' || goal === 'recruitment'
+    goals = goals.map((goal) => (goal === 'publish' || goal === 'delete' || goal === 'draft_edit' || goal === 'results_analysis' || goal === 'recruitment' || goal === 'media_library'
       ? 'answer'
       : goal));
   }
@@ -173,6 +189,8 @@ export function classifyUserIntent(message, assistantMode = 'agent') {
     resultsAnalysis: goals.includes('results_analysis'),
     // Asks for the recruitment platform or the short link to be set; the survey is not changed.
     recruitment: goals.includes('recruitment'),
+    // Asks for the image library to be tidied (a folder, files moved); the survey is not changed.
+    mediaLibrary: goals.includes('media_library'),
     publishOrDelete,
     publish: goals.includes('publish'),
     // Asked in so many words to publish now: done without asking again.

@@ -7,7 +7,7 @@ import {
   setProjectPublicSlug,
   updateProjectMeta,
 } from '../projectHandlers.mjs';
-import { loadOwned } from '../projectLifecycle.mjs';
+import { loadOwned, readMediaLibrary, saveMediaLibrary } from '../projectLifecycle.mjs';
 import { normalizeOperationsArg, validateSurveyConfig } from '../../designProtocol.mjs';
 import {
   PLATFORM_SCHEMA,
@@ -51,6 +51,12 @@ import {
   publishStudy,
   updateStudySettings,
 } from '../studyActions.mjs';
+import {
+  MEDIA_ORGANIZE_DESCRIPTION,
+  MEDIA_ORGANIZE_PARAMETERS,
+  MEDIA_ORGANIZE_TOOL,
+  organizeMedia,
+} from '../mediaOrganize.mjs';
 import {
   RECRUITMENT_DESCRIPTION,
   RECRUITMENT_PARAMETERS,
@@ -685,6 +691,49 @@ export function createDesignerTools({
             message: error.message,
             retryAction: 'repair_args',
             repairHint: 'Use lowercase English letters, digits and single hyphens, 2 to 40 characters.',
+          });
+        }
+      },
+    });
+  }
+  // The Image library tab's "New folder" and "Move", done for the researcher. No file is deleted.
+  if (assistantMode === 'spscheme' || assistantMode === 'agent') {
+    tools.push({
+      name: MEDIA_ORGANIZE_TOOL,
+      description: MEDIA_ORGANIZE_DESCRIPTION,
+      minPermission: 'edit_draft',
+      domain: 'media',
+      executionMode: 'exclusive',
+      parameters: MEDIA_ORGANIZE_PARAMETERS,
+      async execute(args) {
+        const scopedId = currentProjectId();
+        if (!scopedId) throw new Error('projectId is required');
+        const owner = { accessToken, userId: ownerUserId || null, serviceRole: Boolean(ownerUserId) };
+        try {
+          return await organizeMedia(args, {
+            read: () => readMediaLibrary(env, owner, scopedId),
+            save: (next) => saveMediaLibrary(env, owner, scopedId, next),
+            linkFolder: async (folder) => {
+              const draft = await getDraft(env, accessToken, scopedId, request, ownerUserId);
+              const site = draft?.surveyConfig?.spSite;
+              if (!site) return false;
+              const linked = Array.isArray(site.mediaFolders) ? site.mediaFolders : [];
+              if (linked.includes(folder)) return true;
+              await saveDraft(env, accessToken, scopedId, {
+                expectedDraftUpdatedAt: draft.draftUpdatedAt,
+                surveyConfig: { ...draft.surveyConfig, spSite: { ...site, mediaFolders: [...linked, folder] } },
+              }, writerSource, ownerUserId);
+              return true;
+            },
+          });
+        } catch (error) {
+          if (error?.code !== 'INVALID_MEDIA_ORGANIZE') throw error;
+          throw modeToolError({
+            code: 'INVALID_TOOL_ARGUMENTS',
+            path: error.path || '',
+            message: error.message,
+            retryAction: 'repair_args',
+            repairHint: 'One thing per call. A move needs toFolder and one of files, fromFolder or nameContains. Ask the researcher when it is not clear which files they mean.',
           });
         }
       },
