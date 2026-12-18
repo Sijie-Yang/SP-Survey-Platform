@@ -77,10 +77,16 @@ export default function SiteFeedbackButton() {
           fontWeight: 700,
           textTransform: 'none',
           boxShadow: '0 8px 24px rgba(0,0,0,0.22)',
+          // Phones: a round icon button, so it does not cover the page text.
+          width: { xs: 48, sm: 'auto' },
+          height: { xs: 48, sm: 48 },
+          minWidth: { xs: 48, sm: 48 },
+          px: { xs: 0, sm: 2 },
+          borderRadius: { xs: '50%', sm: 24 },
         }}
       >
-        <RateReview sx={{ mr: 1 }} />
-        {t.feedbackButton}
+        <RateReview sx={{ mr: { xs: 0, sm: 1 } }} />
+        <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>{t.feedbackButton}</Box>
       </Fab>
 
       <Dialog open={open} onClose={() => !sending && setOpen(false)} maxWidth="sm" fullWidth>
