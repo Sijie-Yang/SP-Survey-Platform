@@ -154,6 +154,7 @@ const TOOL_LABELS = {
   survey_set_recruitment: ['Set the recruitment platform', '设置招募平台'],
   survey_set_short_link: ['Set the short link', '设置短链接'],
   survey_organize_media: ['Tidy the image library', '整理图片库'],
+  survey_delete_media: ['Delete files from the image library', '删除图片库里的文件'],
 };
 
 export function toolLabel(tool, language = 'zh') {
@@ -267,6 +268,12 @@ export function toolSummaryText(summary, language = 'zh') {
     [/^Nothing moved: no file matches$/i, '没有移动：没有符合的文件'],
     [/^Nothing moved: .+$/i, '没有移动：有文件名对不上'],
     [/^Nothing to move: .+$/i, '文件本来就在那里，没有改动'],
+    // survey_delete_media (worker-lib/agent/mediaDelete.mjs).
+    [/^Deleted (\d+) files? from the image library$/i, '已从图片库删除 $1 个文件'],
+    [/^Nothing deleted: no file matches$/i, '没有删除：没有符合的文件'],
+    [/^Nothing deleted: the researcher has not confirmed$/i, '没有删除：还没有确认'],
+    [/^Nothing deleted: the library changed after the researcher confirmed$/i, '没有删除：确认之后图片库变了'],
+    [/^Nothing deleted: .+$/i, '没有删除：有文件名对不上'],
     // Classic mode's own steps (seen raw in the step list on production, 2026-12-18).
     [/^Loaded (\w+) capabilities$/i, '看过了'],
     [/^Already loaded (\w+) contract for this schema version$/i, '之前看过了'],

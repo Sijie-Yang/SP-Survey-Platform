@@ -192,6 +192,55 @@ describe('AiAssistantSidebar', () => {
     expect(onDecision).toHaveBeenCalledWith(false);
   });
 
+  test('a request to delete images lists the files in plain words, with Delete and Keep them', () => {
+    const onDecision = jest.fn();
+    renderSidebar({
+      assistant: assistantFixture({
+        handleApprovalDecision: onDecision,
+        pendingApproval: {
+          id: 'a2',
+          tool_name: 'survey_delete_media',
+          risk: 'delete',
+          arguments_preview: {
+            kind: 'delete_media',
+            count: 32,
+            names: ['night/n01.jpg', 'night/n02.jpg'],
+            more: 30,
+            inPublished: 2,
+            surveyFoldersEmptied: ['night'],
+            fingerprint: '32-abc',
+          },
+        },
+      }),
+    });
+    const box = screen.getByTestId('ai-approve-delete-media');
+    expect(box).toHaveTextContent('Delete these 32 files from the image library?');
+    expect(screen.getByTestId('ai-approve-delete-media-files')).toHaveTextContent('night/n01.jpg');
+    expect(screen.getByTestId('ai-approve-delete-media-files')).toHaveTextContent('… and 30 more');
+    expect(box).toHaveTextContent('2 of them are in the published version');
+    expect(screen.getByTestId('ai-approve-delete-media-emptied')).toHaveTextContent('folder night, which will be empty');
+    expect(box).toHaveTextContent('This cannot be undone.');
+    expect(box).not.toHaveTextContent('survey_delete_media');
+    expect(box).not.toHaveTextContent('Risk');
+    expect(box).not.toHaveTextContent('32-abc');
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(onDecision).toHaveBeenCalledWith(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Keep them' }));
+    expect(onDecision).toHaveBeenCalledWith(false);
+  });
+
+  test('one file to delete is asked about as one', () => {
+    renderSidebar({
+      assistant: assistantFixture({
+        pendingApproval: { id: 'a3', toolName: 'survey_delete_media', risk: 'delete', argumentsPreview: { kind: 'delete_media', count: 1, names: ['a.jpg'], fingerprint: '1-x' } },
+      }),
+    });
+    const box = screen.getByTestId('ai-approve-delete-media');
+    expect(box).toHaveTextContent('Delete this file from the image library?');
+    expect(box).toHaveTextContent('a.jpg');
+    expect(box).not.toHaveTextContent('published version');
+  });
+
   test('the publish question says so when the walk-through has not passed', () => {
     renderSidebar({
       assistant: assistantFixture({

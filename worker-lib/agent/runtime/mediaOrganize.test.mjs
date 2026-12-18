@@ -235,7 +235,7 @@ describe('the Assistant has the tool where it may change the study', () => {
       const tool = createDesignerTools({ assistantMode: mode }).find((item) => item.name === MEDIA_ORGANIZE_TOOL);
       assert.ok(tool, mode);
       assert.equal(tool.minPermission, 'edit_draft');
-      assert.match(tool.description, /cannot delete files/);
+      assert.match(tool.description, /deletes no file/);
     }
     const policy = getAssistantModePolicy('question');
     const offered = applyAssistantModeToTools(createDesignerTools({ assistantMode: 'question' }), policy).map((tool) => tool.name);
@@ -273,7 +273,6 @@ describe('a request to tidy the image library is never read as a change to the s
     '把评分题改成只用 night 文件夹的图',
     '让第二题从 night 文件夹抽图',
     '把标题改成街道安全感',
-    '把 night 文件夹里的图都删掉',
     '做一个街景问卷，图片放到 streets 文件夹',
     'how do I create a folder?',
     '加一道题，从 streets 文件夹里抽 3 张图',

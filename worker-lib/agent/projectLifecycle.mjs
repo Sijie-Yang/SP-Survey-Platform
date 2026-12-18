@@ -1179,6 +1179,10 @@ export async function readMediaLibrary(env, ctx, projectId) {
     prefix: projectMediaPrefix(ownerId, projectId),
     surveyConfig: draftConfig(row),
     publishedVersion: Number(row.published_version || 0),
+    // The files the published version shows participants; null when no version is published.
+    publishedImages: row.release_managed
+      ? (Array.isArray(row.published_media?.preloadedImages) ? row.published_media.preloadedImages : [])
+      : null,
   };
 }
 

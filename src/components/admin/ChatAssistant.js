@@ -135,6 +135,11 @@ function publishWalkNote(approval, t) {
   return t.aiSidebarPublishWalkFailed || 'The automatic walk-through did not pass, so participants may get stuck or skip a part. See the note above the page on the Survey tab.';
 }
 
+// The AI asks to delete files from the image library: the platform worked out the list, shown here.
+function isDeleteMediaApproval(approval) {
+  return (approval?.tool_name || approval?.toolName) === 'survey_delete_media' && approvalPreview(approval).kind === 'delete_media';
+}
+
 function approvalPreviewText(approval) {
   const preview = approvalPreview(approval);
   const keys = ['confirm', 'versionLabel', 'publishedVersion', 'name', 'skillId', 'path'];
@@ -1074,7 +1079,64 @@ export default function ChatAssistant({
             </Stack>
           </Alert>
         )}
-        {pendingApproval && !isPublishApproval(pendingApproval) && (
+        {pendingApproval && isDeleteMediaApproval(pendingApproval) && (() => {
+          const preview = approvalPreview(pendingApproval);
+          const count = Number(preview.count) || 0;
+          const names = Array.isArray(preview.names) ? preview.names : [];
+          const fill = (text, values) => Object.entries(values).reduce((out, [key, value]) => out.replace(`{${key}}`, value), text);
+          const inPublished = Number(preview.inPublished) || 0;
+          const emptied = Array.isArray(preview.surveyFoldersEmptied) ? preview.surveyFoldersEmptied : [];
+          const named = Array.isArray(preview.namedInSurvey) ? preview.namedInSurvey : [];
+          return (
+            <Alert
+              severity="warning"
+              data-testid="ai-approve-delete-media"
+              sx={{ mb: 1, borderRadius: 2, '& .MuiAlert-message': { flex: 1, minWidth: 0 } }}
+            >
+              <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                {count === 1
+                  ? (t.aiSidebarDeleteAskOne || 'Delete this file from the image library?')
+                  : fill(t.aiSidebarDeleteAskMany || 'Delete these {count} files from the image library?', { count })}
+              </Typography>
+              <Box
+                data-testid="ai-approve-delete-media-files"
+                sx={{ mt: 0.5, mb: 0.5, maxHeight: 132, overflowY: 'auto', fontSize: 12, lineHeight: 1.5, color: 'text.secondary', wordBreak: 'break-all' }}
+              >
+                {names.map((name) => <div key={name}>{name}</div>)}
+                {preview.more ? <div>{fill(t.aiSidebarDeleteMore || '… and {count} more', { count: preview.more })}</div> : null}
+              </Box>
+              {inPublished > 0 && (
+                <Typography variant="caption" display="block">
+                  {fill(inPublished === 1
+                    ? (t.aiSidebarDeleteHelpPublishedOne || '{count} of them is in the published version: participants still get it until you publish again.')
+                    : (t.aiSidebarDeleteHelpPublishedMany || '{count} of them are in the published version: participants still get them until you publish again.'), { count: inPublished })}
+                </Typography>
+              )}
+              {emptied.length > 0 && (
+                <Typography variant="caption" display="block" color="warning.dark" data-testid="ai-approve-delete-media-emptied">
+                  {fill(t.aiSidebarDeleteEmptied || 'The survey takes its images from the folder {folders}, which will be empty after this.', { folders: emptied.join(', ') })}
+                </Typography>
+              )}
+              {named.length > 0 && (
+                <Typography variant="caption" display="block" color="warning.dark">
+                  {fill(t.aiSidebarDeleteNamed || 'The survey names {files}: where it shows them there will be no image.', { files: `${named.slice(0, 3).join(', ')}${(preview.namedInSurveyCount || named.length) > 3 ? ' …' : ''}` })}
+                </Typography>
+              )}
+              <Typography variant="caption" display="block">
+                {t.aiSidebarDeleteHelp || 'This cannot be undone.'}
+              </Typography>
+              <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ mt: 1 }}>
+                <Button size="small" color="inherit" onClick={() => onApprovalDecision?.(false)} data-testid="ai-approve-delete-media-no" sx={{ whiteSpace: 'nowrap', textTransform: 'none' }}>
+                  {t.aiSidebarDeleteDeny || 'Keep them'}
+                </Button>
+                <Button size="small" color="error" variant="contained" disableElevation onClick={() => onApprovalDecision?.(true)} data-testid="ai-approve-delete-media-yes" sx={{ whiteSpace: 'nowrap', textTransform: 'none' }}>
+                  {t.aiSidebarDeleteApprove || 'Delete'}
+                </Button>
+              </Stack>
+            </Alert>
+          );
+        })()}
+        {pendingApproval && !isPublishApproval(pendingApproval) && !isDeleteMediaApproval(pendingApproval) && (
           <Alert
             severity="warning"
             sx={{ mb: 1, borderRadius: 2 }}

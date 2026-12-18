@@ -15,7 +15,7 @@ import { pageWantedFolders } from '../../src/lib/spSchemeMediaBrief.js';
 
 export const MEDIA_ORGANIZE_TOOL = 'survey_organize_media';
 
-export const MEDIA_ORGANIZE_DESCRIPTION = 'Tidy the study\'s image library for the researcher: what "New folder" and "Move" in the Image library tab do. One thing per call. (1) newFolder: add an empty folder. (2) Move files into toFolder ("/" = out of every folder, to the library root): say which files with files (their names exactly as the library lists them; "folder/name" when two folders hold the same name), or fromFolder (every file directly in that folder; "/" = the files in no folder), or nameContains (every file whose name holds that text), or fromFolder together with nameContains. toFolder is made when it does not exist. (3) removeFolder: take an EMPTY folder off the list. With no arguments it changes nothing and lists the folders. It moves only where the library lists a file: no file is deleted, renamed or uploaded, links and collected answers stay valid, and the page is not changed. It cannot delete files and cannot upload: those the researcher does in the Image library tab. Move only what the researcher asked for; when it is not clear which files they mean, ask.';
+export const MEDIA_ORGANIZE_DESCRIPTION = 'Tidy the study\'s image library for the researcher: what "New folder" and "Move" in the Image library tab do. One thing per call. (1) newFolder: add an empty folder. (2) Move files into toFolder ("/" = out of every folder, to the library root): say which files with files (their names exactly as the library lists them; "folder/name" when two folders hold the same name), or fromFolder (every file directly in that folder; "/" = the files in no folder), or nameContains (every file whose name holds that text), or fromFolder together with nameContains. toFolder is made when it does not exist. (3) removeFolder: take an EMPTY folder off the list. With no arguments it changes nothing and lists the folders. It moves only where the library lists a file: no file is deleted, renamed or uploaded, links and collected answers stay valid, and the page is not changed. It deletes no file (survey_delete_media does that, after the researcher confirms) and cannot upload (the researcher does that in the Image library tab). Move only what the researcher asked for; when it is not clear which files they mean, ask.';
 
 export const MEDIA_ORGANIZE_PARAMETERS = {
   type: 'object',
@@ -38,7 +38,7 @@ function fail(message, code, path = '') {
 }
 
 const given = (value) => value !== undefined && value !== null;
-const isRoot = (value) => ROOT_WORDS.has(String(value ?? '').trim().toLowerCase());
+export const isRoot = (value) => ROOT_WORDS.has(String(value ?? '').trim().toLowerCase());
 
 /** A folder name made safe for the library (the same rule as the Image library tab). */
 export function cleanFolder(raw) {
@@ -50,9 +50,9 @@ export function cleanFolder(raw) {
     .slice(0, 120);
 }
 
-const folderLabel = (folder) => (folder ? `folder "${folder}"` : 'the library root (no folder)');
+export const folderLabel = (folder) => (folder ? `folder "${folder}"` : 'the library root (no folder)');
 
-function libraryEntries(preloadedImages, prefix) {
+export function libraryEntries(preloadedImages, prefix) {
   return (Array.isArray(preloadedImages) ? preloadedImages : []).map((raw, index) => {
     const entry = normalizeMediaEntry(raw, prefix);
     if (!entry?.url) return null;
@@ -60,7 +60,7 @@ function libraryEntries(preloadedImages, prefix) {
   }).filter(Boolean);
 }
 
-function folderCounts(entries, settings) {
+export function folderCounts(entries, settings) {
   const counts = new Map();
   (settings?.mediaFolders || []).map(normalizeFolderPath).filter(Boolean).forEach((folder) => counts.set(folder, 0));
   entries.forEach((item) => counts.set(item.folder, (counts.get(item.folder) || 0) + 1));
@@ -82,9 +82,9 @@ export function foldersTheSurveyReads(config) {
   return [...names];
 }
 
-const holds = (entries, folder) => entries.some((item) => item.folder === folder || item.folder.startsWith(`${folder}/`));
+export const holds = (entries, folder) => entries.some((item) => item.folder === folder || item.folder.startsWith(`${folder}/`));
 
-function pickByNames(entries, names, scope) {
+export function pickByNames(entries, names, scope) {
   const picked = new Set();
   const notFound = [];
   const ambiguous = [];
@@ -174,7 +174,7 @@ export async function organizeMedia(args = {}, { read, save, linkFolder = null }
         notEmpty: true,
         folder,
         filesInside: inside,
-        note: 'Only an empty folder can be removed, and this tool deletes no file. The files can be moved elsewhere first when the researcher asks for that; deleting files is done by the researcher in the Image library tab.',
+        note: 'Only an empty folder can be removed, and this tool deletes no file. Ask the researcher what should happen to the files: moved elsewhere (this tool), or deleted (survey_delete_media with fromFolder; the platform asks them to confirm). Once the folder is empty it can be removed.',
       };
     }
     const cleared = removeMediaFolders(settings.mediaFolderTags, settings.mediaFolders || [], [folder]);
@@ -312,6 +312,6 @@ export async function organizeMedia(args = {}, { read, save, linkFolder = null }
   };
 }
 
-export const MEDIA_ORGANIZE_RULE = `The image library can be tidied for the researcher with ${MEDIA_ORGANIZE_TOOL}: add an empty folder, move files into a folder or out of folders, remove an empty folder. When they ask for that, call it in the same reply; do not send them to the Image library tab for it, and do not rewrite the survey for it. Move only the files they asked for, named exactly as the library lists them; when it is not clear which files they mean, ask first. It deletes nothing and uploads nothing: deleting a file and uploading are done by the researcher in the Image library tab; say so when asked. After a move, pass on what the result says, above all when a folder the survey reads is left empty.`;
+export const MEDIA_ORGANIZE_RULE = `The image library can be tidied for the researcher with ${MEDIA_ORGANIZE_TOOL}: add an empty folder, move files into a folder or out of folders, remove an empty folder. When they ask for that, call it in the same reply; do not send them to the Image library tab for it, and do not rewrite the survey for it. Move only the files they asked for, named exactly as the library lists them; when it is not clear which files they mean, ask first. It deletes no file and uploads nothing: uploading is done by the researcher in the Image library tab; say so when asked. After a move, pass on what the result says, above all when a folder the survey reads is left empty.`;
 
-export const MEDIA_ORGANIZE_NOT_DONE_NOTE = `(Platform note: the researcher asked for the image library to be tidied (a folder added, files moved, an empty folder removed) and ${MEDIA_ORGANIZE_TOOL} was not called. If what to do is clear, call it now. If it is not clear which files or which folder they mean, ask them in one short sentence instead. Do not say it was done unless the tool's result says so.)`;
+export const MEDIA_ORGANIZE_NOT_DONE_NOTE = `(Platform note: the researcher asked for something in the image library (a folder added, files moved, an empty folder removed, files deleted) and neither ${MEDIA_ORGANIZE_TOOL} nor survey_delete_media was called. If what to do is clear, call the one that fits now (deleting files: survey_delete_media; the platform asks the researcher to confirm). If it is not clear which files or which folder they mean, ask them in one short sentence instead. Do not say it was done unless the tool's result says so.)`;

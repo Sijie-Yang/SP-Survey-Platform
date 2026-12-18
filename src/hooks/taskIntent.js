@@ -84,9 +84,26 @@ export function asksToPublishNow(message) {
 const MEDIA_ORGANIZE = /(?:(?:新建|创建|建立?|加|添加|增加)(?:一个|个|几个|两个|三个)?[^，,。；;]{0,16}(?:文件夹|目录)|(?:移到|移动|移进|移入|移至|挪到|挪进|放到|放进|放入|放在|搬到|搬进|归到|归入|归类|分到|分进|拖到|拖进|转移)[^，,。；;]{0,40}(?:文件夹|目录|根目录)|(?:文件夹|目录)[^，,。；;]{0,24}(?:移|挪|拿|搬)出|整理(?:一下|下)?[^，,。；;]{0,12}(?:图片库|媒体库|素材库|文件夹)|(?:图片库|媒体库|素材库)[^，,。；;]{0,12}整理|(?:删除?|删掉|去掉|移除)[^，,。；;图片照]{0,16}(?:文件夹|目录)(?![里中内下的])|(?:文件夹|目录)\s*[\w\-"“”'「」]{0,24}\s*(?:也|都|给|直接)?(?:删除?|删掉|去掉|移除)|\b(?:create|make|add)\b[^.;]{0,24}\bfolders?\b|\bnew folder\b|\b(?:move|put|sort|group)\b[^;]{0,80}\b(?:in|into|to|out of|under)\b[^.;]{0,40}\b(?:folders?|library root)\b|\b(?:organi[sz]e|tidy(?: up)?|clean up|sort out)\b[^.;]{0,30}\b(?:image|media) library\b|\b(?:remove|delete)\b (?:the |this |that |an? )?(?:empty )?folders?\b(?!'s| of| with))/i;
 const NOT_MEDIA_ORGANIZE = /(?:怎么|如何|在哪|是什么|what(?:'s| is)|where is|how (?:do|can|to)\b)/i;
 
-/** The clause asks for the image library to be tidied: a folder added or removed, files moved. */
+// Files deleted from the image library: said with the library, a folder, or a file's name. An image taken
+// off one question or one page is a change to the survey, not to the library.
+const MEDIA_FILE_EXT = '(?:jpe?g|png|webp|gif|avif|bmp|svg|mp4|webm|mov|mp3|wav|ogg)';
+const MEDIA_DELETE_ZH = '(?:删除?|删掉|删了|删光|清空|清掉|清除)';
+const MEDIA_DELETE_FILES = new RegExp([
+  `(?:文件夹|目录|图片库|媒体库|素材库)[^，,。；;]{0,40}${MEDIA_DELETE_ZH}`,
+  `${MEDIA_DELETE_ZH}[^，,。；;]{0,40}(?:文件夹|目录|图片库|媒体库|素材库)`,
+  `${MEDIA_DELETE_ZH}[^，,。；;]{0,60}\\.${MEDIA_FILE_EXT}(?![A-Za-z0-9])`,
+  `\\.${MEDIA_FILE_EXT}(?![A-Za-z0-9])[^，,。；;]{0,40}${MEDIA_DELETE_ZH}`,
+  '\\b(?:delete|remove|erase|clear(?: out)?|empty|wipe|get rid of)\\b[^;]{0,80}\\b(?:folders?|(?:image|media|picture|photo) library)\\b',
+  `\\b(?:delete|remove|erase|get rid of)\\b[^;]{0,80}\\.${MEDIA_FILE_EXT}\\b`,
+].join('|'), 'i');
+// "Do not delete …": nothing is asked for.
+const KEEP_THE_FILES = /(?:不要|别|不用|不必|无需|勿|不能)[^，,。；;]{0,4}(?:删|清空|清掉|清除)|\b(?:do not|don't|dont|never|no need to)\b[^.;]{0,12}\b(?:delete|remove|erase|clear|empty|wipe)\b/i;
+const ABOUT_A_QUESTION = /(?:第\s*[\d一二三四五六七八九十两]+\s*(?:道|个)?[题页屏]|[这那]一?道?题|题目|问题里|页面[上里中]|\b(?:question|page|screen)s?\b)/i;
+
+/** The clause asks for something in the image library: a folder added or removed, files moved, files deleted. */
 function asksMediaLibrary(clause) {
-  return MEDIA_ORGANIZE.test(clause) && !NOT_MEDIA_ORGANIZE.test(clause) && !MAKES_SURVEY.test(clause);
+  const asked = MEDIA_ORGANIZE.test(clause) || (MEDIA_DELETE_FILES.test(clause) && !ABOUT_A_QUESTION.test(clause));
+  return asked && !NOT_MEDIA_ORGANIZE.test(clause) && !KEEP_THE_FILES.test(clause) && !MAKES_SURVEY.test(clause);
 }
 
 /** The clause asks for the recruitment platform (its code, its return link) or the study's short link to be set. */
@@ -124,7 +141,7 @@ function classifyClause(clause) {
   }
   // "把这些图放进 night 文件夹，让第二题只用 night 的图": the files are moved and the survey is changed.
   if (kind === 'media_library') {
-    const rest = classifyClauseBase(clause.replace(MEDIA_ORGANIZE, ' '), { media: false });
+    const rest = classifyClauseBase(clause.replace(MEDIA_ORGANIZE, ' ').replace(MEDIA_DELETE_FILES, ' '), { media: false });
     if (rest === 'draft_edit') return ['media_library', 'draft_edit'];
   }
   return kind ? [kind] : [];
@@ -189,7 +206,7 @@ export function classifyUserIntent(message, assistantMode = 'agent') {
     resultsAnalysis: goals.includes('results_analysis'),
     // Asks for the recruitment platform or the short link to be set; the survey is not changed.
     recruitment: goals.includes('recruitment'),
-    // Asks for the image library to be tidied (a folder, files moved); the survey is not changed.
+    // Asks for something in the image library (a folder, files moved or deleted); the survey is not changed.
     mediaLibrary: goals.includes('media_library'),
     publishOrDelete,
     publish: goals.includes('publish'),

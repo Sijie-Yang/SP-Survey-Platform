@@ -175,6 +175,24 @@ export async function answerRunApproval(env, userId, approvalId, approved) {
   return { approval, resume: Boolean(approved) };
 }
 
+/**
+ * What the researcher was shown when they said yes to a tool call of this run (the stored preview);
+ * null when there is no approved request for it.
+ */
+export async function approvedPreviewOf(env, { runId, userId, toolCallId }) {
+  if (!runId || !userId || !toolCallId) return null;
+  const rows = await supabaseRest(env, {
+    path: '/rest/v1/ai_run_approvals',
+    serviceRole: true,
+    query: `?run_id=eq.${encodeURIComponent(runId)}`
+      + `&user_id=eq.${encodeURIComponent(userId)}`
+      + `&tool_call_id=eq.${encodeURIComponent(toolCallId)}`
+      + '&status=eq.approved&select=arguments_preview&limit=1',
+  });
+  const row = Array.isArray(rows) ? rows[0] : rows;
+  return row?.arguments_preview && typeof row.arguments_preview === 'object' ? row.arguments_preview : null;
+}
+
 /** A checkpoint with one more tool call the researcher said yes to. */
 export function withApprovedToolCall(checkpoint, toolCallId) {
   const base = checkpoint && typeof checkpoint === 'object' ? checkpoint : {};
