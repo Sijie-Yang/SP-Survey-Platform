@@ -217,6 +217,10 @@ export function recruitmentFromTools(tools = []) {
 export function libraryFromTools(tools = []) {
   return tools.filter(tool => tool?.name === 'survey_organize_media' && isDone(tool) && tool.result.listed !== true).map(tool => tool.result);
 }
+/** What survey_delete_media did in these steps (its results, in order). */
+export function deletedMediaFromTools(tools = []) {
+  return tools.filter(tool => tool?.name === 'survey_delete_media' && isDone(tool)).map(tool => tool.result);
+}
 /**
  * The link these steps ended with, for the copy button under the reply: the link to paste on the
  * recruitment platform when one is set, else a short link that was just set. null when there is none.
@@ -251,6 +255,8 @@ export function studyChangedByRun(events = [], runId = '') {
     if (event.payload.name === 'survey_set_short_link') return result.shortLinkSaved === true;
     // Files moved or a folder added: the Image library tab shows it without a reload.
     if (event.payload.name === 'survey_organize_media') return result.librarySaved === true;
+    // Files deleted: the Image library tab shows it without a reload.
+    if (event.payload.name === 'survey_delete_media') return result.librarySaved === true;
     return false;
   });
 }
@@ -469,6 +475,10 @@ export function processHeadline(tools = [], {
       ? L('Change saved, not published', '修改已保存，没有发布')
       : L('Not published · nothing was changed', '没有发布 · 问卷保持原样');
   }
+  // Shown the files and asked "delete them?", and the researcher answered "no".
+  if (declined === 'survey_delete_media' && !running && !deletedMediaFromTools(collapsed).some(result => result.filesDeleted > 0)) {
+    return L('Nothing deleted · the image library is as it was', '没有删除 · 图片库保持原样');
+  }
   // Stopped by the researcher while the page was still being written: the writer saves nothing then.
   if ((stopped || !running) && stoppedBeforeSaving(collapsed, { stopped })) return L('Stopped, the page was not changed', '已停止，页面没有改动');
   if (running) {
@@ -544,6 +554,28 @@ export function processHeadline(tools = [], {
     }
     const changed = recruit.recruitment.some(result => result.recruitmentSaved === true) || recruit.links.some(result => result.shortLinkSaved === true);
     return parts.join(L(' · ', ' · ')) + (changed ? L(' · page not changed', ' · 页面没有改动') : '');
+  }
+  // Files deleted from the image library by the AI, after the researcher confirmed the list.
+  const deletions = deletedMediaFromTools(collapsed);
+  if (deletions.length && !wrotePage && !codeSteps.length && !study.settings.length) {
+    const done = deletions.filter(result => result.filesDeleted > 0);
+    const count = done.reduce((sum, result) => sum + result.filesDeleted, 0);
+    if (count) {
+      const emptied = [...new Set(done.flatMap(result => (Array.isArray(result.surveyFoldersNowEmpty) ? result.surveyFoldersNowEmpty : [])))];
+      const stillShown = done.reduce((sum, result) => sum + (result.inPublished || 0), 0);
+      // eslint-disable-next-line no-nested-ternary
+      const tail = emptied.length
+        ? L(` · folder ${emptied.join(', ')}, which the survey reads, is empty now`, ` · 问卷要用的文件夹 ${emptied.join('、')} 现在是空的`)
+        : stillShown
+          ? L(' · the published version still shows them until you publish again', ' · 已发布的版本仍会显示，直到再次发布')
+          : L(' · page not changed', ' · 页面没有改动');
+      return L(`${count} file${count === 1 ? '' : 's'} deleted from the image library`, `已从图片库删除 ${count} 个文件`) + tail;
+    }
+    const last = deletions[deletions.length - 1];
+    if (last.libraryChanged === true) return L('Nothing deleted: the image library changed after you confirmed', '没有删除：确认之后图片库变了');
+    if (last.noMatch === true) return L('Nothing deleted: no file matches', '没有删除：没有符合的文件');
+    if (last.notFound === true && last.folder) return L('Nothing deleted: there is no such folder', '没有删除：没有这个文件夹');
+    if (last.nothingDeleted === true) return L('Nothing deleted: a file name does not match', '没有删除：有文件名对不上');
   }
   // The image library tidied by the AI: folders and where files are listed. The page is not changed.
   const tidied = libraryFromTools(collapsed);

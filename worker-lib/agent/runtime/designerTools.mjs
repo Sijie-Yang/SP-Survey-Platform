@@ -7,7 +7,8 @@ import {
   setProjectPublicSlug,
   updateProjectMeta,
 } from '../projectHandlers.mjs';
-import { loadOwned, readMediaLibrary, saveMediaLibrary } from '../projectLifecycle.mjs';
+import { loadOwned, mediaEntryKey, readMediaLibrary, saveMediaLibrary } from '../projectLifecycle.mjs';
+import { deletePrefixMedia } from '../r2AgentMedia.mjs';
 import { normalizeOperationsArg, validateSurveyConfig } from '../../designProtocol.mjs';
 import {
   PLATFORM_SCHEMA,
@@ -57,6 +58,13 @@ import {
   MEDIA_ORGANIZE_TOOL,
   organizeMedia,
 } from '../mediaOrganize.mjs';
+import {
+  MEDIA_DELETE_DESCRIPTION,
+  MEDIA_DELETE_PARAMETERS,
+  MEDIA_DELETE_TOOL,
+  deleteMedia,
+  deletionPreview,
+} from '../mediaDelete.mjs';
 import {
   RECRUITMENT_DESCRIPTION,
   RECRUITMENT_PARAMETERS,
@@ -734,6 +742,55 @@ export function createDesignerTools({
             message: error.message,
             retryAction: 'repair_args',
             repairHint: 'One thing per call. A move needs toFolder and one of files, fromFolder or nameContains. Ask the researcher when it is not clear which files they mean.',
+          });
+        }
+      },
+    });
+  }
+  // The Image library tab's "Delete", done for the researcher: they are shown the files and press Delete first.
+  if (assistantMode === 'spscheme' || assistantMode === 'agent') {
+    const library = () => {
+      const scopedId = currentProjectId();
+      if (!scopedId) throw new Error('projectId is required');
+      const owner = { accessToken, userId: ownerUserId || null, serviceRole: Boolean(ownerUserId) };
+      return {
+        read: () => readMediaLibrary(env, owner, scopedId),
+        save: (next) => saveMediaLibrary(env, owner, scopedId, next),
+        keyOf: (raw) => mediaEntryKey(raw, env),
+      };
+    };
+    tools.push({
+      name: MEDIA_DELETE_TOOL,
+      description: MEDIA_DELETE_DESCRIPTION,
+      minPermission: 'edit_draft',
+      domain: 'media',
+      risk: 'delete',
+      executionMode: 'exclusive',
+      parameters: MEDIA_DELETE_PARAMETERS,
+      approvalPreview: (args) => deletionPreview(args, library()),
+      async execute(args, toolCtx) {
+        const io = library();
+        try {
+          return await deleteMedia(args, {
+            ...io,
+            confirmed: toolCtx?.confirmed || null,
+            deleteObjects: async (keys) => {
+              const state = await io.read();
+              if (!state.prefix) return;
+              for (let i = 0; i < keys.length; i += 50) {
+                // eslint-disable-next-line no-await-in-loop
+                await deletePrefixMedia(env, state.prefix, keys.slice(i, i + 50));
+              }
+            },
+          });
+        } catch (error) {
+          if (error?.code !== 'INVALID_MEDIA_DELETE') throw error;
+          throw modeToolError({
+            code: 'INVALID_TOOL_ARGUMENTS',
+            path: error.path || '',
+            message: error.message,
+            retryAction: 'repair_args',
+            repairHint: 'Say which files: files (names as the library lists them), fromFolder, or nameContains. Ask the researcher when it is not clear which files they mean.',
           });
         }
       },

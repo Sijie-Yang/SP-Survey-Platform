@@ -164,6 +164,18 @@ test('recruitment and the short link are named and reported in the researcher\'s
 });
 
 
+test('deleting files from the image library is named and reported in the researcher\'s words', () => {
+  expect(toolLabel({ name: 'survey_delete_media' }, 'zh')).toBe('删除图片库里的文件');
+  expect(toolLabel({ name: 'survey_delete_media' }, 'en')).toBe('Delete files from the image library');
+  expect(toolSummaryText('Deleted 12 files from the image library', 'zh')).toBe('已从图片库删除 12 个文件');
+  expect(toolSummaryText('Deleted 1 file from the image library', 'zh')).toBe('已从图片库删除 1 个文件');
+  expect(toolSummaryText('Nothing deleted: no file matches', 'zh')).toBe('没有删除：没有符合的文件');
+  expect(toolSummaryText('Nothing deleted: 1 name is not in the library', 'zh')).toBe('没有删除：有文件名对不上');
+  expect(toolSummaryText('Nothing deleted: the library changed after the researcher confirmed', 'zh')).toBe('没有删除：确认之后图片库变了');
+  expect(toolSummaryText('Nothing deleted: the researcher has not confirmed', 'zh')).toBe('没有删除：还没有确认');
+  expect(toolSummaryText('Deleted 12 files from the image library', 'en')).toBe('Deleted 12 files from the image library');
+});
+
 test('tidying the image library is named and reported in the researcher\'s words', () => {
   expect(toolLabel({ name: 'survey_organize_media' }, 'zh')).toBe('整理图片库');
   expect(toolLabel({ name: 'survey_organize_media' }, 'en')).toBe('Tidy the image library');

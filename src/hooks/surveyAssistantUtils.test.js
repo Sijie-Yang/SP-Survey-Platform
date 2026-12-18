@@ -8,6 +8,7 @@ import {
   formatToolDiagnostics,
   shouldShowToolDiagnostics,
   hasAppliedSurveyChange,
+  deletedMediaFromTools,
   libraryFromTools,
   linkToCopyFromTools,
   recruitmentFromTools,
@@ -684,6 +685,37 @@ describe('the link under a reply that set up recruitment or a short link', () =>
   });
 });
 
+
+describe('the AI deletes files from the image library', () => {
+  const gone = (result) => ({ name: 'survey_delete_media', status: 'done', result: { pageChanged: false, ...result } });
+
+  it('says how many, and what follows from it', () => {
+    expect(processHeadline([gone({ saved: true, librarySaved: true, filesDeleted: 12 })])).toBe('已从图片库删除 12 个文件 · 页面没有改动');
+    expect(processHeadline([gone({ saved: true, librarySaved: true, filesDeleted: 1 })], { language: 'en' })).toBe('1 file deleted from the image library · page not changed');
+    expect(processHeadline([gone({ saved: true, librarySaved: true, filesDeleted: 3, inPublished: 2, needsPublish: true })])).toBe('已从图片库删除 3 个文件 · 已发布的版本仍会显示，直到再次发布');
+    expect(processHeadline([gone({ saved: true, librarySaved: true, filesDeleted: 18, surveyFoldersNowEmpty: ['streets'], inPublished: 2 })])).toBe('已从图片库删除 18 个文件 · 问卷要用的文件夹 streets 现在是空的');
+  });
+
+  it('nothing deleted is said as that', () => {
+    expect(processHeadline([gone({ saved: false, nothingDeleted: true, nameMismatch: true, notFound: ['zz.jpg'] })])).toBe('没有删除：有文件名对不上');
+    expect(processHeadline([gone({ saved: false, nothingDeleted: true, noMatch: true })], { language: 'en' })).toBe('Nothing deleted: no file matches');
+    expect(processHeadline([gone({ saved: false, nothingDeleted: true, libraryChanged: true })])).toBe('没有删除：确认之后图片库变了');
+    expect(processHeadline([gone({ saved: false, nothingDeleted: true, notFound: true, folder: 'nope' })])).toBe('没有删除：没有这个文件夹');
+  });
+
+  it('"keep them" on the question: said as that, not as a stop', () => {
+    const asked = { name: 'survey_delete_media', status: 'unknown' };
+    expect(processHeadline([asked], { stopped: true, declined: 'survey_delete_media' })).toBe('没有删除 · 图片库保持原样');
+    expect(processHeadline([asked], { declined: 'survey_delete_media', language: 'en' })).toBe('Nothing deleted · the image library is as it was');
+  });
+
+  it('Studio shows the library without a reload after a deletion, and only then', () => {
+    const event = (name, result) => ({ type: 'tool.result', run_id: 'r1', payload: { name, ok: true, result } });
+    expect(studyChangedByRun([event('survey_delete_media', { saved: true, librarySaved: true, filesDeleted: 2 })], 'r1')).toBe(true);
+    expect(studyChangedByRun([event('survey_delete_media', { saved: false, nothingDeleted: true })], 'r1')).toBe(false);
+    expect(deletedMediaFromTools([gone({ filesDeleted: 2 }), { name: 'survey_organize_media', status: 'done', result: {} }])).toHaveLength(1);
+  });
+});
 
 describe('the AI tidies the image library', () => {
   const tidy = (result) => ({ name: 'survey_organize_media', status: 'done', result: { pageChanged: false, ...result } });

@@ -10,7 +10,7 @@ export function createToolRegistry(initial = []) {
   for (const tool of initial) registerTool(tools, tool);
   return {
     register: (tool) => registerTool(tools, tool),
-    list: () => [...tools.values()].map(({ execute, risk, executionMode, domain, ...def }) => def),
+    list: () => [...tools.values()].map(({ execute, risk, approvalPreview, executionMode, domain, ...def }) => def),
     get: (name) => tools.get(name) || null,
     names: () => [...tools.keys()],
     async execute(name, args, ctx) {
@@ -29,19 +29,28 @@ export function createToolRegistry(initial = []) {
       }
       // A tool may decide per call whether it needs the researcher's go (survey_publish: not when they asked for it).
       const risk = typeof tool.risk === 'function' ? tool.risk(args || {}, ctx) : tool.risk;
-      if (
-        risk
-        && typeof ctx?.approvalGate === 'function'
-        && !ctx?.approvedToolCalls?.has?.(ctx.toolCallId)
-      ) {
-        await ctx.approvalGate({
-          toolCallId: ctx.toolCallId,
-          name,
-          risk,
-          args: args || {},
-        });
+      let runCtx = ctx;
+      if (risk && typeof ctx?.approvalGate === 'function') {
+        const hasPreview = typeof tool.approvalPreview === 'function';
+        if (!ctx?.approvedToolCalls?.has?.(ctx.toolCallId)) {
+          // A tool may work out what exactly the researcher is asked to confirm (survey_delete_media: the
+          // list of files). null = nothing to confirm (no file matches): it runs and reports that.
+          const preview = hasPreview ? await tool.approvalPreview(args || {}, ctx) : undefined;
+          if (preview !== null) {
+            await ctx.approvalGate({
+              toolCallId: ctx.toolCallId,
+              name,
+              risk,
+              args: args || {},
+              ...(preview ? { preview } : {}),
+            });
+          }
+        } else if (hasPreview && typeof ctx.confirmedPreview === 'function') {
+          // What they said yes to, so the tool does exactly that and nothing else.
+          runCtx = { ...ctx, confirmed: await ctx.confirmedPreview(ctx.toolCallId) };
+        }
       }
-      return tool.execute(args || {}, ctx);
+      return tool.execute(args || {}, runCtx);
     },
   };
 }
@@ -60,6 +69,7 @@ function registerTool(map, tool) {
     minPermission: tool.minPermission || 'ask',
     domain: tool.domain || 'survey',
     risk: tool.risk || null,
+    approvalPreview: typeof tool.approvalPreview === 'function' ? tool.approvalPreview : null,
     executionMode: tool.executionMode || (tool.minPermission === 'ask' ? 'parallel' : 'exclusive'),
     execute: tool.execute,
   };

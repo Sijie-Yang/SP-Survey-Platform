@@ -13,6 +13,7 @@ import {
   STUDY_SETTINGS_TOOL,
 } from '../studyActions.mjs';
 import { MEDIA_ORGANIZE_NOT_DONE_NOTE, MEDIA_ORGANIZE_RULE, MEDIA_ORGANIZE_TOOL } from '../mediaOrganize.mjs';
+import { MEDIA_DELETE_RULE, MEDIA_DELETE_TOOL } from '../mediaDelete.mjs';
 import { RECRUITMENT_NOT_DONE_NOTE, RECRUITMENT_RULE, RECRUITMENT_TOOL, RECRUITMENT_TOOLS, repairPlatformLinks } from '../recruitmentActions.mjs';
 import { ANALYSIS_NOT_MADE_NOTE, RESULTS_ACTIONS_RULE, RESULTS_ANALYSIS_TOOLS, createResultsAnalysisTools } from '../resultsAnalysisTools.mjs';
 import { loadStudyInfo } from './studyState.mjs';
@@ -63,7 +64,7 @@ import {
 } from './modes.mjs';
 import { parseGenerateGoals } from './generateGoals.mjs';
 import { dispatchAgentRun } from './runDispatcher.mjs';
-import { checkpointForJob, requestRunApproval } from './approvals.mjs';
+import { approvedPreviewOf, checkpointForJob, requestRunApproval } from './approvals.mjs';
 import { verifySavedDraft } from './draftVerify.mjs';
 import { runReviewRun } from './reviewRun.mjs';
 import { normalizeReviewOptions, normalizeReviewSettings } from './review.mjs';
@@ -114,6 +115,7 @@ Workflow:
 16. ${STUDY_ACTIONS_RULE} Such a request needs neither survey_capabilities nor survey_get_draft. For this study use survey_update_settings, not survey_update_project.
 17. ${RECRUITMENT_RULE} Such a request needs neither survey_capabilities nor survey_get_draft.
 18. ${MEDIA_ORGANIZE_RULE} Such a request needs neither survey_capabilities nor survey_get_draft.
+19. ${MEDIA_DELETE_RULE} Such a request needs neither survey_capabilities nor survey_get_draft.
 
 Replying:
 - Reply in the language of the researcher's latest message, also when the survey or the earlier turns are in another language.
@@ -156,6 +158,7 @@ The study is one web page built with SP-Scheme: the page holds the welcome, cons
 - ${STUDY_ACTIONS_RULE}
 - ${RECRUITMENT_RULE}
 - ${MEDIA_ORGANIZE_RULE}
+- ${MEDIA_DELETE_RULE}
 - When the platform gives you the page's code (a <page-code> block below), answer questions about how a screen behaves from that code, and say only what it shows. Never say you cannot see the page's code when the block is there.
 - After the tool returns, say in one or two plain sentences what changed. If it was not saved, list the problems it returned and suggest what to ask for instead. If it returns unchanged, the page is exactly as before: say that nothing was changed and never that it is fixed.
 - The box on the study page where the researcher confirms how images are drawn is called "How images are drawn" (in Chinese always “抽图说明”): use that one name.
@@ -286,7 +289,7 @@ export function notDoneReminder({ intent = {}, hasAnalysisTools = false, hasStud
     // (A fixed completion code is a fair answer to "the panel gave me a code".)
     if (wantsRecruitment && !succeeded.some((name) => RECRUITMENT_TOOLS.includes(name) || name === SET_COMPLETION_CODE_TOOL)) return RECRUITMENT_NOT_DONE_NOTE;
     // (Classic mode has the platform's own media tools too.)
-    if (wantsLibrary && !succeeded.some((name) => name === MEDIA_ORGANIZE_TOOL || name === 'survey_update_media_dataset' || name === 'media_delete')) return MEDIA_ORGANIZE_NOT_DONE_NOTE;
+    if (wantsLibrary && !succeeded.some((name) => name === MEDIA_ORGANIZE_TOOL || name === MEDIA_DELETE_TOOL || name === 'survey_update_media_dataset')) return MEDIA_ORGANIZE_NOT_DONE_NOTE;
     if (wantsPublish && !succeeded.includes(PUBLISH_TOOL)) return PUBLISH_NOT_DONE_NOTE;
     return '';
   };
@@ -560,7 +563,8 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
       projectId,
       request,
     // Publishing this study is the Assistant's own survey_publish (it reads the study itself and checks it first).
-    }).filter((tool) => tool.name !== PUBLISH_TOOL).map((tool) => {
+    // Deleting files is survey_delete_media: by the names the library lists, and the researcher sees the list first.
+    }).filter((tool) => tool.name !== PUBLISH_TOOL && tool.name !== 'media_delete').map((tool) => {
       if (tool.name !== 'survey_create_project' && tool.name !== 'survey_create_from_template') {
         return tool;
       }
@@ -607,7 +611,7 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
   // whatever id the model passes.
   const modeTools = spSchemeMode
     ? [
-      ...coreTools.filter((tool) => ['survey_get_draft', 'survey_preview_urls', SET_COMPLETION_CODE_TOOL, ...STUDY_ACTION_TOOLS, ...RECRUITMENT_TOOLS, MEDIA_ORGANIZE_TOOL].includes(tool.name)),
+      ...coreTools.filter((tool) => ['survey_get_draft', 'survey_preview_urls', SET_COMPLETION_CODE_TOOL, ...STUDY_ACTION_TOOLS, ...RECRUITMENT_TOOLS, MEDIA_ORGANIZE_TOOL, MEDIA_DELETE_TOOL].includes(tool.name)),
       ...createPlatformTools({
         env,
         userId,
@@ -633,8 +637,15 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
     ]
     : [...coreTools, ...domainTools, ...analysisTools];
   const heldTools = spSchemeMode
-    ? modeTools.map((tool) => (tool.name === SP_SCHEME_WRITE_TOOL || tool.name === SET_COMPLETION_CODE_TOOL || STUDY_ACTION_TOOLS.includes(tool.name) || RECRUITMENT_TOOLS.includes(tool.name) || tool.name === MEDIA_ORGANIZE_TOOL
-      ? { ...tool, execute: (args, toolCtx) => (writesHeld ? { ...HELD_WRITE } : tool.execute(args, toolCtx)) }
+    ? modeTools.map((tool) => (tool.name === SP_SCHEME_WRITE_TOOL || tool.name === SET_COMPLETION_CODE_TOOL || STUDY_ACTION_TOOLS.includes(tool.name) || RECRUITMENT_TOOLS.includes(tool.name) || tool.name === MEDIA_ORGANIZE_TOOL || tool.name === MEDIA_DELETE_TOOL
+      ? {
+        ...tool,
+        execute: (args, toolCtx) => (writesHeld ? { ...HELD_WRITE } : tool.execute(args, toolCtx)),
+        // "Only check, change nothing": nothing is put before the researcher to confirm either.
+        ...(typeof tool.approvalPreview === 'function'
+          ? { approvalPreview: (args, toolCtx) => (writesHeld ? null : tool.approvalPreview(args, toolCtx)) }
+          : {}),
+      }
       : tool))
     : modeTools;
   // Whether the last change to the survey in this message was saved (survey_publish asks before it publishes).
@@ -853,7 +864,8 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
         assistantMode,
         ...createToolExecutionHooks(env, run.id),
         approvedToolCalls: new Set(body?._checkpoint?.approvedToolCalls || []),
-        approvalGate: async ({ toolCallId, name, risk, args }) => {
+        confirmedPreview: (toolCallId) => approvedPreviewOf(env, { runId: run.id, userId, toolCallId }),
+        approvalGate: async ({ toolCallId, name, risk, args, preview = null }) => {
           const approval = await requestRunApproval(env, {
             runId: run.id,
             sessionId: session.id,
@@ -862,9 +874,13 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
             toolName: name,
             risk,
             // The button the researcher gets says why it asks: the walk-through has not passed.
-            argumentsPreview: name === PUBLISH_TOOL && walkNotPassed
-              ? { ...redactSecrets(args), walk: walkVerdictNow }
-              : redactSecrets(args),
+            // (A tool's own preview says exactly what is confirmed: the files to delete.)
+            // eslint-disable-next-line no-nested-ternary
+            argumentsPreview: preview
+              ? preview
+              : name === PUBLISH_TOOL && walkNotPassed
+                ? { ...redactSecrets(args), walk: walkVerdictNow }
+                : redactSecrets(args),
           });
           throw Object.assign(new Error(`Approval required for ${name}.`), {
             status: 409,
@@ -900,7 +916,7 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
       // An analysis saved to Results is a saved thing too: "added" in the reply is then true, and gets no note.
       replyWithoutChange: spSchemeMode
         ? (content, { unchanged = false, succeeded = [] } = {}) => ((unchanged || claimsPageChange(content))
-          && !(!unchanged && succeeded.some((name) => RESULTS_ANALYSIS_TOOLS.includes(name) || STUDY_ACTION_TOOLS.includes(name) || RECRUITMENT_TOOLS.includes(name) || name === MEDIA_ORGANIZE_TOOL))
+          && !(!unchanged && succeeded.some((name) => RESULTS_ANALYSIS_TOOLS.includes(name) || STUDY_ACTION_TOOLS.includes(name) || RECRUITMENT_TOOLS.includes(name) || name === MEDIA_ORGANIZE_TOOL || name === MEDIA_DELETE_TOOL))
           ? `${content}\n\n${unchangedPageNote(content, { writerReturnedSame: unchanged })}`
           : content)
         : null,
@@ -1007,7 +1023,7 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
     }
     const succeededTools = new Set(result.successfulTools || []);
     const projectWriteDone = succeededTools.has('survey_update_project') || succeededTools.has(STUDY_SETTINGS_TOOL)
-      || RECRUITMENT_TOOLS.some((name) => succeededTools.has(name)) || succeededTools.has(MEDIA_ORGANIZE_TOOL);
+      || RECRUITMENT_TOOLS.some((name) => succeededTools.has(name)) || succeededTools.has(MEDIA_ORGANIZE_TOOL) || succeededTools.has(MEDIA_DELETE_TOOL);
     const publishDone = succeededTools.has('survey_publish');
     if (draftRequested && !result.latestDraft?.surveyConfig && !projectWriteDone && !publishDone) {
       const writeFailure = result.lastDraftWriteError
