@@ -395,6 +395,18 @@ export function processHeadline(tools = [], {
   const pageCount = Number(latest?.result?.pageCount);
   const verified = latest?.result?.verified === true || latest?.verification === true;
   const saved = isDraftWriteTool(latest?.name) && latest?.status === 'done';
+  // Only the completion code was set (survey_set_completion_code changes that one setting, never the page):
+  // nothing was "made", whatever page count the read-back carries.
+  const wrotePage = collapsed.some(tool => (tool?.name === 'sp_scheme_write_page' || isDraftWriteTool(tool?.name)) && tool.status === 'done');
+  const codeSteps = collapsed.filter(tool => tool?.name === 'survey_set_completion_code' && tool.status === 'done' && tool.result && typeof tool.result === 'object');
+  if (codeSteps.length && !wrotePage) {
+    const last = codeSteps[codeSteps.length - 1].result;
+    if (codeSteps.every(tool => tool.result.settingUnchanged === true)) return L('Completion code was already as asked', '完成码本来就是这样，没有改动');
+    const what = last.completionCode
+      ? L(`Completion code set to ${last.completionCode}`, `完成码已设为 ${last.completionCode}`)
+      : L('Fixed completion code removed', '已取消固定完成码');
+    return what + (verified ? L(', saved and checked', '，保存已核对') : L(', saved', '，已保存')) + L(' · page not changed', ' · 页面没有改动');
+  }
   // SP-Scheme page writer: whether the page changed and what the media library holds are facts the platform knows.
   const page = running ? null : pageWriteFacts(collapsed);
   if (page?.unchanged) return L('The AI did not change the page this time', 'AI 这次没有改动页面');

@@ -443,4 +443,21 @@ describe('surveyAssistantUtils', () => {
       expect.objectContaining({ target: 'q1', field: 'isRequired', to: true }),
     ]));
   });
+  it('a run that only set the completion code is not called "made N pages"', () => {
+    // The steps as the chat gets them on production (2026-12-18): the setting, then the platform's read-back.
+    const readBack = { name: 'survey_get_draft', status: 'done', verification: true, result: { pageCount: 1, verified: true } };
+    const set = { name: 'survey_set_completion_code', status: 'done', result: { saved: true, completionCode: 'HX2026', pageChanged: false } };
+    expect(processHeadline([set, readBack])).toBe('完成码已设为 HX2026，保存已核对 · 页面没有改动');
+    expect(processHeadline([set, readBack], { language: 'en' })).toBe('Completion code set to HX2026, saved and checked · page not changed');
+    expect(processHeadline([set])).toBe('完成码已设为 HX2026，已保存 · 页面没有改动');
+    expect(processHeadline([{ ...set, result: { saved: true, completionCode: null, pageChanged: false } }, readBack]))
+      .toBe('已取消固定完成码，保存已核对 · 页面没有改动');
+    expect(processHeadline([{ ...set, result: { saved: true, settingUnchanged: true, completionCode: 'HX2026' } }, readBack]))
+      .toBe('完成码本来就是这样，没有改动');
+    // A page written in the same run keeps its own headline.
+    const page = { name: 'sp_scheme_write_page', status: 'done', result: { saved: true, changed: 'page_changed' } };
+    expect(processHeadline([set, page, readBack])).toMatch(/^页面已改动/);
+    // A code that was refused set nothing.
+    expect(processHeadline([{ name: 'survey_set_completion_code', status: 'error', result: { error: 'bad' } }])).not.toMatch(/完成码已设为/);
+  });
 });

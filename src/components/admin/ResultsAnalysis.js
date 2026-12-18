@@ -3817,11 +3817,11 @@ export default function ResultsAnalysis({
               <Table size="small">
                 <TableHead>
                   <TableRow>
-                    <TableCell>Participant</TableCell>
-                    <TableCell>Submitted</TableCell>
-                    <TableCell>Completion code</TableCell>
-                    <TableCell>Quality</TableCell>
-                    <TableCell align="right">Actions</TableCell>
+                    <TableCell>{uiPair(language, 'Participant', '参与者')}</TableCell>
+                    <TableCell>{uiPair(language, 'Submitted', '提交时间')}</TableCell>
+                    <TableCell>{uiPair(language, 'Completion code', '完成码')}</TableCell>
+                    <TableCell>{uiPair(language, 'Quality', '质量')}</TableCell>
+                    <TableCell align="right">{uiPair(language, 'Actions', '操作')}</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
@@ -3848,14 +3848,14 @@ export default function ResultsAnalysis({
                           {row.survey_metadata?.completion_code || '—'}
                         </TableCell>
                         <TableCell>
-                          {flags.length === 0 ? <Chip label="clean" color="success" size="small" variant="outlined" /> : flags.map(f => <Chip key={f} label={QUALITY_FLAG_LABELS[f] || f} color="warning" size="small" sx={{
+                          {flags.length === 0 ? <Chip label={uiPair(language, 'clean', '正常')} color="success" size="small" variant="outlined" /> : flags.map(f => <Chip key={f} label={QUALITY_FLAG_LABELS[f] || f} color="warning" size="small" sx={{
                             mr: 0.5,
                             mb: 0.5
                           }} />)}
                         </TableCell>
                         <TableCell align="right">
                           <Button size="small" onClick={() => setDetailTarget(row)}>{t.resultsViewResponse}</Button>
-                          {!adminMode && <Tooltip title="Delete this response">
+                          {!adminMode && <Tooltip title={uiPair(language, 'Delete this response', '删除这份答卷')}>
                             <IconButton size="small" color="error" onClick={() => {
                               setDeleteError(null);
                               setDeleteTarget(row);
