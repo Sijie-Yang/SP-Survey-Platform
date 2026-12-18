@@ -391,7 +391,7 @@ export async function setShortLink(args, { read, saveSlug }) {
       previousShortLink: linkFor(current),
       longLink: longUrl || null,
       participantUrl: longUrl || null,
-      ...(recruitment ? { platformLink: platformLinkFor('') } : {}),
+      ...(recruitment ? { platformLink: platformLinkFor(''), recruitmentPlatform: recruitment.platform } : {}),
       pageChanged: false,
       note: `The short link ${linkFor(current)} no longer works, as of now: anyone who has it (a printed QR code, a link already sent out) reaches nothing. The long link still works; give it to the researcher.${recruitment ? ' The link pasted on the recruitment platform has to be replaced by platformLink.' : ''} Nothing else was changed.`,
     };
@@ -474,7 +474,7 @@ export async function setShortLink(args, { read, saveSlug }) {
     ...(current ? { previousShortLink: linkFor(current) } : {}),
     longLink: longUrl || null,
     participantUrl: linkFor(slug),
-    ...(recruitment ? { platformLink: platformLinkFor(slug) } : {}),
+    ...(recruitment ? { platformLink: platformLinkFor(slug), recruitmentPlatform: recruitment.platform } : {}),
     pageChanged: false,
     note: `${linkFor(slug)} now opens the survey, at once and without publishing. The long link keeps working too.${current ? ` The old short link ${linkFor(current)} no longer works: say so plainly (printed QR codes and links already sent out with it break).` : ''}${recruitment ? ' A recruitment platform is set: the link to paste there is now platformLink (the one pasted before still works when it was the long link).' : ''} Give the researcher the short link written out in full. Nothing else was changed.`,
   };
@@ -485,3 +485,41 @@ export const RECRUITMENT_RULE = 'Recruitment and the short link are the research
 
 /** Asked to set recruitment or a short link, and the reply came without the call. */
 export const RECRUITMENT_NOT_DONE_NOTE = '[Platform] The researcher asked about recruitment through a platform or about the study\'s short link, and neither survey_set_recruitment nor survey_set_short_link was called, so nothing was set. If you mean to set it, call the tool now with only what they gave (call it with no arguments to see what is set). If you need something from them first (which platform, the code, the link, the name), ask for it and say plainly that nothing was changed yet. Never say it is set without the call.';
+
+// A run of characters a link can be made of (an HTML-escaped "&" counts as one).
+const LINK_RUN = /(?:&amp;|[A-Za-z0-9\-._~:/?#@&=%{}+])+/g;
+// What is left of a link when the characters a model gets wrong are taken out: braces and percent signs.
+const linkSkeleton = (value) => String(value)
+  .replace(/&amp;/g, '&')
+  .replace(/%7B/gi, '{')
+  .replace(/%7D/gi, '}')
+  .replace(/%25/g, '%')
+  .replace(/[{}%]/g, '');
+const TEMPLATE_SUFFIXES = Object.values(PLATFORM_PRESETS)
+  .map((preset) => preset.linkSuffix)
+  .filter((suffix) => suffix && /[{}%]/.test(suffix));
+
+/**
+ * The reply as the researcher gets it: a platform link the model copied with a brace too many or
+ * too few (Prolific's {{%PROLIFIC_PID%}} placeholders) is put right, character for character.
+ * A link pasted on Prolific with one wrong brace sends no participant ID. Only a run that is the
+ * platform's own ending apart from braces and percent signs is touched; anything else stays.
+ */
+export function repairPlatformLinks(text) {
+  const content = String(text ?? '');
+  if (!TEMPLATE_SUFFIXES.length || !content) return content;
+  return content.replace(LINK_RUN, (run) => {
+    for (const suffix of TEMPLATE_SUFFIXES) {
+      const key = suffix.slice(0, suffix.indexOf('=') + 1);
+      const at = run.indexOf(key);
+      if (at < 0) continue;
+      const head = run.slice(0, at);
+      let tail = run.slice(at);
+      // A full stop or colon after the link belongs to the sentence.
+      const trail = (tail.match(/[.:?#]+$/) || [''])[0];
+      if (trail) tail = tail.slice(0, tail.length - trail.length);
+      if (tail !== suffix && linkSkeleton(tail) === linkSkeleton(suffix)) return `${head}${suffix}${trail}`;
+    }
+    return run;
+  });
+}

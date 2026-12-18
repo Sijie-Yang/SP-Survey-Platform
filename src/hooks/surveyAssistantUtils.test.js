@@ -608,6 +608,9 @@ describe('the AI fills in the "Recruitment and short link" window', () => {
   it('the short link: set, removed, kept, taken', () => {
     expect(processHeadline([link({ saved: true, shortLinkSaved: true, slug: 'street-safety' })])).toBe('短链接已设置：/s/street-safety · 页面没有改动');
     expect(processHeadline([link({ saved: true, shortLinkSaved: true, slug: 'street-safety' })], { language: 'en' })).toBe('Short link set: /s/street-safety · page not changed');
+    // A change of an existing short link reads as a change.
+    expect(processHeadline([link({ saved: true, shortLinkSaved: true, slug: 'evening-walk', previousShortLink: 'https://sp-survey.org/s/night-walk' })])).toBe('短链接已改为 /s/evening-walk · 页面没有改动');
+    expect(processHeadline([link({ saved: true, shortLinkSaved: true, slug: 'evening-walk', previousShortLink: 'https://sp-survey.org/s/night-walk' })], { language: 'en' })).toBe('Short link changed to /s/evening-walk · page not changed');
     expect(processHeadline([link({ saved: true, shortLinkSaved: true, slug: null })])).toBe('短链接已删除 · 页面没有改动');
     expect(processHeadline([link({ saved: false, exists: true, slug: 'old-name' })])).toBe('短链接没有改动：现在是 /s/old-name');
     expect(processHeadline([link({ saved: false, taken: true, slug: null })])).toBe('短链接没有设置：这个名字已被占用');
@@ -662,6 +665,12 @@ describe('the link under a reply that set up recruitment or a short link', () =>
     expect(linkToCopyFromTools(tools)).toEqual({ url: 'https://sp-survey.org/s/streets?PROLIFIC_PID={{%PROLIFIC_PID%}}', kind: 'platform', platform: 'prolific' });
     expect(linkToCopyFromTools([link({ saved: true, shortLinkSaved: true, slug: 'streets', shortLink: 'https://sp-survey.org/s/streets' })]))
       .toEqual({ url: 'https://sp-survey.org/s/streets', kind: 'short', platform: '' });
+  });
+
+  it('a short link changed in a later message still names the platform on the button', () => {
+    // Only the short-link call is in this message's steps: the result says which platform is set.
+    expect(linkToCopyFromTools([link({ saved: true, shortLinkSaved: true, slug: 'streets', shortLink: 'https://sp-survey.org/s/streets', platformLink: 'https://sp-survey.org/s/streets?PROLIFIC_PID={{%PROLIFIC_PID%}}', recruitmentPlatform: 'prolific' })]))
+      .toEqual({ url: 'https://sp-survey.org/s/streets?PROLIFIC_PID={{%PROLIFIC_PID%}}', kind: 'platform', platform: 'prolific' });
   });
 
   it('there is none when nothing was set, the platform was switched off, or the short link was not saved', () => {
