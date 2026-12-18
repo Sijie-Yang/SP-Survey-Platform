@@ -114,4 +114,12 @@ test('a wording-only change reaches a preview nobody edits in (Studio after the 
   expect(screen.queryByText('Would you walk here at night?')).not.toBeInTheDocument();
   expect(screen.getByText('A little about you')).toBeInTheDocument();
   expect(screen.queryByText('First page body')).not.toBeInTheDocument();
+
+  // The change is taken back ("Undo this change"): the words go back too. (They stayed as the changed
+  // ones: only the survey the sample was first prepared from was compared, and this is that survey again.)
+  rerender(<SurveyPreview config={config('Would you walk here at night?')} currentProject={{ ...project }} interactive />);
+  expect(await screen.findByText('Would you walk here at night?')).toBeInTheDocument();
+  expect(screen.queryByText('Would you stroll here at night?')).not.toBeInTheDocument();
+  expect(screen.getByText('About you')).toBeInTheDocument();
+  expect(screen.queryByText('First page body')).not.toBeInTheDocument();
 });

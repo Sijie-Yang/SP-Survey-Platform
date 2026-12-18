@@ -51,6 +51,9 @@ export default function useSurveyAssistant({
   hasUnsavedChanges = false,
   lastSavedConfig = null,
   onPrepareWrite = null,
+  // For a host with no editor of its own (Studio): saves the survey an undo restores and shows it.
+  // Answers { ok, message? }.
+  onSaveRestored = null,
   defaultMode = null,
   extraContext = null
 } = {}) {
@@ -565,6 +568,9 @@ export default function useSurveyAssistant({
     // The assistant never sees or rewrites an SP-Scheme page; keep it across its edits.
     const site = surveyConfigRef.current?.spSite;
     if (site?.html && nextConfig && !nextConfig.spSite?.html) nextConfig = { ...nextConfig, spSite: site };
+    // A saved survey is the current one from this moment, also where the host reads the study again
+    // before it shows it (Studio): a message sent in between starts from this survey.
+    if (metadata.persisted && nextConfig) surveyConfigRef.current = nextConfig;
     if (Object.keys(metadata).length) onChangeRef.current?.(nextConfig, metadata);else onChangeRef.current?.(nextConfig);
     return true;
   }, []);
@@ -623,6 +629,19 @@ export default function useSurveyAssistant({
         persisted: true,
         draftUpdatedAt: saved?.draftUpdatedAt || undo.draftUpdatedAt
       });
+    } else if (undo.persisted && typeof onSaveRestored === 'function') {
+      // A host with no editor of its own (Studio) saves the restored survey itself, shows it, and
+      // says how the save went: the note below then says "saved" only when it was.
+      const saved = await onSaveRestored(restored);
+      if (!saved || saved.ok === false) {
+        conversationHistoryRef.current?.addMessage('assistant', saved?.message || uiPair(language, '⚠️ The undo could not be saved to the draft.', '⚠️ 撤销未能写回已保存草稿。'), {
+          actionType: 'system',
+          error: true
+        });
+        refreshConversation();
+        return;
+      }
+      persistedRestored = true;
     } else {
       applySurveyConfig(restored, request);
     }
@@ -633,7 +652,7 @@ export default function useSurveyAssistant({
       actionType: 'system'
     });
     refreshConversation();
-  }, [applySurveyConfig, language, onPrepareWrite, refreshConversation]);
+  }, [applySurveyConfig, language, onPrepareWrite, onSaveRestored, refreshConversation]);
   // The researcher picked a mode. Leaving SP-Scheme on a study with a page
   // asks first (the page is kept as a backup, the study becomes classic);
   // coming back offers the backed-up page.
@@ -791,10 +810,15 @@ export default function useSurveyAssistant({
     refreshConversation();
     const currentUserMessage = outgoing;
     if (sendMode === 'review') setReviewOptionsState(reviewOptionsFromSettings(reviewSettings));
+    // The survey as it is when this message goes out: what "Undo this change" goes back to. Kept for
+    // every message, however the request reads here: the AI can change the survey on a message this
+    // page took for a question, and undo then went back to the survey from before an EARLIER change,
+    // so that change was lost too (seen on production, 2026-12-18).
+    const surveyAtSend = JSON.parse(JSON.stringify(lastSavedConfig || surveyConfigRef.current || {}));
     if (intent.write || reviewWrites) {
       const undo = {
         runId: null,
-        before: JSON.parse(JSON.stringify(lastSavedConfig || surveyConfigRef.current || {})),
+        before: surveyAtSend,
         afterSignature: null,
         persisted: false,
         draftUpdatedAt: currentProject?.draftUpdatedAt || null
@@ -976,7 +1000,7 @@ export default function useSurveyAssistant({
             afterConfig = await loadSurveyConfigForProject(request.projectId).catch(() => null);
           }
           const processedAfter = afterConfig ? postProcessAiConfig(afterConfig) : null;
-          const before = aiUndoSnapshotRef.current?.before || JSON.parse(JSON.stringify(surveyConfigRef.current || {}));
+          const before = surveyAtSend;
           const undo = {
             runId: result.runId,
             before,
@@ -1007,7 +1031,7 @@ export default function useSurveyAssistant({
           if (wasPersisted) {
             const undo = {
               runId: result.runId,
-              before: aiUndoSnapshotRef.current?.before || JSON.parse(JSON.stringify(surveyConfigRef.current || {})),
+              before: surveyAtSend,
               afterSignature: JSON.stringify(processedConfig),
               persisted: true,
               draftUpdatedAt: result.draftUpdatedAt || null
@@ -1182,7 +1206,7 @@ export default function useSurveyAssistant({
             // The change can be undone like any other the AI saved.
             const undo = {
               runId: result.runId,
-              before: aiUndoSnapshotRef.current?.before || JSON.parse(JSON.stringify(surveyConfigRef.current || {})),
+              before: surveyAtSend,
               afterSignature: JSON.stringify(savedConfig),
               persisted: true,
               draftUpdatedAt: result.draftUpdatedAt || null

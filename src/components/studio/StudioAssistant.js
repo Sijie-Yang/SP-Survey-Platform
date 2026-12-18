@@ -201,6 +201,12 @@ export default function StudioAssistant({ project, config, defaultMode = 'spsche
       if (meta?.persisted) onSaved?.();
       else if (next) onSaveConfig?.(next);
     },
+    // "Undo this change": Studio saves the survey from before the change and shows it. The chat says
+    // "restored and saved" only when the save went through (it used to say "in the editor only").
+    onSaveRestored: async (restored) => {
+      const result = await onSaveConfig?.(restored);
+      return { ok: Boolean(result?.success), message: result?.error ? `⚠️ ${result.error}` : '' };
+    },
   });
   // The latest answer says the researcher's model account refused (no credit, wrong key): the study
   // page says so too, so an empty study is not mistaken for a broken or classic one.

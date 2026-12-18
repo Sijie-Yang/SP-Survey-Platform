@@ -651,6 +651,10 @@ export default function SurveyPreview({
         });
       });
     });
+    // The shown survey now carries this survey's words: the next change is compared with it. (Compared
+    // with the first survey only, a text changed and then changed BACK, as by "Undo this change", stayed
+    // as the changed one on screen.)
+    preparedFromRef.current = config;
   }, [canEdit, model, config]);
 
   useEffect(() => {
