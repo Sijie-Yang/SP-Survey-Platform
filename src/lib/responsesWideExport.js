@@ -9,6 +9,7 @@ import { stripSkillAnswerContext } from './skillMediaUtils.js';
 import { objectsToCsv, exportDateStamp } from './csvUtil.js';
 import { downloadTextFile } from './methodsExport.js';
 import { supportsTrialCount } from './questionTypeConstraints.js';
+import { answerColumnNamer } from './exportColumns.js';
 
 const IMAGE_TYPES = new Set([
   'imagerating', 'image_rating',
@@ -131,7 +132,7 @@ export function buildResponsesWideCsv(responses, allQuestions, surveyConfig) {
   // Requests an SP-Scheme page sent that no question mapped: kept raw, as JSON.
   const hasRawRequests = responses.some((row) => Array.isArray(row.responses?.[SP_RAW_REQUESTS_KEY]) && row.responses[SP_RAW_REQUESTS_KEY].length);
   const hasPageState = responses.some((row) => row.responses?.[SP_PAGE_STATE_KEY] && typeof row.responses[SP_PAGE_STATE_KEY] === 'object' && Object.keys(row.responses[SP_PAGE_STATE_KEY]).length);
-  const headers = [
+  const platformCols = [
     'participant_id',
     'created_at',
     'completion_code',
@@ -143,9 +144,11 @@ export function buildResponsesWideCsv(responses, allQuestions, surveyConfig) {
     ...(hasCondition ? ['condition'] : []),
     ...urlParamNames.map((n) => `url_${n}`),
     ...(hasRecruitment ? ['recruit_platform', 'recruit_id', 'recruit_study', 'recruit_session'] : []),
-    ...headerCols,
-    ...(hasRawRequests ? [SP_RAW_REQUESTS_KEY] : []), ...(hasPageState ? [SP_PAGE_STATE_KEY] : []),
   ];
+  const pageCols = [...(hasRawRequests ? [SP_RAW_REQUESTS_KEY] : []), ...(hasPageState ? [SP_PAGE_STATE_KEY] : [])];
+  // A question named like a platform column keeps both: its answer goes to "<name>__answer".
+  const answerCol = answerColumnNamer([...platformCols, ...pageCols]);
+  const headers = [...platformCols, ...headerCols.map(answerCol), ...pageCols];
 
   const objects = responses.map((row) => {
     const flags = surveyConfig
@@ -207,7 +210,7 @@ export function buildResponsesWideCsv(responses, allQuestions, surveyConfig) {
         if (Array.isArray(ans)) ansForCsv = ans.map(key);
         else if (typeof ans === 'string') ansForCsv = key(ans);
       }
-      obj[qName] = typeof ansForCsv === 'object' ? JSON.stringify(ansForCsv) : String(ansForCsv ?? '');
+      obj[answerCol(qName)] = typeof ansForCsv === 'object' ? JSON.stringify(ansForCsv) : String(ansForCsv ?? '');
 
       const subKeys = subKeysFor(q);
       const isMultiTrialAns = Array.isArray(qData?.trials) && qData.trials.length > 1;
