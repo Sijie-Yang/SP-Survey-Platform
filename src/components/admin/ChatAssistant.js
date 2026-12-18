@@ -76,6 +76,7 @@ import {
   readProcessExpanded,
   shouldShowToolDiagnostics,
   saveStatusFromRun,
+  linkToCopyFromTools,
   removedAnalysesFromTools,
   savedAnalysesFromTools,
   writeProcessExpanded,
@@ -83,6 +84,7 @@ import {
 } from '../../hooks/surveyAssistantUtils';
 import ChatMarkdown from './ChatMarkdown';
 import ModelAccountNotice from './ModelAccountNotice';
+import AssistantCopyLink from './AssistantCopyLink';
 import { CHAT_GAP, chatBubbleSx, chatComposerRowSx, chatComposerSx, chatInputSx, chatListSx } from '../../lib/chatLook';
 import { ReviewCard, ReviewComposerOptions } from './ReviewPanel';
 import { reviewRoleEmoji, reviewRoleLabel } from '../../lib/reviewMode';
@@ -930,6 +932,8 @@ export default function ChatAssistant({
                                   {/^en/i.test(String(language || '')) ? 'Open Results' : '打开结果页'}
                                 </Button>
                               ) : null}
+                              {/* Recruitment or a short link set up by the AI: the link is copied exactly, with one press. */}
+                              {!isUser && !running ? <AssistantCopyLink link={linkToCopyFromTools(tools)} language={language} /> : null}
                               {isUser ? (
                                 msg.content ? (
                                   <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', lineHeight: 1.6, overflowWrap: 'anywhere', color: 'inherit' }}>

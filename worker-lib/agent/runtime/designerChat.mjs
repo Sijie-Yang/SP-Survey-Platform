@@ -12,6 +12,7 @@ import {
   STUDY_ACTION_TOOLS,
   STUDY_SETTINGS_TOOL,
 } from '../studyActions.mjs';
+import { RECRUITMENT_NOT_DONE_NOTE, RECRUITMENT_RULE, RECRUITMENT_TOOL, RECRUITMENT_TOOLS } from '../recruitmentActions.mjs';
 import { ANALYSIS_NOT_MADE_NOTE, RESULTS_ACTIONS_RULE, RESULTS_ANALYSIS_TOOLS, createResultsAnalysisTools } from '../resultsAnalysisTools.mjs';
 import { loadStudyInfo } from './studyState.mjs';
 import { asksAboutPage, asksOnlyToCheck, claimsPageChange, quotedWords, reportsPageProblem, unchangedPageNote } from './pageChangeClaims.mjs';
@@ -110,6 +111,7 @@ Workflow:
 14. When a save result carries fixBeforeReply, the survey was saved but does something else than the researcher asked for: correct it with another survey_apply_operations before you reply, unless the researcher asked for exactly that design.
 15. ${RESULTS_ACTIONS_RULE} Such a request needs neither survey_capabilities nor survey_get_draft.
 16. ${STUDY_ACTIONS_RULE} Such a request needs neither survey_capabilities nor survey_get_draft. For this study use survey_update_settings, not survey_update_project.
+17. ${RECRUITMENT_RULE} Such a request needs neither survey_capabilities nor survey_get_draft.
 
 Replying:
 - Reply in the language of the researcher's latest message, also when the survey or the earlier turns are in another language.
@@ -150,6 +152,7 @@ The study is one web page built with SP-Scheme: the page holds the welcome, cons
 - For how many responses there are or what the answers show, call survey_results_summary and answer from its numbers; never guess numbers.
 - ${RESULTS_ACTIONS_RULE}
 - ${STUDY_ACTIONS_RULE}
+- ${RECRUITMENT_RULE}
 - When the platform gives you the page's code (a <page-code> block below), answer questions about how a screen behaves from that code, and say only what it shows. Never say you cannot see the page's code when the block is there.
 - After the tool returns, say in one or two plain sentences what changed. If it was not saved, list the problems it returned and suggest what to ask for instead. If it returns unchanged, the page is exactly as before: say that nothing was changed and never that it is fixed.
 - The box on the study page where the researcher confirms how images are drawn is called "How images are drawn" (in Chinese always “抽图说明”): use that one name.
@@ -270,11 +273,14 @@ export function notDoneReminder({ intent = {}, hasAnalysisTools = false, hasStud
   const wantsAnalysis = Boolean(intent.resultsAnalysis && hasAnalysisTools);
   const wantsPublish = Boolean(intent.publishNow && hasStudyTools);
   const wantsSetting = Boolean(intent.projectMeta && hasStudyTools);
-  if (!wantsAnalysis && !wantsPublish && !wantsSetting) return null;
+  const wantsRecruitment = Boolean(intent.recruitment && hasStudyTools);
+  if (!wantsAnalysis && !wantsPublish && !wantsSetting && !wantsRecruitment) return null;
   return (content, { succeeded = [] } = {}) => {
     if (held()) return '';
     if (wantsAnalysis && !succeeded.some((name) => RESULTS_ANALYSIS_TOOLS.includes(name) || name === 'survey_results_summary')) return ANALYSIS_NOT_MADE_NOTE;
     if (wantsSetting && !succeeded.some((name) => name === STUDY_SETTINGS_TOOL || name === 'survey_update_project')) return SETTINGS_NOT_DONE_NOTE;
+    // (A fixed completion code is a fair answer to "the panel gave me a code".)
+    if (wantsRecruitment && !succeeded.some((name) => RECRUITMENT_TOOLS.includes(name) || name === SET_COMPLETION_CODE_TOOL)) return RECRUITMENT_NOT_DONE_NOTE;
     if (wantsPublish && !succeeded.includes(PUBLISH_TOOL)) return PUBLISH_NOT_DONE_NOTE;
     return '';
   };
@@ -595,7 +601,7 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
   // whatever id the model passes.
   const modeTools = spSchemeMode
     ? [
-      ...coreTools.filter((tool) => ['survey_get_draft', 'survey_preview_urls', SET_COMPLETION_CODE_TOOL, ...STUDY_ACTION_TOOLS].includes(tool.name)),
+      ...coreTools.filter((tool) => ['survey_get_draft', 'survey_preview_urls', SET_COMPLETION_CODE_TOOL, ...STUDY_ACTION_TOOLS, ...RECRUITMENT_TOOLS].includes(tool.name)),
       ...createPlatformTools({
         env,
         userId,
@@ -621,7 +627,7 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
     ]
     : [...coreTools, ...domainTools, ...analysisTools];
   const heldTools = spSchemeMode
-    ? modeTools.map((tool) => (tool.name === SP_SCHEME_WRITE_TOOL || tool.name === SET_COMPLETION_CODE_TOOL || STUDY_ACTION_TOOLS.includes(tool.name)
+    ? modeTools.map((tool) => (tool.name === SP_SCHEME_WRITE_TOOL || tool.name === SET_COMPLETION_CODE_TOOL || STUDY_ACTION_TOOLS.includes(tool.name) || RECRUITMENT_TOOLS.includes(tool.name)
       ? { ...tool, execute: (args, toolCtx) => (writesHeld ? { ...HELD_WRITE } : tool.execute(args, toolCtx)) }
       : tool))
     : modeTools;
@@ -704,11 +710,14 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
   const studyBlock = `${studyState ? `\n\n${studyState}` : ''}${walk?.text ? `\n\n${walk.text}` : ''}${ownCode ? `\n\n${ownCode}` : ''}${checkOnly ? `\n\n${CHECK_ONLY_NOTE}` : ''}${pointedBlock ? `\n\n${pointedBlock}` : ''}${askFirst && !walk?.passed && !pointedBlock ? `\n\n${ASK_WHERE_NOTE}` : ''}`;
   // The walk-through's own "please check" message: the AI may find the page right and leave it, so a change
   // is not required (it was, and a correct "this screen is fine" was turned into a rewrite of the page).
+  // Recruitment and the short link are settings: nothing about them is ever put right by writing the page
+  // ("participants are not sent back to Prolific" is a setting to look at, not a page to rewrite).
+  const settingOnly = Boolean(intent.recruitment && !intent.draftWrite);
   const draftRequested = draftChangeRequired({
     policyRequires: modePolicy.requireDraftChange,
     spSchemeMode,
-    hasPage: studyInfo.hasPage,
-    problemReport,
+    hasPage: settingOnly ? null : studyInfo.hasPage,
+    problemReport: problemReport && !settingOnly,
     askFirst,
     asksToCheck: walk?.asksToCheck === true || checkOnly,
   });
@@ -866,10 +875,10 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
       // eslint-disable-next-line no-nested-ternary
       // The first is the one the platform asks for by name; setting the completion code is a saved change too.
       writeTools: spSchemeMode
-        ? [SP_SCHEME_WRITE_TOOL, SET_COMPLETION_CODE_TOOL, STUDY_SETTINGS_TOOL]
+        ? [SP_SCHEME_WRITE_TOOL, SET_COMPLETION_CODE_TOOL, STUDY_SETTINGS_TOOL, RECRUITMENT_TOOL]
         : assistantMode === 'generate'
           ? ['survey_submit_generated_draft']
-          : ['survey_apply_operations', SET_COMPLETION_CODE_TOOL, STUDY_SETTINGS_TOOL],
+          : ['survey_apply_operations', SET_COMPLETION_CODE_TOOL, STUDY_SETTINGS_TOOL, RECRUITMENT_TOOL],
       checkCancelled,
       readInbox: () => claimSessionInput(env, session.id).catch(() => []),
       checkpoint: body?._checkpoint || null,
@@ -884,7 +893,7 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
       // An analysis saved to Results is a saved thing too: "added" in the reply is then true, and gets no note.
       replyWithoutChange: spSchemeMode
         ? (content, { unchanged = false, succeeded = [] } = {}) => ((unchanged || claimsPageChange(content))
-          && !(!unchanged && succeeded.some((name) => RESULTS_ANALYSIS_TOOLS.includes(name) || STUDY_ACTION_TOOLS.includes(name)))
+          && !(!unchanged && succeeded.some((name) => RESULTS_ANALYSIS_TOOLS.includes(name) || STUDY_ACTION_TOOLS.includes(name) || RECRUITMENT_TOOLS.includes(name)))
           ? `${content}\n\n${unchangedPageNote(content, { writerReturnedSame: unchanged })}`
           : content)
         : null,
@@ -988,7 +997,8 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
       }
     }
     const succeededTools = new Set(result.successfulTools || []);
-    const projectWriteDone = succeededTools.has('survey_update_project') || succeededTools.has(STUDY_SETTINGS_TOOL);
+    const projectWriteDone = succeededTools.has('survey_update_project') || succeededTools.has(STUDY_SETTINGS_TOOL)
+      || RECRUITMENT_TOOLS.some((name) => succeededTools.has(name));
     const publishDone = succeededTools.has('survey_publish');
     if (draftRequested && !result.latestDraft?.surveyConfig && !projectWriteDone && !publishDone) {
       const writeFailure = result.lastDraftWriteError

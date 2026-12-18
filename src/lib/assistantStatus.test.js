@@ -140,3 +140,26 @@ test('publishing and settings steps read in the researcher\'s words', () => {
   expect(toolSummaryText('The settings already were as asked', 'zh')).toBe('设置本来就是这样，没有改动');
   expect(localizeLoadingStatus('Resuming approved action…', { aiSidebarStatusResuming: '继续…' })).toBe('继续…');
 });
+
+test('recruitment and the short link are named and reported in the researcher\'s words', () => {
+  expect(toolLabel({ name: 'survey_set_recruitment' }, 'zh')).toBe('设置招募平台');
+  expect(toolLabel({ name: 'survey_set_recruitment' }, 'en')).toBe('Set the recruitment platform');
+  expect(toolLabel({ name: 'survey_set_short_link' }, 'zh')).toBe('设置短链接');
+  expect(toolLabel({ name: 'survey_set_short_link' }, 'en')).toBe('Set the short link');
+  expect(toolSummaryText('Recruitment set to Prolific', 'zh')).toBe('招募平台已设为 Prolific');
+  expect(toolSummaryText('Recruitment set to Prolific, still missing the completion code', 'zh')).toBe('招募平台已设为 Prolific，还缺完成码');
+  expect(toolSummaryText('Recruitment set to CloudResearch Connect, still missing the return link', 'zh')).toBe('招募平台已设为 CloudResearch Connect，还缺完成后跳转链接');
+  expect(toolSummaryText('Recruitment set to another panel', 'zh')).toBe('招募平台已设为其他平台');
+  expect(toolSummaryText('Recruitment set to another panel, still missing the participant ID parameter', 'zh')).toBe('招募平台已设为其他平台，还缺参与者 ID 的参数名');
+  expect(toolSummaryText('Recruitment platform switched off', 'zh')).toBe('已关闭招募平台');
+  expect(toolSummaryText('The recruitment setting already was as asked', 'zh')).toBe('招募设置本来就是这样，没有改动');
+  expect(toolSummaryText('Recruitment setting read', 'zh')).toBe('看过了现在的招募设置');
+  expect(toolSummaryText('Short link set: /s/street-safety', 'zh')).toBe('短链接已设置：/s/street-safety');
+  expect(toolSummaryText('Short link changed to /s/night-walk', 'zh')).toBe('短链接已改为 /s/night-walk');
+  expect(toolSummaryText('Short link /s/old-name removed', 'zh')).toBe('短链接 /s/old-name 已删除');
+  expect(toolSummaryText('Not changed: the study already has the short link /s/old-name', 'zh')).toBe('没有改动：已经有短链接 /s/old-name');
+  expect(toolSummaryText('Not saved: /s/streets is used by another study', 'zh')).toBe('没有保存：/s/streets 已被别的研究占用');
+  expect(toolSummaryText('The short link already was /s/same', 'zh')).toBe('短链接本来就是 /s/same');
+  expect(toolSummaryText('Short link set: /s/street-safety', 'en')).toBe('Short link set: /s/street-safety');
+});
+

@@ -204,6 +204,36 @@ export function studyActionsFromTools(tools = []) {
     settings: settings.map(tool => tool.result),
   };
 }
+/**
+ * What these steps did in the "Recruitment and short link" window (worker-lib/agent/recruitmentActions.mjs):
+ * the recruitment settings saved, and what happened to the short link (set, removed, or refused).
+ */
+export function recruitmentFromTools(tools = []) {
+  const recruitment = tools.filter(tool => tool?.name === 'survey_set_recruitment' && isDone(tool) && tool.result.saved === true).map(tool => tool.result);
+  const links = tools.filter(tool => tool?.name === 'survey_set_short_link' && isDone(tool) && tool.result.listed !== true).map(tool => tool.result);
+  return { recruitment, links };
+}
+/**
+ * The link these steps ended with, for the copy button under the reply: the link to paste on the
+ * recruitment platform when one is set, else a short link that was just set. null when there is none.
+ */
+export function linkToCopyFromTools(tools = []) {
+  let link = null;
+  tools.forEach(tool => {
+    if (!isDone(tool)) return;
+    const result = tool.result;
+    if (tool.name === 'survey_set_recruitment') {
+      // Switched off: there is no platform link any more.
+      if (result.saved === true && !result.recruitment) link = null;
+      else if (typeof result.platformLink === 'string' && result.platformLink) link = { url: result.platformLink, kind: 'platform', platform: result.recruitment?.platform || '' };
+    } else if (tool.name === 'survey_set_short_link' && result.shortLinkSaved === true) {
+      if (typeof result.platformLink === 'string' && result.platformLink) link = { url: result.platformLink, kind: 'platform', platform: link?.platform || '' };
+      else if (result.shortLink) link = { url: result.shortLink, kind: 'short', platform: '' };
+      else link = null;
+    }
+  });
+  return link;
+}
 /** Did this run publish the study or change one of its settings? (from the run's events) */
 export function studyChangedByRun(events = [], runId = '') {
   return events.some(event => {
@@ -213,6 +243,8 @@ export function studyChangedByRun(events = [], runId = '') {
     if (!result || typeof result !== 'object') return false;
     if (event.payload.name === 'survey_publish') return result.published === true;
     if (event.payload.name === 'survey_update_settings') return result.saved === true && result.settingUnchanged !== true;
+    // The short link is part of the study (its participant link), not of the survey draft.
+    if (event.payload.name === 'survey_set_short_link') return result.shortLinkSaved === true;
     return false;
   });
 }
@@ -461,7 +493,8 @@ export function processHeadline(tools = [], {
   const settingsChanged = study.settings.filter(result => result.settingUnchanged !== true);
   if (study.publish) {
     if (study.publish.published) {
-      const before = wrotePage ? L('Page changed and ', '页面已改动，') : settingsChanged.length ? L('Settings saved and ', '设置已保存，') : '';
+      const recruitSaved = recruitmentFromTools(collapsed).recruitment.some(result => result.recruitmentSaved === true);
+      const before = wrotePage ? L('Page changed and ', '页面已改动，') : (settingsChanged.length || recruitSaved) ? L('Settings saved and ', '设置已保存，') : '';
       return before + L(`${before ? 'published' : 'Published'} as version ${study.publish.publishedVersion}`, `已发布（第 ${study.publish.publishedVersion} 版）`)
         + L(' · participants now get this version', ' · 参与者打开链接看到的就是这一版');
     }
@@ -476,6 +509,35 @@ export function processHeadline(tools = [], {
   if (study.settings.length && !wrotePage && !codeSteps.length) {
     if (!settingsChanged.length) return L('Settings were already as asked', '设置本来就是这样，没有改动');
     return L('Settings saved', '设置已保存') + L(' · page not changed', ' · 页面没有改动');
+  }
+  // The "Recruitment and short link" window filled in by the AI. Neither changes the page.
+  const recruit = recruitmentFromTools(collapsed);
+  if ((recruit.recruitment.length || recruit.links.length) && !wrotePage && !codeSteps.length && !study.settings.length) {
+    const parts = [];
+    const lastRecruit = recruit.recruitment[recruit.recruitment.length - 1];
+    if (lastRecruit) {
+      const platform = lastRecruit.recruitment?.platform;
+      const name = { prolific: 'Prolific', connect: 'CloudResearch Connect', other: L('another panel', '其他平台') }[platform] || '';
+      const missing = Array.isArray(lastRecruit.missing) ? lastRecruit.missing[0] : '';
+      const missingWord = {
+        completionCode: L('the completion code is still missing', '还缺完成码'),
+        returnUrl: L('the return link is still missing', '还缺完成后跳转链接'),
+        idParam: L('the participant ID parameter is still missing', '还缺参与者 ID 的参数名'),
+      }[missing];
+      if (recruit.recruitment.every(result => result.settingUnchanged === true)) parts.push(L('Recruitment was already set this way', '招募设置本来就是这样，没有改动'));
+      else if (!platform) parts.push(L('Recruitment platform switched off', '已关闭招募平台'));
+      else parts.push(L(`Recruitment set to ${name}`, `招募平台已设为 ${name}`) + (missingWord ? L(`, ${missingWord}`, `，${missingWord}`) : ''));
+    }
+    const lastLink = recruit.links[recruit.links.length - 1];
+    if (lastLink) {
+      if (lastLink.shortLinkSaved === true) parts.push(lastLink.slug ? L(`Short link set: /s/${lastLink.slug}`, `短链接已设置：/s/${lastLink.slug}`) : L('Short link removed', '短链接已删除'));
+      else if (lastLink.settingUnchanged === true) parts.push(lastLink.slug ? L(`The short link already was /s/${lastLink.slug}`, `短链接本来就是 /s/${lastLink.slug}`) : L('There was no short link', '本来就没有短链接'));
+      else if (lastLink.taken === true) parts.push(L('Short link not set: that name is taken', '短链接没有设置：这个名字已被占用'));
+      else if (lastLink.exists === true) parts.push(L(`Short link not changed: it is /s/${lastLink.slug}`, `短链接没有改动：现在是 /s/${lastLink.slug}`));
+      else parts.push(L('Short link not set', '短链接没有设置'));
+    }
+    const changed = recruit.recruitment.some(result => result.recruitmentSaved === true) || recruit.links.some(result => result.shortLinkSaved === true);
+    return parts.join(L(' · ', ' · ')) + (changed ? L(' · page not changed', ' · 页面没有改动') : '');
   }
   // Only an analysis was saved to the Results page: the survey itself is as it was.
   const analyses = savedAnalysesFromTools(collapsed);

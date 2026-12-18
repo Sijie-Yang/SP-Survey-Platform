@@ -421,7 +421,7 @@ export default function AdminApp() {
       const metadata = await loadProjectMetadata(projectId);
       if (metadata) setCurrentProject((prev) => (prev && prev.id === projectId ? { ...prev, metadata } : prev));
     };
-    // The AI published the study or changed its name or description: show that without a reload.
+    // The AI published the study or changed its name, description or short link: show that without a reload.
     // (The survey itself comes through the draft sync below; only these fields are taken here.)
     const studyChanged = async (event) => {
       const projectId = event?.detail?.projectId;
@@ -430,7 +430,7 @@ export default function AdminApp() {
       const latest = await getProjectById(projectId).catch(() => null);
       if (!latest) return;
       setCurrentProject((prev) => (prev && prev.id === projectId
-        ? { ...prev, name: latest.name, description: latest.description, publishedVersion: latest.publishedVersion, publishedAt: latest.publishedAt, releaseManaged: latest.releaseManaged }
+        ? { ...prev, name: latest.name, description: latest.description, publishedVersion: latest.publishedVersion, publishedAt: latest.publishedAt, releaseManaged: latest.releaseManaged, publicSlug: latest.publicSlug || '' }
         : prev));
     };
     window.addEventListener('sp-assistant-open-results', openResults);

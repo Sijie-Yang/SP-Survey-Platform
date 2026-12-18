@@ -151,6 +151,8 @@ const TOOL_LABELS = {
   survey_generate_question_analysis: ['Generate the analysis of a question', '为一道题生成分析'],
   survey_add_analysis_panel: ['Add an analysis panel', '添加分析面板'],
   survey_remove_analysis: ['Remove a saved analysis', '删除已保存的分析'],
+  survey_set_recruitment: ['Set the recruitment platform', '设置招募平台'],
+  survey_set_short_link: ['Set the short link', '设置短链接'],
 };
 
 export function toolLabel(tool, language = 'zh') {
@@ -232,6 +234,26 @@ export function toolSummaryText(summary, language = 'zh') {
     [/^Analysis panel removed \((\d+) questions?\)$/i, '分析面板已从结果页删除（$1 道题）'],
     [/^No saved panel of these questions$/i, '没有找到这几道题的面板，没有改动'],
     [/^More than one panel of these questions$/i, '这几道题有不止一个面板，没有改动'],
+    // survey_set_recruitment / survey_set_short_link (worker-lib/agent/recruitmentActions.mjs).
+    [/^Recruitment setting read$/i, '看过了现在的招募设置'],
+    [/^No recruitment platform was set$/i, '本来就没有设置招募平台'],
+    [/^Recruitment platform switched off$/i, '已关闭招募平台'],
+    [/^The recruitment setting already was as asked$/i, '招募设置本来就是这样，没有改动'],
+    [/^Recruitment set to another panel, still missing the participant ID parameter$/i, '招募平台已设为其他平台，还缺参与者 ID 的参数名'],
+    [/^Recruitment set to another panel$/i, '招募平台已设为其他平台'],
+    [/^Recruitment set to (.+), still missing the completion code$/i, '招募平台已设为 $1，还缺完成码'],
+    [/^Recruitment set to (.+), still missing the return link$/i, '招募平台已设为 $1，还缺完成后跳转链接'],
+    [/^Recruitment set to (.+)$/i, '招募平台已设为 $1'],
+    [/^Short link read$/i, '看过了现在的链接'],
+    [/^The study had no short link$/i, '本来就没有短链接'],
+    [/^Short link (\/s\/\S+) removed$/i, '短链接 $1 已删除'],
+    [/^The short link already was (\S+)$/i, '短链接本来就是 $1'],
+    [/^Not changed: the study already has the short link (\/s\/\S+)$/i, '没有改动：已经有短链接 $1'],
+    [/^Not saved: (\/s\/\S+) is used by another study$/i, '没有保存：$1 已被别的研究占用'],
+    [/^Not saved: only the owner of the study can set its short link$/i, '没有保存：只有研究的所有者能设置短链接'],
+    [/^Not saved: short links are not switched on for this site$/i, '没有保存：这个站点还没有开通短链接'],
+    [/^Short link changed to (\/s\/\S+)$/i, '短链接已改为 $1'],
+    [/^Short link set: (\/s\/\S+)$/i, '短链接已设置：$1'],
     // Classic mode's own steps (seen raw in the step list on production, 2026-12-18).
     [/^Loaded (\w+) capabilities$/i, '看过了'],
     [/^Already loaded (\w+) contract for this schema version$/i, '之前看过了'],

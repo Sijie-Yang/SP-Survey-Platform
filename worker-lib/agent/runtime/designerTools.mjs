@@ -4,6 +4,7 @@ import {
   getDraft,
   publishProject,
   saveDraft,
+  setProjectPublicSlug,
   updateProjectMeta,
 } from '../projectHandlers.mjs';
 import { loadOwned } from '../projectLifecycle.mjs';
@@ -50,6 +51,16 @@ import {
   publishStudy,
   updateStudySettings,
 } from '../studyActions.mjs';
+import {
+  RECRUITMENT_DESCRIPTION,
+  RECRUITMENT_PARAMETERS,
+  RECRUITMENT_TOOL,
+  SHORT_LINK_DESCRIPTION,
+  SHORT_LINK_PARAMETERS,
+  SHORT_LINK_TOOL,
+  setRecruitment,
+  setShortLink,
+} from '../recruitmentActions.mjs';
 
 function skillsCapabilitySchema(skillId) {
   const guide = DESIGN_CAPABILITIES.questionTypeGuide?.skillquestion || {};
@@ -535,7 +546,8 @@ export function createDesignerTools({
   if (assistantMode === 'spscheme' || assistantMode === 'agent') {
     tools.push({
       name: SET_COMPLETION_CODE_TOOL,
-      description: SET_COMPLETION_CODE_DESCRIPTION,
+      // (The MCP server shares the description and has no recruitment tool, so the pointer is added here.)
+      description: `${SET_COMPLETION_CODE_DESCRIPTION} For a study that recruits on Prolific, the Prolific completion code is set with ${RECRUITMENT_TOOL} instead: that sends participants back to Prolific with it.`,
       minPermission: 'edit_draft',
       executionMode: 'exclusive',
       parameters: SET_COMPLETION_CODE_PARAMETERS,
@@ -616,6 +628,63 @@ export function createDesignerTools({
             message: error.message,
             retryAction: 'repair_args',
             repairHint: 'Pass only what the researcher asked to change; ask them when the new name or the number is not given.',
+          });
+        }
+      },
+    });
+  }
+  // The "Recruitment and short link" window, filled in for the researcher.
+  if (assistantMode === 'spscheme' || assistantMode === 'agent') {
+    tools.push({
+      name: RECRUITMENT_TOOL,
+      description: RECRUITMENT_DESCRIPTION,
+      minPermission: 'edit_draft',
+      domain: 'project',
+      executionMode: 'exclusive',
+      parameters: RECRUITMENT_PARAMETERS,
+      async execute(args) {
+        const scopedId = currentProjectId();
+        if (!scopedId) throw new Error('projectId is required');
+        try {
+          return await setRecruitment(args, {
+            read: () => getDraft(env, accessToken, scopedId, request, ownerUserId),
+            save: (body) => saveDraft(env, accessToken, scopedId, body, writerSource, ownerUserId),
+          });
+        } catch (error) {
+          if (error?.code !== 'INVALID_RECRUITMENT') throw error;
+          throw modeToolError({
+            code: 'INVALID_TOOL_ARGUMENTS',
+            path: error.path || '',
+            message: error.message,
+            retryAction: 'repair_args',
+            repairHint: 'Pass only what the researcher gave, in the field it belongs to; ask them for a code, a link or a parameter name that is missing, and never make one up.',
+          });
+        }
+      },
+    });
+    tools.push({
+      name: SHORT_LINK_TOOL,
+      description: SHORT_LINK_DESCRIPTION,
+      minPermission: 'edit_draft',
+      domain: 'project',
+      executionMode: 'exclusive',
+      parameters: SHORT_LINK_PARAMETERS,
+      async execute(args) {
+        const scopedId = currentProjectId();
+        if (!scopedId) throw new Error('projectId is required');
+        try {
+          return await setShortLink(args, {
+            read: () => getDraft(env, accessToken, scopedId, request, ownerUserId),
+            saveSlug: (slug) => setProjectPublicSlug(env, accessToken, scopedId, slug, ownerUserId),
+          });
+        } catch (error) {
+          if (error?.code !== 'INVALID_SHORT_LINK') throw error;
+          throw modeToolError({
+            code: 'INVALID_TOOL_ARGUMENTS',
+            path: error.path || '',
+            message: error.message,
+            retryAction: 'repair_args',
+            repairHint: 'Use lowercase English letters, digits and single hyphens, 2 to 40 characters.',
           });
         }
       },
