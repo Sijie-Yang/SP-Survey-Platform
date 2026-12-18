@@ -74,3 +74,12 @@ test('编辑调查内容 reads the full template before opening the builder', as
   expect(await screen.findByTestId('builder')).toBeTruthy();
   expect(getAdminTemplates).toHaveBeenCalledWith(['2025-test-tpl']);
 });
+
+// These checks read the Chinese admin texts (the admin screens follow the
+// site language; see src/lib/adminLang.js).
+// eslint-disable-next-line import/first
+import { setAdminLanguage as setAdminLanguageForTest } from '../lib/adminLang';
+beforeEach(() => {
+  localStorage.setItem('sp-survey-language', 'zh');
+  setAdminLanguageForTest('zh');
+});

@@ -182,3 +182,12 @@ describe('spSchemeOverviewSummary (admin list, no page HTML)', () => {
     }
   });
 });
+
+// These checks read the Chinese admin texts (the admin screens follow the
+// site language; see src/lib/adminLang.js).
+// eslint-disable-next-line import/first
+import { setAdminLanguage as setAdminLanguageForTest } from './adminLang';
+beforeEach(() => {
+  localStorage.setItem('sp-survey-language', 'zh');
+  setAdminLanguageForTest('zh');
+});

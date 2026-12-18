@@ -1,6 +1,8 @@
 import React from 'react';
 import { Autocomplete, Stack, TextField } from '@mui/material';
 import { CONCEPT_GROUPS, TEMPLATE_DIMENSIONS } from '../../lib/templateFacets';
+import { useLanguageRefresh } from '../../contexts/RegionContext';
+import { tr } from '../../lib/adminLang';
 
 /**
  * Admin editor for template facets: one field per dimension, options from the
@@ -9,12 +11,13 @@ import { CONCEPT_GROUPS, TEMPLATE_DIMENSIONS } from '../../lib/templateFacets';
  * value / onChange use { dimension: [ids] }.
  */
 export default function FacetEditor({ value, onChange }) {
+  useLanguageRefresh();
   return (
     <Stack spacing={1.5}>
       {TEMPLATE_DIMENSIONS.map((dim) => {
         const ids = value?.[dim.key] || [];
         const set = (next) => onChange({ ...value, [dim.key]: dim.single ? next.slice(-1) : next });
-        const label = `${dim.zh} / ${dim.en}${dim.single ? '（单选）' : ''}`;
+        const label = tr(`${dim.zh} / ${dim.en}${dim.single ? '（单选）' : ''}`, `${dim.zh} / ${dim.en}${dim.single ? ' (single choice)' : ''}`);
         if (dim.open) {
           return (
             <Autocomplete
@@ -25,7 +28,7 @@ export default function FacetEditor({ value, onChange }) {
               options={[]}
               value={ids}
               onChange={(_, next) => set(next.map((v) => String(v).trim()).filter(Boolean))}
-              renderInput={(params) => <TextField {...params} label={label} placeholder="输入后回车" />}
+              renderInput={(params) => <TextField {...params} label={label} placeholder={tr("输入后回车", "Type and press Enter")} />}
             />
           );
         }

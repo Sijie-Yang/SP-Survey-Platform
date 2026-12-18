@@ -1,4 +1,5 @@
 import { supabase } from './supabase';
+import { tr } from './adminLang';
 
 // Admin view of supabase/user_steps.sql → get_user_steps(): how far along the
 // road the accounts of each sign-up week got. Admin-only, loaded on demand.
@@ -8,19 +9,19 @@ import { supabase } from './supabase';
  * the SQL was run; the others are read from data the platform always had.
  */
 export const ROAD = [
-  { key: 'open', label: '打开工作台', recorded: true, hint: '打开过 Studio 或经典编辑器' },
-  { key: 'project', label: '建项目', recorded: false, hint: '现在名下有项目' },
-  { key: 'ai_message', label: '发 AI 消息', recorded: false, hint: '给内置 AI 助手发过消息' },
-  { key: 'upload', label: '上传图片', recorded: true, hint: '上传过自己的图片或其他媒体' },
-  { key: 'test_fill', label: '试填', recorded: true, hint: '用示例图片把链接填过一份' },
-  { key: 'publish', label: '发布', recorded: false, hint: '发布过一个版本' },
-  { key: 'responses', label: '收到回答', recorded: false, hint: '收到过真实回答（不含试填和自己的练习）' },
-  { key: 'results_view', label: '看结果', recorded: true, hint: '打开过有数据的结果分析' },
-  { key: 'export', label: '导出', recorded: true, hint: '下载过结果数据' },
+  { key: 'open', get label() { return tr('打开工作台', "Open workspace"); }, recorded: true, get hint() { return tr('打开过 Studio 或经典编辑器', "Opened Studio or the classic editor"); } },
+  { key: 'project', get label() { return tr('建项目', "Create project"); }, recorded: false, get hint() { return tr('现在名下有项目', "Has a project now"); } },
+  { key: 'ai_message', get label() { return tr('发 AI 消息', "Message the AI"); }, recorded: false, get hint() { return tr('给内置 AI 助手发过消息', "Sent a message to the built-in AI assistant"); } },
+  { key: 'upload', get label() { return tr('上传图片', "Upload images"); }, recorded: true, get hint() { return tr('上传过自己的图片或其他媒体', "Uploaded own images or other media"); } },
+  { key: 'test_fill', get label() { return tr('试填', "Test fill"); }, recorded: true, get hint() { return tr('用示例图片把链接填过一份', "Filled the link once with sample images"); } },
+  { key: 'publish', get label() { return tr('发布', "Publish"); }, recorded: false, get hint() { return tr('发布过一个版本', "Published a version"); } },
+  { key: 'responses', get label() { return tr('收到回答', "Got responses"); }, recorded: false, get hint() { return tr('收到过真实回答（不含试填和自己的练习）', "Received real responses (excluding test fills and own practice)"); } },
+  { key: 'results_view', get label() { return tr('看结果', "View results"); }, recorded: true, get hint() { return tr('打开过有数据的结果分析', "Opened results analysis with data"); } },
+  { key: 'export', get label() { return tr('导出', "Export"); }, recorded: true, get hint() { return tr('下载过结果数据', "Downloaded result data"); } },
 ];
 
 export async function getUserSteps() {
-  if (!supabase) return { data: null, error: 'Supabase 未配置' };
+  if (!supabase) return { data: null, error: tr('Supabase 未配置', "Supabase is not configured") };
   const { data, error } = await supabase.rpc('get_user_steps');
   if (error) {
     return {
@@ -29,7 +30,7 @@ export async function getUserSteps() {
       missing: /get_user_steps|does not exist|PGRST202/i.test(`${error.code} ${error.message}`),
     };
   }
-  if (!data || typeof data !== 'object') return { data: null, error: '没有数据' };
+  if (!data || typeof data !== 'object') return { data: null, error: tr('没有数据', "No data") };
   return { data, error: null };
 }
 
@@ -88,6 +89,6 @@ export function accountRow(account, since) {
     signedUp: account?.signed_up || '',
     lastAt: account?.last_at || '',
     cells,
-    furthest: furthest ? furthest.label : '只注册',
+    furthest: furthest ? furthest.label : tr('只注册', "Signed up only"),
   };
 }

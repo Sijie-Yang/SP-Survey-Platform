@@ -26,6 +26,8 @@ import {
   filterTemplatesByQuery,
   paperDoi,
 } from '../../lib/researchTemplateMatch';
+import { useLanguageRefresh } from '../../contexts/RegionContext';
+import { tr } from '../../lib/adminLang';
 
 /** Candidates waiting for review (weekly scan, MCP), newest first. */
 export function CandidatePapers({ rows, busyIds, onDecide }) {
@@ -34,11 +36,11 @@ export function CandidatePapers({ rows, busyIds, onDecide }) {
   return (
     <Paper variant="outlined" sx={{ mb: 2, p: 1.5 }} data-testid="candidate-papers">
       <Typography variant="subtitle2" fontWeight={700}>
-        待审核候选 {rows.length} 篇
+        {tr("待审核候选 ", "Candidates to review ")}{rows.length}{tr(" 篇", " papers")}
       </Typography>
       <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1 }}>
-        每周一自动检索加入（也可能来自 MCP 或 /papers 的“添加论文”）。通过后显示在 /papers；拒绝后不再出现。
-        {rows.length > shown.length ? ` 这里显示最新 ${shown.length} 篇。` : ''}
+        {tr("每周一自动检索加入（也可能来自 MCP 或 /papers 的“添加论文”）。通过后显示在 /papers；拒绝后不再出现。", "Added by the Monday automatic search (or via MCP or “Add a paper” on /papers). Approved papers show on /papers; rejected ones do not come back.")}
+        {rows.length > shown.length ? tr(` 这里显示最新 ${shown.length} 篇。`, ` Showing the newest ${shown.length}.`) : ''}
       </Typography>
       <Table size="small">
         <TableBody>
@@ -56,17 +58,17 @@ export function CandidatePapers({ rows, busyIds, onDecide }) {
                   </Typography>
                   {(paper.raw_meta?.submissions || []).map((sub, i) => (
                     <Typography key={i} variant="caption" display="block" sx={{ color: 'text.secondary' }} data-testid="candidate-submission">
-                      {['用户提交', sub.at ? sub.at.slice(0, 10) : '', sub.title && sub.title !== paper.title ? `标题：${sub.title}` : '', sub.note ? `备注：${sub.note}` : '', sub.email || ''].filter(Boolean).join(' · ')}
+                      {[tr('用户提交', "User submission"), sub.at ? sub.at.slice(0, 10) : '', sub.title && sub.title !== paper.title ? tr(`标题：${sub.title}`, `Title: ${sub.title}`) : '', sub.note ? tr(`备注：${sub.note}`, `Note: ${sub.note}`) : '', sub.email || ''].filter(Boolean).join(' · ')}
                       {sub.pdf_url ? <> · <a href={sub.pdf_url} target="_blank" rel="noopener noreferrer">PDF</a></> : null}
                     </Typography>
                   ))}
                 </TableCell>
                 <TableCell align="right" sx={{ whiteSpace: 'nowrap', pr: 0, width: 168 }}>
                   <Button size="small" color="success" startIcon={<ThumbUp fontSize="small" />} disabled={busy} onClick={() => onDecide(paper, 'approved')}>
-                    通过
+                    {tr("通过", "Approve")}
                   </Button>
                   <Button size="small" color="inherit" startIcon={<ThumbDown fontSize="small" />} disabled={busy} onClick={() => onDecide(paper, 'rejected')}>
-                    拒绝
+                    {tr("拒绝", "Reject")}
                   </Button>
                 </TableCell>
               </TableRow>
@@ -89,14 +91,14 @@ const FIT_TONE = {
 
 const CONF_LABEL = {
   doi: 'DOI',
-  title_year: '标题+年',
-  title: '标题',
-  title_partial: '标题近似',
+  get title_year() { return tr('标题+年', "Title+year"); },
+  get title() { return tr('标题', "Title"); },
+  get title_partial() { return tr('标题近似', "Similar title"); },
 };
 
 function sourceLabel(s) {
   if (s === 'semantic_scholar') return 'S2';
-  if (s === 'user_submitted') return '用户提交';
+  if (s === 'user_submitted') return tr('用户提交', "User submission");
   if (s === 'scopus') return 'Scopus';
   return s;
 }
@@ -137,12 +139,12 @@ function PaperActions({
           <ThumbDown fontSize="small" />
         </IconButton>
       </Tooltip>
-      <Tooltip title={paper.template_id ? '更换关联模板' : '关联已有模板'}>
+      <Tooltip title={paper.template_id ? tr('更换关联模板', "Change linked template") : tr('关联已有模板', "Link existing template")}>
         <IconButton size="small" color="secondary" onClick={() => onLink(paper)}>
           <LinkIcon fontSize="small" />
         </IconButton>
       </Tooltip>
-      <Tooltip title={paper.template_id ? `已关联 ${paper.template_id}` : '生成未发布模板'}>
+      <Tooltip title={paper.template_id ? tr(`已关联 ${paper.template_id}`, `Linked ${paper.template_id}`) : tr('生成未发布模板', "Generate unpublished template")}>
         <span>
           <IconButton
             size="small"
@@ -157,20 +159,20 @@ function PaperActions({
         </span>
       </Tooltip>
       {paper.template_id && (
-        <Tooltip title={`取消关联 ${paper.template_id}`}>
+        <Tooltip title={tr(`取消关联 ${paper.template_id}`, `Unlink ${paper.template_id}`)}>
           <IconButton size="small" onClick={() => onUnlink(paper)}>
             <LinkOff fontSize="small" />
           </IconButton>
         </Tooltip>
       )}
       {paper.paper_url && (
-        <Tooltip title="打开论文">
+        <Tooltip title={tr("打开论文", "Open paper")}>
           <IconButton size="small" component="a" href={paper.paper_url} target="_blank" rel="noreferrer">
             <OpenInNew fontSize="small" />
           </IconButton>
         </Tooltip>
       )}
-      <Tooltip title="永久删除">
+      <Tooltip title={tr("永久删除", "Delete permanently")}>
         <IconButton size="small" color="error" onClick={() => onDelete(paper)}>
           <Delete fontSize="small" />
         </IconButton>
@@ -214,13 +216,13 @@ const PapersTable = memo(function PapersTable({ rows, emptyLabel, ...actionProps
         }}
       >
         <Box textAlign="right">#</Box>
-        <Box>标题</Box>
-        <Box textAlign="center">年</Box>
-        <Box textAlign="center">分</Box>
+        <Box>{tr("标题", "Title")}</Box>
+        <Box textAlign="center">{tr("年", "Year")}</Box>
+        <Box textAlign="center">{tr("分", "Score")}</Box>
         <Box>Fit</Box>
-        <Box>模板</Box>
-        <Box>来源</Box>
-        <Box textAlign="right">操作</Box>
+        <Box>{tr("模板", "Template")}</Box>
+        <Box>{tr("来源", "Source")}</Box>
+        <Box textAlign="right">{tr("操作", "Actions")}</Box>
       </Box>
       <Box ref={parentRef} sx={{ height: '70vh', overflow: 'auto', position: 'relative' }}>
         <Box sx={{ height: virtualizer.getTotalSize(), width: '100%', position: 'relative' }}>
@@ -298,6 +300,7 @@ const PapersTable = memo(function PapersTable({ rows, emptyLabel, ...actionProps
 
 /** Admin paper library (coarse import lands here as approved). */
 export default function ResearchDeepSearch() {
+  useLanguageRefresh();
   const [listLoading, setListLoading] = useState(false);
   const [importing, setImporting] = useState(false);
   const [importProgress, setImportProgress] = useState(null);
@@ -359,7 +362,7 @@ export default function ResearchDeepSearch() {
       await updateResearchPapersStatus([paper.id], status);
       setCandidates((prev) => prev.filter((p) => p.id !== paper.id));
       if (status === 'approved') setLibrary((prev) => sortPapersStable([...prev, { ...paper, status }]));
-      showSnack(status === 'approved' ? '已通过，显示在 /papers' : '已拒绝');
+      showSnack(status === 'approved' ? tr('已通过，显示在 /papers', "Approved, shown on /papers") : tr('已拒绝', "Rejected"));
     } catch (err) {
       showSnack(err.message || String(err), 'error');
     } finally {
@@ -420,9 +423,9 @@ export default function ResearchDeepSearch() {
         onProgress: (p) => setImportProgress({ ...p }),
       });
       showSnack(
-        `粗筛入库：+${result.inserted} 新 / ${result.updated} 已存在去重`
-        + (result.skipped ? ` / ${result.skipped} 跳过` : '')
-        + ` · 共 ${papers.length} 条`,
+        tr(`粗筛入库：+${result.inserted} 新 / ${result.updated} 已存在去重`, `Imported shortlist: +${result.inserted} new / ${result.updated} existing deduplicated`)
+        + (result.skipped ? tr(` / ${result.skipped} 跳过`, ` / ${result.skipped} skipped`) : '')
+        + tr(` · 共 ${papers.length} 条`, ` · ${papers.length} in total`),
       );
       if (result.errors?.length) showSnack(result.errors.slice(0, 2).join(' · '), 'error');
       await loadLists();
@@ -438,13 +441,13 @@ export default function ResearchDeepSearch() {
     setMatching(true);
     try {
       const tplRows = await ensureTemplates();
-      if (!tplRows.length) throw new Error('模板库为空，或无管理员权限读取模板');
+      if (!tplRows.length) throw new Error(tr('模板库为空，或无管理员权限读取模板', "The template library is empty, or admin access cannot read templates"));
       const result = matchPapersToTemplates(library, tplRows);
       setMatchOverrides({});
       setMatchDialog(result);
       const n = (result.doiMatches?.length || 0) + (result.titleMatches?.length || 0);
       if (!n && !(result.alreadyLinked?.length) && !(result.conflicts?.length)) {
-        showSnack(`未找到可匹配项（模板 ${result.templatesTotal}，含 DOI ${result.templatesWithDoi}）`, 'info');
+        showSnack(tr(`未找到可匹配项（模板 ${result.templatesTotal}，含 DOI ${result.templatesWithDoi}）`, `No matches found (templates ${result.templatesTotal}, with DOI ${result.templatesWithDoi})`), 'info');
       }
     } catch (err) {
       showSnack(err.message || String(err), 'error');
@@ -486,7 +489,7 @@ export default function ResearchDeepSearch() {
       setLibrary((prev) => prev.map((p) => (
         p.id === linkPaper.id ? { ...p, template_id: templateId, template_fit: 'likely' } : p
       )));
-      showSnack(`已关联模板：${templateId}`);
+      showSnack(tr(`已关联模板：${templateId}`, `Linked template: ${templateId}`));
       setLinkPaper(null);
     } catch (err) {
       showSnack(err.message || String(err), 'error');
@@ -503,7 +506,7 @@ export default function ResearchDeepSearch() {
     if (!matchDialog) return;
     const rows = selectedMatchRows(matchDialog, matchOverrides);
     if (!rows.length) {
-      showSnack('未勾选任何匹配', 'warning');
+      showSnack(tr('未勾选任何匹配', "No match selected"), 'warning');
       return;
     }
     setApplyingMatch(true);
@@ -521,7 +524,7 @@ export default function ResearchDeepSearch() {
           errors.push(`${row.paperTitle}: ${err.message || err}`);
         }
       }
-      showSnack(`已关联 ${ok} 篇论文 ↔ 模板${errors.length ? ` · ${errors.length} 失败` : ''}`);
+      showSnack(tr(`已关联 ${ok} 篇论文 ↔ 模板${errors.length ? ` · ${errors.length} 失败` : ''}`, `Linked ${ok} papers ↔ templates${errors.length ? ` · ${errors.length} failed` : ''}`));
       if (errors.length) showSnack(errors.slice(0, 2).join(' · '), 'error');
       setMatchDialog(null);
       await loadLists();
@@ -531,11 +534,11 @@ export default function ResearchDeepSearch() {
   };
 
   const onDelete = useCallback(async (paper) => {
-    if (!window.confirm(`永久删除？\n\n${paper.title}`)) return;
+    if (!window.confirm(tr(`永久删除？\n\n${paper.title}`, `Delete permanently?\n\n${paper.title}`))) return;
     try {
       await deleteResearchPaper(paper.id);
       setLibrary((prev) => prev.filter((p) => p.id !== paper.id));
-      showSnack(`已删除：${paper.title}`);
+      showSnack(tr(`已删除：${paper.title}`, `Deleted: ${paper.title}`));
     } catch (err) {
       showSnack(err.message, 'error');
     }
@@ -552,11 +555,11 @@ export default function ResearchDeepSearch() {
   }, []);
 
   const onUnlink = useCallback(async (paper) => {
-    if (!window.confirm(`取消与模板的关联？\n\n${paper.title}\n→ ${paper.template_id}`)) return;
+    if (!window.confirm(tr(`取消与模板的关联？\n\n${paper.title}\n→ ${paper.template_id}`, `Unlink from the template?\n\n${paper.title}\n→ ${paper.template_id}`))) return;
     try {
       await updateResearchPaper(paper.id, { template_id: null });
       setLibrary((prev) => prev.map((p) => (p.id === paper.id ? { ...p, template_id: null } : p)));
-      showSnack('已取消模板关联');
+      showSnack(tr('已取消模板关联', "Template unlinked"));
     } catch (err) {
       showSnack(err.message, 'error');
     }
@@ -574,13 +577,13 @@ export default function ResearchDeepSearch() {
       const status = await getCredentialStatus();
       if (status?.openai?.configured) apiKey = ''; // force server-stored path
       else if (!apiKey) {
-        showSnack('请先在 AI & Integrations 中保存 OpenAI / OpenRouter API key', 'error');
+        showSnack(tr('请先在 AI & Integrations 中保存 OpenAI / OpenRouter API key', "Save an OpenAI / OpenRouter API key in AI & Integrations first"), 'error');
         setDraftDialog(null);
         return;
       }
     } catch {
       if (!apiKey) {
-        showSnack('请先在 AI & Integrations 中保存 OpenAI / OpenRouter API key', 'error');
+        showSnack(tr('请先在 AI & Integrations 中保存 OpenAI / OpenRouter API key', "Save an OpenAI / OpenRouter API key in AI & Integrations first"), 'error');
         setDraftDialog(null);
         return;
       }
@@ -611,7 +614,7 @@ export default function ResearchDeepSearch() {
             : p
         )));
       }
-      showSnack(`未发布模板已保存：${templateId || '(unknown)'}（去模板管理审批）`);
+      showSnack(tr(`未发布模板已保存：${templateId || '(unknown)'}（去模板管理审批）`, `Unpublished template saved: ${templateId || '(unknown)'} (approve it in Templates)`));
       setDraftDialog(null);
     } catch (err) {
       showSnack(err.message || String(err), 'error');
@@ -640,12 +643,12 @@ export default function ResearchDeepSearch() {
   return (
     <Box>
       <Stack direction="row" spacing={2} sx={{ mb: 1 }} alignItems="center" flexWrap="wrap">
-        <Typography variant="h6">论文库</Typography>
-        <Chip size="small" label={`共 ${library.length} 篇`} color="primary" variant="outlined" />
-        <Chip size="small" label={`已关联模板 ${linkedCount}`} color={linkedCount ? 'success' : 'default'} variant="outlined" />
+        <Typography variant="h6">{tr("论文库", "Paper library")}</Typography>
+        <Chip size="small" label={tr(`共 ${library.length} 篇`, `${library.length} papers`)} color="primary" variant="outlined" />
+        <Chip size="small" label={tr(`已关联模板 ${linkedCount}`, `Linked to templates ${linkedCount}`)} color={linkedCount ? 'success' : 'default'} variant="outlined" />
         <TextField
           size="small"
-          placeholder="标题 / DOI / venue / 作者 / 模板ID"
+          placeholder={tr("标题 / DOI / venue / 作者 / 模板ID", "Title / DOI / venue / authors / template ID")}
           inputRef={searchRef}
           defaultValue=""
           onKeyDown={(e) => {
@@ -655,11 +658,11 @@ export default function ResearchDeepSearch() {
           inputProps={{ autoComplete: 'off' }}
         />
         <Button size="small" variant="contained" startIcon={<Search />} onClick={runSearch} disabled={listLoading}>
-          搜索
+          {tr("搜索", "Search")}
         </Button>
         {activeFilter ? (
           <Button size="small" startIcon={<Clear />} onClick={clearSearch}>
-            清除
+            {tr("清除", "Clear")}
           </Button>
         ) : null}
         <Box flex={1} />
@@ -671,7 +674,7 @@ export default function ResearchDeepSearch() {
           onClick={runTemplateMatch}
           disabled={busy || !library.length}
         >
-          批量匹配模板
+          {tr("批量匹配模板", "Match templates in bulk")}
         </Button>
         <Button
           size="small"
@@ -680,7 +683,7 @@ export default function ResearchDeepSearch() {
           onClick={importShortlist}
           disabled={busy}
         >
-          导入粗筛进论文库
+          {tr("导入粗筛进论文库", "Import shortlist into the library")}
         </Button>
         <Button
           size="small"
@@ -688,28 +691,28 @@ export default function ResearchDeepSearch() {
           onClick={loadLists}
           disabled={busy}
         >
-          刷新
+          {tr("刷新", "Refresh")}
         </Button>
       </Stack>
 
       <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mb: 1 }}>
         <Chip
           size="small"
-          label="全部"
+          label={tr("全部", "All")}
           color={linkFilter === 'all' ? 'primary' : 'default'}
           variant={linkFilter === 'all' ? 'filled' : 'outlined'}
           onClick={() => setLinkFilter('all')}
         />
         <Chip
           size="small"
-          label={`未关联 ${library.length - linkedCount}`}
+          label={tr(`未关联 ${library.length - linkedCount}`, `Not linked ${library.length - linkedCount}`)}
           color={linkFilter === 'unlinked' ? 'primary' : 'default'}
           variant={linkFilter === 'unlinked' ? 'filled' : 'outlined'}
           onClick={() => setLinkFilter('unlinked')}
         />
         <Chip
           size="small"
-          label={`已关联 ${linkedCount}`}
+          label={tr(`已关联 ${linkedCount}`, `Linked ${linkedCount}`)}
           color={linkFilter === 'linked' ? 'primary' : 'default'}
           variant={linkFilter === 'linked' ? 'filled' : 'outlined'}
           onClick={() => setLinkFilter('linked')}
@@ -717,21 +720,21 @@ export default function ResearchDeepSearch() {
       </Stack>
 
       <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1.5 }}>
-        论文库自带模板匹配：点行内链接图标可搜索/更换模板；「批量匹配模板」按 DOI / 标题+年自动提案。Fit 标记是否适合做成模板。模板在线上发布（模板管理或 MCP template_publish），读完论文后搭建，不从摘要自动生成。
+        {tr("论文库自带模板匹配：点行内链接图标可搜索/更换模板；「批量匹配模板」按 DOI / 标题+年自动提案。Fit 标记是否适合做成模板。模板在线上发布（模板管理或 MCP template_publish），读完论文后搭建，不从摘要自动生成。", "The paper library matches templates itself: click the link icon on a row to search for or change the template; “Match templates in bulk” proposes links by DOI / title+year. Fit marks whether a paper suits a template. Templates are published online (Templates tab or MCP template_publish) after reading the paper, never generated from the abstract.")}
       </Typography>
 
       {importing && importProgress && (
         <Alert severity="info" sx={{ mb: 2 }} icon={false}>
           <Typography variant="body2" fontWeight={600} sx={{ mb: 0.75 }}>
-            正在导入粗筛…
+            {tr("正在导入粗筛…", "Importing shortlist…")}
             {' '}
             {importProgress.total
               ? `${importProgress.current} / ${importProgress.total}`
-              : '准备中…'}
+              : tr('准备中…', "Preparing…")}
             {importProgress.total > 0 && (
               <Typography component="span" variant="caption" color="text.secondary" sx={{ ml: 1 }}>
-                +{importProgress.inserted} 新 · {importProgress.updated} 去重
-                {importProgress.skipped ? ` · ${importProgress.skipped} 跳过` : ''}
+                +{importProgress.inserted}{tr(" 新 · ", " new · ")}{importProgress.updated}{tr(" 去重", " deduplicated")}
+                {importProgress.skipped ? tr(` · ${importProgress.skipped} 跳过`, ` · ${importProgress.skipped} skipped`) : ''}
               </Typography>
             )}
           </Typography>
@@ -743,7 +746,7 @@ export default function ResearchDeepSearch() {
             sx={{ height: 8, borderRadius: 1 }}
           />
           <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.75 }}>
-            请保持本页打开。中断后可再导（DOI 去重）。
+            {tr("请保持本页打开。中断后可再导（DOI 去重）。", "Keep this page open. If interrupted you can import again (deduplicated by DOI).")}
           </Typography>
         </Alert>
       )}
@@ -758,12 +761,12 @@ export default function ResearchDeepSearch() {
         <>
           <Typography variant="subtitle2" fontWeight={700} sx={{ mb: 0.75 }}>
             {activeFilter
-              ? `搜索「${activeFilter}」：${filteredLibrary.length} / 共 ${library.length} 篇`
-              : `共 ${library.length} 篇`}
+              ? tr(`搜索「${activeFilter}」：${filteredLibrary.length} / 共 ${library.length} 篇`, `Search “${activeFilter}”: ${filteredLibrary.length} / ${library.length} papers`)
+              : tr(`共 ${library.length} 篇`, `${library.length} papers`)}
           </Typography>
           <PapersTable
             rows={filteredLibrary}
-            emptyLabel={activeFilter || linkFilter !== 'all' ? '无匹配结果' : '暂无论文 — 可点「导入粗筛进论文库」'}
+            emptyLabel={activeFilter || linkFilter !== 'all' ? tr('无匹配结果', "No matches") : tr('暂无论文 — 可点「导入粗筛进论文库」', "No papers yet — click “Import shortlist into the library”")}
             onFit={onFit}
             onDraft={onDraft}
             onDelete={onDelete}
@@ -775,10 +778,10 @@ export default function ResearchDeepSearch() {
       )}
 
       <Dialog open={!!draftDialog} onClose={() => !draftingId && setDraftDialog(null)} maxWidth="sm" fullWidth>
-        <DialogTitle>生成未发布问卷模板？</DialogTitle>
+        <DialogTitle>{tr("生成未发布问卷模板？", "Generate an unpublished survey template?")}</DialogTitle>
         <DialogContent>
           <Typography variant="body2" sx={{ mb: 1 }}>
-            使用 BYOK 密钥根据标题/摘要生成草稿（is_approved=false）。
+            {tr("使用 BYOK 密钥根据标题/摘要生成草稿（is_approved=false）。", "Uses your BYOK key to draft from the title/abstract (is_approved=false).")}
           </Typography>
           <Typography variant="subtitle2">{draftDialog?.title}</Typography>
           <Typography variant="caption" color="text.secondary">
@@ -786,9 +789,9 @@ export default function ResearchDeepSearch() {
           </Typography>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setDraftDialog(null)} disabled={!!draftingId}>取消</Button>
+          <Button onClick={() => setDraftDialog(null)} disabled={!!draftingId}>{tr("取消", "Cancel")}</Button>
           <Button variant="contained" onClick={confirmDraft} disabled={!!draftingId}>
-            {draftingId ? '生成中…' : '确认生成'}
+            {draftingId ? tr('生成中…', "Generating…") : tr('确认生成', "Generate")}
           </Button>
         </DialogActions>
       </Dialog>
@@ -799,17 +802,17 @@ export default function ResearchDeepSearch() {
         maxWidth="sm"
         fullWidth
       >
-        <DialogTitle>{linkPaper?.template_id ? '更换关联模板' : '关联已有模板'}</DialogTitle>
+        <DialogTitle>{linkPaper?.template_id ? tr('更换关联模板', "Change linked template") : tr('关联已有模板', "Link existing template")}</DialogTitle>
         <DialogContent dividers>
           <Typography variant="subtitle2" sx={{ mb: 0.5 }}>{linkPaper?.title}</Typography>
           <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1.5 }}>
             {paperDoi(linkPaper) || linkPaper?.paper_url || 'No DOI'}
-            {linkPaper?.template_id ? ` · 当前：${linkPaper.template_id}` : ''}
+            {linkPaper?.template_id ? tr(` · 当前：${linkPaper.template_id}`, ` · current: ${linkPaper.template_id}`) : ''}
           </Typography>
 
           {linkSuggestions.length > 0 && (
             <Box sx={{ mb: 2 }}>
-              <Typography variant="caption" color="text.secondary" fontWeight={700}>推荐匹配</Typography>
+              <Typography variant="caption" color="text.secondary" fontWeight={700}>{tr("推荐匹配", "Suggested matches")}</Typography>
               <Stack spacing={0.75} sx={{ mt: 0.75 }}>
                 {linkSuggestions.map((s) => (
                   <Paper key={s.templateId} variant="outlined" sx={{ p: 1 }}>
@@ -827,7 +830,7 @@ export default function ResearchDeepSearch() {
                         disabled={linkSaving || linkPaper?.template_id === s.templateId}
                         onClick={() => applyPaperTemplateLink(s.templateId)}
                       >
-                        {linkPaper?.template_id === s.templateId ? '当前' : '关联'}
+                        {linkPaper?.template_id === s.templateId ? tr('当前', "Current") : tr('关联', "Link")}
                       </Button>
                     </Stack>
                   </Paper>
@@ -839,7 +842,7 @@ export default function ResearchDeepSearch() {
           <TextField
             size="small"
             fullWidth
-            placeholder="搜索模板 ID / 名称 / DOI"
+            placeholder={tr("搜索模板 ID / 名称 / DOI", "Search template ID / name / DOI")}
             value={linkQuery}
             onChange={(e) => setLinkQuery(e.target.value)}
             sx={{ mb: 1 }}
@@ -847,7 +850,7 @@ export default function ResearchDeepSearch() {
           <Stack spacing={0.75} sx={{ maxHeight: 280, overflow: 'auto' }}>
             {linkSearchResults.length === 0 ? (
               <Typography variant="body2" color="text.secondary">
-                {templates.length ? '无搜索结果（可换关键词）' : '正在加载模板库…'}
+                {templates.length ? tr('无搜索结果（可换关键词）', "No results (try other keywords)") : tr('正在加载模板库…', "Loading template library…")}
               </Typography>
             ) : linkSearchResults.map((t) => (
               <Paper key={t.id} variant="outlined" sx={{ p: 1 }}>
@@ -864,7 +867,7 @@ export default function ResearchDeepSearch() {
                     disabled={linkSaving || linkPaper?.template_id === t.id}
                     onClick={() => applyPaperTemplateLink(t.id)}
                   >
-                    {linkPaper?.template_id === t.id ? '当前' : '关联'}
+                    {linkPaper?.template_id === t.id ? tr('当前', "Current") : tr('关联', "Link")}
                   </Button>
                 </Stack>
               </Paper>
@@ -872,7 +875,7 @@ export default function ResearchDeepSearch() {
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setLinkPaper(null)} disabled={linkSaving}>关闭</Button>
+          <Button onClick={() => setLinkPaper(null)} disabled={linkSaving}>{tr("关闭", "Close")}</Button>
         </DialogActions>
       </Dialog>
 
@@ -882,32 +885,31 @@ export default function ResearchDeepSearch() {
         maxWidth="md"
         fullWidth
       >
-        <DialogTitle>批量匹配已有模板</DialogTitle>
+        <DialogTitle>{tr("批量匹配已有模板", "Match existing templates in bulk")}</DialogTitle>
         <DialogContent dividers>
           {matchDialog && (
             <>
               <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-                模板共 {matchDialog.templatesTotal}（含 DOI {matchDialog.templatesWithDoi}）。
-                DOI 与「标题+年」默认勾选；仅标题匹配需手动勾选。不会覆盖已有 template_id。
+                {tr("模板共 ", "Templates: ")}{matchDialog.templatesTotal}{tr("（含 DOI ", " (with DOI ")}{matchDialog.templatesWithDoi}{tr("）。 DOI 与「标题+年」默认勾选；仅标题匹配需手动勾选。不会覆盖已有 template_id。", "). DOI and “title+year” matches are ticked by default; title-only matches must be ticked by hand. Existing template_id values are never overwritten.")}
               </Typography>
               <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: 1.5 }}>
                 <Chip size="small" label={`DOI ${matchDialog.doiMatches?.length || 0}`} color="success" variant="outlined" />
-                <Chip size="small" label={`标题候选 ${matchDialog.titleMatches?.length || 0}`} variant="outlined" />
-                <Chip size="small" label={`已关联 ${matchDialog.alreadyLinked?.length || 0}`} variant="outlined" />
-                <Chip size="small" label={`冲突 ${matchDialog.conflicts?.length || 0}`} color={matchDialog.conflicts?.length ? 'warning' : 'default'} variant="outlined" />
-                <Chip size="small" color="primary" label={`将写入 ${selectedCount}`} />
+                <Chip size="small" label={tr(`标题候选 ${matchDialog.titleMatches?.length || 0}`, `Title candidates ${matchDialog.titleMatches?.length || 0}`)} variant="outlined" />
+                <Chip size="small" label={tr(`已关联 ${matchDialog.alreadyLinked?.length || 0}`, `Already linked ${matchDialog.alreadyLinked?.length || 0}`)} variant="outlined" />
+                <Chip size="small" label={tr(`冲突 ${matchDialog.conflicts?.length || 0}`, `Conflicts ${matchDialog.conflicts?.length || 0}`)} color={matchDialog.conflicts?.length ? 'warning' : 'default'} variant="outlined" />
+                <Chip size="small" color="primary" label={tr(`将写入 ${selectedCount}`, `To write ${selectedCount}`)} />
               </Stack>
 
               {matchRowsPreview.length === 0 ? (
-                <Alert severity="info">没有新的可写入匹配。可先给模板填上 paper_url / DOI。</Alert>
+                <Alert severity="info">{tr("没有新的可写入匹配。可先给模板填上 paper_url / DOI。", "No new matches to write. Add paper_url / DOI to templates first.")}</Alert>
               ) : (
                 <Table size="small">
                   <TableHead>
                     <TableRow>
-                      <TableCell padding="checkbox">选</TableCell>
-                      <TableCell>置信</TableCell>
-                      <TableCell>论文</TableCell>
-                      <TableCell>模板</TableCell>
+                      <TableCell padding="checkbox">{tr("选", "Pick")}</TableCell>
+                      <TableCell>{tr("置信", "Confidence")}</TableCell>
+                      <TableCell>{tr("论文", "Paper")}</TableCell>
+                      <TableCell>{tr("模板", "Template")}</TableCell>
                     </TableRow>
                   </TableHead>
                   <TableBody>
@@ -950,7 +952,7 @@ export default function ResearchDeepSearch() {
 
               {!!matchDialog.conflicts?.length && (
                 <Alert severity="warning" sx={{ mt: 2 }}>
-                  {matchDialog.conflicts.length} 条冲突（论文已关联其他模板），已跳过。例如：
+                  {matchDialog.conflicts.length}{tr(" 条冲突（论文已关联其他模板），已跳过。例如：", " conflicts (paper already linked to another template) were skipped. For example:")}
                   {' '}
                   {matchDialog.conflicts.slice(0, 2).map((c) => `${c.paperTitle}→${c.existingTemplateId}`).join('；')}
                 </Alert>
@@ -974,15 +976,15 @@ export default function ResearchDeepSearch() {
                 disabled={applyingMatch || !matchRowsPreview.length}
               />
             )}
-            label="全选"
+            label={tr("全选", "Select all")}
           />
-          <Button onClick={() => setMatchDialog(null)} disabled={applyingMatch}>取消</Button>
+          <Button onClick={() => setMatchDialog(null)} disabled={applyingMatch}>{tr("取消", "Cancel")}</Button>
           <Button
             variant="contained"
             onClick={applyTemplateMatches}
             disabled={applyingMatch || selectedCount === 0}
           >
-            {applyingMatch ? '写入中…' : `确认关联 ${selectedCount}`}
+            {applyingMatch ? tr('写入中…', "Writing…") : tr(`确认关联 ${selectedCount}`, `Link ${selectedCount}`)}
           </Button>
         </DialogActions>
       </Dialog>
