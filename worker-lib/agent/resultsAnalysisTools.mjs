@@ -97,6 +97,8 @@ function blockDigest(block, maxRows) {
   if (Number.isFinite(block?.matchCount)) out.comparisons = block.matchCount;
   if (block?.kendall?.w != null) out.kendallW = block.kendall.w;
   if (table?.rows?.length) {
+    // One row per group (at most 8): a comparison with a group cut off would mislead.
+    if (block.groupBy) maxRows = Math.max(maxRows, 8);
     out.columns = table.columns;
     out.rows = table.rows.slice(0, maxRows).map((row) => row.map((cell) => (typeof cell === 'string' && cell.length > 80 ? `${cell.slice(0, 80)}…` : cell)));
     if (table.rows.length > maxRows) out.moreRows = table.rows.length - maxRows;
@@ -104,14 +106,38 @@ function blockDigest(block, maxRows) {
   return out;
 }
 
-/** Blocks for a tool result, kept under `budget` characters by showing fewer rows of each. */
-export function digestBlocks(blocks, { budget = MAX_RESULT_CHARS, maxBlocks = 8 } = {}) {
-  const list = (blocks || []).filter((b) => b && b.type !== 'note').slice(0, maxBlocks);
+/**
+ * The order the model reads blocks in. A comparison by group is what the researcher asked for when
+ * they picked a group, and the analysis lists it last: it goes first here, so a short digest never
+ * drops it. The bar of group means repeats the first score column of the group table and is left out
+ * when that table is there.
+ */
+export function orderForModel(blocks) {
+  const list = (blocks || []).filter((b) => b && b.type !== 'note');
+  const tables = new Set(list.filter((b) => b.groupBy && b.type === 'table').map((b) => b.groupBy));
+  const kept = list.filter((b) => !(b.groupBy && b.type === 'bar' && tables.has(b.groupBy)));
+  return [...kept.filter((b) => b.groupBy), ...kept.filter((b) => !b.groupBy)];
+}
+
+/**
+ * Blocks for a tool result, kept under `budget` characters: fewer rows of each first, then fewer
+ * blocks from the end (comparisons by group are first, see orderForModel). What was left out is
+ * counted in `left`, so the caller can say that Results shows more.
+ */
+export function digestBlocks(blocks, { budget = MAX_RESULT_CHARS, maxBlocks = 8, left = null } = {}) {
+  const all = orderForModel(blocks);
+  let list = all.slice(0, maxBlocks);
+  let out = [];
   for (const rows of [10, 6, 4, 2]) {
-    const out = list.map((b) => blockDigest(b, rows));
-    if (JSON.stringify(out).length <= budget || rows === 2) return out;
+    out = list.map((b) => blockDigest(b, rows));
+    if (JSON.stringify(out).length <= budget) break;
   }
-  return [];
+  while (out.length > 1 && JSON.stringify(out).length > budget) {
+    list = list.slice(0, -1);
+    out = out.slice(0, -1);
+  }
+  if (left && all.length > out.length) left.count = (left.count || 0) + all.length - out.length;
+  return out;
 }
 
 const planFields = (plan) => (plan?.fields || []).slice(0, 24).map((e) => ({
@@ -242,6 +268,7 @@ export async function generateQuestionAnalysisForProject(env, ctx, projectId, ar
   if (existing && args.regenerate !== true) {
     const run = await evaluateAnalysis(existing, records, noRunner, { pageHtml });
     const { plan, code } = savedParts(existing);
+    const existingLeft = { count: 0 };
     return {
       summary: `${question.name}: an analysis already exists`,
       saved: false,
@@ -251,8 +278,8 @@ export async function generateQuestionAnalysisForProject(env, ctx, projectId, ar
       records: records.length,
       madeAt: existing.createdAt || existing.savedAt || null,
       ...(plan ? { plan: { summary: String(plan.summary || '').slice(0, 300), fields: planFields(plan) } } : {}),
-      blocks: digestBlocks(run.platformBlocks),
-      note: `This question already has a saved analysis; it is shown on its card in Results and was not changed. ${code ? 'Part of it is model-written code whose tables are shown only on the Results page. ' : ''}Make it again (regenerate: true) only when the researcher asks for that.`,
+      blocks: digestBlocks(run.platformBlocks, { left: existingLeft }),
+      note: `This question already has a saved analysis; it is shown on its card in Results and was not changed.${moreNote(existingLeft.count, 'That card')} ${code ? 'Part of it is model-written code whose tables are shown only on the Results page. ' : ''}Make it again (regenerate: true) only when the researcher asks for that.`,
     };
   }
   const state = { modelCalls: 0, codeAsked: false };
@@ -284,6 +311,7 @@ export async function generateQuestionAnalysisForProject(env, ctx, projectId, ar
     return { ...metadata, resultsAiAnalyses: analyses };
   });
   const customFields = plan.fields.filter((e) => e.use === 'custom').map((e) => e.path);
+  const left = { count: 0 };
   return {
     summary: `Analysis of ${question.name} saved`,
     saved: true,
@@ -294,25 +322,62 @@ export async function generateQuestionAnalysisForProject(env, ctx, projectId, ar
     records: records.length,
     model: result.saved?.model || '',
     plan: { summary: String(plan.summary || '').slice(0, 300), fields: planFields(plan) },
-    blocks: digestBlocks(result.platformBlocks),
+    blocks: digestBlocks(result.platformBlocks, { left }),
     ...(customFields.length ? { notAnalysed: customFields.slice(0, 12) } : {}),
     ...(result.problems?.length ? { problems: result.problems.slice(0, 5).map((p) => String(p).slice(0, 200)) } : {}),
-    note: `Saved. The researcher sees it in Results, on the card of "${title || question.name}"; nothing in the survey or the page was changed. The numbers above were computed by the platform from ${records.length} response${records.length === 1 ? '' : 's'}: report only these.${customFields.length ? ` Not analysed here: ${customFields.slice(0, 12).join(', ')}. ${CODE_ONLY_ON_PAGE} Say so, and that "Regenerate" on that card adds them.` : ''}`,
+    note: `Saved. The researcher sees it in Results, on the card of "${title || question.name}"; nothing in the survey or the page was changed. The numbers above were computed by the platform from ${records.length} response${records.length === 1 ? '' : 's'}: report only these.${moreNote(left.count, 'That card')}${customFields.length ? ` Not analysed here: ${customFields.slice(0, 12).join(', ')}. ${CODE_ONLY_ON_PAGE} Say so, and that "Regenerate" on that card adds them.` : ''}`,
   };
 }
 
 const sameSet = (a, b) => a.length === b.length && a.every((name) => b.includes(name));
 
-function panelDigest(evaluated) {
+/** Hard size of a panel's tables in a tool result: the loop cuts a result at 8,000 characters. */
+const PANEL_HARD_CHARS = 6200;
+
+/**
+ * A panel as the model reads it. The parts shared by the panel come first, and the questions share
+ * what is left; `left.count` says how many tables Results shows beyond these.
+ */
+function panelDigest(evaluated, left = { count: 0 }) {
   const sections = (evaluated.sections || []).map((s) => ({ name: s.name, title: s.title, ...(s.error ? { error: String(s.error).slice(0, 200) } : {}), blocks: s.blocks }));
-  const total = sections.length + 3;
-  const budget = Math.max(600, Math.floor(MAX_RESULT_CHARS / total));
+  const groups = evaluated.groups?.length ? digestBlocks(evaluated.groups, { budget: 700, maxBlocks: 3, left }) : [];
+  const together = evaluated.cross?.length ? digestBlocks(evaluated.cross, { budget: 1100, maxBlocks: 3, left }) : [];
+  const scale = evaluated.scale?.blocks?.length ? digestBlocks(evaluated.scale.blocks, { budget: 700, maxBlocks: 2, left }) : [];
+  const used = JSON.stringify([groups, together, scale]).length;
+  const budget = Math.max(350, Math.floor((MAX_RESULT_CHARS - used) / Math.max(1, sections.length)));
+  const questions = sections.map((s) => ({ ...s, blocks: digestBlocks(s.blocks.filter((b) => b.type !== 'coverage'), { budget, maxBlocks: 6, left }) }));
+  // Many questions with wide tables: shorten the longest lists first, a question's first table (its comparison by group, when it has one) last.
+  const size = () => JSON.stringify(questions).length + used;
+  while (size() > PANEL_HARD_CHARS) {
+    const longest = questions.reduce((best, q) => (q.blocks.length > (best?.blocks.length || 1) ? q : best), null);
+    if (!longest) break;
+    longest.blocks = longest.blocks.slice(0, -1);
+    left.count += 1;
+  }
+  for (let i = questions.length - 1; i >= 0 && size() > PANEL_HARD_CHARS; i -= 1) {
+    left.count += questions[i].blocks.length;
+    questions[i].blocks = [];
+  }
   return {
-    ...(evaluated.groups?.length ? { groups: digestBlocks(evaluated.groups, { budget, maxBlocks: 3 }) } : {}),
-    questions: sections.map((s) => ({ ...s, blocks: digestBlocks(s.blocks.filter((b) => b.type !== 'coverage'), { budget, maxBlocks: 4 }) })),
-    ...(evaluated.cross?.length ? { together: digestBlocks(evaluated.cross, { budget, maxBlocks: 3 }) } : {}),
-    ...(evaluated.scale?.blocks?.length ? { scale: digestBlocks(evaluated.scale.blocks, { budget, maxBlocks: 2 }) } : {}),
+    ...(groups.length ? { groups } : {}),
+    questions,
+    ...(together.length ? { together } : {}),
+    ...(scale.length ? { scale } : {}),
   };
+}
+
+/** Said when Results shows more tables than the result lists, so a table not listed is never reported as missing. */
+const moreNote = (count, where) => (count > 0 ? ` ${where} shows ${count} more table${count === 1 ? '' : 's'} than listed here: never tell the researcher that something is missing from it only because it is not listed here.` : '');
+
+/** What a saved panel compares by, in words the model can pass on. */
+function comparisonNote(roles) {
+  if (roles.groups.length) {
+    return ` Compared by ${roles.groups.map((q) => `"${q.name}"`).join(', ')}: each other question's first table is its results per group.`;
+  }
+  if (roles.outcomes.length > 1) {
+    return ' None of the picked questions is a group (a question that everyone answers with one of a few options, such as gender), so the questions are shown side by side and not split by one another. A panel takes its groups only from such questions: a field recorded inside a custom question cannot be one, so do not offer a panel grouped by such a field.';
+  }
+  return '';
 }
 
 /**
@@ -350,6 +415,7 @@ export async function addAnalysisPanelForProject(env, ctx, projectId, args = {},
   const twin = saved.find((p) => sameSet(p.questions, names));
   if (twin) {
     const evaluated = await evaluatePanel(twin, settings);
+    const twinLeft = { count: 0 };
     return {
       summary: 'A panel of these questions already exists',
       saved: false,
@@ -357,8 +423,8 @@ export async function addAnalysisPanelForProject(env, ctx, projectId, args = {},
       panelId: twin.id,
       questionNames: twin.questions,
       responses: view.rows.length,
-      ...panelDigest(evaluated),
-      note: 'Results already shows a panel of exactly these questions; it was not changed and no second one was added. Its numbers are above: report from them.',
+      ...panelDigest(evaluated, twinLeft),
+      note: `Results already shows a panel of exactly these questions; it was not changed and no second one was added. Its numbers are above: report from them.${comparisonNote(panelQuestions(twin, view.questions, view.rows))}${moreNote(twinLeft.count, 'The panel in Results')}`,
     };
   }
   if (saved.length >= PANEL_MAX_SAVED) {
@@ -408,6 +474,8 @@ export async function addAnalysisPanelForProject(env, ctx, projectId, args = {},
     return { summary: `${PANEL_MAX_SAVED} panels are already saved`, saved: false, full: true, note: `Results keeps at most ${PANEL_MAX_SAVED} panels and all are used. Nothing was saved.` };
   }
   const roles = panelQuestions(panel, view.questions, view.rows);
+  const left = { count: 0 };
+  const digest = panelDigest(evaluated, left);
   return {
     summary: `Analysis panel saved (${panel.questions.length} question${panel.questions.length === 1 ? '' : 's'})`,
     saved: true,
@@ -416,9 +484,9 @@ export async function addAnalysisPanelForProject(env, ctx, projectId, args = {},
     questionNames: panel.questions,
     ...(roles.groups.length ? { comparedBy: roles.groups.map((q) => q.name) } : {}),
     responses: view.rows.length,
-    ...panelDigest(evaluated),
+    ...digest,
     ...(failed.length ? { failed: failed.slice(0, 6) } : {}),
-    note: `Saved. The researcher sees the panel in Results, under "Analysis panel"; nothing in the survey or the page was changed. The numbers above were computed by the platform from ${view.rows.length} response${view.rows.length === 1 ? '' : 's'}: report only these, and answer what the researcher asked from them.${failed.length ? ` Not analysed: ${failed.map((f) => f.name).join(', ')}. ${CODE_ONLY_ON_PAGE}` : ''}`,
+    note: `Saved. The researcher sees the panel in Results, under "Analysis panel"; nothing in the survey or the page was changed. The numbers above were computed by the platform from ${view.rows.length} response${view.rows.length === 1 ? '' : 's'}: report only these, and answer what the researcher asked from them.${comparisonNote(roles)}${moreNote(left.count, 'The panel in Results')}${failed.length ? ` Not analysed: ${failed.map((f) => f.name).join(', ')}. ${CODE_ONLY_ON_PAGE}` : ''}`,
   };
 }
 
