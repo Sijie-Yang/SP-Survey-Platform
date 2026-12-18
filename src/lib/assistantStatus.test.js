@@ -42,6 +42,13 @@ test('steps are named by what they do, and their results are translated', () => 
   expect(toolLabel({ name: 'sp_scheme_write_page' }, 'en')).toBe('Write the participant page');
   expect(toolLabel({ name: 'some_new_tool' }, 'zh')).toBe('some_new_tool');
   expect(toolSummaryText('Draft catalog loaded', 'zh')).toBe('读到了问卷');
+  expect(toolLabel({ name: 'survey_set_completion_code' }, 'zh')).toBe('设置完成码');
+  expect(toolLabel({ name: 'survey_set_completion_code' }, 'en')).toBe('Set the completion code');
+  expect(toolSummaryText('Completion code set to HX2026', 'zh')).toBe('完成码已设为 HX2026');
+  expect(toolSummaryText('Fixed completion code removed', 'zh')).toBe('已取消固定完成码');
+  expect(toolSummaryText('The completion code already was HX-1', 'zh')).toBe('完成码本来就是 HX-1');
+  expect(toolSummaryText('The study had no fixed completion code', 'zh')).toBe('本来就没有固定完成码');
+  expect(toolSummaryText('Completion code set to HX2026', 'en')).toBe('Completion code set to HX2026');
   expect(toolSummaryText('Question q3 loaded', 'zh')).toBe('看了题目 q3');
   expect(toolSummaryText('Draft catalog loaded', 'en')).toBe('Draft catalog loaded');
 });

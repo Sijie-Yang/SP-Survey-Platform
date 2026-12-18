@@ -143,6 +143,7 @@ const TOOL_LABELS = {
   survey_preflight: ['Check the survey', '检查问卷'],
   survey_results_summary: ['Read the results', '读取结果'],
   survey_update_project: ['Change the study settings', '修改研究设置'],
+  survey_set_completion_code: ['Set the completion code', '设置完成码'],
 };
 
 export function toolLabel(tool, language = 'zh') {
@@ -174,6 +175,11 @@ export function toolSummaryText(summary, language = 'zh') {
     [/^Changed the page and saved it$/i, '改好页面并保存了'],
     [/^Wrote the page and saved it$/i, '写好页面并保存了'],
     [/^Nothing changed: the page writer returned the page exactly as it was$/i, '页面没有变化'],
+    // survey_set_completion_code (worker-lib/agent/completionCodeSetting.mjs).
+    [/^Completion code set to (\S+)$/i, '完成码已设为 $1'],
+    [/^Fixed completion code removed$/i, '已取消固定完成码'],
+    [/^The completion code already was (\S+)$/i, '完成码本来就是 $1'],
+    [/^The study had no fixed completion code$/i, '本来就没有固定完成码'],
     // Classic mode's own steps (seen raw in the step list on production, 2026-12-18).
     [/^Loaded (\w+) capabilities$/i, '看过了'],
     [/^Already loaded (\w+) contract for this schema version$/i, '之前看过了'],

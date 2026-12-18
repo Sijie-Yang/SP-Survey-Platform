@@ -158,6 +158,9 @@ test('study state says what Results shows per question', () => {
   assert.match(resultsWordsFor({ type: 'imagepicker', name: 'q' }), /TrueSkill/);
   assert.match(resultsWordsFor({ type: 'custom', name: 'q' }), /生成分析/);
   assert.match(PLATFORM_FACTS, /test fill/i);
+  // Seen on production 2026-12-18: on a survey with no images the assistant called a real response a test fill.
+  assert.match(PLATFORM_FACTS, /uses no images has no test fills/);
+  assert.doesNotMatch(PLATFORM_FACTS, /made while the media library was still empty is a test fill/);
 });
 
 test('a report that names nothing is fixed only when the walk found where the page stops', () => {
