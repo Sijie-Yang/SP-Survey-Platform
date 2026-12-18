@@ -331,7 +331,10 @@ SPSite.onReady(function (ctx) {
       + '<button class="btn" id="go">Start</button><p class="error" id="err"></p></div>';
     document.getElementById('go').onclick = function () {
       if (!document.getElementById('agree').checked) { document.getElementById('err').textContent = 'Please agree to continue.'; return; }
-      SPSite.answer('consent', true).then(function (r) { if (r.ok) next(); });
+      // One press, one answer: the button is off until the platform has replied (a double click would skip a screen).
+      var go = this;
+      go.disabled = true;
+      SPSite.answer('consent', true).then(function (r) { if (r.ok) next(); else go.disabled = false; });
     };
   }
 
@@ -346,8 +349,10 @@ SPSite.onReady(function (ctx) {
       b.type = 'button';
       b.innerHTML = '<img alt="Street ' + (i + 1) + '" src="' + choice.imageUrl + '"><span>' + 'AB'.charAt(i) + '</span>';
       b.onclick = function () {
+        var both = app.querySelectorAll('.duel button');
+        both.forEach(function (x) { x.disabled = true; });
         SPSite.answer('safety_duel', choice.value, { trial: trial }).then(function (r) {
-          if (!r.ok) return;
+          if (!r.ok) { both.forEach(function (x) { x.disabled = false; }); return; }
           trial += 1;
           if (trial < q.trialCount) duel(); else next();
         });
@@ -378,13 +383,14 @@ SPSite.onReady(function (ctx) {
       document.getElementById('dims').appendChild(row);
     });
     finish.onclick = function () {
+      finish.disabled = true;
       SPSite.answer('scene_scales', values)
         .then(function (r) { if (!r.ok) throw new Error(r.error); return SPSite.complete(); })
         .then(function (r) {
-          if (!r.ok) { document.getElementById('err').textContent = r.error; return; }
+          if (!r.ok) { finish.disabled = false; document.getElementById('err').textContent = r.error; return; }
           app.innerHTML = '<h1>Thank you</h1><div class="card"><p>Submitting your answers…</p></div>';
         })
-        .catch(function (err) { document.getElementById('err').textContent = err.message; });
+        .catch(function (err) { finish.disabled = false; document.getElementById('err').textContent = err.message; });
     };
   }
 
@@ -585,6 +591,7 @@ ${EXAMPLE_SITE_HTML.trim()}
 8. After a refresh the page continues at the first screen without an answer (it reads \`ctx.answers\`), not at the welcome screen.
 9. Every path ends: a participant who is screened out or declines ends with \`SPSite.complete({ screenedOut: true })\`, and a question only some participants see is not \`isRequired\`.
 10. Every screen leads to the next one once it is answered: go through the page as a participant, button by button, from the first screen to \`SPSite.complete()\`. A task that repeats (one image after another) runs a fixed number of rounds and then goes on. The platform presses through the page the same way after the import and reports the screen it cannot get past.
+11. One press, one answer: a button that records an answer or goes to the next screen is switched off (\`disabled\`) the moment it is pressed, and on again only when the platform refuses the answer. A participant who double-clicks must not record twice or jump over a screen.
 `;
 }
 
