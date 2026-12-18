@@ -14,6 +14,8 @@ import {
   Typography,
 } from '@mui/material';
 import { getAssistantSubsidy, saveAssistantSubsidy } from '../../lib/adminSubsidyApi';
+import { useLanguageRefresh } from '../../contexts/RegionContext';
+import { tr } from '../../lib/adminLang';
 
 function toLocalInput(value) {
   if (!value) return '';
@@ -30,6 +32,7 @@ function fromLocalInput(value) {
 }
 
 export default function SharedAssistantSubsidy() {
+  useLanguageRefresh();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -104,10 +107,9 @@ export default function SharedAssistantSubsidy() {
     <Paper sx={{ p: { xs: 2, sm: 3 } }}>
       <Stack spacing={2.5} maxWidth={720}>
         <Box>
-          <Typography variant="h6">免费 Assistant 模型</Typography>
+          <Typography variant="h6">{tr("免费 Assistant 模型", "Free Assistant models")}</Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-            用你自己已经保存在 Integrations 里的 API key，临时开放给其他用户的 AI Assistant。
-            Silicon Samples 不能用这些免费模型。
+            {tr("用你自己已经保存在 Integrations 里的 API key，临时开放给其他用户的 AI Assistant。 Silicon Samples 不能用这些免费模型。", "Uses API keys you already saved in Integrations to open models to other users' AI Assistant for a while. Silicon Samples cannot use these free models.")}
           </Typography>
         </Box>
 
@@ -115,20 +117,20 @@ export default function SharedAssistantSubsidy() {
         {message ? <Alert severity="success">{message}</Alert> : null}
         {settings?.active ? (
           <Alert severity="info">
-            当前已开放 {settings.allowed_routes?.length || 0} 个模型
-            {settings.expires_at ? `，截止 ${new Date(settings.expires_at).toLocaleString()}` : '，直到你关掉'}。
+            {tr("当前已开放 ", "Open now: ")}{settings.allowed_routes?.length || 0}{tr(" 个模型", " models")}
+            {settings.expires_at ? tr(`，截止 ${new Date(settings.expires_at).toLocaleString()}`, `, until ${new Date(settings.expires_at).toLocaleString()}`) : tr('，直到你关掉', ", until you turn it off")}{tr("。", ".")}
           </Alert>
         ) : null}
 
         {!available.length ? (
           <Alert severity="warning">
-            先到 Integrations 保存至少一个 provider 的 API key，才能把它设成免费模型。
+            {tr("先到 Integrations 保存至少一个 provider 的 API key，才能把它设成免费模型。", "Save an API key for at least one provider in Integrations first, then you can make it a free model.")}
           </Alert>
         ) : null}
 
         <FormControlLabel
           control={<Switch checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />}
-          label="开放免费 Assistant 模型"
+          label={tr("开放免费 Assistant 模型", "Open free Assistant models")}
         />
 
         <Autocomplete
@@ -145,31 +147,31 @@ export default function SharedAssistantSubsidy() {
           renderInput={(params) => (
             <TextField
               {...params}
-              label="可免费使用的模型"
-              placeholder={available.length ? '选择 provider 和模型' : '还没有可用的 key'}
-              helperText="可多选。保存后，普通用户即使没填 API 也能在 Assistant 里看到这些模型。"
+              label={tr("可免费使用的模型", "Free models")}
+              placeholder={available.length ? tr('选择 provider 和模型', "Choose provider and model") : tr('还没有可用的 key', "No usable key yet")}
+              helperText={tr("可多选。保存后，普通用户即使没填 API 也能在 Assistant 里看到这些模型。", "You can pick several. After saving, ordinary users see these models in the Assistant even without their own API key.")}
             />
           )}
         />
 
         <TextField
-          label="自动关闭时间（可选）"
+          label={tr("自动关闭时间（可选）", "Turn off automatically at (optional)")}
           type="datetime-local"
           value={expiresAt}
           onChange={(event) => setExpiresAt(event.target.value)}
           InputLabelProps={{ shrink: true }}
-          helperText="留空表示一直开到你手动关掉。"
+          helperText={tr("留空表示一直开到你手动关掉。", "Leave empty to keep it open until you turn it off.")}
         />
 
         <Alert severity="warning">
-          调用会打到你的账号额度。不要把 key 发给用户；他们只能在 Assistant 里选模型，看不到 key。
+          {tr("调用会打到你的账号额度。不要把 key 发给用户；他们只能在 Assistant 里选模型，看不到 key。", "Calls are billed to your account. Never send the key to users; they can only choose the model in the Assistant and never see the key.")}
         </Alert>
 
         <Stack direction="row" spacing={1}>
           <Button variant="contained" onClick={save} disabled={saving || (enabled && !selectedValues.length)}>
-            {saving ? '保存中…' : '保存'}
+            {saving ? tr('保存中…', "Saving…") : tr('保存', "Save")}
           </Button>
-          <Button onClick={load} disabled={saving}>刷新</Button>
+          <Button onClick={load} disabled={saving}>{tr("刷新", "Refresh")}</Button>
         </Stack>
       </Stack>
     </Paper>

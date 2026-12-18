@@ -15,12 +15,14 @@ import {
   listSurveyDesignRequests,
   updateSurveyDesignRequest,
 } from '../../lib/surveyDesignRequestStore';
+import { useLanguageRefresh } from '../../contexts/RegionContext';
+import { tr } from '../../lib/adminLang';
 
 const STATUS_META = {
-  pending: { label: '待处理', color: 'warning' },
-  in_progress: { label: '进行中', color: 'info' },
-  done: { label: '已完成', color: 'success' },
-  declined: { label: '已婉拒', color: 'default' },
+  pending: { get label() { return tr('待处理', "Pending"); }, color: 'warning' },
+  in_progress: { get label() { return tr('进行中', "In progress"); }, color: 'info' },
+  done: { get label() { return tr('已完成', "Done"); }, color: 'success' },
+  declined: { get label() { return tr('已婉拒', "Declined"); }, color: 'default' },
 };
 
 function statusChip(status) {
@@ -31,13 +33,14 @@ function statusChip(status) {
 function formatWhen(iso) {
   if (!iso) return '—';
   try {
-    return new Date(iso).toLocaleString('zh-CN');
+    return new Date(iso).toLocaleString(tr('zh-CN', 'en-US'));
   } catch {
     return iso;
   }
 }
 
 export default function SurveyDesignRequestManagement() {
+  useLanguageRefresh();
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState('pending');
@@ -93,7 +96,7 @@ export default function SurveyDesignRequestManagement() {
       const updated = await updateSurveyDesignRequest(id, { status });
       setRows((prev) => prev.map((r) => (r.id === id ? { ...r, ...updated } : r)));
       if (detail?.id === id) setDetail((d) => ({ ...d, ...updated }));
-      showSnack(`已更新为「${STATUS_META[status]?.label || status}」`);
+      showSnack(tr(`已更新为「${STATUS_META[status]?.label || status}」`, `Updated to “${STATUS_META[status]?.label || status}”`));
     } catch (err) {
       showSnack(err.message || String(err), 'error');
     }
@@ -106,7 +109,7 @@ export default function SurveyDesignRequestManagement() {
       const updated = await updateSurveyDesignRequest(detail.id, { adminNotes });
       setRows((prev) => prev.map((r) => (r.id === detail.id ? { ...r, ...updated } : r)));
       setDetail((d) => ({ ...d, ...updated }));
-      showSnack('备注已保存');
+      showSnack(tr('备注已保存', "Note saved"));
     } catch (err) {
       showSnack(err.message || String(err), 'error');
     } finally {
@@ -116,9 +119,9 @@ export default function SurveyDesignRequestManagement() {
 
   const handleDelete = (row) => {
     setConfirmDialog({
-      title: '删除设计请求',
-      message: `永久删除「${row.studyTitle}」（${row.id}）？附件不会自动从 R2 删除。`,
-      confirmLabel: '删除',
+      title: tr('删除设计请求', "Delete design request"),
+      message: tr(`永久删除「${row.studyTitle}」（${row.id}）？附件不会自动从 R2 删除。`, `Permanently delete “${row.studyTitle}” (${row.id})? Attachments are not removed from R2 automatically.`),
+      confirmLabel: tr('删除', "Delete"),
       confirmColor: 'error',
       onConfirm: async () => {
         setConfirmDialog(null);
@@ -126,7 +129,7 @@ export default function SurveyDesignRequestManagement() {
           await deleteSurveyDesignRequest(row.id);
           setRows((prev) => prev.filter((r) => r.id !== row.id));
           if (detail?.id === row.id) setDetail(null);
-          showSnack('已删除');
+          showSnack(tr('已删除', "Deleted"));
         } catch (err) {
           showSnack(err.message || String(err), 'error');
         }
@@ -134,42 +137,42 @@ export default function SurveyDesignRequestManagement() {
     });
   };
 
-  const copyText = async (text, label = '已复制') => {
+  const copyText = async (text, label = tr('已复制', "Copied")) => {
     try {
       await navigator.clipboard.writeText(text);
       showSnack(label);
     } catch {
-      showSnack('复制失败', 'error');
+      showSnack(tr('复制失败', "Copy failed"), 'error');
     }
   };
 
   return (
     <Box>
       <Stack direction="row" spacing={2} sx={{ mb: 2 }} alignItems="center" flexWrap="wrap" useFlexGap>
-        <Typography variant="h6">Survey Design 请求</Typography>
+        <Typography variant="h6">{tr("Survey Design 请求", "Survey Design requests")}</Typography>
         <FormControl size="small" sx={{ minWidth: 160 }}>
-          <InputLabel>筛选</InputLabel>
-          <Select value={filter} label="筛选" onChange={(e) => setFilter(e.target.value)}>
-            <MenuItem value="pending">待处理 ({counts.pending})</MenuItem>
-            <MenuItem value="in_progress">进行中 ({counts.in_progress})</MenuItem>
-            <MenuItem value="done">已完成 ({counts.done})</MenuItem>
-            <MenuItem value="declined">已婉拒 ({counts.declined})</MenuItem>
-            <MenuItem value="all">全部 ({counts.all})</MenuItem>
+          <InputLabel>{tr("筛选", "Filter")}</InputLabel>
+          <Select value={filter} label={tr("筛选", "Filter")} onChange={(e) => setFilter(e.target.value)}>
+            <MenuItem value="pending">{tr("待处理 (", "Pending (")}{counts.pending})</MenuItem>
+            <MenuItem value="in_progress">{tr("进行中 (", "In progress (")}{counts.in_progress})</MenuItem>
+            <MenuItem value="done">{tr("已完成 (", "Done (")}{counts.done})</MenuItem>
+            <MenuItem value="declined">{tr("已婉拒 (", "Declined (")}{counts.declined})</MenuItem>
+            <MenuItem value="all">{tr("全部 (", "All (")}{counts.all})</MenuItem>
           </Select>
         </FormControl>
         <Box flex={1} />
-        <Button startIcon={<Refresh />} onClick={load} disabled={loading}>刷新</Button>
+        <Button startIcon={<Refresh />} onClick={load} disabled={loading}>{tr("刷新", "Refresh")}</Button>
       </Stack>
 
       {missingTable && (
         <Alert severity="warning" sx={{ mb: 2 }}>
-          尚未创建表 <code>survey_design_requests</code>。请在 Supabase SQL Editor 运行
+          {tr("尚未创建表 ", "Table not created yet: ")}<code>survey_design_requests</code>{tr("。请在 Supabase SQL Editor 运行", ". Run in the Supabase SQL Editor")}
           {' '}
           <code>supabase/survey_design_requests.sql</code>
-          ，并确认已执行过 <code>supabase/admin_projects_rls.sql</code>（需要
+          {tr("，并确认已执行过 ", ", and make sure you already ran ")}<code>supabase/admin_projects_rls.sql</code>{tr("（需要", " (needs")}
           {' '}
           <code>is_platform_admin()</code>
-          ）。跑完后点刷新即可。
+          {tr("）。跑完后点刷新即可。", "). Then click Refresh.")}
         </Alert>
       )}
       {loadError && !missingTable && (
@@ -183,20 +186,20 @@ export default function SurveyDesignRequestManagement() {
           <Table size="small">
             <TableHead>
               <TableRow sx={{ '& th': { fontWeight: 700, bgcolor: 'grey.50' } }}>
-                <TableCell>研究标题</TableCell>
-                <TableCell>联系人</TableCell>
-                <TableCell>刺激类型</TableCell>
-                <TableCell>附件</TableCell>
-                <TableCell>提交时间</TableCell>
-                <TableCell align="center">状态</TableCell>
-                <TableCell align="center">操作</TableCell>
+                <TableCell>{tr("研究标题", "Study title")}</TableCell>
+                <TableCell>{tr("联系人", "Contact")}</TableCell>
+                <TableCell>{tr("刺激类型", "Stimulus type")}</TableCell>
+                <TableCell>{tr("附件", "Attachments")}</TableCell>
+                <TableCell>{tr("提交时间", "Submitted")}</TableCell>
+                <TableCell align="center">{tr("状态", "Status")}</TableCell>
+                <TableCell align="center">{tr("操作", "Actions")}</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
               {!missingTable && filtered.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={7} align="center" sx={{ py: 4, color: 'text.secondary' }}>
-                    暂无请求
+                    {tr("暂无请求", "No requests")}
                   </TableCell>
                 </TableRow>
               )}
@@ -237,12 +240,12 @@ export default function SurveyDesignRequestManagement() {
                   <TableCell align="center">{statusChip(row.status)}</TableCell>
                   <TableCell align="center">
                     <Stack direction="row" spacing={0.5} justifyContent="center" flexWrap="wrap" useFlexGap>
-                      <Tooltip title="查看详情">
+                      <Tooltip title={tr("查看详情", "View details")}>
                         <IconButton size="small" color="primary" onClick={() => openDetail(row)}>
                           <Visibility fontSize="small" />
                         </IconButton>
                       </Tooltip>
-                      <Tooltip title="发邮件">
+                      <Tooltip title={tr("发邮件", "Send email")}>
                         <IconButton
                           size="small"
                           component="a"
@@ -253,12 +256,12 @@ export default function SurveyDesignRequestManagement() {
                       </Tooltip>
                       {row.status === 'pending' && (
                         <Button size="small" variant="contained" onClick={() => handleStatus(row.id, 'in_progress')}>
-                          接手
+                          {tr("接手", "Take on")}
                         </Button>
                       )}
                       {row.status === 'in_progress' && (
                         <Button size="small" variant="contained" color="success" onClick={() => handleStatus(row.id, 'done')}>
-                          完成
+                          {tr("完成", "Done")}
                         </Button>
                       )}
                       <IconButton size="small" color="error" onClick={() => handleDelete(row)}>
@@ -282,8 +285,8 @@ export default function SurveyDesignRequestManagement() {
                 <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
                   {statusChip(detail.status)}
                   <Typography variant="caption" sx={{ fontFamily: 'monospace' }}>{detail.id}</Typography>
-                  <Tooltip title="复制 ID">
-                    <IconButton size="small" onClick={() => copyText(detail.id, 'Request ID 已复制')}>
+                  <Tooltip title={tr("复制 ID", "Copy ID")}>
+                    <IconButton size="small" onClick={() => copyText(detail.id, tr('Request ID 已复制', "Request ID copied"))}>
                       <ContentCopy fontSize="inherit" />
                     </IconButton>
                   </Tooltip>
@@ -293,7 +296,7 @@ export default function SurveyDesignRequestManagement() {
             <DialogContent dividers>
               <Stack spacing={2}>
                 <Box>
-                  <Typography variant="subtitle2" fontWeight={700}>联系人</Typography>
+                  <Typography variant="subtitle2" fontWeight={700}>{tr("联系人", "Contact")}</Typography>
                   <Typography variant="body2">
                     {detail.contactName}
                     {' · '}
@@ -336,7 +339,7 @@ export default function SurveyDesignRequestManagement() {
                 </Stack>
                 {(detail.mediaFiles.length > 0 || detail.supplementaryFiles.length > 0) && (
                   <Box>
-                    <Typography variant="subtitle2" fontWeight={700} sx={{ mb: 0.5 }}>附件</Typography>
+                    <Typography variant="subtitle2" fontWeight={700} sx={{ mb: 0.5 }}>{tr("附件", "Attachments")}</Typography>
                     <Stack spacing={0.5}>
                       {detail.mediaFiles.map((f) => (
                         <Link key={f.key || f.url} href={f.url} target="_blank" rel="noopener noreferrer" variant="body2">
@@ -352,7 +355,7 @@ export default function SurveyDesignRequestManagement() {
                   </Box>
                 )}
                 <TextField
-                  label="管理员备注（内部）"
+                  label={tr("管理员备注（内部）", "Admin note (internal)")}
                   fullWidth
                   multiline
                   minRows={2}
@@ -360,16 +363,16 @@ export default function SurveyDesignRequestManagement() {
                   onChange={(e) => setAdminNotes(e.target.value)}
                 />
                 <Typography variant="caption" color="text.secondary">
-                  提交于 {formatWhen(detail.createdAt)}
-                  {detail.reviewedAt ? ` · 最近处理 ${formatWhen(detail.reviewedAt)}` : ''}
+                  {tr("提交于 ", "Submitted ")}{formatWhen(detail.createdAt)}
+                  {detail.reviewedAt ? tr(` · 最近处理 ${formatWhen(detail.reviewedAt)}`, ` · last handled ${formatWhen(detail.reviewedAt)}`) : ''}
                 </Typography>
               </Stack>
             </DialogContent>
             <DialogActions sx={{ px: 3, py: 2, flexWrap: 'wrap', gap: 1 }}>
               <FormControl size="small" sx={{ minWidth: 140 }}>
-                <InputLabel>状态</InputLabel>
+                <InputLabel>{tr("状态", "Status")}</InputLabel>
                 <Select
-                  label="状态"
+                  label={tr("状态", "Status")}
                   value={detail.status}
                   onChange={(e) => handleStatus(detail.id, e.target.value)}
                 >
@@ -379,11 +382,11 @@ export default function SurveyDesignRequestManagement() {
                 </Select>
               </FormControl>
               <Button onClick={handleSaveNotes} disabled={savingNotes} variant="outlined">
-                {savingNotes ? '保存中…' : '保存备注'}
+                {savingNotes ? tr('保存中…', "Saving…") : tr('保存备注', "Save note")}
               </Button>
               <Box flex={1} />
-              <Button color="error" onClick={() => handleDelete(detail)}>删除</Button>
-              <Button onClick={() => setDetail(null)}>关闭</Button>
+              <Button color="error" onClick={() => handleDelete(detail)}>{tr("删除", "Delete")}</Button>
+              <Button onClick={() => setDetail(null)}>{tr("关闭", "Close")}</Button>
             </DialogActions>
           </>
         )}

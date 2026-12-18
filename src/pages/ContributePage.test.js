@@ -10,7 +10,7 @@ import * as store from '../lib/contentSubmissionStore';
 let mockUser = null;
 let mockParams = new URLSearchParams();
 jest.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ user: mockUser, loading: false }) }));
-jest.mock('../contexts/RegionContext', () => ({ useRegion: () => ({ language: 'en' }) }));
+jest.mock('../contexts/RegionContext', () => ({ useRegion: () => ({ language: 'en' }), useLanguageRefresh: () => 'zh' }));
 jest.mock('../components/layout/PublicHeader', () => ({ __esModule: true, default: () => null, PublicFooter: () => null }));
 jest.mock('react-router-dom', () => ({
   useSearchParams: () => [mockParams],
@@ -109,4 +109,13 @@ test('Markdown shows tables and images, discarding executable HTML and unsafe UR
   expect(container.querySelector('script,iframe,[onerror]')).toBeNull();
   expect(screen.getByText('bad').getAttribute('href') || '').not.toMatch(/javascript/i);
   for (const url of ['javascript:alert(1)','data:text/html,test','//evil.test','/\\evil.test',' https://example.org','https://example.org\n']) expect(safeWikiUrl(url)).toBe('');
+});
+
+// These checks read the Chinese admin texts (the admin screens follow the
+// site language; see src/lib/adminLang.js).
+// eslint-disable-next-line import/first
+import { setAdminLanguage as setAdminLanguageForTest } from '../lib/adminLang';
+beforeEach(() => {
+  localStorage.setItem('sp-survey-language', 'zh');
+  setAdminLanguageForTest('zh');
 });

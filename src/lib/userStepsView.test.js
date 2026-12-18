@@ -59,3 +59,12 @@ describe('user steps admin view', () => {
     expect(cell(back, 'upload').reached).toBe(false);
   });
 });
+
+// These checks read the Chinese admin texts (the admin screens follow the
+// site language; see src/lib/adminLang.js).
+// eslint-disable-next-line import/first
+import { setAdminLanguage as setAdminLanguageForTest } from './adminLang';
+beforeEach(() => {
+  localStorage.setItem('sp-survey-language', 'zh');
+  setAdminLanguageForTest('zh');
+});

@@ -35,6 +35,8 @@ import {
   percentChange,
   runningTotal,
 } from '../lib/platformDashboard';
+import { useLanguageRefresh } from '../contexts/RegionContext';
+import { tr } from '../lib/adminLang';
 
 // Admin-only platform dashboard (平台管理 → 平台增长). Data: get_platform_dashboard()
 // in supabase/platform_dashboard.sql. Chinese only, like the rest of 平台管理.
@@ -167,12 +169,12 @@ function Change({ current, previous }) {
       variant="caption"
       sx={{ ml: 1, fontWeight: 700, color: flat ? 'text.secondary' : (up ? 'success.main' : 'error.main') }}
     >
-      {flat ? '持平' : `${up ? '↑' : '↓'} ${Math.abs(change)}%`}
+      {flat ? tr('持平', "Flat") : `${up ? '↑' : '↓'} ${Math.abs(change)}%`}
     </Typography>
   );
 }
 
-function StatCard({ title, value, recent, previous, recentLabel = '近 30 天', points, kind, color, unit = '' }) {
+function StatCard({ title, value, recent, previous, recentLabel = tr('近 30 天', "Last 30 days"), points, kind, color, unit = '' }) {
   return (
     <Card sx={cardSx}>
       <CardContent sx={{ p: 2.5 }}>
@@ -180,7 +182,7 @@ function StatCard({ title, value, recent, previous, recentLabel = '近 30 天', 
         <Typography sx={{ fontSize: '1.9rem', fontWeight: 800, lineHeight: 1.2, mt: 0.5 }}>{n(value)}</Typography>
         <Typography variant="caption" color="text.secondary" sx={{ display: 'block', minHeight: 18 }}>
           {recentLabel} +{n(recent)}{unit}
-          <Tooltip title={`前 30 天 +${n(previous)}${unit}`}><span><Change current={recent} previous={previous} /></span></Tooltip>
+          <Tooltip title={tr(`前 30 天 +${n(previous)}${unit}`, `Previous 30 days +${n(previous)}${unit}`)}><span><Change current={recent} previous={previous} /></span></Tooltip>
         </Typography>
         <Box sx={{ mt: 1.5 }}>
           <MiniChart
@@ -228,16 +230,16 @@ function SubsidyStatus({ subsidy, onOpenFreeModel }) {
       <Chip
         size="small"
         color={on ? 'success' : 'default'}
-        label={on ? '免费模型开放中' : '免费模型已关闭'}
+        label={on ? tr('免费模型开放中', "Free models are open") : tr('免费模型已关闭', "Free models are off")}
       />
       {on ? (
         <Typography variant="body2" color="text.secondary">
           {routes.map((r) => r.model).join('、')}
-          {subsidy.expires_at ? `，${new Date(subsidy.expires_at).toLocaleString('zh-CN')} 自动关闭` : '，一直开放到手动关闭'}
+          {subsidy.expires_at ? tr(`，${new Date(subsidy.expires_at).toLocaleString('zh-CN')} 自动关闭`, `, turns off automatically at ${new Date(subsidy.expires_at).toLocaleString('en-US')}`) : tr('，一直开放到手动关闭', ", open until turned off by hand")}
         </Typography>
       ) : null}
       {onOpenFreeModel ? (
-        <Button size="small" onClick={onOpenFreeModel}>设置</Button>
+        <Button size="small" onClick={onOpenFreeModel}>{tr("设置", "Settings")}</Button>
       ) : null}
     </Box>
   );
@@ -261,28 +263,28 @@ function AiCostSection({ ai = {}, subsidy, range, onOpenFreeModel }) {
 
   return (
     <Section
-      title="免费模型开销"
-      subtitle="用你的 API key 开放给大家的模型花了多少钱（按模型公开价估算）"
+      title={tr("免费模型开销", "Free model cost")}
+      subtitle={tr("用你的 API key 开放给大家的模型花了多少钱（按模型公开价估算）", "What the models opened to everyone with your API key cost (estimated at public model prices)")}
       action={<SubsidyStatus subsidy={subsidy} onOpenFreeModel={onOpenFreeModel} />}
     >
       <Card sx={cardSx}>
         <CardContent sx={{ p: 2.5 }}>
           <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, 1fr)' }, gap: 2.5 }}>
-            <Kpi label="本月 · 免费模型" value={formatUsd(month.free_usd)} hint={`约 ${formatCny(month.free_usd)}`} />
-            <Kpi label="近 30 天 · 免费模型" value={formatUsd(d30.free_usd)} hint={`${n(d30.free_calls)} 次调用 · ${n(d30.free_users)} 位用户`} />
-            <Kpi label="近 30 天 · 你自己用" value={formatUsd(d30.own_usd)} hint={`合计 ${formatUsd(ours30)}（约 ${formatCny(ours30)}）`} />
-            <Kpi label="累计 · 免费模型" value={formatUsd(all.free_usd)} hint={`${n(all.free_users)} 位用户用过`} />
+            <Kpi label={tr("本月 · 免费模型", "This month · free models")} value={formatUsd(month.free_usd)} hint={tr(`约 ${formatCny(month.free_usd)}`, `about ${formatCny(month.free_usd)}`)} />
+            <Kpi label={tr("近 30 天 · 免费模型", "Last 30 days · free models")} value={formatUsd(d30.free_usd)} hint={tr(`${n(d30.free_calls)} 次调用 · ${n(d30.free_users)} 位用户`, `${n(d30.free_calls)} calls · ${n(d30.free_users)} users`)} />
+            <Kpi label={tr("近 30 天 · 你自己用", "Last 30 days · your own use")} value={formatUsd(d30.own_usd)} hint={tr(`合计 ${formatUsd(ours30)}（约 ${formatCny(ours30)}）`, `Total ${formatUsd(ours30)} (about ${formatCny(ours30)})`)} />
+            <Kpi label={tr("累计 · 免费模型", "All time · free models")} value={formatUsd(all.free_usd)} hint={tr(`${n(all.free_users)} 位用户用过`, `${n(all.free_users)} users have used them`)} />
           </Box>
           <Box sx={{ mt: 3, mb: 1, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-            <Typography variant="body2" fontWeight={600}>{range === '12m' ? '每月开销' : '每天开销'}</Typography>
-            <Legend items={[{ label: '免费模型（别人用）', color: colors.free }, { label: '你自己用', color: colors.own }]} />
+            <Typography variant="body2" fontWeight={600}>{range === '12m' ? tr('每月开销', "Monthly cost") : tr('每天开销', "Daily cost")}</Typography>
+            <Legend items={[{ label: tr('免费模型（别人用）', "Free models (others)"), color: colors.free }, { label: tr('你自己用', "Your own use"), color: colors.own }]} />
           </Box>
           <MiniChart
             points={points}
             colors={[colors.free, colors.own]}
             height={110}
-            ariaLabel="免费模型开销"
-            describe={(p) => `${shortDate(p.label)} · 免费模型 ${formatUsd(p.values[0])} · 你自己用 ${formatUsd(p.values[1])} · 共 ${n(p.calls)} 次调用`}
+            ariaLabel={tr("免费模型开销", "Free model cost")}
+            describe={(p) => tr(`${shortDate(p.label)} · 免费模型 ${formatUsd(p.values[0])} · 你自己用 ${formatUsd(p.values[1])} · 共 ${n(p.calls)} 次调用`, `${shortDate(p.label)} · free models ${formatUsd(p.values[0])} · your own use ${formatUsd(p.values[1])} · ${n(p.calls)} calls`)}
           />
         </CardContent>
       </Card>
@@ -290,24 +292,24 @@ function AiCostSection({ ai = {}, subsidy, range, onOpenFreeModel }) {
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '3fr 2fr' }, gap: 2, mt: 2 }}>
         <Card sx={cardSx}>
           <CardContent sx={{ p: 2.5 }}>
-            <Typography variant="body2" fontWeight={600} sx={{ mb: 1 }}>近 30 天谁在用免费模型</Typography>
+            <Typography variant="body2" fontWeight={600} sx={{ mb: 1 }}>{tr("近 30 天谁在用免费模型", "Who used free models in the last 30 days")}</Typography>
             {freeUsers.length ? (
               <Box sx={{ overflowX: 'auto' }}>
                 <Table size="small">
                   <TableHead>
                     <TableRow>
-                      <TableCell>用户</TableCell>
-                      <TableCell align="right">调用</TableCell>
-                      <TableCell align="right">项目</TableCell>
+                      <TableCell>{tr("用户", "User")}</TableCell>
+                      <TableCell align="right">{tr("调用", "Calls")}</TableCell>
+                      <TableCell align="right">{tr("项目", "Projects")}</TableCell>
                       <TableCell align="right">tokens</TableCell>
-                      <TableCell align="right">费用</TableCell>
-                      <TableCell align="right">最近</TableCell>
+                      <TableCell align="right">{tr("费用", "Cost")}</TableCell>
+                      <TableCell align="right">{tr("最近", "Latest")}</TableCell>
                     </TableRow>
                   </TableHead>
                   <TableBody>
                     {freeUsers.map((u) => (
                       <TableRow key={u.email || 'deleted'}>
-                        <TableCell sx={{ maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{u.email || '（已删除的用户）'}</TableCell>
+                        <TableCell sx={{ maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{u.email || tr('（已删除的用户）', "(deleted user)")}</TableCell>
                         <TableCell align="right">{n(u.calls)}</TableCell>
                         <TableCell align="right">{n(u.projects)}</TableCell>
                         <TableCell align="right">{formatTokens(u.tokens)}</TableCell>
@@ -319,44 +321,44 @@ function AiCostSection({ ai = {}, subsidy, range, onOpenFreeModel }) {
                 </Table>
               </Box>
             ) : (
-              <Typography variant="body2" color="text.secondary">近 30 天没有人用免费模型。</Typography>
+              <Typography variant="body2" color="text.secondary">{tr("近 30 天没有人用免费模型。", "Nobody used free models in the last 30 days.")}</Typography>
             )}
           </CardContent>
         </Card>
         <Card sx={cardSx}>
           <CardContent sx={{ p: 2.5 }}>
-            <Typography variant="body2" fontWeight={600} sx={{ mb: 1 }}>花在哪些功能上（近 30 天，你的 key）</Typography>
+            <Typography variant="body2" fontWeight={600} sx={{ mb: 1 }}>{tr("花在哪些功能上（近 30 天，你的 key）", "What it was spent on (last 30 days, your key)")}</Typography>
             {features.length ? (
               <Table size="small">
                 <TableBody>
                   {features.map((f) => (
                     <TableRow key={f.feature}>
                       <TableCell>{FEATURE_LABELS[f.feature] || f.feature}</TableCell>
-                      <TableCell align="right">{n(f.calls)} 次</TableCell>
+                      <TableCell align="right">{n(f.calls)}{tr(" 次", " calls")}</TableCell>
                       <TableCell align="right">{formatUsd(f.usd)}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
               </Table>
             ) : (
-              <Typography variant="body2" color="text.secondary">还没有记录。</Typography>
+              <Typography variant="body2" color="text.secondary">{tr("还没有记录。", "Nothing recorded yet.")}</Typography>
             )}
             {models.length ? (
               <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1.5 }}>
-                模型：{models.map((m) => `${m.model}${m.unpriced ? '（无公开价，未计费）' : ''}`).join('、')}
-                {cacheShare != null ? ` · 缓存命中 ${pct(cacheShare)}（命中部分便宜很多）` : ''}
+                {tr("模型：", "Models: ")}{models.map((m) => tr(`${m.model}${m.unpriced ? '（无公开价，未计费）' : ''}`, `${m.model}${m.unpriced ? ' (no public price, not billed)' : ''}`)).join('、')}
+                {cacheShare != null ? tr(` · 缓存命中 ${pct(cacheShare)}（命中部分便宜很多）`, ` · cache hits ${pct(cacheShare)} (hits are much cheaper)`) : ''}
               </Typography>
             ) : null}
             <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
-              近 30 天共 {n(d30.ai_users)} 位用户用过 AI，其中 {n(d30.byok_users)} 位用自己的 key（不算你的开销）。
+              {tr("近 30 天共 ", "In the last 30 days ")}{n(d30.ai_users)}{tr(" 位用户用过 AI，其中 ", " users used AI, of whom ")}{n(d30.byok_users)}{tr(" 位用自己的 key（不算你的开销）。", " used their own key (not your cost).")}
             </Typography>
           </CardContent>
         </Card>
       </Box>
       <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
-        费用是估算：每次调用的 token × 模型公开价（缓存命中按缓存价），人民币按 1 美元 ≈ {USD_TO_CNY} 元。实际以模型服务商账单为准。
-        {since ? ` 逐次记录从 ${since} 开始。` : ' 逐次记录会在新版本上线后开始。'}
-        {estimatedSince ? ` 更早的 Assistant 运行（从 ${estimatedSince} 起）来自旧记录，没有缓存信息，按全价估算，可能偏高。` : ''}
+        {tr("费用是估算：每次调用的 token × 模型公开价（缓存命中按缓存价），人民币按 1 美元 ≈ ", "Costs are estimates: tokens per call × public model price (cache hits at cache price), CNY at 1 USD ≈ ")}{USD_TO_CNY}{tr(" 元。实际以模型服务商账单为准。", " CNY. The provider's bill is what counts.")}
+        {since ? tr(` 逐次记录从 ${since} 开始。`, ` Per-call records start ${since}.`) : tr(' 逐次记录会在新版本上线后开始。', " Per-call records start once the new version is live.")}
+        {estimatedSince ? tr(` 更早的 Assistant 运行（从 ${estimatedSince} 起）来自旧记录，没有缓存信息，按全价估算，可能偏高。`, ` Earlier Assistant runs (from ${estimatedSince}) come from old records without cache information, estimated at full price, so they may be high.`) : ''}
       </Typography>
     </Section>
   );
@@ -366,7 +368,7 @@ function FunnelSection({ funnel, recent, kinds }) {
   const theme = useTheme();
   const steps = funnelSteps(funnel);
   return (
-    <Section title="用户转化" subtitle="注册以后，有多少人真正用起来（每个人只算一次）">
+    <Section title={tr("用户转化", "User conversion")} subtitle={tr("注册以后，有多少人真正用起来（每个人只算一次）", "How many people really start using it after signing up (each person counted once)")}>
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '3fr 2fr' }, gap: 2 }}>
         <Card sx={cardSx}>
           <CardContent sx={{ p: 2.5 }}>
@@ -385,10 +387,10 @@ function FunnelSection({ funnel, recent, kinds }) {
         </Card>
         <Card sx={cardSx}>
           <CardContent sx={{ p: 2.5, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 2.5 }}>
-            <Kpi label="近 30 天活跃用户" value={n(recent.active_users)} hint="改过项目或用过 AI" />
-            <Kpi label="近 30 天在收回答的项目" value={n(recent.active_projects)} />
-            <Kpi label="SP-Scheme 页面项目" value={n(kinds.sp_scheme)} />
-            <Kpi label="经典编辑器项目" value={n(kinds.classic)} />
+            <Kpi label={tr("近 30 天活跃用户", "Active users, last 30 days")} value={n(recent.active_users)} hint={tr("改过项目或用过 AI", "Changed a project or used AI")} />
+            <Kpi label={tr("近 30 天在收回答的项目", "Projects collecting responses, last 30 days")} value={n(recent.active_projects)} />
+            <Kpi label={tr("SP-Scheme 页面项目", "SP-Scheme page projects")} value={n(kinds.sp_scheme)} />
+            <Kpi label={tr("经典编辑器项目", "Classic editor projects")} value={n(kinds.classic)} />
           </CardContent>
         </Card>
       </Box>
@@ -398,7 +400,7 @@ function FunnelSection({ funnel, recent, kinds }) {
 
 function TopProjects({ projects }) {
   return (
-    <Section title="近 30 天回答最多的项目" subtitle="不含研究者自己的测试回答">
+    <Section title={tr("近 30 天回答最多的项目", "Projects with the most responses, last 30 days")} subtitle={tr("不含研究者自己的测试回答", "Excluding researchers' own test responses")}>
       <Card sx={cardSx}>
         <CardContent sx={{ p: 2.5 }}>
           {projects.length ? (
@@ -406,10 +408,10 @@ function TopProjects({ projects }) {
               <Table size="small">
                 <TableHead>
                   <TableRow>
-                    <TableCell>项目</TableCell>
-                    <TableCell>负责人</TableCell>
-                    <TableCell align="right">近 30 天</TableCell>
-                    <TableCell align="right">累计</TableCell>
+                    <TableCell>{tr("项目", "Projects")}</TableCell>
+                    <TableCell>{tr("负责人", "Owner")}</TableCell>
+                    <TableCell align="right">{tr("近 30 天", "Last 30 days")}</TableCell>
+                    <TableCell align="right">{tr("累计", "Total")}</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
@@ -428,7 +430,7 @@ function TopProjects({ projects }) {
               </Table>
             </Box>
           ) : (
-            <Typography variant="body2" color="text.secondary">近 30 天没有项目收到回答。</Typography>
+            <Typography variant="body2" color="text.secondary">{tr("近 30 天没有项目收到回答。", "No project received responses in the last 30 days.")}</Typography>
           )}
         </CardContent>
       </Card>
@@ -438,17 +440,17 @@ function TopProjects({ projects }) {
 
 function CommunitySection({ totals, recent, onOpenFeedback }) {
   return (
-    <Section title="社区">
+    <Section title={tr("社区", "Community")}>
       <Card sx={cardSx}>
         <CardContent sx={{ p: 2.5, display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, 1fr)' }, gap: 2.5 }}>
-          <Kpi label="论坛主题" value={n(totals.forum_threads)} hint={`近 30 天 +${n(recent.forum_threads)}`} />
-          <Kpi label="论坛回复" value={n(totals.forum_posts)} />
-          <Kpi label="用户建议" value={n(totals.feedback)} hint={`近 30 天 +${n(recent.feedback)}`} />
+          <Kpi label={tr("论坛主题", "Forum threads")} value={n(totals.forum_threads)} hint={tr(`近 30 天 +${n(recent.forum_threads)}`, `Last 30 days +${n(recent.forum_threads)}`)} />
+          <Kpi label={tr("论坛回复", "Forum replies")} value={n(totals.forum_posts)} />
+          <Kpi label={tr("用户建议", "User feedback")} value={n(totals.feedback)} hint={tr(`近 30 天 +${n(recent.feedback)}`, `Last 30 days +${n(recent.feedback)}`)} />
           <Kpi
-            label="待处理建议"
+            label={tr("待处理建议", "Open feedback")}
             value={n(totals.feedback_new)}
             hint={onOpenFeedback && Number(totals.feedback_new) > 0
-              ? <Link component="button" variant="caption" onClick={onOpenFeedback}>去处理</Link>
+              ? <Link component="button" variant="caption" onClick={onOpenFeedback}>{tr("去处理", "Handle")}</Link>
               : null}
           />
         </CardContent>
@@ -458,6 +460,7 @@ function CommunitySection({ totals, recent, onOpenFeedback }) {
 }
 
 export default function SiteGrowthSection({ onOpenFreeModel, onOpenFeedback }) {
+  useLanguageRefresh();
   const theme = useTheme();
   const [state, setState] = useState({ loading: true, data: null, error: null, missing: false });
   const [range, setRange] = useState('30d');
@@ -481,8 +484,8 @@ export default function SiteGrowthSection({ onOpenFreeModel, onOpenFeedback }) {
       <Box>
         <Alert severity="info" sx={{ mb: 3 }}>
           {state.missing
-            ? '完整的增长面板和免费模型开销需要先在 Supabase 运行 supabase/platform_dashboard.sql。下面是旧版面板。'
-            : `完整面板加载失败：${state.error || '未知错误'}。下面是旧版面板。`}
+            ? tr('完整的增长面板和免费模型开销需要先在 Supabase 运行 supabase/platform_dashboard.sql。下面是旧版面板。', "The full growth panel and free model cost need supabase/platform_dashboard.sql run in Supabase first. Below is the old panel.")
+            : tr(`完整面板加载失败：${state.error || '未知错误'}。下面是旧版面板。`, `The full panel failed to load: ${state.error || 'unknown error'}. Below is the old panel.`)}
         </Alert>
         <SiteGrowthLegacy />
       </Box>
@@ -507,29 +510,29 @@ export default function SiteGrowthSection({ onOpenFreeModel, onOpenFeedback }) {
   const visitsSince = totals.visits_since ? String(totals.visits_since).slice(0, 7) : null;
 
   const tiles = [
-    { key: 'users', title: '注册用户', cumulative: true },
-    { key: 'projects', title: '项目', cumulative: true },
-    { key: 'responses', title: '有效回答', cumulative: true },
-    { key: 'visits', title: '网站访问', cumulative: false },
+    { key: 'users', title: tr('注册用户', "Registered users"), cumulative: true },
+    { key: 'projects', title: tr('项目', "Projects"), cumulative: true },
+    { key: 'responses', title: tr('有效回答', "Valid responses"), cumulative: true },
+    { key: 'visits', title: tr('网站访问', "Site visits"), cumulative: false },
   ];
 
   return (
     <Box>
       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 2, flexWrap: 'wrap' }}>
         <Box>
-          <Typography variant="h6" fontWeight={700}>平台增长</Typography>
+          <Typography variant="h6" fontWeight={700}>{tr("平台增长", "Platform growth")}</Typography>
           <Typography variant="body2" color="text.secondary">
-            只有平台管理员能看到。更新于 {new Date(d.generated_at || Date.now()).toLocaleString('zh-CN')}
+            {tr("只有平台管理员能看到。更新于 ", "Only platform admins can see this. Updated ")}{new Date(d.generated_at || Date.now()).toLocaleString('zh-CN')}
           </Typography>
         </Box>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
           <ToggleButtonGroup size="small" exclusive value={range} onChange={(_, v) => v && setRange(v)}>
-            <ToggleButton value="30d">近 30 天（按天）</ToggleButton>
-            <ToggleButton value="12m">近 12 个月</ToggleButton>
+            <ToggleButton value="30d">{tr("近 30 天（按天）", "Last 30 days (daily)")}</ToggleButton>
+            <ToggleButton value="12m">{tr("近 12 个月", "Last 12 months")}</ToggleButton>
           </ToggleButtonGroup>
-          <Tooltip title="刷新">
+          <Tooltip title={tr("刷新", "Refresh")}>
             <span>
-              <IconButton onClick={load} disabled={state.loading} aria-label="刷新">
+              <IconButton onClick={load} disabled={state.loading} aria-label={tr("刷新", "Refresh")}>
                 {state.loading ? <CircularProgress size={20} /> : <RefreshIcon />}
               </IconButton>
             </span>
@@ -538,10 +541,10 @@ export default function SiteGrowthSection({ onOpenFreeModel, onOpenFeedback }) {
       </Box>
 
       <Section
-        title="概览"
+        title={tr("概览", "Overview")}
         subtitle={range === '12m'
-          ? '大数字是累计；曲线是累计增长（访问是每月次数）。小字是近 30 天新增，和前 30 天比。'
-          : '大数字是累计；柱子是每天新增。小字是近 30 天新增，和前 30 天比。'}
+          ? tr('大数字是累计；曲线是累计增长（访问是每月次数）。小字是近 30 天新增，和前 30 天比。', "Big numbers are totals; curves are cumulative growth (visits are per month). Small text is new in the last 30 days, compared with the 30 days before.")
+          : tr('大数字是累计；柱子是每天新增。小字是近 30 天新增，和前 30 天比。', "Big numbers are totals; bars are new per day. Small text is new in the last 30 days, compared with the 30 days before.")}
       >
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr', lg: 'repeat(4, 1fr)' }, gap: 2 }}>
           {tiles.map((tile) => (
@@ -554,12 +557,12 @@ export default function SiteGrowthSection({ onOpenFreeModel, onOpenFeedback }) {
               points={pointsFor(tile.key, tile.cumulative).filter((p) => tile.key !== 'visits' || range !== '12m' || !visitsSince || p.label >= visitsSince)}
               kind={kind(tile.cumulative)}
               color={color}
-              unit={tile.key === 'visits' ? ' 次' : ''}
+              unit={tile.key === 'visits' ? tr(' 次', " visits") : ''}
             />
           ))}
         </Box>
         <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
-          访问按浏览器标签页计次，不记录 IP；近 30 天独立访客 {n(recent.visitors)}（每天每个浏览器算一次）。
+          {tr("访问按浏览器标签页计次，不记录 IP；近 30 天独立访客 ", "Visits are counted per browser tab, no IP is recorded; unique visitors in the last 30 days ")}{n(recent.visitors)}{tr("（每天每个浏览器算一次）。", " (each browser once per day).")}
         </Typography>
       </Section>
 

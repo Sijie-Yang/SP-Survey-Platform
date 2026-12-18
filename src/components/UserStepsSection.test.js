@@ -52,3 +52,12 @@ test('says which SQL file to run while the function is missing', async () => {
   render(<UserStepsSection />);
   expect(await screen.findByText(/supabase\/user_steps\.sql/)).toBeInTheDocument();
 });
+
+// These checks read the Chinese admin texts (the admin screens follow the
+// site language; see src/lib/adminLang.js).
+// eslint-disable-next-line import/first
+import { setAdminLanguage as setAdminLanguageForTest } from '../lib/adminLang';
+beforeEach(() => {
+  localStorage.setItem('sp-survey-language', 'zh');
+  setAdminLanguageForTest('zh');
+});

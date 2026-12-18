@@ -15,11 +15,13 @@ import {
   updateNewsPostStatus,
   upsertNewsPost,
 } from '../../lib/newsPostStore';
+import { useLanguageRefresh } from '../../contexts/RegionContext';
+import { tr } from '../../lib/adminLang';
 
 const STATUS_META = {
-  draft: { label: '草稿', color: 'default' },
-  published: { label: '已发布', color: 'success' },
-  archived: { label: '已归档', color: 'warning' },
+  draft: { get label() { return tr('草稿', "Draft"); }, color: 'default' },
+  published: { get label() { return tr('已发布', "Published"); }, color: 'success' },
+  archived: { get label() { return tr('已归档', "Archived"); }, color: 'warning' },
 };
 
 const EMPTY_FORM = {
@@ -38,13 +40,14 @@ const EMPTY_FORM = {
 function formatWhen(iso) {
   if (!iso) return '—';
   try {
-    return new Date(iso).toLocaleString('zh-CN');
+    return new Date(iso).toLocaleString(tr('zh-CN', 'en-US'));
   } catch {
     return iso;
   }
 }
 
 export default function NewsManagement() {
+  useLanguageRefresh();
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState('all');
@@ -127,7 +130,7 @@ export default function NewsManagement() {
         );
       });
       setFormOpen(false);
-      showSnack(form.id ? '已保存' : '已创建');
+      showSnack(form.id ? tr('已保存', "Saved") : tr('已创建', "Created"));
     } catch (err) {
       showSnack(err.message || String(err), 'error');
     } finally {
@@ -139,7 +142,7 @@ export default function NewsManagement() {
     try {
       const updated = await updateNewsPostStatus(id, status);
       setRows((prev) => prev.map((r) => (r.id === id ? { ...r, ...updated } : r)));
-      showSnack(`已更新为「${STATUS_META[status]?.label || status}」`);
+      showSnack(tr(`已更新为「${STATUS_META[status]?.label || status}」`, `Updated to “${STATUS_META[status]?.label || status}”`));
     } catch (err) {
       showSnack(err.message || String(err), 'error');
     }
@@ -147,16 +150,16 @@ export default function NewsManagement() {
 
   const handleDelete = (row) => {
     setConfirmDialog({
-      title: '删除新闻',
-      message: `永久删除「${row.titleEn}」？此操作不可撤销。`,
-      confirmLabel: '删除',
+      title: tr('删除新闻', "Delete news"),
+      message: tr(`永久删除「${row.titleEn}」？此操作不可撤销。`, `Permanently delete “${row.titleEn}”? This cannot be undone.`),
+      confirmLabel: tr('删除', "Delete"),
       confirmColor: 'error',
       onConfirm: async () => {
         setConfirmDialog(null);
         try {
           await deleteNewsPost(row.id);
           setRows((prev) => prev.filter((r) => r.id !== row.id));
-          showSnack('已删除');
+          showSnack(tr('已删除', "Deleted"));
         } catch (err) {
           showSnack(err.message || String(err), 'error');
         }
@@ -169,9 +172,9 @@ export default function NewsManagement() {
       <Stack direction="row" spacing={2} sx={{ mb: 2 }} alignItems="center" flexWrap="wrap" useFlexGap>
         <Typography variant="h6">News</Typography>
         <FormControl size="small" sx={{ minWidth: 160 }}>
-          <InputLabel>筛选</InputLabel>
-          <Select value={filter} label="筛选" onChange={(e) => setFilter(e.target.value)}>
-            <MenuItem value="all">全部 ({counts.all})</MenuItem>
+          <InputLabel>{tr("筛选", "Filter")}</InputLabel>
+          <Select value={filter} label={tr("筛选", "Filter")} onChange={(e) => setFilter(e.target.value)}>
+            <MenuItem value="all">{tr("全部 (", "All (")}{counts.all})</MenuItem>
             {NEWS_STATUSES.map((s) => (
               <MenuItem key={s} value={s}>
                 {STATUS_META[s].label} ({counts[s]})
@@ -180,21 +183,21 @@ export default function NewsManagement() {
           </Select>
         </FormControl>
         <Box flex={1} />
-        <Button startIcon={<Refresh />} onClick={load} disabled={loading}>刷新</Button>
+        <Button startIcon={<Refresh />} onClick={load} disabled={loading}>{tr("刷新", "Refresh")}</Button>
         <Button variant="contained" startIcon={<Add />} onClick={openCreate} disabled={missingTable}>
-          新建
+          {tr("新建", "New")}
         </Button>
       </Stack>
 
       {missingTable && (
         <Alert severity="warning" sx={{ mb: 2 }}>
-          尚未创建表 <code>news_posts</code>。请在 Supabase SQL Editor 运行
+          {tr("尚未创建表 ", "Table not created yet: ")}<code>news_posts</code>{tr("。请在 Supabase SQL Editor 运行", ". Run in the Supabase SQL Editor")}
           {' '}
           <code>supabase/news_posts.sql</code>
-          ，并确认已执行过 <code>supabase/admin_projects_rls.sql</code>（需要
+          {tr("，并确认已执行过 ", ", and make sure you already ran ")}<code>supabase/admin_projects_rls.sql</code>{tr("（需要", " (needs")}
           {' '}
           <code>is_platform_admin()</code>
-          ）。跑完后点刷新即可。
+          {tr("）。跑完后点刷新即可。", "). Then click Refresh.")}
         </Alert>
       )}
       {loadError && !missingTable && (
@@ -208,18 +211,18 @@ export default function NewsManagement() {
           <Table size="small">
             <TableHead>
               <TableRow sx={{ '& th': { fontWeight: 700, bgcolor: 'grey.50' } }}>
-                <TableCell>标题</TableCell>
+                <TableCell>{tr("标题", "Title")}</TableCell>
                 <TableCell>Slug</TableCell>
-                <TableCell>发布时间</TableCell>
-                <TableCell align="center">状态</TableCell>
-                <TableCell align="center">操作</TableCell>
+                <TableCell>{tr("发布时间", "Published at")}</TableCell>
+                <TableCell align="center">{tr("状态", "Status")}</TableCell>
+                <TableCell align="center">{tr("操作", "Actions")}</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
               {!missingTable && filtered.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={5} align="center" sx={{ py: 4, color: 'text.secondary' }}>
-                    暂无新闻
+                    {tr("暂无新闻", "No news")}
                   </TableCell>
                 </TableRow>
               )}
@@ -248,13 +251,13 @@ export default function NewsManagement() {
                     </TableCell>
                     <TableCell align="center">
                       <Stack direction="row" spacing={0.5} justifyContent="center">
-                        <Tooltip title="编辑">
+                        <Tooltip title={tr("编辑", "Edit")}>
                           <IconButton size="small" onClick={() => openEdit(row)}>
                             <Edit fontSize="small" />
                           </IconButton>
                         </Tooltip>
                         {row.status === 'published' && (
-                          <Tooltip title="前台查看">
+                          <Tooltip title={tr("前台查看", "View on site")}>
                             <IconButton
                               size="small"
                               component={Link}
@@ -268,15 +271,15 @@ export default function NewsManagement() {
                         )}
                         {row.status !== 'published' && (
                           <Button size="small" onClick={() => handleStatus(row.id, 'published')}>
-                            发布
+                            {tr("发布", "Publish")}
                           </Button>
                         )}
                         {row.status === 'published' && (
                           <Button size="small" onClick={() => handleStatus(row.id, 'archived')}>
-                            归档
+                            {tr("归档", "Archive")}
                           </Button>
                         )}
-                        <Tooltip title="删除">
+                        <Tooltip title={tr("删除", "Delete")}>
                           <IconButton size="small" color="error" onClick={() => handleDelete(row)}>
                             <Delete fontSize="small" />
                           </IconButton>
@@ -292,11 +295,11 @@ export default function NewsManagement() {
       )}
 
       <Dialog open={formOpen} onClose={() => !saving && setFormOpen(false)} fullWidth maxWidth="md">
-        <DialogTitle>{form.id ? '编辑新闻' : '新建新闻'}</DialogTitle>
+        <DialogTitle>{form.id ? tr('编辑新闻', "Edit news") : tr('新建新闻', "New news")}</DialogTitle>
         <DialogContent dividers>
           <Stack spacing={2} sx={{ pt: 1 }}>
             <TextField
-              label="标题（英文）"
+              label={tr("标题（英文）", "Title (English)")}
               required
               fullWidth
               value={form.titleEn}
@@ -310,7 +313,7 @@ export default function NewsManagement() {
               }}
             />
             <TextField
-              label="标题（中文）"
+              label={tr("标题（中文）", "Title (Chinese)")}
               fullWidth
               value={form.titleZh}
               onChange={(e) => setField('titleZh', e.target.value)}
@@ -318,15 +321,15 @@ export default function NewsManagement() {
             <TextField
               label="Slug（URL）"
               fullWidth
-              helperText="前台路径：/news/<slug>"
+              helperText={tr("前台路径：/news/<slug>", "Public path: /news/<slug>")}
               value={form.slug}
               onChange={(e) => setField('slug', e.target.value)}
               InputProps={{ sx: { fontFamily: 'monospace' } }}
             />
             <FormControl fullWidth size="small">
-              <InputLabel>状态</InputLabel>
+              <InputLabel>{tr("状态", "Status")}</InputLabel>
               <Select
-                label="状态"
+                label={tr("状态", "Status")}
                 value={form.status}
                 onChange={(e) => setField('status', e.target.value)}
               >
@@ -336,7 +339,7 @@ export default function NewsManagement() {
               </Select>
             </FormControl>
             <TextField
-              label="摘要（英文）"
+              label={tr("摘要（英文）", "Summary (English)")}
               fullWidth
               multiline
               minRows={2}
@@ -344,7 +347,7 @@ export default function NewsManagement() {
               onChange={(e) => setField('summaryEn', e.target.value)}
             />
             <TextField
-              label="摘要（中文）"
+              label={tr("摘要（中文）", "Summary (Chinese)")}
               fullWidth
               multiline
               minRows={2}
@@ -352,16 +355,16 @@ export default function NewsManagement() {
               onChange={(e) => setField('summaryZh', e.target.value)}
             />
             <TextField
-              label="正文（英文）"
+              label={tr("正文（英文）", "Body (English)")}
               fullWidth
               multiline
               minRows={6}
               value={form.bodyEn}
               onChange={(e) => setField('bodyEn', e.target.value)}
-              helperText="纯文本，换行会保留显示"
+              helperText={tr("纯文本，换行会保留显示", "Plain text; line breaks are kept")}
             />
             <TextField
-              label="正文（中文）"
+              label={tr("正文（中文）", "Body (Chinese)")}
               fullWidth
               multiline
               minRows={6}
@@ -369,7 +372,7 @@ export default function NewsManagement() {
               onChange={(e) => setField('bodyZh', e.target.value)}
             />
             <TextField
-              label="封面图 URL（可选）"
+              label={tr("封面图 URL（可选）", "Cover image URL (optional)")}
               fullWidth
               value={form.coverUrl}
               onChange={(e) => setField('coverUrl', e.target.value)}
@@ -378,9 +381,9 @@ export default function NewsManagement() {
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setFormOpen(false)} disabled={saving}>取消</Button>
+          <Button onClick={() => setFormOpen(false)} disabled={saving}>{tr("取消", "Cancel")}</Button>
           <Button variant="contained" onClick={handleSave} disabled={saving || !form.titleEn.trim()}>
-            {saving ? '保存中…' : '保存'}
+            {saving ? tr('保存中…', "Saving…") : tr('保存', "Save")}
           </Button>
         </DialogActions>
       </Dialog>

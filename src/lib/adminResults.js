@@ -1,6 +1,7 @@
 import { supabase } from './supabase';
 import { restoreResponseContracts } from './slimResponses';
 import { loadSurveyResponsePage, RESPONSE_INTERACTIVE_BATCH, RESPONSE_INTERACTIVE_KEY_PAGE } from './responsePageLoader';
+import { tr } from './adminLang';
 
 const API_BASE = process.env.REACT_APP_SERVER_URL || process.env.REACT_APP_API_URL || '';
 
@@ -29,7 +30,7 @@ function perRequestSignal(parent) {
 export async function fetchAdminResponsePage(projectId, offset = 0, after = null, loadSession = null, { signal } = {}) {
   const { data: { session } = {} } = supabase ? await supabase.auth.getSession() : {};
   if (!session?.access_token) {
-    throw new AdminResultsError('请先登录管理员账户。', { code: 'ADMIN_RESULTS_AUTH', stage: 'auth', status: 401 });
+    throw new AdminResultsError(tr('请先登录管理员账户。', "Please sign in with an admin account first."), { code: 'ADMIN_RESULTS_AUTH', stage: 'auth', status: 401 });
   }
   const query = new URLSearchParams({ project: projectId, offset: String(offset) });
   if (after) query.set('after', JSON.stringify({ id: after.id, created_at: after.created_at || null }));
@@ -46,7 +47,7 @@ export async function fetchAdminResponsePage(projectId, offset = 0, after = null
   const data = await response.json().catch(() => ({}));
   if (loadSession && Number.isFinite(Number(data.count))) loadSession.total = Number(data.count);
   if (!response.ok || !Array.isArray(data.responses)) {
-    throw new AdminResultsError(data.error || '无法加载项目答卷，请稍后重试。', {
+    throw new AdminResultsError(data.error || tr('无法加载项目答卷，请稍后重试。', "Could not load project responses, please try again later."), {
       code: data.code,
       stage: data.stage,
       requestId: data.requestId || response.headers.get('x-request-id'),

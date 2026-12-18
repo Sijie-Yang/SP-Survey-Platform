@@ -1,4 +1,5 @@
 import { supabase } from './supabase';
+import { tr } from './adminLang';
 
 // Template and paper usage counters (supabase/library_usage.sql). Public pages
 // call recordLibraryEvent; only the admin page reads the totals. Nothing
@@ -25,7 +26,7 @@ export function recordLibraryEvent(kind, itemId, action) {
 
 /** Admin only. days = null for all time, or e.g. 30. */
 export async function getLibraryUsage(days = null) {
-  if (!supabase) return { data: null, error: 'Supabase 未配置' };
+  if (!supabase) return { data: null, error: tr('Supabase 未配置', "Supabase is not configured") };
   const { data, error } = await supabase.rpc('get_library_usage', { p_days: days });
   if (error) {
     return {
@@ -34,7 +35,7 @@ export async function getLibraryUsage(days = null) {
       missing: /get_library_usage|does not exist|PGRST202/i.test(`${error.code} ${error.message}`),
     };
   }
-  if (!data || typeof data !== 'object') return { data: null, error: '没有数据' };
+  if (!data || typeof data !== 'object') return { data: null, error: tr('没有数据', "No data") };
   return { data, error: null };
 }
 
