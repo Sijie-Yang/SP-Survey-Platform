@@ -300,6 +300,45 @@ describe('AiAssistantSidebar', () => {
     expect(screen.queryByTestId('ai-undo-this-change')).toBeNull();
   });
 
+  test('"Undo this change" is there for a conversation read back from the server, whose replies carry no run id', () => {
+    // The shape seen on production on 2026-12-18: the request holds the run id in its metadata, the
+    // reply holds none. After #198 the button was on no card at all.
+    const onRevert = jest.fn();
+    const reply = (id) => ({
+      id,
+      role: 'assistant',
+      content: 'Done.',
+      metadata: { recovered: true },
+      tools: [{ id: `${id}-t`, name: 'survey_apply_operations', status: 'done', result: { saved: true, summary: 'applied 1 operation(s)' } }],
+    });
+    const messages = [
+      { id: 'u1', role: 'user', content: 'Change the title', metadata: { runId: 'run-1', recovered: true } },
+      reply('a1'),
+      { id: 'u2', role: 'user', content: 'Now the description', metadata: { runId: 'run-2', recovered: true } },
+      reply('a2'),
+    ];
+    const first = renderSidebar({
+      assistant: assistantFixture({ messages, aiUndoAvailable: true, aiUndoRunId: 'run-2', handleRevertAiChange: onRevert }),
+    });
+    expect(screen.getAllByRole('button', { name: 'Show changes' })).toHaveLength(2);
+    expect(screen.getAllByTestId('ai-undo-this-change')).toHaveLength(1);
+    fireEvent.click(screen.getByTestId('ai-undo-this-change'));
+    expect(onRevert).toHaveBeenCalledWith('run-2');
+    first.unmount();
+    // No run id anywhere (an older conversation): the latest card with a change offers it.
+    const bare = messages.map((item) => ({ ...item, metadata: { recovered: true } }));
+    const second = renderSidebar({
+      assistant: assistantFixture({ messages: bare, aiUndoAvailable: true, aiUndoRunId: 'run-2', handleRevertAiChange: onRevert }),
+    });
+    expect(screen.getAllByTestId('ai-undo-this-change')).toHaveLength(1);
+    second.unmount();
+    // The undo belongs to a run that has no card here: no card offers it.
+    renderSidebar({
+      assistant: assistantFixture({ messages, aiUndoAvailable: true, aiUndoRunId: 'run-9', handleRevertAiChange: onRevert }),
+    });
+    expect(screen.queryByTestId('ai-undo-this-change')).toBeNull();
+  });
+
   test('shows live tool steps instead of only a spinner', () => {
     renderSidebar({
       assistant: assistantFixture({

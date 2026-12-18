@@ -233,11 +233,36 @@ export default function ChatAssistant({
 }) {
   const { t, language } = useRegion();
   const navigate = useNavigate();
-  // "Undo this change" takes back one run's change: only that run's card offers it (when the run is
-  // not known, the latest card), so an older card never offers an undo it cannot do.
-  const undoCardRunId = aiUndoRunId
-    || [...(messages || [])].reverse().find((item) => item?.role !== 'user' && item?.runId)?.runId
-    || null;
+  // The run a message belongs to. A reply read back from the server may carry no run id of its own:
+  // it then belongs to the run of the request above it.
+  const runIdOfMessage = (index) => {
+    const own = messages?.[index];
+    if (own?.runId || own?.metadata?.runId) return own.runId || own.metadata.runId;
+    if (own?.role === 'user') return null;
+    for (let at = index - 1; at >= 0; at -= 1) {
+      const item = messages[at];
+      if (item?.runId || item?.metadata?.runId) return item.runId || item.metadata.runId;
+      if (item?.role === 'user') return null;
+    }
+    return null;
+  };
+  // "Undo this change" takes back one run's change, so exactly one card offers it: the card of that
+  // run. When the run of the undo or of the card is not known, it is the latest card with a change;
+  // a card known to belong to another run never offers an undo it cannot do.
+  const undoCardIndex = (() => {
+    if (!aiUndoAvailable) return -1;
+    let latestChange = -1;
+    for (let at = (messages || []).length - 1; at >= 0; at -= 1) {
+      const item = messages[at];
+      if (!item || item.role === 'user') continue;
+      if (!writeResultFromTools(collapseRepeatedToolErrors(messageTools(item)))) continue;
+      if (latestChange < 0) latestChange = at;
+      if (!aiUndoRunId) break;
+      if (runIdOfMessage(at) === aiUndoRunId) return at;
+    }
+    if (latestChange < 0) return -1;
+    return !aiUndoRunId || !runIdOfMessage(latestChange) ? latestChange : -1;
+  })();
   const [internalSettingsOpen, setInternalSettingsOpen] = React.useState(false);
   const settingsOpen = settingsOpenProp ?? internalSettingsOpen;
   const setSettingsOpen = onSettingsOpenChange || setInternalSettingsOpen;
@@ -745,6 +770,7 @@ export default function ChatAssistant({
                           const nothingSaved = !running && stoppedBeforeSaving(tools, { stopped });
                           const failed = tools.some((tool) => tool.status === 'error');
                           const writeDone = writeResultFromTools(tools);
+                          const msgRunId = runIdOfMessage(index);
                           // The page writer ran and handed the page back as it was: no tick, and said in plain sight.
                           const pageSame = !running && pageWriteFacts(tools)?.unchanged === true;
                           const processKey = processTranscriptKey(msg);
@@ -901,10 +927,10 @@ export default function ChatAssistant({
                                       return t.aiChangeVerifyIncomplete || '核对未完成';
                                     })()}
                                   </Typography>
-                                  {diffOpen[msg.runId] ? (
-                                    (runDiffs[msg.runId] || []).length
-                                      ? (runDiffs[msg.runId] || []).slice(0, 16).map((change, index) => (
-                                        <Typography key={`${msg.runId}-diff-${index}`} variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                                  {diffOpen[msgRunId] ? (
+                                    (runDiffs[msgRunId] || []).length
+                                      ? (runDiffs[msgRunId] || []).slice(0, 16).map((change, index) => (
+                                        <Typography key={`${msgRunId}-diff-${index}`} variant="caption" color="text.secondary" sx={{ display: 'block' }}>
                                           {change.target}.{change.field}
                                           {change.from != null ? ` ${String(change.from).slice(0, 40)} →` : ''}
                                           {change.to != null ? ` ${String(change.to).slice(0, 40)}` : ''}
@@ -923,13 +949,13 @@ export default function ChatAssistant({
                                   <Button
                                     size="small"
                                     onClick={() => {
-                                      setDiffOpen((current) => ({ ...current, [msg.runId]: !current[msg.runId] }));
+                                      setDiffOpen((current) => ({ ...current, [msgRunId]: !current[msgRunId] }));
                                     }}
                                   >
                                     {/^en/i.test(String(language || '')) ? 'Show changes' : '查看修改'}
                                   </Button>
-                                  {aiUndoAvailable && msg.runId === undoCardRunId && (
-                                    <Button size="small" color="warning" data-testid="ai-undo-this-change" onClick={() => onRevertAiChange?.(msg.runId)}>
+                                  {aiUndoAvailable && index === undoCardIndex && (
+                                    <Button size="small" color="warning" data-testid="ai-undo-this-change" onClick={() => onRevertAiChange?.(msgRunId)}>
                                       {/^en/i.test(String(language || '')) ? 'Undo this change' : '撤销本次修改'}
                                     </Button>
                                   )}
