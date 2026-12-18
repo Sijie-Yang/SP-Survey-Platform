@@ -4,7 +4,7 @@ import {
   Chip, CircularProgress, Divider, Avatar, Stack,
 } from '@mui/material';
 import {
-  Article, MenuBook, Collections, LibraryBooks,
+  Article, OpenInNew, MenuBook, Collections, LibraryBooks,
   AutoAwesome, BarChart, CloudUpload, Share, Public, GitHub, EmojiEvents,
 } from '@mui/icons-material';
 import { listPublicLiveSurveys, computeLiveStatus } from '../lib/liveSurveyManager';
@@ -243,7 +243,8 @@ export default function LandingPage() {
             flexWrap="wrap"
             justifyContent="center"
             alignItems="center"
-            sx={{ '& .MuiButton-root': { whiteSpace: 'nowrap' } }}
+            // Six buttons: on wide screens let this row reach past the text column so they stay on one line.
+            sx={{ mx: { lg: -8 }, '& .MuiButton-root': { whiteSpace: 'nowrap' } }}
           >
             <Button
               variant="outlined"
@@ -278,10 +279,11 @@ export default function LandingPage() {
             <Button
               variant="outlined"
               size="large"
-              href={`https://doi.org/${PLATFORM_PAPER.doi}`}
+              href={PLATFORM_PAPER.pdf}
               target="_blank"
               rel="noopener noreferrer"
               startIcon={<Article />}
+              data-testid="hero-read-paper"
               sx={{
                 color: 'white',
                 borderColor: 'rgba(255,255,255,0.55)',
@@ -291,6 +293,24 @@ export default function LandingPage() {
               }}
             >
               {t.landReadPaper}
+            </Button>
+            <Button
+              variant="outlined"
+              size="large"
+              href={`https://doi.org/${PLATFORM_PAPER.doi}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              startIcon={<OpenInNew />}
+              data-testid="hero-epb"
+              sx={{
+                color: 'white',
+                borderColor: 'rgba(255,255,255,0.55)',
+                bgcolor: 'rgba(255,255,255,0.06)',
+                backdropFilter: 'blur(8px)',
+                '&:hover': { borderColor: 'white', bgcolor: 'rgba(255,255,255,0.14)' },
+              }}
+            >
+              {t.landEpbJournal}
             </Button>
             <Button
               variant="outlined"

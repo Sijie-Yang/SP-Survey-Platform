@@ -3,6 +3,7 @@ import { Alert, Box, Button, Tooltip, Typography } from '@mui/material';
 import { AdsClick, SkipNext } from '@mui/icons-material';
 import SpSiteFrame from '../SpSiteFrame';
 import { buildSiteQuestions, siteMatchLevel, siteMediaFolders, sitePreviewMediaFolders } from '../../lib/spSite';
+import { studyCompletionCode } from '../../lib/completionCode';
 import { applyPageState, captureRecord, pageSaysFinished } from '../SpSiteSurvey';
 import { RegionContext } from '../../contexts/RegionContext';
 import { uiPair } from '../../lib/uiLanguages';
@@ -41,6 +42,8 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
   // A page recorded as it is stays on screen after it submits; any other page is
   // replaced by the platform's own thank-you page (see SurveyApp's siteStaysOpen).
   const pageStays = converted || match.level === 'none';
+  // The study's one code for everyone, when the researcher set one (completionCode.js).
+  const studyCode = studyCompletionCode(config);
   const width = VIEWPORT_WIDTH[viewport] || '100%';
   const control = useRef(null);
   const [skipping, setSkipping] = useState(false);
@@ -177,7 +180,9 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
             <Typography variant="h4" sx={{ fontWeight: 600 }}>{L('Thank you!', '感谢参与！')}</Typography>
             <Typography variant="body1">{L('Thank you for completing the survey!', '感谢您完成问卷！')}</Typography>
             <Typography variant="body1" sx={{ fontWeight: 600 }}>
-              {L('Completion code: one per participant, shown here', '完成码：每位参与者一个，显示在这里')}
+              {studyCode
+                ? <>{L('Completion code:', '完成码：')} <strong data-testid="sp-site-preview-end-code">{studyCode}</strong></>
+                : L('Completion code: one per participant, shown here', '完成码：每位参与者一个，显示在这里')}
             </Typography>
             <Typography variant="body2" color="text.secondary" sx={{ maxWidth: 440 }}>
               {L(

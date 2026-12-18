@@ -43,3 +43,29 @@ export function unchangedPageNote(text, { writerReturnedSame = false } = {}) {
     ? '（平台核对：这次回复没有保存任何改动，页面和之前一样。请再说一次要改什么，或换个说法。）'
     : '(Platform check: nothing was saved in this reply, so the page is the same as before. Please say again what to change.)';
 }
+
+// "仅检查并解释", "只看一下", "先别改", "only check", "just explain": look, and change nothing.
+const CHECK_ONLY = /(?:(?:仅|只|光)(?:需要?|是|要|想)?(?:帮我|帮忙|请)?(?:检查|查看|查一下|看一下|看看|解释|分析|诊断|排查)|只看不改|先(?:别|不要|不用)(?:修改|改动|改|动|修)|\b(?:only|just) (?:check|inspect|explain|diagnose|look)\b|\bcheck(?:ing)? only\b|\bwithout (?:changing|editing|modifying|touching)\b)/i;
+
+/** The researcher asks to look at the page and says, in so many words, not to change it. */
+export function asksOnlyToCheck(message) {
+  return CHECK_ONLY.test(String(message || ''));
+}
+
+// A question about how the page behaves: answering it takes the page's code, not the list of questions.
+const ABOUT_PAGE = /(?:检查|排查|诊断|解释|为什么|为何|怎么回事|怎么会|什么原因|是不是(?:有|出)?(?:问题|bug|错)|有没有(?:问题|bug|错)|\bcheck\b|\binspect\b|\bexplain\b|\bwhy\b|\bdiagnos\w*|\bwhat(?:'s| is) wrong\b|\bhow (?:does|do|is|are)\b)/i;
+
+/** The researcher asks how the page behaves or why something happens on it. */
+export function asksAboutPage(message) {
+  const text = String(message || '');
+  return CHECK_ONLY.test(text) || ABOUT_PAGE.test(text);
+}
+
+/** Words the researcher put in quotes ("正在提交…"), longest first: what a long page is searched for. */
+export function quotedWords(message) {
+  const found = [];
+  const re = /[“"「『‘']([^“”"「」『』‘’'\n]{2,60})[”"」』’']/g;
+  let m;
+  while ((m = re.exec(String(message || ''))) && found.length < 6) found.push(m[1].trim());
+  return found.filter(Boolean).sort((a, b) => b.length - a.length);
+}

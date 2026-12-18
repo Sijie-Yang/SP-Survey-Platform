@@ -3,8 +3,9 @@ import { createToolRegistry } from './tools.mjs';
 import { createDesignerTools } from './designerTools.mjs';
 import { createPlatformTools } from './platformTools.mjs';
 import { createSpSchemePageTool, platformWriteCall, SP_SCHEME_WRITE_TOOL } from './spSchemePageTool.mjs';
+import { SET_COMPLETION_CODE_TOOL } from '../completionCodeSetting.mjs';
 import { loadStudyInfo } from './studyState.mjs';
-import { claimsPageChange, reportsPageProblem, unchangedPageNote } from './pageChangeClaims.mjs';
+import { asksAboutPage, asksOnlyToCheck, claimsPageChange, quotedWords, reportsPageProblem, unchangedPageNote } from './pageChangeClaims.mjs';
 import { runToolLoop } from './loop.mjs';
 import { createEvent, eventsToUiMessages, redactSecrets } from './events.mjs';
 import {
@@ -133,10 +134,13 @@ The study is one web page built with SP-Scheme: the page holds the welcome, cons
 - When a request to make or change something can be read in more than one way, do not send back a list of options or several questions. Take the most common reading, call sp_scheme_write_page with it, and say in one sentence which reading you took, so the researcher can ask for another. Ask first only when nothing sensible can be made without the answer, and then ask one short question.
 - If the researcher only asks something, answer briefly. The "Study state right now" block at the end of these instructions tells you the questions, how images are drawn and what the media library holds (folders, file names, counts): answer from it; read the draft with survey_get_draft only when you need more. Do not call the write tool for questions.
 - Never invent image URLs or upload images. The page reads images from the study's image library; the researcher uploads them.
+- A completion code (also called payment code or finish code) is a setting of the study, never part of the page. Every participant already gets a code of their own on the platform's thank-you page, stored with their response. When the researcher wants ONE code for everyone (a recruitment panel's code), call survey_set_completion_code with the code they gave; an empty code removes it. Never call sp_scheme_write_page for a completion code, never have a code printed in the page and never add a question that asks participants to type one. If they gave no code, do not make one up: explain that everyone already gets their own, and ask for the code only if their panel needs a fixed one.
+- For how many responses there are or what the answers show, call survey_results_summary and answer from its numbers; never guess numbers.
+- When the platform gives you the page's code (a <page-code> block below), answer questions about how a screen behaves from that code, and say only what it shows. Never say you cannot see the page's code when the block is there.
 - After the tool returns, say in one or two plain sentences what changed. If it was not saved, list the problems it returned and suggest what to ask for instead. If it returns unchanged, the page is exactly as before: say that nothing was changed and never that it is fixed.
 - The box on the study page where the researcher confirms how images are drawn is called "How images are drawn" (in Chinese always “抽图说明”): use that one name.
 - Reply in the researcher's language.
-- Write each reply as a short chat message to a colleague: plain sentences, no headings, no tables, and never tool or field names (sp_scheme_write_page, imagePlan, mediaNotes, awaitsUpload…). A short list is fine only for file or folder names.`;
+- Write each reply as a short chat message to a colleague: plain sentences, no headings, no tables, and never tool or field names (sp_scheme_write_page, survey_set_completion_code, imagePlan, mediaNotes, awaitsUpload…). A short list is fine only for file or folder names.`;
 
 /**
  * What the platform's walk-through (Studio presses through the page like a
@@ -197,6 +201,15 @@ export function pointedForAssistant(raw) {
   if (!text) return '';
   return `${text}\nWhen they ask for a change, call sp_scheme_write_page with their request as they said it: the platform gives the page writer these things and the lines of code they come from, so do not describe where they are yourself and do not ask the researcher where they are.`;
 }
+
+// The researcher said to look only. The write tools answer with HELD_WRITE for this message, whatever the model does.
+const CHECK_ONLY_NOTE = 'The researcher asked you to check or explain only, and not to change anything: for this message nothing is written. Say what you found, from the page\'s code when it is given above. If something is wrong, say what it is and ask whether you should fix it.';
+export const HELD_WRITE = Object.freeze({
+  saved: false,
+  held: true,
+  code: 'CHECK_ONLY',
+  error: 'Nothing was changed: the researcher asked to check or explain only. Tell them what you found and ask whether to change it.',
+});
 
 // A report that names nothing, and no walk-through result that shows where the page stops.
 const ASK_WHERE_NOTE = 'The researcher says the page has a problem but not where, and the platform has not found a screen where it stops. Do not rewrite the page on a guess and do not say it is fixed. Ask ONE short question to find it (which screen, what they pressed, phone or computer); when the study state above already shows a likely cause, name it in the same reply.';
@@ -467,6 +480,8 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
   }
 
   let boundProjectId = projectId;
+  // Set once the study is read: the researcher said "check only" about a page that exists.
+  let writesHeld = false;
   const spSchemeMode = assistantMode === 'spscheme';
   const coreTools = createDesignerTools({
       env,
@@ -516,10 +531,21 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
     retryPolicy: resolved.retryPolicy,
     meter: usageMeter(env, { userId, binding, feature: 'sp-scheme-page', projectId, runId: run.id }),
   };
-  // SP-Scheme mode: read tools plus the one page-writing tool; no question-by-question edits.
+  // SP-Scheme mode: read tools, the one page-writing tool and the study's completion code; no
+  // question-by-question edits. Results are read for this study only, whatever id the model passes.
   const modeTools = spSchemeMode
     ? [
-      ...coreTools.filter((tool) => ['survey_get_draft', 'survey_preview_urls'].includes(tool.name)),
+      ...coreTools.filter((tool) => ['survey_get_draft', 'survey_preview_urls', SET_COMPLETION_CODE_TOOL].includes(tool.name)),
+      ...createPlatformTools({
+        env,
+        userId,
+        accessToken: body?._sessionPrepared ? null : body?.accessToken,
+        projectId,
+        request,
+      }).filter((tool) => tool.name === 'survey_results_summary').map((tool) => ({
+        ...tool,
+        execute: (args, toolCtx) => tool.execute({ ...args, projectId: boundProjectId || projectId }, toolCtx),
+      })),
       createSpSchemePageTool({
         env,
         accessToken: body?.accessToken || null,
@@ -533,8 +559,13 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
       }),
     ]
     : [...coreTools, ...domainTools];
+  const heldTools = spSchemeMode
+    ? modeTools.map((tool) => (tool.name === SP_SCHEME_WRITE_TOOL || tool.name === SET_COMPLETION_CODE_TOOL
+      ? { ...tool, execute: (args, toolCtx) => (writesHeld ? { ...HELD_WRITE } : tool.execute(args, toolCtx)) }
+      : tool))
+    : modeTools;
   const registry = createToolRegistry(applyAssistantModeToTools(
-    modeTools,
+    heldTools,
     modePolicy,
   ));
 
@@ -569,6 +600,13 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
   // The platform's own walk-through of the page as it is now (Studio sends it with the message).
   // A request to check gets the code of that part with it: the model must not judge a screen from the list of questions.
   const walkCode = spSchemeMode && focus.walkCheck?.asked === 'check' ? walkScreenCodeBlock(studyInfo.html, focus.walkCheck) : '';
+  // The researcher's own question about how the page behaves ("why does the last screen stay on
+  // Submitting…?") gets the code as well: tool results are cut short, so the model cannot read it there.
+  const checkOnly = Boolean(spSchemeMode && studyInfo.hasPage === true && asksOnlyToCheck(message));
+  writesHeld = checkOnly;
+  const ownCode = spSchemeMode && !walkCode && studyInfo.html && asksAboutPage(message)
+    ? walkScreenCodeBlock(studyInfo.html, { stoppedAt: quotedWords(message)[0] || '' })
+    : '';
   const walkFacts = spSchemeMode ? walkCheckFacts(focus.walkCheck, { codeGiven: Boolean(walkCode) }) : null;
   const walk = walkFacts && walkCode ? { ...walkFacts, text: `${walkFacts.text}\n${walkCode}` } : walkFacts;
   // SP-Scheme mode: a study with no page yet is written from whatever the
@@ -585,7 +623,7 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
   });
   // What the researcher pointed at in the preview with this message (Studio's "point it out to the AI").
   const pointedBlock = spSchemeMode ? pointedForAssistant(focus.pointed) : '';
-  const studyBlock = `${studyState ? `\n\n${studyState}` : ''}${walk?.text ? `\n\n${walk.text}` : ''}${pointedBlock ? `\n\n${pointedBlock}` : ''}${askFirst && !walk?.passed && !pointedBlock ? `\n\n${ASK_WHERE_NOTE}` : ''}`;
+  const studyBlock = `${studyState ? `\n\n${studyState}` : ''}${walk?.text ? `\n\n${walk.text}` : ''}${ownCode ? `\n\n${ownCode}` : ''}${checkOnly ? `\n\n${CHECK_ONLY_NOTE}` : ''}${pointedBlock ? `\n\n${pointedBlock}` : ''}${askFirst && !walk?.passed && !pointedBlock ? `\n\n${ASK_WHERE_NOTE}` : ''}`;
   // The walk-through's own "please check" message: the AI may find the page right and leave it, so a change
   // is not required (it was, and a correct "this screen is fine" was turned into a rewrite of the page).
   const draftRequested = draftChangeRequired({
@@ -594,7 +632,7 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
     hasPage: studyInfo.hasPage,
     problemReport,
     askFirst,
-    asksToCheck: walk?.asksToCheck === true,
+    asksToCheck: walk?.asksToCheck === true || checkOnly,
   });
   // A blank study and a message that gives nothing to build from: answer at once with one
   // question and three starts to press, instead of a generic form a minute later.
@@ -745,11 +783,12 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
       requireDraftChange: draftRequested,
       requireCapabilities: !spSchemeMode,
       // eslint-disable-next-line no-nested-ternary
+      // The first is the one the platform asks for by name; setting the completion code is a saved change too.
       writeTools: spSchemeMode
-        ? [SP_SCHEME_WRITE_TOOL]
+        ? [SP_SCHEME_WRITE_TOOL, SET_COMPLETION_CODE_TOOL]
         : assistantMode === 'generate'
           ? ['survey_submit_generated_draft']
-          : ['survey_apply_operations'],
+          : ['survey_apply_operations', SET_COMPLETION_CODE_TOOL],
       checkCancelled,
       readInbox: () => claimSessionInput(env, session.id).catch(() => []),
       checkpoint: body?._checkpoint || null,
