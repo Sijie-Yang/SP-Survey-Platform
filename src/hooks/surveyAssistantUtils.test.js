@@ -8,6 +8,8 @@ import {
   formatToolDiagnostics,
   shouldShowToolDiagnostics,
   hasAppliedSurveyChange,
+  savedAnalysesFromTools,
+  savedResultsAnalysis,
   isStaleAssistantRequest,
   latestRunStatus,
   loadingStatusFromEvents,
@@ -442,6 +444,30 @@ describe('surveyAssistantUtils', () => {
       expect.objectContaining({ target: 'q1', field: 'title', to: 'New' }),
       expect.objectContaining({ target: 'q1', field: 'isRequired', to: true }),
     ]));
+  });
+  it('a run that only saved an analysis to Results says so, and that the survey is as it was', () => {
+    const analysis = { name: 'survey_generate_question_analysis', status: 'done', result: { saved: true, analysisSaved: true, questionName: 'street_task' } };
+    const panel = { name: 'survey_add_analysis_panel', status: 'done', result: { saved: true, analysisSaved: true, panelId: 'panel_1' } };
+    expect(processHeadline([analysis])).toBe('分析已保存到结果页 · 问卷没有改动');
+    expect(processHeadline([analysis], { language: 'en' })).toBe('Analysis saved to Results · survey not changed');
+    expect(processHeadline([panel])).toBe('分析面板已保存到结果页 · 问卷没有改动');
+    expect(processHeadline([panel, { ...panel, result: { ...panel.result, panelId: 'panel_2' } }], { language: 'en' })).toBe('2 analysis panels saved to Results · survey not changed');
+    expect(processHeadline([analysis, panel])).toBe('2 项分析已保存到结果页 · 问卷没有改动');
+    // Nothing saved (it existed already, no answers yet): no such line.
+    const existed = { name: 'survey_generate_question_analysis', status: 'done', result: { saved: false, alreadyExists: true } };
+    expect(processHeadline([existed])).toBe('执行过程');
+    expect(savedAnalysesFromTools([existed, analysis, panel]).length).toBe(2);
+    // A page written in the same run keeps its own headline.
+    const page = { name: 'sp_scheme_write_page', status: 'done', result: { saved: true, changed: 'page_changed' } };
+    const readBack = { name: 'survey_get_draft', status: 'done', verification: true, result: { pageCount: 1, verified: true } };
+    expect(processHeadline([analysis, page, readBack])).toMatch(/^页面已改动/);
+  });
+  it('knows from a run\'s events that an analysis was saved', () => {
+    const saved = { type: 'tool.result', run_id: 'r1', payload: { name: 'survey_add_analysis_panel', ok: true, result: { saved: true, analysisSaved: true } } };
+    expect(savedResultsAnalysis([saved], 'r1')).toBe(true);
+    expect(savedResultsAnalysis([saved], 'r2')).toBe(false);
+    expect(savedResultsAnalysis([{ ...saved, payload: { ...saved.payload, result: { saved: false, alreadyExists: true } } }], 'r1')).toBe(false);
+    expect(savedResultsAnalysis([{ type: 'tool.result', run_id: 'r1', payload: { name: 'survey_results_summary', ok: true, result: { analysisSaved: true } } }], 'r1')).toBe(false);
   });
   it('a run that only set the completion code is not called "made N pages"', () => {
     // The steps as the chat gets them on production (2026-12-18): the setting, then the platform's read-back.

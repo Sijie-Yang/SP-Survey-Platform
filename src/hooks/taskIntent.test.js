@@ -64,3 +64,15 @@ test('initial loading status follows the current mode and intent', () => {
   expect(initialLoadingStatus('generate', { write: true })).toBe('Designing the survey…');
   expect(initialLoadingStatus('agent', { write: true })).toBe('Working on your request…');
 });
+
+test('asking for an analysis on the Results page is not a change to the survey', () => {
+  for (const text of ['给这道题加个AI分析', '为 custom 题生成分析', '选年龄和安全感评分加一个分析面板', 'add an analysis panel for gender and rating']) {
+    const intent = classifyUserIntent(text);
+    expect(intent.draftWrite).toBe(false);
+    expect(intent.resultsAnalysis).toBe(true);
+    expect(shouldPrepareWrite({ assistantMode: 'agent', message: text })).toBe(false);
+  }
+  expect(classifyUserIntent('加一道题，问大家的数据分析经验').draftWrite).toBe(true);
+  expect(classifyUserIntent('做一个问卷分析居民对公园的看法').draftWrite).toBe(true);
+  expect(classifyUserIntent('分析面板是什么').resultsAnalysis).toBe(false);
+});

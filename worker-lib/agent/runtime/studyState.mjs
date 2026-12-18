@@ -45,7 +45,7 @@ const RESULTS_WORDS = {
   allocation_budget: 'mean share of points per item',
   annotation_overlay: 'the marks drawn over each image',
   video_timeline: 'a timeline of the answers along the video',
-  custom_record: 'only the number of answers (the page records it in its own format); the researcher gets statistics by pressing "生成分析" (AI analysis) on this question in Results',
+  custom_record: 'only the number of answers (the page records it in its own format); statistics come from an AI analysis: the researcher presses "生成分析" on this question in Results, or asks you to make it (survey_generate_question_analysis, when you have that tool)',
   text_inventory: 'the list of answers',
 };
 
@@ -170,7 +170,7 @@ export function studyStateText(row, { samples = null } = {}) {
  */
 export const PLATFORM_FACTS = [
   'Platform facts (answer questions about the platform from these, never from guesses):',
-  '- Results tab: per question, the statistics listed above, computed by the platform itself as responses come in; it can show one version or several together; "生成分析" (AI analysis) on a question whose record is the page\'s own format.',
+  '- Results tab: per question, the statistics listed above, computed by the platform itself as responses come in; it can show one version or several together; "生成分析" (AI analysis) on a question whose record is the page\'s own format, and "分析面板" (analysis panel) to look at several picked questions together, for example one compared by another.',
   '- Export: the Results tab downloads the responses (CSV and JSON in a ZIP, with a README that explains every column), and a dataset package for sharing.',
   '- Preview and test fills: the study page has a preview, which records nothing. A test fill is a response made through the link on the platform\'s sample images, which happens only when the survey shows images AND its media library was still empty: it is shown as a preview of the analysis and never counted as a response. A survey that uses no images has no test fills: every response through its link counts, empty media library or not. Whether the survey uses images is stated above ("How images are drawn"); never call a response a test fill from a guess.',
   '- The end of a survey: when the page calls SPSite.complete() and the answers are saved, the platform puts its own thank-you page in place of the survey page, with the completion code on it (stored with the response and shown in Results and in the export). The page\'s own last words ("Submitting…") are on screen only for a moment. The preview submits nothing and shows that thank-you page too.',

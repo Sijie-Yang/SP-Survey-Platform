@@ -55,6 +55,7 @@ import { studioPublishProblems } from '../../lib/studioPublish';
 import { studioNextStep } from '../../lib/studioNextStep';
 import { legacySurveyShareUrl, surveyShareUrl } from '../../lib/publicSlug';
 import { classicHasUnsavedEdits } from '../../lib/studioState';
+import { loadProjectMetadata } from '../../lib/aiQuestionAnalysisStore';
 import StudioImportFlow, { CopySpecButton } from './StudioImport';
 import StudioMediaTab from './StudioMediaTab';
 import StudioAssistant from './StudioAssistant';
@@ -283,6 +284,21 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
     window.addEventListener('sp-assistant-open-preview', openPreview);
     return () => window.removeEventListener('sp-assistant-open-preview', openPreview);
   }, []);
+  // An analysis the AI saved to Results: the saved analyses are read again, and "Open Results" under the reply goes there.
+  useEffect(() => {
+    const openResults = () => setTab('results');
+    const analysisSaved = async (event) => {
+      if (event?.detail?.projectId !== projectId) return;
+      const metadata = await loadProjectMetadata(projectId);
+      if (metadata) setProject((prev) => (prev && prev.id === projectId ? { ...prev, metadata } : prev));
+    };
+    window.addEventListener('sp-assistant-open-results', openResults);
+    window.addEventListener('sp-results-analysis-saved', analysisSaved);
+    return () => {
+      window.removeEventListener('sp-assistant-open-results', openResults);
+      window.removeEventListener('sp-results-analysis-saved', analysisSaved);
+    };
+  }, [projectId]);
 
   /** Apply one change to a fresh read and show the result. Run it inside `queue`. */
   const applyWrite = useCallback(async (change) => {

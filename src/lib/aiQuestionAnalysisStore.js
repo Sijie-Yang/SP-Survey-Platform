@@ -19,6 +19,14 @@ export async function saveQuestionAnalysis(projectId, questionName, entry) {
   return metadata;
 }
 
+/** The project's metadata as stored now (after the Assistant saved an analysis on the server). */
+export async function loadProjectMetadata(projectId) {
+  if (!supabase || !projectId) return null;
+  const { data, error } = await supabase.from('projects').select('metadata').eq('id', projectId).maybeSingle();
+  if (error) return null;
+  return data?.metadata && typeof data.metadata === 'object' ? data.metadata : {};
+}
+
 /**
  * Analysis panels (several questions analysed together) are a list in the
  * same metadata (resultsAiPanels). `change(list)` returns the new list; the

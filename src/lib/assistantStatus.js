@@ -144,6 +144,8 @@ const TOOL_LABELS = {
   survey_results_summary: ['Read the results', '读取结果'],
   survey_update_project: ['Change the study settings', '修改研究设置'],
   survey_set_completion_code: ['Set the completion code', '设置完成码'],
+  survey_generate_question_analysis: ['Generate the analysis of a question', '为一道题生成分析'],
+  survey_add_analysis_panel: ['Add an analysis panel', '添加分析面板'],
 };
 
 export function toolLabel(tool, language = 'zh') {
@@ -180,6 +182,19 @@ export function toolSummaryText(summary, language = 'zh') {
     [/^Fixed completion code removed$/i, '已取消固定完成码'],
     [/^The completion code already was (\S+)$/i, '完成码本来就是 $1'],
     [/^The study had no fixed completion code$/i, '本来就没有固定完成码'],
+    // survey_generate_question_analysis / survey_add_analysis_panel (worker-lib/agent/resultsAnalysisTools.mjs).
+    [/^Analysis of (.+) saved$/i, '$1 的分析已保存到结果页'],
+    [/^(.+): an analysis already exists$/i, '$1 已经有分析，没有改动'],
+    [/^(.+): the platform analyses this question by itself$/i, '$1 这类题平台自己会分析，不需要生成'],
+    [/^(.+): no answers yet$/i, '$1 还没有作答，没有可分析的'],
+    [/^(.+): could not be analysed here$/i, '$1 需要在结果页上生成分析'],
+    [/^Analysis panel saved \((\d+) questions?\)$/i, '分析面板已保存到结果页（$1 道题）'],
+    [/^A panel of these questions already exists$/i, '这几道题已经有一个面板，没有再加'],
+    [/^(\d+) panels are already saved$/i, '已经存了 $1 个面板，满了'],
+    [/^No responses yet$/i, '还没有答卷'],
+    [/^The picked questions have no answers yet$/i, '选的题还没有作答'],
+    [/^The panel could not be made$/i, '面板没有生成'],
+    [/^Analysis panels are not offered for a page imported as it is$/i, '原样导入的页面没有分析面板'],
     // Classic mode's own steps (seen raw in the step list on production, 2026-12-18).
     [/^Loaded (\w+) capabilities$/i, '看过了'],
     [/^Already loaded (\w+) contract for this schema version$/i, '之前看过了'],
