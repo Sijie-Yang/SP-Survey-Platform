@@ -86,6 +86,12 @@ import { listTemplateFacets, saveTemplateFacets } from '../research/templateTags
 import { listPapers, PAPER_STATUSES, SAVE_MAX as PAPER_SAVE_MAX, savePapers } from '../research/paperLibrary.mjs';
 import { keepStoredSiteHtml, trimResultSiteHtml } from '../agent/siteDraft.mjs';
 import { sameDraftStamp } from '../agent/projectHandlers.mjs';
+import {
+  SET_COMPLETION_CODE_DESCRIPTION,
+  SET_COMPLETION_CODE_PARAMETERS,
+  SET_COMPLETION_CODE_TOOL,
+  setCompletionCode,
+} from '../agent/completionCodeSetting.mjs';
 
 const MB = (bytes) => `${Math.round(bytes / 1048576)} MB`;
 
@@ -949,6 +955,18 @@ const TOOLS = [
     },
   },
   {
+    name: SET_COMPLETION_CODE_TOOL,
+    description: `${SET_COMPLETION_CODE_DESCRIPTION} Saves to the draft; a published study shows it to participants after survey_publish.`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        projectId: { type: 'string' },
+        code: SET_COMPLETION_CODE_PARAMETERS.properties.code,
+      },
+      required: ['projectId', 'code'],
+    },
+  },
+  {
     name: 'survey_acquire_lease',
     description: 'Acquire an edit lease so the in-browser assistant does not overwrite your edits from this AI client.',
     inputSchema: {
@@ -1103,6 +1121,7 @@ const TOOL_ANNOTATIONS = {
   survey_validate: ['Check a survey for problems', READ],
   survey_apply_operations: ['Edit survey questions', CHANGE],
   survey_replace_draft: ['Replace the whole survey draft', CHANGE],
+  [SET_COMPLETION_CODE_TOOL]: ['Set the completion code', CHANGE],
   survey_acquire_lease: ['Start an edit lease', ADD],
   survey_release_lease: ['End an edit lease', ADD],
   survey_preview_urls: ['Get project links', READ],
@@ -1477,6 +1496,18 @@ async function callTool(env, auth, request, name, args = {}) {
         return toolResult(trimResultSiteHtml(await saveDraftViaService(env, auth.userId, args.projectId, args)));
       }
       return toolResult(trimResultSiteHtml(await saveDraft(env, auth.accessToken, args.projectId, args, 'codex')));
+    }
+    case SET_COMPLETION_CODE_TOOL: {
+      requireScope(auth, 'surveys:write');
+      // One setting of the draft; the page is kept as stored (both save paths keep it).
+      return toolResult(trimResultSiteHtml(await setCompletionCode(args.code, {
+        read: () => (useService
+          ? getDraftViaService(env, auth.userId, args.projectId, request)
+          : getDraft(env, auth.accessToken, args.projectId, request)),
+        save: (body) => (useService
+          ? saveDraftViaService(env, auth.userId, args.projectId, body)
+          : saveDraft(env, auth.accessToken, args.projectId, body, 'codex')),
+      })));
     }
     case 'survey_acquire_lease': {
       requireScope(auth, 'surveys:write');

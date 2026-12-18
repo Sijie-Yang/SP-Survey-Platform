@@ -117,3 +117,22 @@ test('other platform with {id}: the participant goes back to the pasted link', a
   expect(saved.survey_metadata.recruitment).toEqual({ platform: 'other', id: 'u77', outcome: 'complete' });
   expect(await screen.findByRole('link', { name: /Return to the recruitment platform now/ })).toHaveAttribute('href', 'https://panel.example.cn/done?u=u77');
 });
+
+test('a study with one fixed completion code shows it to everyone who finishes and stores it', async () => {
+  mockConfig = { completionCode: 'HX-2026' };
+  window.history.replaceState({}, '', '/survey?project=park');
+  render(<SurveyApp />);
+  const saved = await answerAndSubmit();
+  expect(saved.survey_metadata.completion_code).toBe('HX-2026');
+  expect(await screen.findByText('Thank you!')).toBeInTheDocument();
+  expect(screen.getByText('HX-2026')).toBeInTheDocument();
+});
+
+test('without a fixed code each participant gets a code of their own; an unusable setting is ignored', async () => {
+  mockConfig = { completionCode: 'not a code!' };
+  window.history.replaceState({}, '', '/survey?project=park');
+  render(<SurveyApp />);
+  const saved = await answerAndSubmit();
+  expect(saved.survey_metadata.completion_code).toMatch(/^[0-9A-Z]{1,8}$/);
+  expect(await screen.findByText(saved.survey_metadata.completion_code)).toBeInTheDocument();
+});

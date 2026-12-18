@@ -37,6 +37,7 @@ import {
 } from './spSiteCore.js';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { MEDIA_FILE_RE } from './mediaUtils.js';
+import { cleanCode } from './recruitment.js';
 
 export const SP_SCHEME_VERSION = '2.0';
 export const SP_SCHEME_FORMAT = 'sp-scheme-package';
@@ -542,6 +543,7 @@ A question object: \`{ name, type, kind, answerShape, title, description, requir
 
 - Call \`SPSite.answer\` whenever an answer is made or changed. Check \`ok\`; on \`ok: false\` show \`error\` and let the participant fix it (it means the value did not fit the question).
 - Call \`SPSite.complete()\` once at the end, when the participant reaches the last screen or presses its finish button; without it the platform never knows the survey is over. A page that keeps its answers in localStorage instead must save a top-level \`"done": true\` in that saved object at the end (the platform then submits). Never tell participants their data stays only in their browser: it is sent to the researcher's project. On \`ok: true\` the platform submits and shows its thank-you screen, so show only a short "Submitting…" state. On \`ok: false\`, \`missing\` lists required questions still unanswered; take the participant back to them.
+- **A completion code.** After the answers are saved, the platform's thank-you page shows a completion code and stores it with the response (\`completion_code\` in Results and in the export): one of its own for each participant, or, when the researcher has set one fixed code for the study (a panel's code that everyone who finishes gets), that code. The fixed code is a setting of the study, not part of your page: it is set with the \`survey_set_completion_code\` tool or in the study's Settings. Never print a completion or payment code in your page and never ask participants to type one: a page shows it before anything is saved, and the platform shows its own right after, so participants would see two.
 - **Ending early.** When a screening answer means the participant does not qualify (wrong age, does not live in the study area), or they do not agree to take part, end with \`SPSite.complete({ screenedOut: true })\`: the platform accepts the response without the questions that were never shown and marks it as screened out. A plain \`SPSite.complete()\` there is refused (required questions are unanswered) and that participant could never submit; a last screen shown without any \`SPSite.complete()\` saves nothing at all. A question only some participants see (a follow-up shown after one particular answer) is declared without \`isRequired\`; your page checks it itself when it is shown.
 - **Refresh and return.** A participant may refresh the page or come back later. The platform then starts your page again and hands it the answers already recorded: \`ctx.answers[name]\` (the same as \`SPSite.getAnswers()[name]\`) is the stored value; for a question answered in rounds it is \`{ trials: [...] }\`, with one entry per round and \`value: null\` until answered (platform-drawn rounds, same images as before), or one entry per recorded item with its \`key\` (page-drawn media). A choice comes back as text, also when your page sent a number: choice 2 is \`"2"\`, right after \`SPSite.answer\` too (it updates the same object). When a later screen depends on an earlier answer, compare as text (\`String(ctx.answers.owns_car) === '2'\`), never \`=== 2\`, or that screen is silently skipped. Do not start at the first screen again: skip what is recorded (consent, finished rounds, items whose \`key\` is there) and show the first screen that has no answer yet. \`Math.random()\` gives the same participant the same numbers after a refresh, so a draw you make once at start comes out the same.
 - Record timing or extra behaviour only through declared questions (for example a \`number\` question for a reaction time in milliseconds).
@@ -1029,6 +1031,13 @@ export function validateSpSchemePackage(pkg, { siteHtml = null, allowedHosts = [
   report.errors.forEach((item) => issue(errors, `survey.${String(item.path || '').replace(/^surveyConfig\.?/, '')}`, item.message));
   report.warnings.forEach((item) => issue(warnings, `survey.${String(item.path || '').replace(/^surveyConfig\.?/, '')}`, item.message));
 
+  // A completion code is a study setting (completionCode.js), never part of a page: one a
+  // package carries is left out, so a page written again cannot bring an old code back.
+  if (survey.completionCode != null && String(survey.completionCode).trim() !== '') {
+    issue(warnings, 'survey.completionCode', '"completionCode" in the survey JSON is not used. A fixed completion code is a setting of the study: set it with survey_set_completion_code, or in the study\'s Settings.');
+  }
+  delete normalized.completionCode;
+
   const questions = allQuestions(normalized);
   const names = questions.map(({ element }) => element.name).filter(Boolean);
   let site = null;
@@ -1111,6 +1120,9 @@ export function applySpSchemePackage(report, { baseConfig = {} } = {}) {
     theme: survey.theme || baseConfig.theme,
     spScheme: { version: SP_SCHEME_VERSION, importedAt },
   };
+  // The study's completion code is its own setting: a page never changes it.
+  if (cleanCode(baseConfig?.completionCode)) next.completionCode = cleanCode(baseConfig.completionCode);
+  else delete next.completionCode;
   // Site-level settings live on spSite, not on the survey.
   delete next.mediaFolders;
   delete next.completeOn;

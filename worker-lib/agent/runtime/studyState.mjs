@@ -10,6 +10,7 @@
  * studyStateText is pure; loadStudyState reads the project.
  */
 
+import { cleanCode } from '../../../src/lib/recruitment.js';
 import { flatElements } from '../../../src/lib/spSiteCore.js';
 import {
   mediaLibraryBrief,
@@ -149,6 +150,12 @@ export function studyStateText(row, { samples = null } = {}) {
     }
   }
 
+  // Asked for, never guessed: a code here is shown to every participant who finishes.
+  const fixedCode = cleanCode(config?.completionCode);
+  lines.push(fixedCode
+    ? `Completion code: the researcher set one fixed code for everyone who finishes, ${fixedCode}.`
+    : 'Completion code: no fixed code is set, so each participant gets a code of their own on the thank-you page.');
+
   return [
     'Study state right now (read by the platform from the study when this message arrived; it is newer than anything said earlier in this conversation):',
     ...lines,
@@ -166,6 +173,7 @@ export const PLATFORM_FACTS = [
   '- Results tab: per question, the statistics listed above, computed by the platform itself as responses come in; it can show one version or several together; "生成分析" (AI analysis) on a question whose record is the page\'s own format.',
   '- Export: the Results tab downloads the responses (CSV and JSON in a ZIP, with a README that explains every column), and a dataset package for sharing.',
   '- Preview and test fills: the study page has a preview. A response made while the media library was still empty is a test fill: shown as a preview of the analysis, never counted as a response.',
+  '- The end of a survey: when the page calls SPSite.complete() and the answers are saved, the platform puts its own thank-you page in place of the survey page, with the completion code on it (stored with the response and shown in Results and in the export). The page\'s own last words ("Submitting…") are on screen only for a moment. The preview submits nothing and shows that thank-you page too.',
   '- Publishing: the participant link shows the published version; changes after publishing reach participants only after publishing again.',
   '- Participants answer on the page only: choices, ratings, sliders, clicks on images, text. They cannot upload files.',
 ].join('\n');
