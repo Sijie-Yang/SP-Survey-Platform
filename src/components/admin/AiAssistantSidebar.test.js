@@ -266,6 +266,40 @@ describe('AiAssistantSidebar', () => {
     expect(steps).not.toHaveTextContent('Working');
   });
 
+  test('"Undo this change" is offered on the card of the change it takes back, not on older cards', () => {
+    const onRevert = jest.fn();
+    const changed = (id, runId) => ({
+      id,
+      role: 'assistant',
+      content: 'Done.',
+      runId,
+      tools: [{ id: `${id}-t`, name: 'survey_apply_operations', status: 'done', result: { saved: true, summary: 'applied 1 operation(s)' } }],
+    });
+    const messages = [
+      { id: 'u1', role: 'user', content: 'Change the title' },
+      changed('a1', 'run-1'),
+      { id: 'u2', role: 'user', content: 'Now the description' },
+      changed('a2', 'run-2'),
+    ];
+    const { unmount } = renderSidebar({
+      assistant: assistantFixture({ messages, aiUndoAvailable: true, aiUndoRunId: 'run-2', handleRevertAiChange: onRevert }),
+    });
+    expect(screen.getAllByRole('button', { name: 'Show changes' })).toHaveLength(2);
+    const buttons = screen.getAllByTestId('ai-undo-this-change');
+    expect(buttons).toHaveLength(1);
+    fireEvent.click(buttons[0]);
+    expect(onRevert).toHaveBeenCalledWith('run-2');
+    unmount();
+    // The run is not known (an undo kept from before a reload): the latest card offers it.
+    const second = renderSidebar({ assistant: assistantFixture({ messages, aiUndoAvailable: true, handleRevertAiChange: onRevert }) });
+    fireEvent.click(screen.getByTestId('ai-undo-this-change'));
+    expect(onRevert).toHaveBeenLastCalledWith('run-2');
+    second.unmount();
+    // Nothing to undo: no card offers it.
+    renderSidebar({ assistant: assistantFixture({ messages, aiUndoAvailable: false, aiUndoRunId: null }) });
+    expect(screen.queryByTestId('ai-undo-this-change')).toBeNull();
+  });
+
   test('shows live tool steps instead of only a spinner', () => {
     renderSidebar({
       assistant: assistantFixture({

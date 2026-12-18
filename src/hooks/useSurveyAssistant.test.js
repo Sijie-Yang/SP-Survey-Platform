@@ -784,11 +784,14 @@ describe('useSurveyAssistant', () => {
     act(() => result.current.setUserMessage('再把“散步”改成“走走”，也先不发布'));
     await act(async () => { await result.current.handleSendMessage(); });
     expect(result.current.aiUndoAvailable).toBe(true);
+    // The undo belongs to the latest change: only that card offers the button.
+    expect(result.current.aiUndoRunId).toBe('run-b');
 
     await act(async () => { await result.current.handleRevertAiChange('run-b'); });
     expect(onSaveRestored).toHaveBeenCalledTimes(1);
     expect(onSaveRestored).toHaveBeenCalledWith(afterA);
     expect(result.current.aiUndoAvailable).toBe(false);
+    expect(result.current.aiUndoRunId).toBe(null);
     const notes = result.current.messages.map((item) => item.content);
     expect(notes[notes.length - 1]).toMatch(/Restored and saved|已保存恢复/);
   });

@@ -19,10 +19,27 @@ const TOOL_STATUS_KEYS = {
   survey_preflight: 'aiSidebarStatusToolCheck',
 };
 
+const TOOL_STATUS_NEUTRAL = {
+  survey_delete_media: ['Working on the image library…', '正在处理图片库…'],
+};
+
 export function localizeLoadingStatus(status, t = {}) {
   if (!status) return '';
   const using = String(status).match(/^Using (.+)[.…]$/);
-  if (using) return t[TOOL_STATUS_KEYS[using[1]]] || (t.aiSidebarStatusUsingTool || 'Using {tool}…').replace('{tool}', using[1]);
+  if (using) {
+    if (t[TOOL_STATUS_KEYS[using[1]]]) return t[TOOL_STATUS_KEYS[using[1]]];
+    // A tool the researcher knows by what it does is never shown by its internal name.
+    const template = t.aiSidebarStatusUsingTool;
+    if (template) {
+      const zh = /[\u4e00-\u9fff]/.test(template);
+      // (Nothing is deleted before the researcher confirms, so the line does not say "deleting".)
+      const neutral = TOOL_STATUS_NEUTRAL[using[1]];
+      if (neutral) return neutral[zh ? 1 : 0];
+      const pair = TOOL_LABELS[using[1]];
+      if (pair) return zh ? `正在${pair[1]}…` : `${pair[0]}…`;
+    }
+    return (template || 'Using {tool}…').replace('{tool}', using[1]);
+  }
   const reviewRevising = String(status).match(/^Review round (\d+): revising…$/);
   if (reviewRevising) return (t.aiReviewStatusRevising || status).replace('{round}', reviewRevising[1]);
   const reviewRole = String(status).match(/^Review round (\d+): ([a-z]+)…$/);
