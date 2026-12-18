@@ -153,6 +153,7 @@ const TOOL_LABELS = {
   survey_remove_analysis: ['Remove a saved analysis', '删除已保存的分析'],
   survey_set_recruitment: ['Set the recruitment platform', '设置招募平台'],
   survey_set_short_link: ['Set the short link', '设置短链接'],
+  survey_organize_media: ['Tidy the image library', '整理图片库'],
 };
 
 export function toolLabel(tool, language = 'zh') {
@@ -254,6 +255,18 @@ export function toolSummaryText(summary, language = 'zh') {
     [/^Not saved: short links are not switched on for this site$/i, '没有保存：这个站点还没有开通短链接'],
     [/^Short link changed to (\/s\/\S+)$/i, '短链接已改为 $1'],
     [/^Short link set: (\/s\/\S+)$/i, '短链接已设置：$1'],
+    // survey_organize_media (worker-lib/agent/mediaOrganize.mjs).
+    [/^Image library read$/i, '看过了图片库'],
+    [/^Folder "(.+)" added$/i, '已新建文件夹 $1'],
+    [/^Folder "(.+)" already exists$/i, '文件夹 $1 本来就有'],
+    [/^Folder "(.+)" removed$/i, '已删除空文件夹 $1'],
+    [/^There is no folder "(.+)"$/i, '没有叫 $1 的文件夹'],
+    [/^Not removed: folder "(.+)" still holds (\d+) files?$/i, '没有删除：文件夹 $1 里还有 $2 个文件'],
+    [/^Moved (\d+) files? to folder "(.+)"$/i, '已把 $1 个文件移到文件夹 $2'],
+    [/^Moved (\d+) files? out of folders$/i, '已把 $1 个文件移出文件夹'],
+    [/^Nothing moved: no file matches$/i, '没有移动：没有符合的文件'],
+    [/^Nothing moved: .+$/i, '没有移动：有文件名对不上'],
+    [/^Nothing to move: .+$/i, '文件本来就在那里，没有改动'],
     // Classic mode's own steps (seen raw in the step list on production, 2026-12-18).
     [/^Loaded (\w+) capabilities$/i, '看过了'],
     [/^Already loaded (\w+) contract for this schema version$/i, '之前看过了'],

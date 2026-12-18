@@ -163,3 +163,21 @@ test('recruitment and the short link are named and reported in the researcher\'s
   expect(toolSummaryText('Short link set: /s/street-safety', 'en')).toBe('Short link set: /s/street-safety');
 });
 
+
+test('tidying the image library is named and reported in the researcher\'s words', () => {
+  expect(toolLabel({ name: 'survey_organize_media' }, 'zh')).toBe('整理图片库');
+  expect(toolLabel({ name: 'survey_organize_media' }, 'en')).toBe('Tidy the image library');
+  expect(toolSummaryText('Folder "night" added', 'zh')).toBe('已新建文件夹 night');
+  expect(toolSummaryText('Folder "night" already exists', 'zh')).toBe('文件夹 night 本来就有');
+  expect(toolSummaryText('Folder "old" removed', 'zh')).toBe('已删除空文件夹 old');
+  expect(toolSummaryText('There is no folder "nope"', 'zh')).toBe('没有叫 nope 的文件夹');
+  expect(toolSummaryText('Not removed: folder "night" still holds 12 files', 'zh')).toBe('没有删除：文件夹 night 里还有 12 个文件');
+  expect(toolSummaryText('Not removed: folder "night" still holds 1 file', 'zh')).toBe('没有删除：文件夹 night 里还有 1 个文件');
+  expect(toolSummaryText('Moved 12 files to folder "night"', 'zh')).toBe('已把 12 个文件移到文件夹 night');
+  expect(toolSummaryText('Moved 1 file out of folders', 'zh')).toBe('已把 1 个文件移出文件夹');
+  expect(toolSummaryText('Nothing moved: no file matches', 'zh')).toBe('没有移动：没有符合的文件');
+  expect(toolSummaryText('Nothing moved: 2 names are not in the library', 'zh')).toBe('没有移动：有文件名对不上');
+  expect(toolSummaryText('Nothing to move: the files already are in folder "night"', 'zh')).toBe('文件本来就在那里，没有改动');
+  expect(toolSummaryText('Image library read', 'zh')).toBe('看过了图片库');
+  expect(toolSummaryText('Moved 12 files to folder "night"', 'en')).toBe('Moved 12 files to folder "night"');
+});
