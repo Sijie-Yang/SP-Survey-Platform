@@ -16,6 +16,13 @@ test('steps and fixed lines are translated; an unknown tool keeps its name', () 
   expect(localizeLoadingStatus('Verifying saved draft…', zh)).toBe('正在核对刚保存的草稿…');
   expect(localizeLoadingStatus('Queued…', zh)).toBe('已排队，等待开始…');
   expect(localizeLoadingStatus('Using survey_export_project…', zh)).toBe('正在调用 survey_export_project…');
+  // A tool with a label in the step list is named by it, not by its internal name.
+  expect(localizeLoadingStatus('Using survey_set_recruitment…', zh)).toBe('正在设置招募平台…');
+  expect(localizeLoadingStatus('Using survey_organize_media…', en)).toBe('Tidy the image library…');
+  expect(localizeLoadingStatus('Using survey_publish…', zh)).toBe('正在发布问卷…');
+  // Nothing is deleted before the researcher confirms: the line does not say "deleting".
+  expect(localizeLoadingStatus('Using survey_delete_media…', zh)).toBe('正在处理图片库…');
+  expect(localizeLoadingStatus('Using survey_delete_media…', en)).toBe('Working on the image library…');
   expect(localizeLoadingStatus('', zh)).toBe('');
   expect(localizeLoadingStatus('Using survey_get_draft…')).toBe('Using survey_get_draft…');
 });

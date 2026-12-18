@@ -196,6 +196,7 @@ export default function ChatAssistant({
   onCredentialsChange,
   chatEndRef,
   aiUndoAvailable = false,
+  aiUndoRunId = null,
   writeConflict = null,
   inboxItems = [],
   runDiffs = {},
@@ -232,6 +233,11 @@ export default function ChatAssistant({
 }) {
   const { t, language } = useRegion();
   const navigate = useNavigate();
+  // "Undo this change" takes back one run's change: only that run's card offers it (when the run is
+  // not known, the latest card), so an older card never offers an undo it cannot do.
+  const undoCardRunId = aiUndoRunId
+    || [...(messages || [])].reverse().find((item) => item?.role !== 'user' && item?.runId)?.runId
+    || null;
   const [internalSettingsOpen, setInternalSettingsOpen] = React.useState(false);
   const settingsOpen = settingsOpenProp ?? internalSettingsOpen;
   const setSettingsOpen = onSettingsOpenChange || setInternalSettingsOpen;
@@ -922,8 +928,8 @@ export default function ChatAssistant({
                                   >
                                     {/^en/i.test(String(language || '')) ? 'Show changes' : '查看修改'}
                                   </Button>
-                                  {aiUndoAvailable && (
-                                    <Button size="small" color="warning" onClick={() => onRevertAiChange?.(msg.runId)}>
+                                  {aiUndoAvailable && msg.runId === undoCardRunId && (
+                                    <Button size="small" color="warning" data-testid="ai-undo-this-change" onClick={() => onRevertAiChange?.(msg.runId)}>
                                       {/^en/i.test(String(language || '')) ? 'Undo this change' : '撤销本次修改'}
                                     </Button>
                                   )}
@@ -1008,7 +1014,7 @@ export default function ChatAssistant({
                     className="sp-pulse"
                     sx={{ fontWeight: 500, color: 'text.secondary' }}
                   >
-                    {localizeLoadingStatus(loadingStatus, t) || t.aiSidebarStatusThinking || loadingStatus}
+                    {localizeLoadingStatus(pendingApproval ? 'Waiting for your approval…' : loadingStatus, t) || t.aiSidebarStatusThinking || loadingStatus}
                   </Typography>
                   {(() => {
                     // What the AI is doing right now: its thinking, or how far the page writer has got.

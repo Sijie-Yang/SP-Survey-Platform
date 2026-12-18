@@ -82,6 +82,8 @@ export default function useSurveyAssistant({
   const [inboxItems, setInboxItems] = useState([]);
   const [runDiffs, setRunDiffs] = useState({});
   const [aiUndoAvailable, setAiUndoAvailable] = useState(false);
+  // The run whose change the undo takes back: only that run's card offers "Undo this change".
+  const [aiUndoRunId, setAiUndoRunId] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
   const [loadingStatus, setLoadingStatus] = useState('');
   const [conversationMessages, setConversationMessages] = useState([]);
@@ -221,6 +223,7 @@ export default function useSurveyAssistant({
       setAiSessionId('');
       aiUndoSnapshotRef.current = null;
       setAiUndoAvailable(false);
+      setAiUndoRunId(null);
       setSelectedRoute('');
       setSelectedEffort('');
       return;
@@ -231,6 +234,7 @@ export default function useSurveyAssistant({
     const undo = readUndoSnapshot(storage, projectId);
     aiUndoSnapshotRef.current = undo;
     setAiUndoAvailable(Boolean(undo));
+    setAiUndoRunId(undo?.runId || null);
     applyResolvedRoute(lastStatusRef.current, projectId);
   }, [enabled, projectId, applyResolvedRoute]);
   useEffect(() => {
@@ -647,6 +651,7 @@ export default function useSurveyAssistant({
     }
     aiUndoSnapshotRef.current = null;
     setAiUndoAvailable(false);
+    setAiUndoRunId(null);
     clearUndoSnapshot(typeof window !== 'undefined' ? window.sessionStorage : null, projectIdRef.current);
     conversationHistoryRef.current?.addMessage('assistant', persistedRestored ? uiPair(language, 'Restored and saved', '已保存恢复') : uiPair(language, 'Restored in the editor only', '仅恢复到编辑器'), {
       actionType: 'system'
@@ -1010,6 +1015,7 @@ export default function useSurveyAssistant({
           };
           aiUndoSnapshotRef.current = undo;
           setAiUndoAvailable(true);
+          setAiUndoRunId(undo.runId || null);
           writeUndoSnapshot(typeof window !== 'undefined' ? window.sessionStorage : null, request.projectId, undo);
           if (processedAfter) {
             setRunDiffs(current => ({
@@ -1038,6 +1044,7 @@ export default function useSurveyAssistant({
             };
             aiUndoSnapshotRef.current = undo;
             setAiUndoAvailable(true);
+            setAiUndoRunId(undo.runId || null);
             writeUndoSnapshot(typeof window !== 'undefined' ? window.sessionStorage : null, request.projectId, undo);
           }
           const persistence = wasPersisted ? {
@@ -1213,6 +1220,7 @@ export default function useSurveyAssistant({
             };
             aiUndoSnapshotRef.current = undo;
             setAiUndoAvailable(true);
+            setAiUndoRunId(undo.runId || null);
             writeUndoSnapshot(typeof window !== 'undefined' ? window.sessionStorage : null, request.projectId, undo);
             applySurveyConfig(savedConfig, request, {
               persisted: true,
@@ -1324,6 +1332,7 @@ export default function useSurveyAssistant({
       };
       aiUndoSnapshotRef.current = undo;
       setAiUndoAvailable(true);
+      setAiUndoRunId(undo.runId || null);
       writeUndoSnapshot(storage, request.projectId, undo);
       setRunDiffs(current => ({
         ...current,
@@ -1476,6 +1485,7 @@ export default function useSurveyAssistant({
     sessionLearningRef,
     chatEndRef,
     aiUndoAvailable,
+    aiUndoRunId,
     writeConflict,
     inboxItems,
     runDiffs,
@@ -1552,6 +1562,7 @@ export function chatPropsFromAssistant(assistant) {
     onCredentialsChange: assistant.applyCredentialStatus,
     chatEndRef: assistant.chatEndRef,
     aiUndoAvailable: assistant.aiUndoAvailable,
+    aiUndoRunId: assistant.aiUndoRunId,
     writeConflict: assistant.writeConflict,
     inboxItems: assistant.inboxItems,
     runDiffs: assistant.runDiffs,
