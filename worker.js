@@ -36,6 +36,7 @@ import { runWeeklyPaperScan } from './worker-lib/research/paperLibrary.mjs';
 import { handleBenchRoutes, handleBenchQueueBatch } from './worker-lib/bench/handlers.mjs';
 import { supabaseRest } from './worker-lib/supabaseUserClient.mjs';
 import { handleShareCard } from './worker-lib/shareCard.mjs';
+import { serveFromBuild } from './worker-lib/missingBuildFile.mjs';
 import { publicTemplates } from './worker-lib/publicTemplates.mjs';
 import { suggestPaper } from './worker-lib/research/paperSuggest.mjs';
 import { handleAdminResultsRoutes } from './worker-lib/adminResults.mjs';
@@ -1072,7 +1073,9 @@ export default {
         .catch((error) => { console.warn('[share card]', error?.message || error); return null; });
       if (shareCardResponse) return shareCardResponse;
       if (assets && typeof assets.fetch === 'function') {
-        return await assets.fetch(request);
+        // The file; for one of the router's addresses the app's page; for a build file that is not
+        // there a 404 (never the app's page kept for a year as that file).
+        return serveFromBuild(request, assets);
       }
       return new Response('Not found', { status: 404 });
     } catch (error) {

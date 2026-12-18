@@ -747,6 +747,78 @@ describe('useSurveyAssistant', () => {
     mockLoadSurveyConfigForProject.mockResolvedValue(null);
   });
 
+  test('two changes one after the other: undo takes back only the last one, and the host saves it', async () => {
+    // Production, 2026-12-18 (Studio): change A, then change B asked in words this page reads as a
+    // question ("再把…改成…，也先不发布"). "Undo this change" on B put the survey back to before A:
+    // A was lost too. The note also said "in the editor only" although Studio saves the restored survey.
+    const survey = (title) => ({ title: '夜间散步', pages: [{ name: 'p1', elements: [{ type: 'rating', name: 'walk', title }] }] });
+    const original = survey('您晚上愿意一个人散步吗？');
+    const afterA = survey('您晚上愿意独自散步吗？');
+    const afterB = survey('您晚上愿意独自走走吗？');
+    const run = (runId, config, at) => ({
+      success: true, runtime: true, message: '改好了', intent: 'adjust', sessionId: 'sess-two', runId,
+      surveyConfig: config, draftMutated: true, persisted: true, draftUpdatedAt: at,
+    });
+    mockSendChatMessage
+      .mockResolvedValueOnce(run('run-a', afterA, '2026-12-18T11:58:00.000Z'))
+      .mockResolvedValueOnce(run('run-b', afterB, '2026-12-18T11:58:30.000Z'));
+    // A host like Studio: it shows what it reads from the study, and has no editor of its own.
+    const onChange = jest.fn();
+    const onSaveRestored = jest.fn(async () => ({ ok: true }));
+    const { result } = renderHook(() => useSurveyAssistant({
+      currentProject: project('p1'),
+      surveyConfig: original,
+      onSurveyConfigChange: onChange,
+      onSaveRestored,
+    }));
+    await act(async () => {
+      result.current.applyCredentialStatus({
+        configuredProviders: ['openai'],
+        directory,
+        defaultRoute: { provider: 'openai', model: 'gpt-4o' },
+      });
+    });
+    act(() => result.current.setUserMessage('把题目里的“一个人”改成“独自”'));
+    await act(async () => { await result.current.handleSendMessage(); });
+    // Sent before the host has read the study again: the saved survey of change A is where B starts.
+    act(() => result.current.setUserMessage('再把“散步”改成“走走”，也先不发布'));
+    await act(async () => { await result.current.handleSendMessage(); });
+    expect(result.current.aiUndoAvailable).toBe(true);
+
+    await act(async () => { await result.current.handleRevertAiChange('run-b'); });
+    expect(onSaveRestored).toHaveBeenCalledTimes(1);
+    expect(onSaveRestored).toHaveBeenCalledWith(afterA);
+    expect(result.current.aiUndoAvailable).toBe(false);
+    const notes = result.current.messages.map((item) => item.content);
+    expect(notes[notes.length - 1]).toMatch(/Restored and saved|已保存恢复/);
+  });
+
+  test('an undo the host could not save says so and stays available', async () => {
+    const before = { title: 'T', pages: [{ name: 'p1', elements: [{ type: 'text', name: 'q1', title: 'Old' }] }] };
+    const after = { title: 'T', pages: [{ name: 'p1', elements: [{ type: 'text', name: 'q1', title: 'New' }] }] };
+    mockSendChatMessage.mockResolvedValue({
+      success: true, runtime: true, message: 'done', intent: 'adjust', sessionId: 's-undo', runId: 'run-u',
+      surveyConfig: after, draftMutated: true, persisted: true, draftUpdatedAt: '2026-12-18T12:00:00.000Z',
+    });
+    const onSaveRestored = jest.fn(async () => ({ ok: false, message: '⚠️ The draft changed elsewhere.' }));
+    const { result } = renderHook(() => useSurveyAssistant({
+      currentProject: project('p1'),
+      surveyConfig: before,
+      onSurveyConfigChange: jest.fn(),
+      onSaveRestored,
+    }));
+    await act(async () => {
+      result.current.applyCredentialStatus({ configuredProviders: ['openai'], directory, defaultRoute: { provider: 'openai', model: 'gpt-4o' } });
+    });
+    act(() => result.current.setUserMessage('Change the title of q1 to New'));
+    await act(async () => { await result.current.handleSendMessage(); });
+    await act(async () => { await result.current.handleRevertAiChange('run-u'); });
+    expect(onSaveRestored).toHaveBeenCalledWith(before);
+    expect(result.current.aiUndoAvailable).toBe(true);
+    const notes = result.current.messages.map((item) => item.content);
+    expect(notes[notes.length - 1]).toBe('⚠️ The draft changed elsewhere.');
+  });
+
   test('a run that was stopped before it saved anything leaves the editor alone', async () => {
     mockSendChatMessage.mockResolvedValue({ success: false, code: 'CANCELLED', error: 'Agent run cancelled.', sessionId: 's', runId: 'r' });
     mockLoadSurveyConfigForProject.mockClear();
