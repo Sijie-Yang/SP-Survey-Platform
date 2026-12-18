@@ -100,6 +100,28 @@ const MEDIA_DELETE_FILES = new RegExp([
 const KEEP_THE_FILES = /(?:不要|别|不用|不必|无需|勿|不能)[^，,。；;]{0,4}(?:删|清空|清掉|清除)|\b(?:do not|don't|dont|never|no need to)\b[^.;]{0,12}\b(?:delete|remove|erase|clear|empty|wipe)\b/i;
 const ABOUT_A_QUESTION = /(?:第\s*[\d一二三四五六七八九十两]+\s*(?:道|个)?[题页屏]|[这那]一?道?题|题目|问题里|页面[上里中]|\b(?:question|page|screen)s?\b)/i;
 
+// Going back to a version that was published before ("Version history → Restore"). The survey is not
+// rewritten for it: the platform puts the kept version back.
+const VERSION_WORD_ZH = '(?:版本|第\\s*[\\d一二三四五六七八九十两]+\\s*版|[上前]一?[个次]?版|旧版|原版|老版|v\\s*\\d+)';
+const RESTORE_VERB_ZH = '(?:恢复|退回|回退|回滚|回到|还原|倒回|换回|改回|切回|退到|滚回|用回)';
+const VERSION_RESTORE = new RegExp([
+  `${RESTORE_VERB_ZH}[^，,。；;]{0,20}${VERSION_WORD_ZH}`,
+  `${VERSION_WORD_ZH}[^，,。；;]{0,12}${RESTORE_VERB_ZH}`,
+  '(?:撤销|撤回|取消)[^，,。；;]{0,8}(?:发布|上线)',
+  '\\b(?:roll(?:ed)?\\s*back|restore|revert|go back|switch back|return)\\b[^.;]{0,40}\\b(?:versions?|v\\s*\\d+|release|published)\\b',
+  '\\b(?:undo|take back|unpublish)\\b[^.;]{0,20}\\b(?:publish(?:ing|ed)?|release)\\b',
+  '\\bunpublish\\b',
+].join('|'), 'i');
+const NOT_VERSION_RESTORE = /(?:怎么|如何|在哪|是什么|有哪些|有几个|what(?:'s| is| are)|which|where is|how (?:do|can|to|many)\b)/i;
+
+// "Do not go back …": nothing is asked for.
+const KEEP_THE_VERSION = /(?:不要|别|不用|不必|无需|勿|不能)[^，,。；;]{0,4}(?:恢复|退回|回退|回滚|回到|还原|撤销|撤回)|\b(?:do not|don't|dont|never|no need to)\b[^.;]{0,12}\b(?:roll\s*back|restore|revert|go back|unpublish)\b/i;
+
+/** The clause asks to go back to an earlier published version (or to take back a publish). */
+function asksVersionRestore(clause) {
+  return VERSION_RESTORE.test(clause) && !NOT_VERSION_RESTORE.test(clause) && !KEEP_THE_VERSION.test(clause) && !MAKES_SURVEY.test(clause);
+}
+
 /** The clause asks for something in the image library: a folder added or removed, files moved, files deleted. */
 function asksMediaLibrary(clause) {
   const asked = MEDIA_ORGANIZE.test(clause) || (MEDIA_DELETE_FILES.test(clause) && !ABOUT_A_QUESTION.test(clause));
@@ -152,6 +174,8 @@ function classifyClauseBase(clause, { publish = true, media = true } = {}) {
   if (CONTINUE.test(clause)) return 'draft_edit';
   if (isExplanationOrNegation(clause) || WHY.test(clause)) return 'answer';
   if (media && asksMediaLibrary(clause)) return 'media_library';
+  // Before "publish": "go back to the version published before" names publishing and asks for a restore.
+  if (asksVersionRestore(clause)) return 'version_restore';
   if (DELETE.test(clause)) return 'delete';
   if (publish && PUBLISH.test(clause)) return 'publish';
   if (asksStudySetting(clause)) return 'project_meta';
@@ -182,12 +206,15 @@ export function classifyUserIntent(message, assistantMode = 'agent') {
   let goals = unique;
   if (continuePrior && !goals.includes('draft_edit')) goals = ['draft_edit', ...goals];
   if (explanation) {
-    goals = goals.map((goal) => (goal === 'publish' || goal === 'delete' || goal === 'draft_edit' || goal === 'results_analysis' || goal === 'recruitment' || goal === 'media_library'
+    goals = goals.map((goal) => (goal === 'publish' || goal === 'delete' || goal === 'draft_edit' || goal === 'results_analysis' || goal === 'recruitment' || goal === 'media_library' || goal === 'version_restore'
       ? 'answer'
       : goal));
   }
   // "把标题改成 X，发布": one clause, a change and a request to publish.
-  const publishNow = !explanation && asksToPublishNow(text);
+  // A restore publishes the restored version by itself: "restore v2 and publish" asks for one thing.
+  const versionRestore = goals.includes('version_restore');
+  if (versionRestore) goals = goals.filter((goal) => goal !== 'publish');
+  const publishNow = !explanation && !versionRestore && asksToPublishNow(text);
   if (publishNow && !goals.includes('publish')) goals = [...goals, 'publish'];
   if (!goals.length) goals = ['answer'];
   const mixed = goals.length > 1;
@@ -209,6 +236,8 @@ export function classifyUserIntent(message, assistantMode = 'agent') {
     recruitment: goals.includes('recruitment'),
     // Asks for something in the image library (a folder, files moved or deleted); the survey is not changed.
     mediaLibrary: goals.includes('media_library'),
+    // Asks to go back to an earlier published version; the platform restores it, the survey is not rewritten.
+    versionRestore,
     publishOrDelete,
     publish: goals.includes('publish'),
     // Asked in so many words to publish now: done without asking again.

@@ -221,6 +221,10 @@ export function libraryFromTools(tools = []) {
 export function deletedMediaFromTools(tools = []) {
   return tools.filter(tool => tool?.name === 'survey_delete_media' && isDone(tool)).map(tool => tool.result);
 }
+/** What survey_restore_version did in these steps (a restore, or why not); listing the versions is left out. */
+export function restoredVersionsFromTools(tools = []) {
+  return tools.filter(tool => tool?.name === 'survey_restore_version' && isDone(tool) && (tool.result.restored === true || tool.result.notRestored)).map(tool => tool.result);
+}
 /**
  * The link these steps ended with, for the copy button under the reply: the link to paste on the
  * recruitment platform when one is set, else a short link that was just set. null when there is none.
@@ -257,11 +261,15 @@ export function studyChangedByRun(events = [], runId = '') {
     if (event.payload.name === 'survey_organize_media') return result.librarySaved === true;
     // Files deleted: the Image library tab shows it without a reload.
     if (event.payload.name === 'survey_delete_media') return result.librarySaved === true;
+    // An earlier version restored: the study's version, its draft and its image list all changed.
+    if (event.payload.name === 'survey_restore_version') return result.restored === true;
     return false;
   });
 }
 export function hasAppliedSurveyChange(events = []) {
-  return events.some(event => event?.type === 'tool.result' && isDraftWriteTool(event?.payload?.name) && event?.payload?.ok !== false);
+  return events.some(event => event?.type === 'tool.result' && event?.payload?.ok !== false
+    // (A restored version replaces the saved survey too.)
+    && (isDraftWriteTool(event?.payload?.name) || event?.payload?.name === 'survey_restore_version' && event?.payload?.result?.restored === true));
 }
 const OPERATIONS_OPTIONAL_TOOLS = new Set(['survey_capabilities', 'survey_get_draft', 'survey_validate', 'survey_preview_urls', 'survey_submit_generated_draft']);
 export function shouldShowToolDiagnostics(name, diagnostics = {}) {
@@ -479,6 +487,10 @@ export function processHeadline(tools = [], {
   if (declined === 'survey_delete_media' && !running && !deletedMediaFromTools(collapsed).some(result => result.filesDeleted > 0)) {
     return L('Nothing deleted · the image library is as it was', '没有删除 · 图片库保持原样');
   }
+  // Shown the version and asked "restore it?", and the researcher answered "not now".
+  if (declined === 'survey_restore_version' && !running && !restoredVersionsFromTools(collapsed).some(result => result.restored === true)) {
+    return L('Nothing restored · the study is as it was', '没有恢复 · 问卷保持原样');
+  }
   // Stopped by the researcher while the page was still being written: the writer saves nothing then.
   if ((stopped || !running) && stoppedBeforeSaving(collapsed, { stopped })) return L('Stopped, the page was not changed', '已停止，页面没有改动');
   if (running) {
@@ -487,6 +499,27 @@ export function processHeadline(tools = [], {
     if (collapsed.some(tool => writes(tool) && tool.status === 'running')) return L('Writing the survey', '正在写问卷');
     if (collapsed.some(tool => writes(tool) && tool.status === 'done')) return L('Saved, checking it', '已保存，正在核对');
     return L('Working', '正在处理');
+  }
+  // An earlier published version put back by the AI (after the researcher confirmed), or why it was not.
+  const restores = restoredVersionsFromTools(collapsed);
+  if (restores.length) {
+    const last = restores[restores.length - 1];
+    const done = [...restores].reverse().find(result => result.restored === true);
+    if (done) {
+      return L(`Restored v${done.restoredVersion}, now published as version ${done.publishedVersion}`, `已恢复 v${done.restoredVersion}，现在是第 ${done.publishedVersion} 版`)
+        + L(' · participants who open the link get this version', ' · 参与者打开链接看到的就是这一版');
+    }
+    const why = {
+      never_published: L('nothing was published yet', '还没有发布过'),
+      no_such_version: L(`there is no version ${last.askedVersion}`, `没有第 ${last.askedVersion} 版`),
+      too_old: L(`version ${last.askedVersion} is too old to restore`, `第 ${last.askedVersion} 版太旧，不能恢复`),
+      already_live: L(`version ${last.askedVersion} is what participants get now`, `参与者现在用的就是第 ${last.askedVersion} 版`),
+      not_confirmed: L('not confirmed', '还没有确认'),
+      study_changed: L('the study was changed after you confirmed', '确认之后研究又改过'),
+    }[last.notRestored];
+    if (!collapsed.some(tool => (tool?.name === 'sp_scheme_write_page' || isDraftWriteTool(tool?.name)) && tool.status === 'done')) {
+      return L('Nothing restored', '没有恢复') + (why ? L(`: ${why}`, `：${why}`) : '') + L(' · the study is as it was', ' · 问卷保持原样');
+    }
   }
   const latest = [...collapsed].reverse().find(tool => tool?.result && typeof tool.result === 'object');
   const pageCount = Number(latest?.result?.pageCount);

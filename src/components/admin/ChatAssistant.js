@@ -140,6 +140,11 @@ function isDeleteMediaApproval(approval) {
   return (approval?.tool_name || approval?.toolName) === 'survey_delete_media' && approvalPreview(approval).kind === 'delete_media';
 }
 
+// The AI asks to go back to an earlier published version: the platform says which one and what happens.
+function isRestoreVersionApproval(approval) {
+  return (approval?.tool_name || approval?.toolName) === 'survey_restore_version' && approvalPreview(approval).kind === 'restore_version';
+}
+
 function approvalPreviewText(approval) {
   const preview = approvalPreview(approval);
   const keys = ['confirm', 'versionLabel', 'publishedVersion', 'name', 'skillId', 'path'];
@@ -1168,7 +1173,48 @@ export default function ChatAssistant({
             </Alert>
           );
         })()}
-        {pendingApproval && !isPublishApproval(pendingApproval) && !isDeleteMediaApproval(pendingApproval) && (
+        {pendingApproval && isRestoreVersionApproval(pendingApproval) && (() => {
+          const preview = approvalPreview(pendingApproval);
+          const fill = (text, values) => Object.entries(values).reduce((out, [key, value]) => out.replace(`{${key}}`, value), text);
+          const at = new Date(preview.publishedAt || '');
+          const when = Number.isFinite(at.getTime())
+            ? at.toLocaleString(/^en/i.test(String(language || '')) ? 'en-US' : 'zh-CN', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+            : '';
+          return (
+            <Alert
+              severity="warning"
+              data-testid="ai-approve-restore-version"
+              sx={{ mb: 1, borderRadius: 2, '& .MuiAlert-message': { flex: 1, minWidth: 0 } }}
+            >
+              <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                {fill(t.aiSidebarRestoreAsk || 'Restore v{version}?', { version: preview.version })}
+              </Typography>
+              {when && (
+                <Typography variant="caption" display="block" color="text.secondary">
+                  {fill(t.aiSidebarRestoreWhen || 'Published {when}.', { when })}
+                </Typography>
+              )}
+              <Typography variant="caption" component="ul" sx={{ display: 'block', pl: 2, my: 0.5, '& li': { mb: 0.25 } }}>
+                <li>{fill(t.aiSidebarRestoreNew || 'v{version} is published again as a new version (v{newVersion}). New participants get it right away.', { version: preview.version, newVersion: preview.newVersion })}</li>
+                <li data-testid="ai-approve-restore-version-draft">
+                  {preview.unpublishedChanges
+                    ? (t.aiSidebarRestoreDraftChanged || 'Your current draft and the image library\'s list are replaced by it, including the changes you have not published.')
+                    : (t.aiSidebarRestoreDraft || 'Your current draft and the image library\'s list are replaced by it.')}
+                </li>
+                <li>{t.aiSidebarRestoreKept || 'Responses you have received and the other versions stay.'}</li>
+              </Typography>
+              <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ mt: 1 }}>
+                <Button size="small" color="inherit" data-testid="ai-approve-restore-version-no" onClick={() => onApprovalDecision?.(false)} sx={{ whiteSpace: 'nowrap', textTransform: 'none' }}>
+                  {t.aiSidebarRestoreDeny || 'Not now'}
+                </Button>
+                <Button size="small" variant="contained" color="warning" disableElevation data-testid="ai-approve-restore-version-yes" onClick={() => onApprovalDecision?.(true)} sx={{ whiteSpace: 'nowrap', textTransform: 'none' }}>
+                  {t.aiSidebarRestoreApprove || 'Restore and publish'}
+                </Button>
+              </Stack>
+            </Alert>
+          );
+        })()}
+        {pendingApproval && !isPublishApproval(pendingApproval) && !isDeleteMediaApproval(pendingApproval) && !isRestoreVersionApproval(pendingApproval) && (
           <Alert
             severity="warning"
             sx={{ mb: 1, borderRadius: 2 }}

@@ -21,6 +21,7 @@ const TOOL_STATUS_KEYS = {
 
 const TOOL_STATUS_NEUTRAL = {
   survey_delete_media: ['Working on the image library…', '正在处理图片库…'],
+  survey_restore_version: ['Looking at the versions…', '正在查看历史版本…'],
 };
 
 export function localizeLoadingStatus(status, t = {}) {
@@ -172,6 +173,7 @@ const TOOL_LABELS = {
   survey_set_short_link: ['Set the short link', '设置短链接'],
   survey_organize_media: ['Tidy the image library', '整理图片库'],
   survey_delete_media: ['Delete files from the image library', '删除图片库里的文件'],
+  survey_restore_version: ['Go back to an earlier version', '恢复以前的版本'],
 };
 
 export function toolLabel(tool, language = 'zh') {
@@ -291,6 +293,16 @@ export function toolSummaryText(summary, language = 'zh') {
     [/^Nothing deleted: the researcher has not confirmed$/i, '没有删除：还没有确认'],
     [/^Nothing deleted: the library changed after the researcher confirmed$/i, '没有删除：确认之后图片库变了'],
     [/^Nothing deleted: .+$/i, '没有删除：有文件名对不上'],
+    // survey_restore_version (worker-lib/agent/versionRestore.mjs).
+    [/^Restored version (\d+); it is published as version (\d+)$/i, '已恢复第 $1 版，现在是第 $2 版'],
+    [/^(\d+) published version\(s\)$/i, '共 $1 个已发布的版本'],
+    [/^Nothing published yet$/i, '还没有发布过'],
+    [/^Nothing restored: nothing was published yet$/i, '没有恢复：还没有发布过'],
+    [/^Nothing restored: there is no version (\d+)$/i, '没有恢复：没有第 $1 版'],
+    [/^Nothing restored: version (\d+) is too old to restore$/i, '没有恢复：第 $1 版太旧'],
+    [/^Nothing restored: version (\d+) is what participants get now$/i, '没有恢复：参与者现在用的就是第 $1 版'],
+    [/^Nothing restored: the researcher has not confirmed$/i, '没有恢复：还没有确认'],
+    [/^Nothing restored: the study changed (?:after the confirm|just now)$/i, '没有恢复：确认之后研究又改过'],
     // Classic mode's own steps (seen raw in the step list on production, 2026-12-18).
     [/^Loaded (\w+) capabilities$/i, '看过了'],
     [/^Already loaded (\w+) contract for this schema version$/i, '之前看过了'],

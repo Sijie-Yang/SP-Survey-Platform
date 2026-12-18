@@ -8,7 +8,7 @@ import {
   formatToolDiagnostics,
   shouldShowToolDiagnostics,
   hasAppliedSurveyChange,
-  deletedMediaFromTools,
+  restoredVersionsFromTools, deletedMediaFromTools,
   libraryFromTools,
   linkToCopyFromTools,
   recruitmentFromTools,
@@ -714,6 +714,44 @@ describe('the AI deletes files from the image library', () => {
     expect(studyChangedByRun([event('survey_delete_media', { saved: true, librarySaved: true, filesDeleted: 2 })], 'r1')).toBe(true);
     expect(studyChangedByRun([event('survey_delete_media', { saved: false, nothingDeleted: true })], 'r1')).toBe(false);
     expect(deletedMediaFromTools([gone({ filesDeleted: 2 }), { name: 'survey_organize_media', status: 'done', result: {} }])).toHaveLength(1);
+  });
+});
+
+describe('the AI restores an earlier published version', () => {
+  const step = (result) => ({ name: 'survey_restore_version', status: 'done', result });
+  const check = { name: 'survey_get_draft', status: 'done', verification: true, result: { verified: true, pageCount: 1 } };
+
+  it('says which version came back and what number it has now, not "survey made"', () => {
+    const done = step({ restored: true, restoredVersion: 2, publishedVersion: 4, previousVersion: 3 });
+    expect(processHeadline([done, check])).toBe('已恢复 v2，现在是第 4 版 · 参与者打开链接看到的就是这一版');
+    expect(processHeadline([done, check], { language: 'en' })).toBe('Restored v2, now published as version 4 · participants who open the link get this version');
+  });
+
+  it('not restored is said with the reason', () => {
+    expect(processHeadline([step({ restored: false, notRestored: 'no_such_version', askedVersion: 9, listed: true })])).toBe('没有恢复：没有第 9 版 · 问卷保持原样');
+    expect(processHeadline([step({ restored: false, notRestored: 'too_old', askedVersion: 1, listed: true })])).toBe('没有恢复：第 1 版太旧，不能恢复 · 问卷保持原样');
+    expect(processHeadline([step({ restored: false, notRestored: 'already_live', askedVersion: 3, listed: true })], { language: 'en' })).toBe('Nothing restored: version 3 is what participants get now · the study is as it was');
+    expect(processHeadline([step({ restored: false, notRestored: 'study_changed', askedVersion: 2 })])).toBe('没有恢复：确认之后研究又改过 · 问卷保持原样');
+    expect(processHeadline([step({ restored: false, notRestored: 'never_published', listed: true })])).toBe('没有恢复：还没有发布过 · 问卷保持原样');
+  });
+
+  it('only listing the versions is not reported as a restore', () => {
+    const listed = step({ listed: true, restored: false, liveVersion: 3, versions: [] });
+    expect(restoredVersionsFromTools([listed])).toHaveLength(0);
+    expect(processHeadline([listed])).not.toMatch(/恢复/);
+  });
+
+  it('"not now" on the question: said as that, not as a stop', () => {
+    const asked = { name: 'survey_restore_version', status: 'unknown' };
+    expect(processHeadline([asked], { stopped: true, declined: 'survey_restore_version' })).toBe('没有恢复 · 问卷保持原样');
+    expect(processHeadline([asked], { declined: 'survey_restore_version', language: 'en' })).toBe('Nothing restored · the study is as it was');
+  });
+
+  it('Studio reads the study again after a restore, and only then', () => {
+    const event = (result) => ({ type: 'tool.result', run_id: 'r1', payload: { name: 'survey_restore_version', ok: true, result } });
+    expect(studyChangedByRun([event({ restored: true, restoredVersion: 2, publishedVersion: 4 })], 'r1')).toBe(true);
+    expect(studyChangedByRun([event({ listed: true, restored: false })], 'r1')).toBe(false);
+    expect(studyChangedByRun([event({ restored: false, notRestored: 'too_old' })], 'r1')).toBe(false);
   });
 });
 

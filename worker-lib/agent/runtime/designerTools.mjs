@@ -3,6 +3,8 @@ import {
   applyProjectOperations,
   getDraft,
   publishProject,
+  rollbackProject,
+  listRestorableVersions,
   saveDraft,
   setProjectPublicSlug,
   updateProjectMeta,
@@ -65,6 +67,13 @@ import {
   deleteMedia,
   deletionPreview,
 } from '../mediaDelete.mjs';
+import {
+  RESTORE_VERSION_DESCRIPTION,
+  RESTORE_VERSION_PARAMETERS,
+  RESTORE_VERSION_TOOL,
+  restorePreview,
+  restoreVersion,
+} from '../versionRestore.mjs';
 import {
   RECRUITMENT_DESCRIPTION,
   RECRUITMENT_PARAMETERS,
@@ -791,6 +800,59 @@ export function createDesignerTools({
             message: error.message,
             retryAction: 'repair_args',
             repairHint: 'Say which files: files (names as the library lists them), fromFolder, or nameContains. Ask the researcher when it is not clear which files they mean.',
+          });
+        }
+      },
+    });
+  }
+  // "Version history → Restore", done for the researcher: they are shown the version and press the button first.
+  if (assistantMode === 'spscheme' || assistantMode === 'agent') {
+    const history = () => {
+      const scopedId = currentProjectId();
+      if (!scopedId) throw new Error('projectId is required');
+      return {
+        read: () => getDraft(env, accessToken, scopedId, request, ownerUserId),
+        listVersions: () => listRestorableVersions(env, accessToken, scopedId, ownerUserId),
+        scopedId,
+      };
+    };
+    tools.push({
+      name: RESTORE_VERSION_TOOL,
+      description: RESTORE_VERSION_DESCRIPTION,
+      minPermission: 'edit_draft',
+      domain: 'project',
+      // Always asked: it replaces the draft and what participants get.
+      risk: 'publish',
+      executionMode: 'exclusive',
+      parameters: RESTORE_VERSION_PARAMETERS,
+      approvalPreview: async (args) => {
+        try {
+          const { read, listVersions } = history();
+          return await restorePreview(args, { read, listVersions });
+        } catch (error) {
+          // A version that is no number: nothing to confirm; the tool itself reports it.
+          if (error?.code === 'INVALID_RESTORE_VERSION') return null;
+          throw error;
+        }
+      },
+      async execute(args, toolCtx) {
+        const { read, listVersions, scopedId } = history();
+        try {
+          return await restoreVersion(args, {
+            read,
+            listVersions,
+            confirmed: toolCtx?.confirmed || null,
+            restore: ({ version, expectedDraftUpdatedAt }) => rollbackProject(env, accessToken, scopedId, { version, expectedDraftUpdatedAt }, ownerUserId),
+            readAfter: read,
+          });
+        } catch (error) {
+          if (error?.code !== 'INVALID_RESTORE_VERSION') throw error;
+          throw modeToolError({
+            code: 'INVALID_TOOL_ARGUMENTS',
+            path: error.path || '',
+            message: error.message,
+            retryAction: 'repair_args',
+            repairHint: 'Pass version as a number from the list (call the tool with no arguments to see it); ask the researcher which version when it is not clear.',
           });
         }
       },
