@@ -63,7 +63,7 @@ test('Prolific participant: answers are saved with the platform id, then sent ba
   expect(publicApi.recruitmentParticipantDone).toHaveBeenCalledWith('park', 'prolific', '5f1a');
   const back = await screen.findByRole('link', { name: /Return to Prolific now/ });
   expect(back).toHaveAttribute('href', 'https://app.prolific.com/submissions/complete?cc=C1ABC');
-  expect(screen.getByTestId('recruitment-code')).toHaveTextContent('C1ABC');
+  expect(screen.getByTestId('completion-code')).toHaveTextContent('C1ABC');
   expect(screen.getByText(/Returning you to Prolific in/)).toBeInTheDocument();
 });
 
