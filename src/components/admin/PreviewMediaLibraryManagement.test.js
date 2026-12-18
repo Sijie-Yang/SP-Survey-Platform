@@ -53,3 +53,12 @@ test('cloud loading errors do not open an editable local-only library', async ()
   expect(screen.queryByRole('button', { name: 'Move' })).not.toBeInTheDocument();
   expect(savePreviewMediaLibrary).not.toHaveBeenCalled();
 });
+
+// These checks read the Chinese admin texts (the admin screens follow the
+// site language; see src/lib/adminLang.js).
+// eslint-disable-next-line import/first
+import { setAdminLanguage as setAdminLanguageForTest } from '../../lib/adminLang';
+beforeEach(() => {
+  localStorage.setItem('sp-survey-language', 'zh');
+  setAdminLanguageForTest('zh');
+});

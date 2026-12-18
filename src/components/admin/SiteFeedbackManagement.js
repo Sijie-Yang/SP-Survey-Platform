@@ -9,26 +9,28 @@ import ConfirmDialog from '../layout/ConfirmDialog';
 import {
   FEEDBACK_STATUSES, deleteSiteFeedback, listSiteFeedback, updateSiteFeedback,
 } from '../../lib/siteFeedback';
+import { useLanguageRefresh } from '../../contexts/RegionContext';
+import { tr } from '../../lib/adminLang';
 
 const STATUS_META = {
-  new: { label: '新', color: 'warning' },
-  read: { label: '已读', color: 'info' },
-  planned: { label: '计划做', color: 'secondary' },
-  done: { label: '已完成', color: 'success' },
-  archived: { label: '归档', color: 'default' },
+  new: { get label() { return tr('新', "New"); }, color: 'warning' },
+  read: { get label() { return tr('已读', "Read"); }, color: 'info' },
+  planned: { get label() { return tr('计划做', "Planned"); }, color: 'secondary' },
+  done: { get label() { return tr('已完成', "Done"); }, color: 'success' },
+  archived: { get label() { return tr('归档', "Archived"); }, color: 'default' },
 };
 
 const CATEGORY_LABEL = {
-  suggestion: '建议',
-  feature: '功能',
-  bug: '问题',
-  other: '其他',
+  get suggestion() { return tr('建议', "Suggestion"); },
+  get feature() { return tr('功能', "Feature"); },
+  get bug() { return tr('问题', "Problem"); },
+  get other() { return tr('其他', "Other"); },
 };
 
 function formatWhen(iso) {
   if (!iso) return '—';
   try {
-    return new Date(iso).toLocaleString('zh-CN');
+    return new Date(iso).toLocaleString(tr('zh-CN', 'en-US'));
   } catch {
     return iso;
   }
@@ -38,7 +40,7 @@ function contactSummary(row) {
   return [
     row.contactName,
     row.contactEmail,
-    row.contactWechat && `微信 ${row.contactWechat}`,
+    row.contactWechat && tr(`微信 ${row.contactWechat}`, `WeChat ${row.contactWechat}`),
     row.contactOther,
   ].filter(Boolean).join(' · ');
 }
@@ -57,6 +59,7 @@ export function feedbackToCsv(rows) {
 }
 
 export default function SiteFeedbackManagement() {
+  useLanguageRefresh();
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState('open');
@@ -111,7 +114,7 @@ export default function SiteFeedbackManagement() {
   const handleStatus = async (id, status, { quiet = false } = {}) => {
     try {
       applyUpdate(id, await updateSiteFeedback(id, { status }));
-      if (!quiet) showSnack(`已标记为「${STATUS_META[status]?.label || status}」`);
+      if (!quiet) showSnack(tr(`已标记为「${STATUS_META[status]?.label || status}」`, `Marked as “${STATUS_META[status]?.label || status}”`));
     } catch (err) {
       showSnack(err.message || String(err), 'error');
     }
@@ -129,7 +132,7 @@ export default function SiteFeedbackManagement() {
     setSavingNote(true);
     try {
       applyUpdate(detail.id, await updateSiteFeedback(detail.id, { adminNote }));
-      showSnack('备注已保存');
+      showSnack(tr('备注已保存', "Note saved"));
     } catch (err) {
       showSnack(err.message || String(err), 'error');
     } finally {
@@ -139,9 +142,9 @@ export default function SiteFeedbackManagement() {
 
   const handleDelete = (row) => {
     setConfirmDialog({
-      title: '删除建议',
-      message: '永久删除这条建议？删除后无法恢复。',
-      confirmLabel: '删除',
+      title: tr('删除建议', "Delete feedback"),
+      message: tr('永久删除这条建议？删除后无法恢复。', "Permanently delete this feedback? It cannot be recovered."),
+      confirmLabel: tr('删除', "Delete"),
       confirmColor: 'error',
       onConfirm: async () => {
         setConfirmDialog(null);
@@ -149,7 +152,7 @@ export default function SiteFeedbackManagement() {
           await deleteSiteFeedback(row.id);
           setRows((prev) => prev.filter((r) => r.id !== row.id));
           if (detail?.id === row.id) setDetail(null);
-          showSnack('已删除');
+          showSnack(tr('已删除', "Deleted"));
         } catch (err) {
           showSnack(err.message || String(err), 'error');
         }
@@ -168,8 +171,8 @@ export default function SiteFeedbackManagement() {
   };
 
   const filterOptions = [
-    ['open', '未处理'],
-    ['all', '全部'],
+    ['open', tr('未处理', "Open")],
+    ['all', tr('全部', "All")],
     ...FEEDBACK_STATUSES.map((s) => [s, STATUS_META[s].label]),
   ];
 
@@ -177,9 +180,9 @@ export default function SiteFeedbackManagement() {
     <Box>
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ sm: 'center' }} sx={{ mb: 2 }}>
         <Box sx={{ flex: 1 }}>
-          <Typography variant="h6" fontWeight={700}>用户建议</Typography>
+          <Typography variant="h6" fontWeight={700}>{tr("用户建议", "User feedback")}</Typography>
           <Typography variant="body2" color="text.secondary">
-            首页右下角「提建议」收到的内容。登录用户会显示账号邮箱，未登录显示为匿名。
+            {tr("首页右下角「提建议」收到的内容。登录用户会显示账号邮箱，未登录显示为匿名。", "What arrives through “Suggest” at the bottom right of the homepage. Signed-in users show their account email; signed-out ones show as anonymous.")}
           </Typography>
         </Box>
         <Stack direction="row" spacing={1} alignItems="center">
@@ -188,8 +191,8 @@ export default function SiteFeedbackManagement() {
               <MenuItem key={value} value={value}>{`${label}（${counts[value] ?? 0}）`}</MenuItem>
             ))}
           </Select>
-          <Button size="small" startIcon={<FileDownload />} onClick={handleExport} disabled={!filtered.length}>导出 CSV</Button>
-          <Tooltip title="刷新">
+          <Button size="small" startIcon={<FileDownload />} onClick={handleExport} disabled={!filtered.length}>{tr("导出 CSV", "Export CSV")}</Button>
+          <Tooltip title={tr("刷新", "Refresh")}>
             <IconButton onClick={load} size="small"><Refresh /></IconButton>
           </Tooltip>
         </Stack>
@@ -197,7 +200,7 @@ export default function SiteFeedbackManagement() {
 
       {missingTable && (
         <Alert severity="warning" sx={{ mb: 2 }}>
-          还没有建议表。请在 Supabase SQL Editor 运行 <code>supabase/site_feedback.sql</code>，然后刷新。
+          {tr("还没有建议表。请在 Supabase SQL Editor 运行 ", "No feedback table yet. Run in the Supabase SQL Editor ")}<code>supabase/site_feedback.sql</code>{tr("，然后刷新。", ", then refresh.")}
         </Alert>
       )}
       {loadError && <Alert severity="error" sx={{ mb: 2 }}>{loadError}</Alert>}
@@ -206,20 +209,20 @@ export default function SiteFeedbackManagement() {
         <Box sx={{ textAlign: 'center', py: 6 }}><CircularProgress /></Box>
       ) : !missingTable && filtered.length === 0 ? (
         <Paper variant="outlined" sx={{ p: 4, textAlign: 'center' }}>
-          <Typography color="text.secondary">暂无建议</Typography>
+          <Typography color="text.secondary">{tr("暂无建议", "No feedback")}</Typography>
         </Paper>
       ) : !missingTable && (
         <TableContainer component={Paper} variant="outlined">
           <Table size="small">
             <TableHead>
               <TableRow>
-                <TableCell sx={{ whiteSpace: 'nowrap' }}>时间</TableCell>
-                <TableCell>类型</TableCell>
-                <TableCell>内容</TableCell>
-                <TableCell>提交者</TableCell>
-                <TableCell>联系方式</TableCell>
-                <TableCell>状态</TableCell>
-                <TableCell align="right">操作</TableCell>
+                <TableCell sx={{ whiteSpace: 'nowrap' }}>{tr("时间", "Time")}</TableCell>
+                <TableCell>{tr("类型", "Type")}</TableCell>
+                <TableCell>{tr("内容", "Content")}</TableCell>
+                <TableCell>{tr("提交者", "Submitter")}</TableCell>
+                <TableCell>{tr("联系方式", "Contact")}</TableCell>
+                <TableCell>{tr("状态", "Status")}</TableCell>
+                <TableCell align="right">{tr("操作", "Actions")}</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -237,7 +240,7 @@ export default function SiteFeedbackManagement() {
                     </Typography>
                   </TableCell>
                   <TableCell sx={{ whiteSpace: 'nowrap' }}>
-                    {row.userEmail || <Typography variant="body2" color="text.secondary" component="span">匿名</Typography>}
+                    {row.userEmail || <Typography variant="body2" color="text.secondary" component="span">{tr("匿名", "Anonymous")}</Typography>}
                   </TableCell>
                   <TableCell sx={{ maxWidth: 220 }}>
                     <Typography variant="body2" sx={{ wordBreak: 'break-all' }}>{contactSummary(row) || '—'}</Typography>
@@ -255,8 +258,8 @@ export default function SiteFeedbackManagement() {
                     </Select>
                   </TableCell>
                   <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                    <Tooltip title="查看"><IconButton size="small" onClick={() => openDetail(row)}><Visibility fontSize="small" /></IconButton></Tooltip>
-                    <Tooltip title="删除"><IconButton size="small" color="error" onClick={() => handleDelete(row)}><Delete fontSize="small" /></IconButton></Tooltip>
+                    <Tooltip title={tr("查看", "View")}><IconButton size="small" onClick={() => openDetail(row)}><Visibility fontSize="small" /></IconButton></Tooltip>
+                    <Tooltip title={tr("删除", "Delete")}><IconButton size="small" color="error" onClick={() => handleDelete(row)}><Delete fontSize="small" /></IconButton></Tooltip>
                   </TableCell>
                 </TableRow>
               ))}
@@ -274,23 +277,23 @@ export default function SiteFeedbackManagement() {
             <DialogContent dividers>
               <Typography sx={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', mb: 2 }}>{detail.message}</Typography>
               <Stack spacing={0.5} sx={{ mb: 2 }}>
-                <Typography variant="body2"><b>提交者：</b>{detail.userEmail || '匿名'}</Typography>
-                {detail.contactName && <Typography variant="body2"><b>称呼：</b>{detail.contactName}</Typography>}
-                {detail.contactEmail && <Typography variant="body2"><b>邮箱：</b>{detail.contactEmail}</Typography>}
-                {detail.contactWechat && <Typography variant="body2"><b>微信：</b>{detail.contactWechat}</Typography>}
-                {detail.contactOther && <Typography variant="body2"><b>其他：</b>{detail.contactOther}</Typography>}
-                {detail.pageUrl && <Typography variant="body2" sx={{ wordBreak: 'break-all' }}><b>页面：</b>{detail.pageUrl}</Typography>}
-                {detail.language && <Typography variant="body2"><b>界面语言：</b>{detail.language}</Typography>}
+                <Typography variant="body2"><b>{tr("提交者：", "From:")}</b>{detail.userEmail || tr('匿名', "Anonymous")}</Typography>
+                {detail.contactName && <Typography variant="body2"><b>{tr("称呼：", "Name:")}</b>{detail.contactName}</Typography>}
+                {detail.contactEmail && <Typography variant="body2"><b>{tr("邮箱：", "Email:")}</b>{detail.contactEmail}</Typography>}
+                {detail.contactWechat && <Typography variant="body2"><b>{tr("微信：", "WeChat:")}</b>{detail.contactWechat}</Typography>}
+                {detail.contactOther && <Typography variant="body2"><b>{tr("其他：", "Other:")}</b>{detail.contactOther}</Typography>}
+                {detail.pageUrl && <Typography variant="body2" sx={{ wordBreak: 'break-all' }}><b>{tr("页面：", "Page:")}</b>{detail.pageUrl}</Typography>}
+                {detail.language && <Typography variant="body2"><b>{tr("界面语言：", "Interface language:")}</b>{detail.language}</Typography>}
                 {detail.userAgent && <Typography variant="caption" color="text.secondary" sx={{ wordBreak: 'break-all' }}>{detail.userAgent}</Typography>}
               </Stack>
               <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 2 }}>
-                <Typography variant="body2"><b>状态：</b></Typography>
+                <Typography variant="body2"><b>{tr("状态：", "Status:")}</b></Typography>
                 <Select size="small" value={detail.status} onChange={(e) => handleStatus(detail.id, e.target.value)}>
                   {FEEDBACK_STATUSES.map((s) => <MenuItem key={s} value={s}>{STATUS_META[s].label}</MenuItem>)}
                 </Select>
               </Stack>
               <TextField
-                label="内部备注（只有管理员能看到）"
+                label={tr("内部备注（只有管理员能看到）", "Internal note (only admins see it)")}
                 multiline
                 minRows={2}
                 fullWidth
@@ -300,10 +303,10 @@ export default function SiteFeedbackManagement() {
               />
             </DialogContent>
             <DialogActions>
-              <Button color="error" onClick={() => handleDelete(detail)}>删除</Button>
+              <Button color="error" onClick={() => handleDelete(detail)}>{tr("删除", "Delete")}</Button>
               <Box sx={{ flex: 1 }} />
-              <Button onClick={handleSaveNote} disabled={savingNote || adminNote === (detail.adminNote || '')}>保存备注</Button>
-              <Button variant="contained" onClick={() => setDetail(null)}>关闭</Button>
+              <Button onClick={handleSaveNote} disabled={savingNote || adminNote === (detail.adminNote || '')}>{tr("保存备注", "Save note")}</Button>
+              <Button variant="contained" onClick={() => setDetail(null)}>{tr("关闭", "Close")}</Button>
             </DialogActions>
           </>
         )}

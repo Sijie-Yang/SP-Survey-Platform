@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useMemo, useState } from '
 import { adminI18n } from './adminI18n';
 import { interfaceDictionary, normalizeUiLanguage } from '../lib/uiLanguages';
 import { onLocaleBundleLoaded } from './localeBundles';
+import { setAdminLanguage } from '../lib/adminLang';
 
 export const RegionContext = createContext(null);
 
@@ -47,6 +48,10 @@ export function RegionProvider({ children }) {
   const [bundleVersion, setBundleVersion] = useState(0);
   useEffect(() => onLocaleBundleLoaded(() => setBundleVersion((n) => n + 1)), []);
 
+  // Admin screens pick their text with tr(); keep it on the chosen language
+  // before any child renders.
+  setAdminLanguage(language);
+
   const isChinaMode = region === REGIONS.CHINA;
   const t = useMemo(() => interfaceDictionary(language), [language, bundleVersion]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -69,3 +74,9 @@ export const useRegion = () => {
   if (!ctx) throw new Error('useRegion must be used within RegionProvider');
   return ctx;
 };
+
+/**
+ * For admin screens written with tr(): re-render when the language changes.
+ * Safe outside RegionProvider (tests), where it returns undefined.
+ */
+export const useLanguageRefresh = () => useContext(RegionContext)?.language;

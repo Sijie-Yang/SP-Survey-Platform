@@ -16,6 +16,8 @@ import {
 } from '@mui/material';
 import CheckIcon from '@mui/icons-material/Check';
 import { ROAD, accountRow, getUserSteps, weekRows } from '../lib/userStepsView';
+import { useLanguageRefresh } from '../contexts/RegionContext';
+import { tr } from '../lib/adminLang';
 
 // 平台管理 → 平台增长 → 走到哪一步. Data: get_user_steps() in supabase/user_steps.sql.
 // Chinese only, like the rest of 平台管理.
@@ -37,8 +39,8 @@ function WeekTable({ rows }) {
     <Table size="small" data-testid="user-steps-weeks">
       <TableHead>
         <TableRow>
-          <TableCell sx={headSx}>注册的那一周</TableCell>
-          <TableCell align="center" sx={headSx}>注册</TableCell>
+          <TableCell sx={headSx}>{tr("注册的那一周", "Week of sign-up")}</TableCell>
+          <TableCell align="center" sx={headSx}>{tr("注册", "Signed up")}</TableCell>
           <HeadCells />
         </TableRow>
       </TableHead>
@@ -80,11 +82,11 @@ function AccountTable({ rows }) {
     <Table size="small" data-testid="user-steps-accounts">
       <TableHead>
         <TableRow>
-          <TableCell sx={headSx}>账号</TableCell>
-          <TableCell sx={headSx}>注册</TableCell>
+          <TableCell sx={headSx}>{tr("账号", "Account")}</TableCell>
+          <TableCell sx={headSx}>{tr("注册", "Signed up")}</TableCell>
           <HeadCells />
-          <TableCell sx={headSx}>最远走到</TableCell>
-          <TableCell sx={headSx}>最近一次</TableCell>
+          <TableCell sx={headSx}>{tr("最远走到", "Furthest step")}</TableCell>
+          <TableCell sx={headSx}>{tr("最近一次", "Latest")}</TableCell>
         </TableRow>
       </TableHead>
       <TableBody>
@@ -95,8 +97,8 @@ function AccountTable({ rows }) {
             {row.cells.map((cell) => (
               <TableCell key={cell.key} align="center">
                 {cell.reached ? (
-                  <Tooltip title={typeof cell.reached === 'string' ? `第一次：${cell.reached}` : ''}>
-                    <CheckIcon fontSize="small" color="primary" aria-label="到过" />
+                  <Tooltip title={typeof cell.reached === 'string' ? tr(`第一次：${cell.reached}`, `First: ${cell.reached}`) : ''}>
+                    <CheckIcon fontSize="small" color="primary" aria-label={tr("到过", "Reached")} />
                   </Tooltip>
                 ) : cell.reached === null ? (
                   <Typography component="span" variant="body2" color="text.disabled">—</Typography>
@@ -113,6 +115,7 @@ function AccountTable({ rows }) {
 }
 
 export default function UserStepsSection() {
+  useLanguageRefresh();
   const [state, setState] = useState({ loading: true, data: null, error: null, missing: false });
   const [all, setAll] = useState(false);
 
@@ -134,10 +137,10 @@ export default function UserStepsSection() {
   return (
     <Box sx={{ mt: 4 }} data-testid="user-steps">
       <Box sx={{ mb: 1.5 }}>
-        <Typography variant="subtitle1" fontWeight={700}>走到哪一步</Typography>
+        <Typography variant="subtitle1" fontWeight={700}>{tr("走到哪一步", "Which step users reach")}</Typography>
         <Typography variant="body2" color="text.secondary">
-          每一周注册的人里，有多少人走到了每一步；看哪一步掉的人最多。不含管理员账号。
-          {d ? (d.since ? `打开、上传、试填、看结果、导出从 ${d.since} 开始记录，更早的显示为“—”。` : '打开、上传、试填、看结果、导出还没有记录到，暂时显示为“—”。') : ''}
+          {tr("每一周注册的人里，有多少人走到了每一步；看哪一步掉的人最多。不含管理员账号。", "Of the people who signed up each week, how many reached each step; shows where most people drop off. Admin accounts excluded.")}
+          {d ? (d.since ? tr(`打开、上传、试填、看结果、导出从 ${d.since} 开始记录，更早的显示为“—”。`, `Open, upload, test fill, view results and export are recorded since ${d.since}; earlier shows as “—”.`) : tr('打开、上传、试填、看结果、导出还没有记录到，暂时显示为“—”。', "Open, upload, test fill, view results and export are not recorded yet and show as “—” for now.")) : ''}
         </Typography>
       </Box>
       {state.loading ? (
@@ -145,8 +148,8 @@ export default function UserStepsSection() {
       ) : !d ? (
         <Alert severity="info">
           {state.missing
-            ? '这张表需要先在 Supabase 运行 supabase/user_steps.sql。运行之前，平台不会记录这些步骤，其他功能不受影响。'
-            : `加载失败：${state.error || '未知错误'}`}
+            ? tr('这张表需要先在 Supabase 运行 supabase/user_steps.sql。运行之前，平台不会记录这些步骤，其他功能不受影响。', "This table needs supabase/user_steps.sql run in Supabase first. Until then the platform does not record these steps; nothing else is affected.")
+            : tr(`加载失败：${state.error || '未知错误'}`, `Failed to load: ${state.error || 'unknown error'}`)}
         </Alert>
       ) : (
         <>
@@ -155,24 +158,24 @@ export default function UserStepsSection() {
               {weeks.length ? (
                 <Box sx={{ overflowX: 'auto' }}><WeekTable rows={weeks} /></Box>
               ) : (
-                <Typography variant="body2" color="text.secondary">近 12 周没有新注册。</Typography>
+                <Typography variant="body2" color="text.secondary">{tr("近 12 周没有新注册。", "No new sign-ups in the last 12 weeks.")}</Typography>
               )}
             </CardContent>
           </Card>
           <Card sx={{ ...cardSx, mt: 2 }}>
             <CardContent sx={{ p: 2.5 }}>
-              <Typography variant="body2" fontWeight={600} sx={{ mb: 1 }}>最近注册的账号</Typography>
+              <Typography variant="body2" fontWeight={600} sx={{ mb: 1 }}>{tr("最近注册的账号", "Latest accounts")}</Typography>
               {accounts.length ? (
                 <>
                   <Box sx={{ overflowX: 'auto' }}><AccountTable rows={shown} /></Box>
                   {accounts.length > SHOWN ? (
                     <Button size="small" sx={{ mt: 1 }} onClick={() => setAll((value) => !value)}>
-                      {all ? '收起' : `显示全部 ${accounts.length} 个`}
+                      {all ? tr('收起', "Show less") : tr(`显示全部 ${accounts.length} 个`, `Show all ${accounts.length}`)}
                     </Button>
                   ) : null}
                 </>
               ) : (
-                <Typography variant="body2" color="text.secondary">还没有账号。</Typography>
+                <Typography variant="body2" color="text.secondary">{tr("还没有账号。", "No accounts yet.")}</Typography>
               )}
             </CardContent>
           </Card>

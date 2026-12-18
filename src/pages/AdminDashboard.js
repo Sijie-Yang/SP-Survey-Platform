@@ -62,6 +62,7 @@ import {
   featureStatusFromMap,
 } from '../lib/imageFeaturesR2';
 import AdminShell from '../components/layout/AdminShell';
+import RegionSwitcher from '../components/admin/RegionSwitcher';
 import ConfirmDialog from '../components/layout/ConfirmDialog';
 import AdminScopedMediaLibrary from '../components/admin/AdminScopedMediaLibrary';
 import ResearchDeepSearch from '../components/admin/ResearchDeepSearch';
@@ -84,6 +85,8 @@ import {
   resolveCoverStatuses,
   TemplateCoverStatus,
 } from '../lib/templateCover';
+import { useLanguageRefresh } from '../contexts/RegionContext';
+import { tr } from '../lib/adminLang';
 
 const projectImagePrefix = (project) => `${project.user_id}/${project.id}/`;
 // Light list rows carry a count; full rows carry the media list.
@@ -125,7 +128,7 @@ function EditTemplateDialog({ template, open, onClose, onSaved }) {
   const handleSave = async () => {
     setSaving(true);
     setError('');
-    setMigrateProgress({ label: idChanged ? '准备迁移…' : '正在保存…', current: 0, total: 0 });
+    setMigrateProgress({ label: idChanged ? tr('准备迁移…', "Preparing migration…") : tr('正在保存…', "Saving…"), current: 0, total: 0 });
     try {
       const nextId = normalizeTemplateId(form.id);
       const fields = {
@@ -158,28 +161,28 @@ function EditTemplateDialog({ template, open, onClose, onSaved }) {
   if (!template) return null;
   return (
     <Dialog open={open} onClose={saving ? undefined : onClose} maxWidth="sm" fullWidth disableEscapeKeyDown={saving}>
-      <DialogTitle>编辑模板: {template.name}</DialogTitle>
+      <DialogTitle>{tr("编辑模板: ", "Edit template: ")}{template.name}</DialogTitle>
       <DialogContent>
         {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
         <Stack spacing={2} sx={{ mt: 1 }}>
           <TextField
-            label="模板 ID"
+            label={tr("模板 ID", "Template ID")}
             value={form.id || ''}
             onChange={(e) => setForm((f) => ({ ...f, id: normalizeTemplateId(e.target.value) }))}
             fullWidth
             size="small"
-            helperText={`云端图片路径：${templateImagePrefix(form.id || template.id)}（修改 ID 会同步移动 R2 文件夹）`}
+            helperText={tr(`云端图片路径：${templateImagePrefix(form.id || template.id)}（修改 ID 会同步移动 R2 文件夹）`, `Cloud image path: ${templateImagePrefix(form.id || template.id)} (changing the ID also moves the R2 folder)`)}
           />
           {[
-            { label: '名称', key: 'name' },
-            { label: '描述', key: 'description', multiline: true, rows: 3 },
-            { label: '作者', key: 'author' },
-            { label: '年份', key: 'year' },
-            { label: '其他标签 (逗号分隔)', key: 'tags' },
-            { label: '论文链接', key: 'paper_url' },
+            { label: tr('名称', "Name"), key: 'name' },
+            { label: tr('描述', "Description"), key: 'description', multiline: true, rows: 3 },
+            { label: tr('作者', "Authors"), key: 'author' },
+            { label: tr('年份', "Year"), key: 'year' },
+            { label: tr('其他标签 (逗号分隔)', "Other tags (comma-separated)"), key: 'tags' },
+            { label: tr('论文链接', "Paper link"), key: 'paper_url' },
             { label: 'HuggingFace Dataset', key: 'huggingface_dataset',
               placeholder: 'username/dataset-name',
-              helperText: '可选，留空表示不绑定。例如 sijiey/Thermal-Affordance-Dataset',
+              helperText: tr('可选，留空表示不绑定。例如 sijiey/Thermal-Affordance-Dataset', "Optional; leave empty for no link. Example: sijiey/Thermal-Affordance-Dataset"),
             },
           ].map(({ label, key, multiline, rows, placeholder, helperText }) => (
             <TextField
@@ -195,14 +198,14 @@ function EditTemplateDialog({ template, open, onClose, onSaved }) {
               helperText={helperText}
             />
           ))}
-          <Typography variant="subtitle2" sx={{ pt: 1 }}>分类标签（模板库页的筛选）</Typography>
+          <Typography variant="subtitle2" sx={{ pt: 1 }}>{tr("分类标签（模板库页的筛选）", "Category tags (filters on the template library page)")}</Typography>
           <FacetEditor value={form.facets || {}} onChange={(facets) => setForm((f) => ({ ...f, facets }))} />
           <FormControl fullWidth size="small">
-            <InputLabel>旧分类（兼容，可不填）</InputLabel>
+            <InputLabel>{tr("旧分类（兼容，可不填）", "Legacy category (compatibility, optional)")}</InputLabel>
             <Select
               value={form.category || ''}
               onChange={e => setForm(f => ({ ...f, category: e.target.value }))}
-              label="旧分类（兼容，可不填）"
+              label={tr("旧分类（兼容，可不填）", "Legacy category (compatibility, optional)")}
             >
               <MenuItem value="">None</MenuItem>
               <MenuItem value="Academic Research">Academic Research</MenuItem>
@@ -215,7 +218,7 @@ function EditTemplateDialog({ template, open, onClose, onSaved }) {
             <Box sx={{ p: 2, bgcolor: 'action.hover', borderRadius: 1 }}>
               <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
                 <Typography variant="body2" sx={{ fontWeight: 500 }}>
-                  {migrateProgress.label || (idChanged ? '正在迁移模板…' : '正在保存…')}
+                  {migrateProgress.label || (idChanged ? tr('正在迁移模板…', "Migrating template…") : tr('正在保存…', "Saving…"))}
                 </Typography>
                 {migrateProgress.total > 0 && (
                   <Typography variant="body2" color="text.secondary">
@@ -235,9 +238,9 @@ function EditTemplateDialog({ template, open, onClose, onSaved }) {
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose} disabled={saving}>取消</Button>
+        <Button onClick={onClose} disabled={saving}>{tr("取消", "Cancel")}</Button>
         <Button onClick={handleSave} variant="contained" disabled={saving}>
-          {saving ? <CircularProgress size={18} /> : '保存'}
+          {saving ? <CircularProgress size={18} /> : tr('保存', "Save")}
         </Button>
       </DialogActions>
     </Dialog>
@@ -293,14 +296,14 @@ function SurveyBuilderDialog({ template, open, onClose, onSaved }) {
             <ArrowBack />
           </IconButton>
           <Typography variant="h6" sx={{ flex: 1 }}>
-            编辑调查内容 — {template.name}
+            {tr("编辑调查内容 — ", "Edit survey content — ")}{template.name}
           </Typography>
           {error && (
             <Alert severity="error" sx={{ mr: 2, py: 0 }}>{error}</Alert>
           )}
-          <Button onClick={onClose} sx={{ mr: 1 }}>取消</Button>
+          <Button onClick={onClose} sx={{ mr: 1 }}>{tr("取消", "Cancel")}</Button>
           <Button variant="contained" onClick={handleSave} disabled={saving}>
-            {saving ? <CircularProgress size={18} /> : '保存'}
+            {saving ? <CircularProgress size={18} /> : tr('保存', "Save")}
           </Button>
         </Toolbar>
       </AppBar>
@@ -338,16 +341,16 @@ function SurveyPreviewDialog({ template, open, onClose }) {
     <Dialog open={open} onClose={onClose} maxWidth="lg" fullWidth
       PaperProps={{ sx: { height: '90vh' } }}>
       <DialogTitle>
-        预览模板 — {template.name}
+        {tr("预览模板 — ", "Preview template — ")}{template.name}
         <Typography variant="caption" color="text.secondary" sx={{ ml: 1 }}>
-          (只读 · 使用模板图片 {previewProject.preloadedImages.length} 张)
+          {tr("(只读 · 使用模板图片 ", "(read-only · template images: ")}{previewProject.preloadedImages.length}{tr(" 张)", " )")}
         </Typography>
       </DialogTitle>
       <DialogContent sx={{ p: 0, overflow: 'auto' }}>
         <SurveyPreview config={template.config} currentProject={previewProject} />
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>关闭</Button>
+        <Button onClick={onClose}>{tr("关闭", "Close")}</Button>
       </DialogActions>
     </Dialog>
   );
@@ -464,7 +467,7 @@ function TemplateImagesDialog({ template, open, onClose, onSaved, coverStatus })
       setThumbnailUrl(url || null);
       if (onSavedRef.current) onSavedRef.current({ silent: true });
     } catch (err) {
-      setThumbError(err.message || '保存封面失败');
+      setThumbError(err.message || tr('保存封面失败', "Failed to save cover"));
     } finally {
       setThumbBusy(false);
     }
@@ -502,7 +505,7 @@ function TemplateImagesDialog({ template, open, onClose, onSaved, coverStatus })
     <Dialog open={open} onClose={onClose} maxWidth="lg" fullWidth
       PaperProps={{ sx: { minHeight: '80vh' } }}>
       <DialogTitle>
-        模板媒体 — {template.name}
+        {tr("模板媒体 — ", "Template media — ")}{template.name}
         <Typography variant="caption" color="text.secondary" sx={{ ml: 1 }}>
           (R2: {templateImagePrefix(template.id)})
         </Typography>
@@ -514,11 +517,11 @@ function TemplateImagesDialog({ template, open, onClose, onSaved, coverStatus })
             testId={template.id ? `template-cover-dialog-${template.id}` : 'template-cover-dialog'}
           />
           <Box sx={{ minWidth: 0, flex: 1 }}>
-            <Typography variant="subtitle2" fontWeight={700}>首页模板封面</Typography>
+            <Typography variant="subtitle2" fontWeight={700}>{tr("首页模板封面", "Homepage template cover")}</Typography>
             <Typography variant="caption" color="text.secondary" display="block">
               {landingStatus
                 ? coverSourceDetail(landingStatus)
-                : '正在读取封面。专用封面在仓库 cover_images；没有时才用这里设置的图片、模板图库或预览媒体库。'}
+                : tr('正在读取封面。专用封面在仓库 cover_images；没有时才用这里设置的图片、模板图库或预览媒体库。', "Reading cover. A dedicated cover lives in the repo's cover_images; only without one does it use the image set here, the template library or the preview media library.")}
             </Typography>
             {thumbError && (
               <Alert severity="error" sx={{ mt: 1, py: 0 }}>{thumbError}</Alert>
@@ -526,7 +529,7 @@ function TemplateImagesDialog({ template, open, onClose, onSaved, coverStatus })
           </Box>
           {thumbnailUrl && (
             <Button size="small" disabled={thumbBusy} onClick={() => handleSetThumbnail(null)}>
-              {landingStatus?.source === 'coverFile' ? '清除已选图片' : '清除'}
+              {landingStatus?.source === 'coverFile' ? tr('清除已选图片', "Clear selected image") : tr('清除', "Clear")}
             </Button>
           )}
         </Paper>
@@ -536,19 +539,19 @@ function TemplateImagesDialog({ template, open, onClose, onSaved, coverStatus })
             <Box>
               <Typography variant="subtitle2" fontWeight={700}>Spatial features (L0 / Seg)</Typography>
               <Typography variant="caption" color="text.secondary">
-                为模板媒体预计算特征；项目导入时会按文件名自动带上
+                {tr("为模板媒体预计算特征；项目导入时会按文件名自动带上", "Precompute features for template media; projects pick them up by file name on import")}
               </Typography>
             </Box>
           </AccordionSummary>
           <AccordionDetails>
             {!hfToken && (
               <Alert severity="info" sx={{ mb: 1.5 }}>
-                SegFormer 需要 HuggingFace token（在 Media Dataset → Spatial Intelligence 保存）。
+                {tr("SegFormer 需要 HuggingFace token（在 Media Dataset → Spatial Intelligence 保存）。", "SegFormer needs a HuggingFace token (save it under Media Dataset → Spatial Intelligence).")}
               </Alert>
             )}
             {!falKey && (
               <Alert severity="info" sx={{ mb: 1.5 }}>
-                SAM 预标注需要 fal key（同上）。
+                {tr("SAM 预标注需要 fal key（同上）。", "SAM pre-annotation needs a fal key (same place).")}
               </Alert>
             )}
             <FeatureExtractionJobs
@@ -594,7 +597,7 @@ function TemplateImagesDialog({ template, open, onClose, onSaved, coverStatus })
         />
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>关闭</Button>
+        <Button onClick={onClose}>{tr("关闭", "Close")}</Button>
       </DialogActions>
 
       <MediaPreannotateDialog
@@ -762,11 +765,11 @@ function TemplateManagement() {
     setOpeningId(template.id);
     try {
       const [full] = await getAdminTemplates([template.id]);
-      if (!full) throw new Error('模板不存在或已被删除');
+      if (!full) throw new Error(tr('模板不存在或已被删除', "Template does not exist or was deleted"));
       setTemplates((prev) => prev.map((t) => (t.id === full.id ? full : t)));
       open(full);
     } catch (err) {
-      showSnack(`读取模板失败：${err?.message || err}`, 'error');
+      showSnack(tr(`读取模板失败：${err?.message || err}`, `Failed to read template: ${err?.message || err}`), 'error');
     } finally {
       setOpeningId(null);
     }
@@ -774,31 +777,31 @@ function TemplateManagement() {
 
   const handleBulkFeatures = async ({ runL0 = true, runSeg = true } = {}) => {
     if (!isR2Configured()) {
-      showSnack('R2 未配置，无法写入 feature CSV', 'error');
+      showSnack(tr('R2 未配置，无法写入 feature CSV', "R2 is not configured, cannot write feature CSV"), 'error');
       return;
     }
     if (runSeg) {
       const settings = user?.id ? await loadUserSpatialSettings(user.id) : null;
       if (!String(settings?.huggingFaceToken || '').trim()) {
-        showSnack('请先在任意项目的 Spatial Intelligence 中保存 HuggingFace token', 'error');
+        showSnack(tr('请先在任意项目的 Spatial Intelligence 中保存 HuggingFace token', "Save a HuggingFace token in Spatial Intelligence of any project first"), 'error');
         return;
       }
     }
 
     const candidates = templates;
     if (!candidates.length) {
-      showSnack('暂无模板', 'warning');
+      showSnack(tr('暂无模板', "No templates"), 'warning');
       return;
     }
 
     const label = runL0 && runSeg ? 'L0 + Seg' : runL0 ? 'L0' : 'Seg';
     const estimatedWithImages = candidates.filter((t) => (templateImageCount(t) || 0) > 0).length;
     setConfirmDialog({
-      title: `一键提取全部模板 ${label}`,
+      title: tr(`一键提取全部模板 ${label}`, `Extract ${label} for all templates`),
       message:
-        `将扫描全部 ${candidates.length} 个模板（约 ${estimatedWithImages} 个已登记图片），`
-        + `对实际有图的依次提取 ${label}；已完成的图片会跳过，写入方式与单模板图片页相同。可随时停止。`,
-      confirmLabel: '开始',
+        tr(`将扫描全部 ${candidates.length} 个模板（约 ${estimatedWithImages} 个已登记图片），`, `This scans all ${candidates.length} templates (about ${estimatedWithImages} with registered images), `)
+        + tr(`对实际有图的依次提取 ${label}；已完成的图片会跳过，写入方式与单模板图片页相同。可随时停止。`, `and extracts ${label} for those that really have images; finished images are skipped and written the same way as on a single template's image page. You can stop at any time.`),
+      confirmLabel: tr('开始', "Start"),
       confirmColor: 'primary',
       onConfirm: async () => {
         setConfirmDialog(null);
@@ -822,7 +825,7 @@ function TemplateManagement() {
           templateName: '',
           imageDone: 0,
           imageTotal: 0,
-          log: `开始批量 ${label}：扫描 ${candidates.length} 个模板…`,
+          log: tr(`开始批量 ${label}：扫描 ${candidates.length} 个模板…`, `Starting batch ${label}: scanning ${candidates.length} templates…`),
         });
 
         for (let i = 0; i < candidates.length; i += 1) {
@@ -836,7 +839,7 @@ function TemplateManagement() {
             templateName: t.name || t.id,
             imageDone: 0,
             imageTotal: 0,
-            log: `[${i + 1}/${candidates.length}] ${t.name || t.id} — 列出图片…`,
+            log: tr(`[${i + 1}/${candidates.length}] ${t.name || t.id} — 列出图片…`, `[${i + 1}/${candidates.length}] ${t.name || t.id} — listing images…`),
           }));
 
           let images = [];
@@ -907,7 +910,7 @@ function TemplateManagement() {
             errors.push(`${t.id}: ${err.message || String(err)}`);
             setBulkFeat((s) => ({
               ...s,
-              log: `[${i + 1}/${candidates.length}] ${t.name || t.id} — 失败: ${err.message || err}`,
+              log: tr(`[${i + 1}/${candidates.length}] ${t.name || t.id} — 失败: ${err.message || err}`, `[${i + 1}/${candidates.length}] ${t.name || t.id} — failed: ${err.message || err}`),
             }));
           }
         }
@@ -918,12 +921,12 @@ function TemplateManagement() {
           active: false,
           phase: '',
           log: stopped
-            ? `已停止。处理 ${templatesDone}/${templatesWithImages} 个有图模板（共扫描 ${candidates.length}）。L0 新写 ${imagesL0}（跳过 ${imagesSkippedL0}），Seg 新写 ${imagesSeg}（跳过 ${imagesSkippedSeg}）。`
-            : `完成。处理 ${templatesDone}/${templatesWithImages} 个有图模板（共扫描 ${candidates.length}）。L0 新写 ${imagesL0}（跳过 ${imagesSkippedL0}），Seg 新写 ${imagesSeg}（跳过 ${imagesSkippedSeg}）。`
-              + (errors.length ? ` 错误 ${errors.length} 条。` : ''),
+            ? tr(`已停止。处理 ${templatesDone}/${templatesWithImages} 个有图模板（共扫描 ${candidates.length}）。L0 新写 ${imagesL0}（跳过 ${imagesSkippedL0}），Seg 新写 ${imagesSeg}（跳过 ${imagesSkippedSeg}）。`, `Stopped. Processed ${templatesDone}/${templatesWithImages} templates with images (${candidates.length} scanned). L0 new ${imagesL0} (skipped ${imagesSkippedL0}), Seg new ${imagesSeg} (skipped ${imagesSkippedSeg}).`)
+            : tr(`完成。处理 ${templatesDone}/${templatesWithImages} 个有图模板（共扫描 ${candidates.length}）。L0 新写 ${imagesL0}（跳过 ${imagesSkippedL0}），Seg 新写 ${imagesSeg}（跳过 ${imagesSkippedSeg}）。`, `Done. Processed ${templatesDone}/${templatesWithImages} templates with images (${candidates.length} scanned). L0 new ${imagesL0} (skipped ${imagesSkippedL0}), Seg new ${imagesSeg} (skipped ${imagesSkippedSeg}).`)
+              + (errors.length ? tr(` 错误 ${errors.length} 条。`, ` ${errors.length} errors.`) : ''),
         }));
         showSnack(
-          stopped ? '批量特征提取已停止' : (errors.length ? `批量完成，有 ${errors.length} 个错误` : '批量特征提取完成'),
+          stopped ? tr('批量特征提取已停止', "Batch feature extraction stopped") : (errors.length ? tr(`批量完成，有 ${errors.length} 个错误`, `Batch finished with ${errors.length} errors`) : tr('批量特征提取完成', "Batch feature extraction finished")),
           errors.length ? 'warning' : 'success',
         );
         if (errors.length) {
@@ -936,7 +939,7 @@ function TemplateManagement() {
   const handleApprove = async (id, value) => {
     try {
       await updateTemplate(id, { is_approved: value });
-      showSnack(value ? '已批准' : '已撤销批准');
+      showSnack(value ? tr('已批准', "Approved") : tr('已撤销批准', "Approval withdrawn"));
       load();
     } catch (err) {
       showSnack(err.message, 'error');
@@ -946,7 +949,7 @@ function TemplateManagement() {
   const handleLanding = async (id, value) => {
     try {
       await updateTemplate(id, { show_on_landing: value });
-      showSnack(value ? '已设为首页展示' : '已取消首页展示');
+      showSnack(value ? tr('已设为首页展示', "Now shown on the homepage") : tr('已取消首页展示', "Removed from the homepage"));
       load();
     } catch (err) {
       showSnack(err.message, 'error');
@@ -956,7 +959,7 @@ function TemplateManagement() {
   const handlePin = async (id, value) => {
     try {
       await updateTemplate(id, { is_pinned: value });
-      showSnack(value ? '已置顶（所有用户模板库优先显示）' : '已取消置顶');
+      showSnack(value ? tr('已置顶（所有用户模板库优先显示）', "Pinned (shown first in every user's template library)") : tr('已取消置顶', "Unpinned"));
       load();
     } catch (err) {
       showSnack(err.message, 'error');
@@ -965,9 +968,9 @@ function TemplateManagement() {
 
   const handleDelete = (id, name) => {
     setConfirmDialog({
-      title: '删除模板',
-      message: `确认删除模板 "${name}" 吗？此操作不可恢复。`,
-      confirmLabel: '删除',
+      title: tr('删除模板', "Delete template"),
+      message: tr(`确认删除模板 "${name}" 吗？此操作不可恢复。`, `Delete template "${name}"? This cannot be undone.`),
+      confirmLabel: tr('删除', "Delete"),
       confirmColor: 'error',
       onConfirm: async () => {
         setConfirmDialog(null);
@@ -986,7 +989,7 @@ function TemplateManagement() {
             }
           }
           await deleteTemplate(id);
-          showSnack('已删除');
+          showSnack(tr('已删除', "Deleted"));
           load();
         } catch (err) {
           showSnack(err.message, 'error');
@@ -998,9 +1001,9 @@ function TemplateManagement() {
   return (
     <Box>
       <Stack direction="row" spacing={2} sx={{ mb: 2 }} alignItems="center" flexWrap="wrap">
-        <Typography variant="h6">模板管理</Typography>
+        <Typography variant="h6">{tr("模板管理", "Templates")}</Typography>
         <Box flex={1} />
-        <Tooltip title="每个模板一行，来源、模态、提问方式、感知概念等各一列（Excel 可直接打开）">
+        <Tooltip title={tr("每个模板一行，来源、模态、提问方式、感知概念等各一列（Excel 可直接打开）", "One row per template, with source, modality, question format, perception concept etc. as columns (opens in Excel)")}>
           <span>
             <Button
               variant="outlined"
@@ -1016,11 +1019,11 @@ function TemplateManagement() {
                 setTimeout(() => URL.revokeObjectURL(url), 1000);
               }}
             >
-              导出模板库 CSV
+              {tr("导出模板库 CSV", "Export template library CSV")}
             </Button>
           </span>
         </Tooltip>
-        <Tooltip title="对所有有图片的模板依次跑 L0 + Seg（跳过已完成，写入 R2 CSV）">
+        <Tooltip title={tr("对所有有图片的模板依次跑 L0 + Seg（跳过已完成，写入 R2 CSV）", "Run L0 + Seg on every template with images (skips finished ones, writes R2 CSV)")}>
           <span>
             <Button
               variant="contained"
@@ -1029,7 +1032,7 @@ function TemplateManagement() {
               onClick={() => handleBulkFeatures({ runL0: true, runSeg: true })}
               disabled={bulkFeat.active || loading}
             >
-              一键提取全部 Features
+              {tr("一键提取全部 Features", "Extract all features")}
             </Button>
           </span>
         </Tooltip>
@@ -1040,11 +1043,11 @@ function TemplateManagement() {
             startIcon={<Stop />}
             onClick={() => { bulkAbortRef.current = true; }}
           >
-            停止
+            {tr("停止", "Stop")}
           </Button>
         )}
         <Button startIcon={<Refresh />} onClick={load} disabled={loading || bulkFeat.active}>
-          刷新
+          {tr("刷新", "Refresh")}
         </Button>
       </Stack>
 
@@ -1061,7 +1064,7 @@ function TemplateManagement() {
           {bulkFeat.active && bulkFeat.imageTotal > 0 && (
             <Box sx={{ mt: 1 }}>
               <Typography variant="caption" display="block" sx={{ mb: 0.5 }}>
-                模板 {bulkFeat.templateIndex}/{bulkFeat.templateTotal}
+                {tr("模板 ", "templates ")}{bulkFeat.templateIndex}/{bulkFeat.templateTotal}
                 {bulkFeat.templateName ? ` · ${bulkFeat.templateName}` : ''}
                 {' · '}
                 {(bulkFeat.phase || '').toUpperCase()} {bulkFeat.imageDone}/{bulkFeat.imageTotal}
@@ -1077,12 +1080,12 @@ function TemplateManagement() {
 
       {!listComplete && !loading && !loadError && (
         <Alert severity="info" sx={{ mb: 2 }}>
-          图片数需要先在 Supabase 重新运行 supabase/admin_project_overview.sql。模板列表本身可以正常用。
+          {tr("图片数需要先在 Supabase 重新运行 supabase/admin_project_overview.sql。模板列表本身可以正常用。", "Image counts need supabase/admin_project_overview.sql re-run in Supabase first. The template list itself works.")}
         </Alert>
       )}
       {openingId && (
         <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1 }}>
-          正在读取模板 {openingId}…
+          {tr("正在读取模板 ", "Reading templates ")}{openingId}…
         </Typography>
       )}
 
@@ -1091,32 +1094,32 @@ function TemplateManagement() {
           <CircularProgress />
         </Box>
       ) : loadError ? (
-        <Alert severity="error" action={<Button color="inherit" size="small" onClick={load}>重试</Button>}>
-          模板列表没加载出来：{loadError}
+        <Alert severity="error" action={<Button color="inherit" size="small" onClick={load}>{tr("重试", "Retry")}</Button>}>
+          {tr("模板列表没加载出来：", "The template list did not load: ")}{loadError}
         </Alert>
       ) : (
         <TableContainer component={Paper} variant="outlined">
           <Table size="small">
             <TableHead>
               <TableRow sx={{ '& th': { fontWeight: 700, bgcolor: 'grey.50' } }}>
-                <TemplateSortLabel column="name" label="名称" sortBy={sortBy} sortOrder={sortOrder} onSort={handleSort} />
-                <TableCell>封面</TableCell>
-                <TemplateSortLabel column="year" label="年份" align="center" sortBy={sortBy} sortOrder={sortOrder} onSort={handleSort} />
-                <TemplateSortLabel column="submitter" label="提交者" sortBy={sortBy} sortOrder={sortOrder} onSort={handleSort} />
-                <TemplateSortLabel column="category" label="分类" sortBy={sortBy} sortOrder={sortOrder} onSort={handleSort} />
-                <TemplateSortLabel column="approved" label="已批准" align="center" sortBy={sortBy} sortOrder={sortOrder} onSort={handleSort} />
-                <TemplateSortLabel column="pinned" label="置顶" align="center" sortBy={sortBy} sortOrder={sortOrder} onSort={handleSort} />
-                <TemplateSortLabel column="landing" label="首页展示" align="center" sortBy={sortBy} sortOrder={sortOrder} onSort={handleSort} />
-                <TemplateSortLabel column="images" label="图片" align="center" sortBy={sortBy} sortOrder={sortOrder} onSort={handleSort} />
-                <TemplateSortLabel column="createdAt" label="提交时间" sortBy={sortBy} sortOrder={sortOrder} onSort={handleSort} />
-                <TableCell align="center">操作</TableCell>
+                <TemplateSortLabel column="name" label={tr("名称", "Name")} sortBy={sortBy} sortOrder={sortOrder} onSort={handleSort} />
+                <TableCell>{tr("封面", "Cover")}</TableCell>
+                <TemplateSortLabel column="year" label={tr("年份", "Year")} align="center" sortBy={sortBy} sortOrder={sortOrder} onSort={handleSort} />
+                <TemplateSortLabel column="submitter" label={tr("提交者", "Submitter")} sortBy={sortBy} sortOrder={sortOrder} onSort={handleSort} />
+                <TemplateSortLabel column="category" label={tr("分类", "Category")} sortBy={sortBy} sortOrder={sortOrder} onSort={handleSort} />
+                <TemplateSortLabel column="approved" label={tr("已批准", "Approved")} align="center" sortBy={sortBy} sortOrder={sortOrder} onSort={handleSort} />
+                <TemplateSortLabel column="pinned" label={tr("置顶", "Pinned")} align="center" sortBy={sortBy} sortOrder={sortOrder} onSort={handleSort} />
+                <TemplateSortLabel column="landing" label={tr("首页展示", "On homepage")} align="center" sortBy={sortBy} sortOrder={sortOrder} onSort={handleSort} />
+                <TemplateSortLabel column="images" label={tr("图片", "Images")} align="center" sortBy={sortBy} sortOrder={sortOrder} onSort={handleSort} />
+                <TemplateSortLabel column="createdAt" label={tr("提交时间", "Submitted")} sortBy={sortBy} sortOrder={sortOrder} onSort={handleSort} />
+                <TableCell align="center">{tr("操作", "Actions")}</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
               {sortedTemplates.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={11} align="center" sx={{ py: 4, color: 'text.secondary' }}>
-                    暂无模板数据
+                    {tr("暂无模板数据", "No template data")}
                   </TableCell>
                 </TableRow>
               )}
@@ -1163,7 +1166,7 @@ function TemplateManagement() {
                     />
                   </TableCell>
                   <TableCell align="center">
-                    <Tooltip title="置顶后，所有用户在编辑页模板库中优先看到此模板">
+                    <Tooltip title={tr("置顶后，所有用户在编辑页模板库中优先看到此模板", "When pinned, every user sees this template first in the editor's template library")}>
                       <Switch
                         size="small"
                         checked={!!t.is_pinned}
@@ -1187,40 +1190,40 @@ function TemplateManagement() {
                       size="small"
                       variant="outlined"
                       color={(templateImageCount(t) || 0) > 0 ? 'success' : 'default'}
-                      label={templateImageCount(t) == null ? '…' : `${templateImageCount(t)} 张`}
+                      label={templateImageCount(t) == null ? '…' : tr(`${templateImageCount(t)} 张`, `${templateImageCount(t)}`)}
                     />
                   </TableCell>
                   <TableCell>
                     <Typography variant="caption">
-                      {t.createdAt ? new Date(t.createdAt).toLocaleDateString('zh-CN') : '—'}
+                      {t.createdAt ? new Date(t.createdAt).toLocaleDateString(tr('zh-CN', 'en-US')) : '—'}
                     </Typography>
                   </TableCell>
                   <TableCell align="center">
                     <Stack direction="row" spacing={0.5} justifyContent="center">
-                      <Tooltip title="预览调查">
+                      <Tooltip title={tr("预览调查", "Preview survey")}>
                         <IconButton size="small" color="primary"
                           onClick={() => withFullTemplate(t, (full) => { setPreviewTarget(full); setPreviewOpen(true); })}>
                           <Preview fontSize="small" />
                         </IconButton>
                       </Tooltip>
-                      <Tooltip title="管理图片">
+                      <Tooltip title={tr("管理图片", "Manage images")}>
                         <IconButton size="small" color="info"
                           onClick={() => withFullTemplate(t, (full) => { setImagesTarget(full); setImagesOpen(true); })}>
                           <PhotoLibrary fontSize="small" />
                         </IconButton>
                       </Tooltip>
-                      <Tooltip title="编辑调查内容">
+                      <Tooltip title={tr("编辑调查内容", "Edit survey content")}>
                         <IconButton size="small" color="secondary"
                           onClick={() => withFullTemplate(t, (full) => { setConfigTarget(full); setConfigOpen(true); })}>
                           <EditNote fontSize="small" />
                         </IconButton>
                       </Tooltip>
-                      <Tooltip title="编辑元数据">
+                      <Tooltip title={tr("编辑元数据", "Edit metadata")}>
                         <IconButton size="small" onClick={() => withFullTemplate(t, (full) => { setEditTarget(full); setEditOpen(true); })}>
                           <Edit fontSize="small" />
                         </IconButton>
                       </Tooltip>
-                      <Tooltip title="删除">
+                      <Tooltip title={tr("删除", "Delete")}>
                         <IconButton size="small" color="error" onClick={() => handleDelete(t.id, t.name)}>
                           <Delete fontSize="small" />
                         </IconButton>
@@ -1240,8 +1243,8 @@ function TemplateManagement() {
               rowsPerPage={rowsPerPage}
               rowsPerPageOptions={[50, 100, 200]}
               onRowsPerPageChange={(e) => { setRowsPerPage(Number(e.target.value)); setPage(0); }}
-              labelRowsPerPage="每页"
-              labelDisplayedRows={({ from, to, count }) => `${from}–${to}，共 ${count} 个模板`}
+              labelRowsPerPage={tr("每页", "Per page")}
+              labelDisplayedRows={({ from, to, count }) => tr(`${from}–${to}，共 ${count} 个模板`, `${from}–${to} of ${count} templates`)}
             />
           )}
         </TableContainer>
@@ -1251,14 +1254,14 @@ function TemplateManagement() {
         template={editTarget}
         open={editOpen}
         onClose={() => setEditOpen(false)}
-        onSaved={() => { load(); showSnack('保存成功'); }}
+        onSaved={() => { load(); showSnack(tr('保存成功', "Saved")); }}
       />
 
       <SurveyBuilderDialog
         template={configTarget}
         open={configOpen}
         onClose={() => setConfigOpen(false)}
-        onSaved={() => { load(); showSnack('调查内容已保存'); }}
+        onSaved={() => { load(); showSnack(tr('调查内容已保存', "Survey content saved")); }}
       />
 
       <SurveyPreviewDialog
@@ -1272,7 +1275,7 @@ function TemplateManagement() {
         open={imagesOpen}
         coverStatus={imagesTarget ? coverById[imagesTarget.id] : null}
         onClose={() => { setImagesOpen(false); setImagesTarget(null); }}
-        onSaved={(opts) => { load(); if (!opts?.silent) showSnack('模板图片已更新'); }}
+        onSaved={(opts) => { load(); if (!opts?.silent) showSnack(tr('模板图片已更新', "Template images updated")); }}
       />
 
       <Snackbar
@@ -1335,19 +1338,19 @@ function EditProjectDialog({ project, open, onClose, onSaved }) {
   if (!project) return null;
   return (
     <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
-      <DialogTitle>编辑项目: {project.name}</DialogTitle>
+      <DialogTitle>{tr("编辑项目: ", "Edit project: ")}{project.name}</DialogTitle>
       <DialogContent>
         {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
         <Stack spacing={2} sx={{ mt: 1 }}>
           <TextField
-            label="项目名称"
+            label={tr("项目名称", "Project name")}
             value={form.name || ''}
             onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
             fullWidth
             size="small"
           />
           <TextField
-            label="描述"
+            label={tr("描述", "Description")}
             value={form.description || ''}
             onChange={e => setForm(f => ({ ...f, description: e.target.value }))}
             fullWidth
@@ -1356,15 +1359,15 @@ function EditProjectDialog({ project, open, onClose, onSaved }) {
             rows={3}
           />
           <TextField
-            label="来源模板"
+            label={tr("来源模板", "Source template")}
             value={project.template_id || '—'}
             fullWidth
             size="small"
             disabled
-            helperText="模板来源为只读信息"
+            helperText={tr("模板来源为只读信息", "The source template is read-only")}
           />
           <TextField
-            label="用户 ID"
+            label={tr("用户 ID", "User ID")}
             value={project.user_id || '—'}
             fullWidth
             size="small"
@@ -1373,9 +1376,9 @@ function EditProjectDialog({ project, open, onClose, onSaved }) {
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose} disabled={saving}>取消</Button>
+        <Button onClick={onClose} disabled={saving}>{tr("取消", "Cancel")}</Button>
         <Button onClick={handleSave} variant="contained" disabled={saving}>
-          {saving ? <CircularProgress size={18} /> : '保存'}
+          {saving ? <CircularProgress size={18} /> : tr('保存', "Save")}
         </Button>
       </DialogActions>
     </Dialog>
@@ -1425,14 +1428,14 @@ function ProjectSurveyBuilderDialog({ project, open, onClose, onSaved }) {
             <ArrowBack />
           </IconButton>
           <Typography variant="h6" sx={{ flex: 1 }}>
-            编辑调查内容 — {project.name}
+            {tr("编辑调查内容 — ", "Edit survey content — ")}{project.name}
           </Typography>
           {error && (
             <Alert severity="error" sx={{ mr: 2, py: 0 }}>{error}</Alert>
           )}
-          <Button onClick={onClose} sx={{ mr: 1 }}>取消</Button>
+          <Button onClick={onClose} sx={{ mr: 1 }}>{tr("取消", "Cancel")}</Button>
           <Button variant="contained" onClick={handleSave} disabled={saving}>
-            {saving ? <CircularProgress size={18} /> : '保存'}
+            {saving ? <CircularProgress size={18} /> : tr('保存', "Save")}
           </Button>
         </Toolbar>
       </AppBar>
@@ -1466,16 +1469,16 @@ function ProjectPreviewDialog({ project, open, onClose }) {
     <Dialog open={open} onClose={onClose} maxWidth="lg" fullWidth
       PaperProps={{ sx: { height: '90vh' } }}>
       <DialogTitle>
-        预览项目 — {project.name}
+        {tr("预览项目 — ", "Preview project — ")}{project.name}
         <Typography variant="caption" color="text.secondary" sx={{ ml: 1 }}>
-          (只读 · 使用项目图片 {previewProject.preloadedImages.length} 张)
+          {tr("(只读 · 使用项目图片 ", "(read-only · project images: ")}{previewProject.preloadedImages.length}{tr(" 张)", " )")}
         </Typography>
       </DialogTitle>
       <DialogContent sx={{ p: 0, overflow: 'auto' }}>
         <SurveyPreview config={project.config} currentProject={previewProject} />
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>关闭</Button>
+        <Button onClick={onClose}>{tr("关闭", "Close")}</Button>
       </DialogActions>
     </Dialog>
   );
@@ -1499,7 +1502,7 @@ function ProjectImagesDialog({ project, open, onClose, onSaved }) {
     <Dialog open={open} onClose={onClose} maxWidth="lg" fullWidth
       PaperProps={{ sx: { minHeight: '80vh' } }}>
       <DialogTitle>
-        项目媒体 — {project.name}
+        {tr("项目媒体 — ", "Project media — ")}{project.name}
         <Typography variant="caption" color="text.secondary" sx={{ ml: 1 }}>
           (R2: {project.user_id ? projectImagePrefix(project) : 'n/a'})
         </Typography>
@@ -1507,7 +1510,7 @@ function ProjectImagesDialog({ project, open, onClose, onSaved }) {
       <DialogContent dividers>
         {!project.user_id && (
           <Alert severity="warning" sx={{ mb: 2 }}>
-            该项目没有 user_id，无法管理 R2 媒体。
+            {tr("该项目没有 user_id，无法管理 R2 媒体。", "This project has no user_id, so its R2 media cannot be managed.")}
           </Alert>
         )}
         {project.user_id && (
@@ -1521,7 +1524,7 @@ function ProjectImagesDialog({ project, open, onClose, onSaved }) {
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>关闭</Button>
+        <Button onClick={onClose}>{tr("关闭", "Close")}</Button>
       </DialogActions>
     </Dialog>
   );
@@ -1538,29 +1541,28 @@ function ProjectCopyDialog({ state, onCancel, onConfirm, onOpen }) {
     && JSON.stringify(project.publishedConfig) !== JSON.stringify(project.config);
   return (
     <Dialog open onClose={busy ? undefined : onCancel} maxWidth="sm" fullWidth>
-      <DialogTitle>复制项目到我名下</DialogTitle>
+      <DialogTitle>{tr("复制项目到我名下", "Copy project to my account")}</DialogTitle>
       <DialogContent dividers>
         {status === 'confirm' && (
           <Stack spacing={1.5}>
             <Typography variant="body2">
-              会新建一个项目「<b>{copyName}</b>」，归你（当前管理员）所有，出现在你自己的 Builder 项目列表里。
-              你可以在副本上随便改、随便试，<b>原项目不会有任何改动</b>。
+              {tr("会新建一个项目「", "This creates a new project “")}<b>{copyName}</b>{tr("」，归你（当前管理员）所有，出现在你自己的 Builder 项目列表里。 你可以在副本上随便改、随便试，", "”, owned by you (the current admin), in your own Builder project list. You can change and test anything on the copy;")}<b>{tr("原项目不会有任何改动", "the original project is not changed at all")}</b>{tr("。", ".")}
             </Typography>
             <Box>
-              <Typography variant="subtitle2">会复制</Typography>
+              <Typography variant="subtitle2">{tr("会复制", "Copied")}</Typography>
               <Typography variant="body2" color="text.secondary">
-                调查内容（题目、设置、上传的 SP-Scheme 页面）、项目图片库（图片会复制到你的文件夹）、媒体文件夹设置、已保存的 AI 分析。
+                {tr("调查内容（题目、设置、上传的 SP-Scheme 页面）、项目图片库（图片会复制到你的文件夹）、媒体文件夹设置、已保存的 AI 分析。", "survey content (questions, settings, uploaded SP-Scheme page), project image library (images are copied into your folder), media folder settings, saved AI analyses.")}
               </Typography>
             </Box>
             <Box>
-              <Typography variant="subtitle2">不会复制</Typography>
+              <Typography variant="subtitle2">{tr("不会复制", "Not copied")}</Typography>
               <Typography variant="body2" color="text.secondary">
-                参与者的回答、协作者、自定义短链接、已发布的历史版本。副本是未发布的新项目，原项目的问卷链接照常收集数据。
+                {tr("参与者的回答、协作者、自定义短链接、已发布的历史版本。副本是未发布的新项目，原项目的问卷链接照常收集数据。", "participants' responses, collaborators, custom short links, published history versions. The copy is a new unpublished project; the original's survey link keeps collecting data.")}
               </Typography>
             </Box>
             {draftDiffers && (
               <Alert severity="info">
-                这个项目的草稿和参与者看到的发布版不同。副本复制的是草稿（Builder 里看到的版本）。
+                {tr("这个项目的草稿和参与者看到的发布版不同。副本复制的是草稿（Builder 里看到的版本）。", "This project's draft differs from the version participants see. The copy takes the draft (the version shown in Builder).")}
               </Alert>
             )}
           </Stack>
@@ -1569,7 +1571,7 @@ function ProjectCopyDialog({ state, onCancel, onConfirm, onOpen }) {
           <Stack spacing={1.5} alignItems="center" sx={{ py: 2 }}>
             <CircularProgress size={28} />
             <Typography variant="body2">
-              {progress?.message || '正在复制…'}
+              {progress?.message || tr('正在复制…', "Copying…")}
               {progress?.total ? ` ${progress.done || 0}/${progress.total}` : ''}
             </Typography>
           </Stack>
@@ -1577,39 +1579,39 @@ function ProjectCopyDialog({ state, onCancel, onConfirm, onOpen }) {
         {status === 'done' && (
           <Stack spacing={1.5}>
             <Alert severity="success">
-              已创建「{result.project.name}」，原项目没有改动。
-              {result.copiedMedia > 0 ? ` 复制了 ${result.copiedMedia} 个图片文件。` : ''}
+              {tr("已创建「", "Created “")}{result.project.name}{tr("」，原项目没有改动。", "”; the original project is unchanged.")}
+              {result.copiedMedia > 0 ? tr(` 复制了 ${result.copiedMedia} 个图片文件。`, ` Copied ${result.copiedMedia} image files.`) : ''}
             </Alert>
             {result.failedMedia?.length > 0 && (
               <Alert severity="warning">
-                有 {result.failedMedia.length} 个文件没复制成功（可能原文件已不存在），副本里这些图片仍然指向原文件，只能看不能改，不影响原项目。
+                {tr("有 ", " ")}{result.failedMedia.length}{tr(" 个文件没复制成功（可能原文件已不存在），副本里这些图片仍然指向原文件，只能看不能改，不影响原项目。", " files could not be copied (the originals may no longer exist). In the copy these images still point to the original files: view-only, and the original project is not affected.")}
               </Alert>
             )}
             <Typography variant="body2" color="text.secondary">
-              副本在你自己的 Builder 项目列表里，在这张表里也会带「副本」标记。
+              {tr("副本在你自己的 Builder 项目列表里，在这张表里也会带「副本」标记。", "The copy is in your own Builder project list and is marked “Copy” in this table.")}
             </Typography>
           </Stack>
         )}
         {status === 'error' && (
-          <Alert severity="error">复制失败：{error}。原项目没有改动。</Alert>
+          <Alert severity="error">{tr("复制失败：", "Copy failed: ")}{error}{tr("。原项目没有改动。", ". The original project is unchanged.")}</Alert>
         )}
       </DialogContent>
       <DialogActions>
         {status === 'confirm' && (
           <>
-            <Button onClick={onCancel}>取消</Button>
-            <Button variant="contained" startIcon={<LibraryAdd />} onClick={onConfirm}>复制</Button>
+            <Button onClick={onCancel}>{tr("取消", "Cancel")}</Button>
+            <Button variant="contained" startIcon={<LibraryAdd />} onClick={onConfirm}>{tr("复制", "Copy")}</Button>
           </>
         )}
         {status === 'done' && (
           <>
-            <Button onClick={onCancel}>留在这里</Button>
+            <Button onClick={onCancel}>{tr("留在这里", "Stay here")}</Button>
             <Button variant="contained" startIcon={<OpenInNew />} onClick={() => onOpen(result.project.id)}>
-              在 Builder 打开副本
+              {tr("在 Builder 打开副本", "Open the copy in Builder")}
             </Button>
           </>
         )}
-        {status === 'error' && <Button onClick={onCancel}>关闭</Button>}
+        {status === 'error' && <Button onClick={onCancel}>{tr("关闭", "Close")}</Button>}
       </DialogActions>
     </Dialog>
   );
@@ -1649,9 +1651,9 @@ function ProjectOverview() {
   const handleCopySurveyLink = async (projectId) => {
     try {
       await navigator.clipboard.writeText(projectSurveyUrl(projectId));
-      showSnack('已复制问卷链接');
+      showSnack(tr('已复制问卷链接', "Survey link copied"));
     } catch {
-      showSnack('复制失败，请手动复制', 'error');
+      showSnack(tr('复制失败，请手动复制', "Copy failed, please copy it by hand"), 'error');
     }
   };
 
@@ -1687,11 +1689,11 @@ function ProjectOverview() {
     setOpeningId(project.id);
     try {
       const [full] = await getAdminProjects([project.id]);
-      if (!full) throw new Error('项目不存在或已被删除');
+      if (!full) throw new Error(tr('项目不存在或已被删除', "Project does not exist or was deleted"));
       mergeFull([full]);
       open(full);
     } catch (err) {
-      showSnack(`读取项目失败：${err?.message || err}`, 'error');
+      showSnack(tr(`读取项目失败：${err?.message || err}`, `Failed to read project: ${err?.message || err}`), 'error');
     } finally {
       setOpeningId(null);
     }
@@ -1739,18 +1741,18 @@ function ProjectOverview() {
     if (!dups.length) return;
     const names = dups.map((d) => `"${d.name}"×${d.count}`).join(', ');
     setConfirmDialog({
-      title: '修复重复题目 ID',
+      title: tr('修复重复题目 ID', "Fix duplicate question IDs"),
       message: (
         <Box>
           <Typography variant="body2" sx={{ mb: 1 }}>
-            项目「{project.name}」存在重复 question id：{names}
+            {tr("项目「", "Project “")}{project.name}{tr("」存在重复 question id：", "” has duplicate question ids: ")}{names}
           </Typography>
           <Typography variant="body2" color="text.secondary">
-            将保留第一次出现的 id，给后续副本自动改名并写入数据库。已收集答卷里写在旧共享 id 下的答案无法自动拆分。
+            {tr("将保留第一次出现的 id，给后续副本自动改名并写入数据库。已收集答卷里写在旧共享 id 下的答案无法自动拆分。", "The first occurrence keeps its id; later copies are renamed automatically and saved to the database. Answers already collected under the old shared id cannot be split automatically.")}
           </Typography>
         </Box>
       ),
-      confirmLabel: '修复并保存',
+      confirmLabel: tr('修复并保存', "Fix and save"),
       confirmColor: 'warning',
       onConfirm: async () => {
         setConfirmDialog(null);
@@ -1758,19 +1760,19 @@ function ProjectOverview() {
         try {
           const { config: fixed, renames, remainingDuplicates } = repairDuplicateQuestionNames(project.config);
           if (!renames.length) {
-            throw new Error('未能生成任何改名（配置可能异常）。请打开「编辑调查内容」手动改 name。');
+            throw new Error(tr('未能生成任何改名（配置可能异常）。请打开「编辑调查内容」手动改 name。', "No renames could be generated (the config may be malformed). Open “Edit survey content” and change the names by hand."));
           }
           if (remainingDuplicates?.length) {
-            throw new Error(`仍有 ${remainingDuplicates.length} 组重复 id，请手动处理：${remainingDuplicates.map((d) => d.name).join(', ')}`);
+            throw new Error(tr(`仍有 ${remainingDuplicates.length} 组重复 id，请手动处理：${remainingDuplicates.map((d) => d.name).join(', ')}`, `${remainingDuplicates.length} groups of duplicate ids remain, please fix by hand: ${remainingDuplicates.map((d) => d.name).join(', ')}`));
           }
           const result = await updateProjectAdmin(project.id, { survey_config: fixed });
           // Verify persisted config no longer has duplicates
           const savedConfig = result.project?.survey_config || fixed;
           const still = findDuplicateQuestionNames(savedConfig);
           if (still.length) {
-            throw new Error('数据库返回的配置仍有重复 id，请检查权限或稍后重试。');
+            throw new Error(tr('数据库返回的配置仍有重复 id，请检查权限或稍后重试。', "The config returned by the database still has duplicate ids. Check permissions or try again later."));
           }
-          showSnack(`已修复并保存 ${renames.length} 个重复 id`);
+          showSnack(tr(`已修复并保存 ${renames.length} 个重复 id`, `Fixed and saved ${renames.length} duplicate ids`));
           await load();
         } catch (err) {
           showSnack(err.message, 'error');
@@ -1801,9 +1803,9 @@ function ProjectOverview() {
 
   const handleDelete = (project) => {
     setConfirmDialog({
-      title: '删除项目',
-      message: `确认删除项目 "${project.name}" 吗？此操作不可恢复。`,
-      confirmLabel: '删除',
+      title: tr('删除项目', "Delete project"),
+      message: tr(`确认删除项目 "${project.name}" 吗？此操作不可恢复。`, `Delete project "${project.name}"? This cannot be undone.`),
+      confirmLabel: tr('删除', "Delete"),
       confirmColor: 'error',
       onConfirm: async () => {
         setConfirmDialog(null);
@@ -1823,7 +1825,7 @@ function ProjectOverview() {
             }
           }
           await deleteProjectAdmin(project.id);
-          showSnack('已删除');
+          showSnack(tr('已删除', "Deleted"));
           load();
         } catch (err) {
           showSnack(err.message, 'error');
@@ -1835,47 +1837,47 @@ function ProjectOverview() {
   return (
     <Box>
       <Stack direction="row" spacing={2} sx={{ mb: 2 }} alignItems="center">
-        <Typography variant="h6">项目概览</Typography>
+        <Typography variant="h6">{tr("项目概览", "Projects")}</Typography>
         <Box flex={1} />
         <Chip
           clickable
           color={schemeOnly ? 'primary' : 'default'}
           variant={schemeOnly ? 'filled' : 'outlined'}
-          label={`只看上传页面（SP-Scheme）项目 ${schemeCount}`}
+          label={tr(`只看上传页面（SP-Scheme）项目 ${schemeCount}`, `Only uploaded-page (SP-Scheme) projects ${schemeCount}`)}
           onClick={() => { setSchemeOnly((v) => !v); setPage(0); }}
         />
         <Button startIcon={<Refresh />} onClick={load} disabled={loading}>
-          刷新
+          {tr("刷新", "Refresh")}
         </Button>
       </Stack>
 
       {projectsWithDupIds.length > 0 && (
         <Alert severity="error" sx={{ mb: 2 }}>
           <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
-            发现 {projectsWithDupIds.length} 个项目存在重复题目 ID
+            {tr("发现 ", "Found ")}{projectsWithDupIds.length}{tr(" 个项目存在重复题目 ID", " projects with duplicate question IDs")}
           </Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-            同名题目会导致答卷互相覆盖。可在对应行点击「修复重复 ID」。已收数据无法按副本自动拆分。
+            {tr("同名题目会导致答卷互相覆盖。可在对应行点击「修复重复 ID」。已收数据无法按副本自动拆分。", "Questions with the same name overwrite each other's answers. Click “Fix duplicate IDs” on the row. Data already collected cannot be split by copy automatically.")}
           </Typography>
           {projectsWithDupIds.slice(0, 8).map(({ project, dups }) => (
             <Typography key={project.id} variant="caption" display="block">
-              • {project.name || project.id}：{dups.map((d) => `${d.name}×${d.count}`).join(', ')}
+              • {project.name || project.id}{tr("：", ": ")}{dups.map((d) => `${d.name}×${d.count}`).join(', ')}
             </Typography>
           ))}
           {projectsWithDupIds.length > 8 && (
-            <Typography variant="caption">…还有 {projectsWithDupIds.length - 8} 个</Typography>
+            <Typography variant="caption">{tr("…还有 ", "…and ")}{projectsWithDupIds.length - 8}{tr(" 个", " more")}</Typography>
           )}
         </Alert>
       )}
 
       {!listComplete && !loading && !loadError && (
         <Alert severity="info" sx={{ mb: 2 }}>
-          图片数和 SP-Scheme 列需要先在 Supabase 运行 supabase/admin_project_overview.sql。项目列表本身可以正常用。
+          {tr("图片数和 SP-Scheme 列需要先在 Supabase 运行 supabase/admin_project_overview.sql。项目列表本身可以正常用。", "Image counts and the SP-Scheme column need supabase/admin_project_overview.sql run in Supabase first. The project list itself works.")}
         </Alert>
       )}
       {openingId && (
         <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1 }}>
-          正在读取项目 {openingId}…
+          {tr("正在读取项目 ", "Reading projects ")}{openingId}…
         </Typography>
       )}
 
@@ -1884,29 +1886,29 @@ function ProjectOverview() {
           <CircularProgress />
         </Box>
       ) : loadError ? (
-        <Alert severity="error" action={<Button color="inherit" size="small" onClick={load}>重试</Button>}>
-          项目列表没加载出来：{loadError}
+        <Alert severity="error" action={<Button color="inherit" size="small" onClick={load}>{tr("重试", "Retry")}</Button>}>
+          {tr("项目列表没加载出来：", "The project list did not load: ")}{loadError}
         </Alert>
       ) : (
         <TableContainer component={Paper} variant="outlined">
           <Table size="small">
             <TableHead>
               <TableRow sx={{ '& th': { fontWeight: 700, bgcolor: 'grey.50' } }}>
-                <TableCell>项目名称</TableCell>
+                <TableCell>{tr("项目名称", "Project name")}</TableCell>
                 <TableCell>SP-Scheme</TableCell>
-                <TableCell>描述</TableCell>
-                <TableCell>用户 ID</TableCell>
-                <TableCell>来源模板</TableCell>
-                <TableCell align="center">图片</TableCell>
-                <TableCell>最后更新</TableCell>
-                <TableCell align="center">操作</TableCell>
+                <TableCell>{tr("描述", "Description")}</TableCell>
+                <TableCell>{tr("用户 ID", "User ID")}</TableCell>
+                <TableCell>{tr("来源模板", "Source template")}</TableCell>
+                <TableCell align="center">{tr("图片", "Images")}</TableCell>
+                <TableCell>{tr("最后更新", "Last updated")}</TableCell>
+                <TableCell align="center">{tr("操作", "Actions")}</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
               {visibleProjects.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={8} align="center" sx={{ py: 4, color: 'text.secondary' }}>
-                    暂无项目数据
+                    {tr("暂无项目数据", "No project data")}
                   </TableCell>
                 </TableRow>
               )}
@@ -1927,38 +1929,38 @@ function ProjectOverview() {
                       alignItems="center"
                       gap={0.5}
                     >
-                      {p.name || '未命名'}
+                      {p.name || tr('未命名', "Untitled")}
                       <OpenInNew sx={{ fontSize: 14 }} />
                     </Link>
                     <Typography variant="caption" color="text.secondary" display="block">{p.id}</Typography>
                     {p.metadata?.copiedFrom?.projectId && (
-                      <Tooltip title={`复制自「${p.metadata.copiedFrom.projectName || p.metadata.copiedFrom.projectId}」（${p.metadata.copiedFrom.projectId}）`}>
-                        <Chip size="small" color="info" variant="outlined" label="副本" sx={{ mt: 0.5, mr: 0.5 }} />
+                      <Tooltip title={tr(`复制自「${p.metadata.copiedFrom.projectName || p.metadata.copiedFrom.projectId}」（${p.metadata.copiedFrom.projectId}）`, `Copied from “${p.metadata.copiedFrom.projectName || p.metadata.copiedFrom.projectId}” (${p.metadata.copiedFrom.projectId})`)}>
+                        <Chip size="small" color="info" variant="outlined" label={tr("副本", "Copy")} sx={{ mt: 0.5, mr: 0.5 }} />
                       </Tooltip>
                     )}
                     {dups.length > 0 && (
                       <Chip
                         size="small"
                         color="error"
-                        label={`重复ID ${dups.length}`}
+                        label={tr(`重复ID ${dups.length}`, `Duplicate IDs ${dups.length}`)}
                         sx={{ mt: 0.5 }}
                       />
                     )}
                   </TableCell>
                   <TableCell>
                     {scheme ? (
-                      <Tooltip title={scheme.kind ? `${SP_SCHEME_KIND_LABELS[scheme.kind].hint} 点击查看诊断。` : '点击查看诊断。'}>
+                      <Tooltip title={scheme.kind ? tr(`${SP_SCHEME_KIND_LABELS[scheme.kind].hint} 点击查看诊断。`, `${SP_SCHEME_KIND_LABELS[scheme.kind].hint} Click to see the diagnosis.`) : tr('点击查看诊断。', "Click to see the diagnosis.")}>
                         <Stack spacing={0.5} alignItems="flex-start">
                           <Chip
                             size="small"
                             clickable
                             color={scheme.kind ? SP_SCHEME_KIND_LABELS[scheme.kind].color : 'error'}
-                            label={scheme.kind ? SP_SCHEME_KIND_LABELS[scheme.kind].label : '页面未发布'}
+                            label={scheme.kind ? SP_SCHEME_KIND_LABELS[scheme.kind].label : tr('页面未发布', "Page not published")}
                             onClick={() => withFullProject(p, (full) => setDiagnosisTarget({ project: full, autoDownload: false }))}
                           />
-                          {scheme.draftDiffers && <Chip size="small" variant="outlined" color="warning" label="草稿未发布" />}
+                          {scheme.draftDiffers && <Chip size="small" variant="outlined" color="warning" label={tr("草稿未发布", "Draft not published")} />}
                           {scheme.problems > 0 && (
-                            <Typography variant="caption" color="warning.main">{scheme.problems} 项要看</Typography>
+                            <Typography variant="caption" color="warning.main">{scheme.problems}{tr(" 项要看", " issues")}</Typography>
                           )}
                         </Stack>
                       </Tooltip>
@@ -1982,18 +1984,18 @@ function ProjectOverview() {
                       size="small"
                       variant="outlined"
                       color={(projectImageCount(p) || 0) > 0 ? 'success' : 'default'}
-                      label={projectImageCount(p) == null ? '…' : `${projectImageCount(p)} 张`}
+                      label={projectImageCount(p) == null ? '…' : tr(`${projectImageCount(p)} 张`, `${projectImageCount(p)}`)}
                     />
                   </TableCell>
                   <TableCell>
                     <Typography variant="caption">
-                      {p.updated_at ? new Date(p.updated_at).toLocaleDateString('zh-CN') : '—'}
+                      {p.updated_at ? new Date(p.updated_at).toLocaleDateString(tr('zh-CN', 'en-US')) : '—'}
                     </Typography>
                   </TableCell>
                   <TableCell align="center">
                     <Stack direction="row" spacing={0.5} justifyContent="center">
                       {dups.length > 0 && (
-                        <Tooltip title="修复重复题目 ID">
+                        <Tooltip title={tr("修复重复题目 ID", "Fix duplicate question IDs")}>
                           <Button
                             size="small"
                             color="warning"
@@ -2001,27 +2003,27 @@ function ProjectOverview() {
                             disabled={repairingId === p.id}
                             onClick={() => withFullProject(p, handleRepairDuplicates)}
                           >
-                            {repairingId === p.id ? '修复中…' : '修复重复ID'}
+                            {repairingId === p.id ? tr('修复中…', "Fixing…") : tr('修复重复ID', "Fix duplicate IDs")}
                           </Button>
                         </Tooltip>
                       )}
-                      <Tooltip title="复制项目（复制一份到你名下，原项目不会被改动）">
+                      <Tooltip title={tr("复制项目（复制一份到你名下，原项目不会被改动）", "Copy project (a copy goes to your account; the original is not changed)")}>
                         <IconButton
                           size="small"
                           color="primary"
-                          aria-label={`复制项目：${p.name || p.id}`}
+                          aria-label={tr(`复制项目：${p.name || p.id}`, `Copy project: ${p.name || p.id}`)}
                           onClick={() => setCopyState({ project: p, status: 'confirm' })}
                         >
                           <LibraryAdd fontSize="small" />
                         </IconButton>
                       </Tooltip>
-                      <Tooltip title="预览调查">
+                      <Tooltip title={tr("预览调查", "Preview survey")}>
                         <IconButton size="small" color="primary"
                           onClick={() => withFullProject(p, (full) => { setPreviewTarget(full); setPreviewOpen(true); })}>
                           <Preview fontSize="small" />
                         </IconButton>
                       </Tooltip>
-                      <Tooltip title="打开问卷">
+                      <Tooltip title={tr("打开问卷", "Open survey")}>
                         <IconButton
                           size="small"
                           color="success"
@@ -2033,51 +2035,51 @@ function ProjectOverview() {
                           <OpenInNew fontSize="small" />
                         </IconButton>
                       </Tooltip>
-                      <Tooltip title="复制链接">
+                      <Tooltip title={tr("复制链接", "Copy link")}>
                         <IconButton size="small" onClick={() => handleCopySurveyLink(p.id)}>
                           <ContentCopy fontSize="small" />
                         </IconButton>
                       </Tooltip>
-                      <Tooltip title="结果分析">
+                      <Tooltip title={tr("结果分析", "Results")}>
                         <IconButton
                           size="small"
                           color="primary"
-                          aria-label={`查看结果分析：${p.name || p.id}`}
+                          aria-label={tr(`查看结果分析：${p.name || p.id}`, `View results: ${p.name || p.id}`)}
                           onClick={() => withFullProject(p, setResultsTarget)}
                         >
                           <Assessment fontSize="small" />
                         </IconButton>
                       </Tooltip>
                       {(p.overview?.site?.hasHtml || p.overview?.publishedSite?.hasHtml || p.config?.spSite?.html || p.publishedConfig?.spSite?.html) && (
-                        <Tooltip title="下载用户上传的页面、图片和诊断（ZIP）">
+                        <Tooltip title={tr("下载用户上传的页面、图片和诊断（ZIP）", "Download the user's uploaded page, images and diagnosis (ZIP)")}>
                           <IconButton
                             size="small"
                             color="primary"
-                            aria-label={`下载上传文件：${p.name || p.id}`}
+                            aria-label={tr(`下载上传文件：${p.name || p.id}`, `Download uploads: ${p.name || p.id}`)}
                             onClick={() => withFullProject(p, (full) => setDiagnosisTarget({ project: full, autoDownload: true }))}
                           >
                             <CloudDownload fontSize="small" />
                           </IconButton>
                         </Tooltip>
                       )}
-                      <Tooltip title="管理图片">
+                      <Tooltip title={tr("管理图片", "Manage images")}>
                         <IconButton size="small" color="info"
                           onClick={() => withFullProject(p, (full) => { setImagesTarget(full); setImagesOpen(true); })}>
                           <PhotoLibrary fontSize="small" />
                         </IconButton>
                       </Tooltip>
-                      <Tooltip title="编辑调查内容">
+                      <Tooltip title={tr("编辑调查内容", "Edit survey content")}>
                         <IconButton size="small" color="secondary"
                           onClick={() => withFullProject(p, (full) => { setConfigTarget(full); setConfigOpen(true); })}>
                           <EditNote fontSize="small" />
                         </IconButton>
                       </Tooltip>
-                      <Tooltip title="编辑元数据">
+                      <Tooltip title={tr("编辑元数据", "Edit metadata")}>
                         <IconButton size="small" onClick={() => withFullProject(p, (full) => { setEditTarget(full); setEditOpen(true); })}>
                           <Edit fontSize="small" />
                         </IconButton>
                       </Tooltip>
-                      <Tooltip title="删除">
+                      <Tooltip title={tr("删除", "Delete")}>
                         <IconButton size="small" color="error" onClick={() => handleDelete(p)}>
                           <Delete fontSize="small" />
                         </IconButton>
@@ -2098,8 +2100,8 @@ function ProjectOverview() {
               rowsPerPage={rowsPerPage}
               rowsPerPageOptions={[50, 100, 200]}
               onRowsPerPageChange={(e) => { setRowsPerPage(Number(e.target.value)); setPage(0); }}
-              labelRowsPerPage="每页"
-              labelDisplayedRows={({ from, to, count }) => `${from}–${to}，共 ${count} 个项目`}
+              labelRowsPerPage={tr("每页", "Per page")}
+              labelDisplayedRows={({ from, to, count }) => tr(`${from}–${to}，共 ${count} 个项目`, `${from}–${to} of ${count} projects`)}
             />
           )}
         </TableContainer>
@@ -2109,7 +2111,7 @@ function ProjectOverview() {
         project={editTarget}
         open={editOpen}
         onClose={() => setEditOpen(false)}
-        onSaved={() => { load(); showSnack('保存成功'); }}
+        onSaved={() => { load(); showSnack(tr('保存成功', "Saved")); }}
       />
 
       <AdminProjectResultsDialog project={resultsTarget} onClose={() => setResultsTarget(null)} />
@@ -2132,7 +2134,7 @@ function ProjectOverview() {
         project={configTarget}
         open={configOpen}
         onClose={() => setConfigOpen(false)}
-        onSaved={() => { load(); showSnack('调查内容已保存'); }}
+        onSaved={() => { load(); showSnack(tr('调查内容已保存', "Survey content saved")); }}
       />
 
       <ProjectPreviewDialog
@@ -2145,7 +2147,7 @@ function ProjectOverview() {
         project={imagesTarget}
         open={imagesOpen}
         onClose={() => setImagesOpen(false)}
-        onSaved={(opts) => { load(); if (!opts?.silent) showSnack('项目图片已更新'); }}
+        onSaved={(opts) => { load(); if (!opts?.silent) showSnack(tr('项目图片已更新', "Project images updated")); }}
       />
 
       <Snackbar
@@ -2206,22 +2208,22 @@ function SkillManagement() {
   const handleApprove = async (id, value) => {
     try {
       await updateSkill(id, { is_approved: value });
-      showSnack(value ? '已批准 Skill' : '已撤销批准');
+      showSnack(value ? tr('已批准 Skill', "Skill approved") : tr('已撤销批准', "Approval withdrawn"));
       load();
     } catch (err) { showSnack(err.message, 'error'); }
   };
 
   const handleDelete = (id, name) => {
     setConfirmDialog({
-      title: '删除 Skill',
-      message: `确认删除 Skill "${name}" 吗？`,
-      confirmLabel: '删除',
+      title: tr('删除 Skill', "Delete Skill"),
+      message: tr(`确认删除 Skill "${name}" 吗？`, `Delete Skill "${name}"?`),
+      confirmLabel: tr('删除', "Delete"),
       confirmColor: 'error',
       onConfirm: async () => {
         setConfirmDialog(null);
         try {
           await deleteSkill(id);
-          showSnack('已删除');
+          showSnack(tr('已删除', "Deleted"));
           load();
         } catch (err) { showSnack(err.message, 'error'); }
       },
@@ -2231,27 +2233,27 @@ function SkillManagement() {
   return (
     <Box>
       <Stack direction="row" spacing={2} sx={{ mb: 2 }} alignItems="center">
-        <Typography variant="h6">自定义交互审核</Typography>
+        <Typography variant="h6">{tr("自定义交互审核", "Custom interaction review")}</Typography>
         <Box flex={1} />
-        <Button variant="outlined" onClick={() => navigate('/skills')}>我的自定义交互</Button>
-        <Button startIcon={<Refresh />} onClick={load} disabled={loading}>刷新</Button>
+        <Button variant="outlined" onClick={() => navigate('/skills')}>{tr("我的自定义交互", "My custom interactions")}</Button>
+        <Button startIcon={<Refresh />} onClick={load} disabled={loading}>{tr("刷新", "Refresh")}</Button>
       </Stack>
       {loading ? <CircularProgress /> : (
         <TableContainer component={Paper} variant="outlined">
           <Table size="small">
             <TableHead>
               <TableRow sx={{ '& th': { fontWeight: 700, bgcolor: 'grey.50' } }}>
-                <TableCell>名称</TableCell>
-                <TableCell>提交者</TableCell>
-                <TableCell align="center">状态</TableCell>
-                <TableCell align="center">公开</TableCell>
-                <TableCell>提交时间</TableCell>
-                <TableCell align="center">操作</TableCell>
+                <TableCell>{tr("名称", "Name")}</TableCell>
+                <TableCell>{tr("提交者", "Submitter")}</TableCell>
+                <TableCell align="center">{tr("状态", "Status")}</TableCell>
+                <TableCell align="center">{tr("公开", "Public")}</TableCell>
+                <TableCell>{tr("提交时间", "Submitted")}</TableCell>
+                <TableCell align="center">{tr("操作", "Actions")}</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
               {skills.length === 0 && (
-                <TableRow><TableCell colSpan={6} align="center" sx={{ py: 4, color: 'text.secondary' }}>暂无待审核自定义交互</TableCell></TableRow>
+                <TableRow><TableCell colSpan={6} align="center" sx={{ py: 4, color: 'text.secondary' }}>{tr("暂无待审核自定义交互", "No custom interactions waiting for review")}</TableCell></TableRow>
               )}
               {skills.map((s) => {
                 const status = getSkillStatus(s);
@@ -2265,7 +2267,7 @@ function SkillManagement() {
                   <TableCell align="center">
                     <Chip
                       size="small"
-                      label={status === 'approved' ? '已公开' : '待审核'}
+                      label={status === 'approved' ? tr('已公开', "Public") : tr('待审核', "Pending")}
                       color={status === 'approved' ? 'success' : 'warning'}
                     />
                   </TableCell>
@@ -2274,11 +2276,11 @@ function SkillManagement() {
                   </TableCell>
                   <TableCell>
                     <Typography variant="caption">
-                      {s.submittedAt ? new Date(s.submittedAt).toLocaleDateString('zh-CN') : '—'}
+                      {s.submittedAt ? new Date(s.submittedAt).toLocaleDateString(tr('zh-CN', 'en-US')) : '—'}
                     </Typography>
                   </TableCell>
                   <TableCell align="center">
-                    <Tooltip title="试答、分析与输出检查"><IconButton aria-label={`审核预览：${s.name}`} onClick={() => openReview(s)} sx={{ minWidth: 44, minHeight: 44 }}><Preview fontSize="small" /></IconButton></Tooltip>
+                    <Tooltip title={tr("试答、分析与输出检查", "Test answers, analysis and output check")}><IconButton aria-label={tr(`审核预览：${s.name}`, `Review preview: ${s.name}`)} onClick={() => openReview(s)} sx={{ minWidth: 44, minHeight: 44 }}><Preview fontSize="small" /></IconButton></Tooltip>
                     <IconButton size="small" color="error" onClick={() => handleDelete(s.id, s.name)}><Delete fontSize="small" /></IconButton>
                   </TableCell>
                 </TableRow>
@@ -2288,18 +2290,18 @@ function SkillManagement() {
         </TableContainer>
       )}
       <Dialog open={!!review} onClose={() => setReview(null)} maxWidth="md" fullWidth fullScreen={mobile}>
-        <DialogTitle>审核预览：{review?.skill.name}</DialogTitle>
+        <DialogTitle>{tr("审核预览：", "Review preview: ")}{review?.skill.name}</DialogTitle>
         <DialogContent dividers>
           {review && <>
-            <Typography variant="body2" sx={{ mb: 1 }}>版本 {review.skill.currentRevision || 1} · {review.skill.description}</Typography>
-            <Alert severity="info" sx={{ mb: 2 }}>检查交互能否完成、手机是否可操作，以及试答是否进入正确的分析与导出。试答不会保存为正式答卷。</Alert>
-            {(!review.skill.contractVersion || review.skill.resultSchema?.length !== 1) && <Alert severity="warning" sx={{ mb: 2 }}>旧版输出协议：保留读取兼容。发布新修订时应使用一个标准结果字段。</Alert>}
+            <Typography variant="body2" sx={{ mb: 1 }}>{tr("版本 ", "Version ")}{review.skill.currentRevision || 1} · {review.skill.description}</Typography>
+            <Alert severity="info" sx={{ mb: 2 }}>{tr("检查交互能否完成、手机是否可操作，以及试答是否进入正确的分析与导出。试答不会保存为正式答卷。", "Check that the interaction can be completed, works on a phone, and that test answers reach the right analysis and export. Test answers are not saved as real responses.")}</Alert>
+            {(!review.skill.contractVersion || review.skill.resultSchema?.length !== 1) && <Alert severity="warning" sx={{ mb: 2 }}>{tr("旧版输出协议：保留读取兼容。发布新修订时应使用一个标准结果字段。", "Legacy output protocol: still read for compatibility. New revisions should use one standard result field.")}</Alert>}
             {!!review.skill.exampleAnswer && !checkAnswerAgainstResultSchema(review.skill.exampleAnswer, review.skill.resultSchema, review.skill.defaultConfig).fields.every((f) => f.ok)
-              && <Alert severity="warning" sx={{ mb: 2 }}>保存的示例答案未通过当前输出检查，请核对字段设置和实际试答。</Alert>}
+              && <Alert severity="warning" sx={{ mb: 2 }}>{tr("保存的示例答案未通过当前输出检查，请核对字段设置和实际试答。", "The saved sample answer fails the current output check. Check the field settings and a real test answer.")}</Alert>}
             {review.loading ? <CircularProgress /> : <SkillPreviewPanel key={review.skill.id} skill={review.skill} images={review.media} />}
           </>}
         </DialogContent>
-        <DialogActions><Button onClick={() => setReview(null)}>关闭</Button></DialogActions>
+        <DialogActions><Button onClick={() => setReview(null)}>{tr("关闭", "Close")}</Button></DialogActions>
       </Dialog>
       <Snackbar open={snack.open} autoHideDuration={3000} onClose={() => setSnack((x) => ({ ...x, open: false }))}>
         <Alert severity={snack.sev}>{snack.msg}</Alert>
@@ -2348,22 +2350,22 @@ function LiveSurveyManagement() {
   const handleApprove = async (id) => {
     try {
       await approveLiveListing(id, await reviewerEmail());
-      showSnack('已批准 / 已应用时间窗');
+      showSnack(tr('已批准 / 已应用时间窗', "Approved / time window applied"));
       load();
     } catch (err) { showSnack(err.message, 'error'); }
   };
 
   const handleRevoke = (id, title) => {
     setConfirmDialog({
-      title: '撤销 Live 上架',
-      message: `撤销 Live 上架「${title}」？参与者直链在窗口外也会被关闭。`,
-      confirmLabel: '撤销',
+      title: tr('撤销 Live 上架', "Withdraw from Live"),
+      message: tr(`撤销 Live 上架「${title}」？参与者直链在窗口外也会被关闭。`, `Withdraw “${title}” from Live? Direct participant links are also closed outside the window.`),
+      confirmLabel: tr('撤销', "Withdraw"),
       confirmColor: 'warning',
       onConfirm: async () => {
         setConfirmDialog(null);
         try {
           await revokeLiveListing(id, 'Revoked by admin', await reviewerEmail());
-          showSnack('已撤销');
+          showSnack(tr('已撤销', "Withdrawn"));
           load();
         } catch (err) { showSnack(err.message, 'error'); }
       },
@@ -2373,22 +2375,22 @@ function LiveSurveyManagement() {
   const handleShowOnLive = async (id, value) => {
     try {
       await updateLiveListing(id, { show_on_live: value });
-      showSnack(value ? '已显示在 Live 页' : '已从 Live 页隐藏');
+      showSnack(value ? tr('已显示在 Live 页', "Shown on the Live page") : tr('已从 Live 页隐藏', "Hidden from the Live page"));
       load();
     } catch (err) { showSnack(err.message, 'error'); }
   };
 
   const handleDelete = (id, title) => {
     setConfirmDialog({
-      title: '删除申请记录',
-      message: `永久删除申请记录「${title}」？`,
-      confirmLabel: '删除',
+      title: tr('删除申请记录', "Delete request"),
+      message: tr(`永久删除申请记录「${title}」？`, `Permanently delete the request “${title}”?`),
+      confirmLabel: tr('删除', "Delete"),
       confirmColor: 'error',
       onConfirm: async () => {
         setConfirmDialog(null);
         try {
           await deleteLiveListing(id);
-          showSnack('已删除');
+          showSnack(tr('已删除', "Deleted"));
           load();
         } catch (err) { showSnack(err.message, 'error'); }
       },
@@ -2407,19 +2409,19 @@ function LiveSurveyManagement() {
   return (
     <Box>
       <Stack direction="row" spacing={2} sx={{ mb: 2 }} alignItems="center" flexWrap="wrap">
-        <Typography variant="h6">Live Surveys 审核</Typography>
+        <Typography variant="h6">{tr("Live Surveys 审核", "Live Surveys review")}</Typography>
         <FormControl size="small" sx={{ minWidth: 160 }}>
-          <InputLabel>筛选</InputLabel>
-          <Select value={filter} label="筛选" onChange={(e) => setFilter(e.target.value)}>
-            <MenuItem value="all">全部</MenuItem>
-            <MenuItem value="pending">待审核 / 时间窗变更</MenuItem>
-            <MenuItem value="approved">已批准</MenuItem>
-            <MenuItem value="expired">已过期（仍批准）</MenuItem>
-            <MenuItem value="revoked">已撤销</MenuItem>
+          <InputLabel>{tr("筛选", "Filter")}</InputLabel>
+          <Select value={filter} label={tr("筛选", "Filter")} onChange={(e) => setFilter(e.target.value)}>
+            <MenuItem value="all">{tr("全部", "All")}</MenuItem>
+            <MenuItem value="pending">{tr("待审核 / 时间窗变更", "Pending / time window change")}</MenuItem>
+            <MenuItem value="approved">{tr("已批准", "Approved")}</MenuItem>
+            <MenuItem value="expired">{tr("已过期（仍批准）", "Expired (still approved)")}</MenuItem>
+            <MenuItem value="revoked">{tr("已撤销", "Withdrawn")}</MenuItem>
           </Select>
         </FormControl>
         <Box flex={1} />
-        <Button startIcon={<Refresh />} onClick={load} disabled={loading}>刷新</Button>
+        <Button startIcon={<Refresh />} onClick={load} disabled={loading}>{tr("刷新", "Refresh")}</Button>
       
       </Stack>
       {loading ? <CircularProgress /> : (
@@ -2427,20 +2429,20 @@ function LiveSurveyManagement() {
           <Table size="small">
             <TableHead>
               <TableRow sx={{ '& th': { fontWeight: 700, bgcolor: 'grey.50' } }}>
-                <TableCell>标题</TableCell>
-                <TableCell>项目 ID</TableCell>
-                <TableCell>提交者</TableCell>
-                <TableCell>在线窗口</TableCell>
-                <TableCell align="center">状态</TableCell>
-                <TableCell align="center">Live 页</TableCell>
-                <TableCell align="center">操作</TableCell>
+                <TableCell>{tr("标题", "Title")}</TableCell>
+                <TableCell>{tr("项目 ID", "Project ID")}</TableCell>
+                <TableCell>{tr("提交者", "Submitter")}</TableCell>
+                <TableCell>{tr("在线窗口", "Live window")}</TableCell>
+                <TableCell align="center">{tr("状态", "Status")}</TableCell>
+                <TableCell align="center">{tr("Live 页", "Live page")}</TableCell>
+                <TableCell align="center">{tr("操作", "Actions")}</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
               {filtered.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={7} align="center" sx={{ py: 4, color: 'text.secondary' }}>
-                    暂无记录
+                    {tr("暂无记录", "No records")}
                   </TableCell>
                 </TableRow>
               )}
@@ -2454,7 +2456,7 @@ function LiveSurveyManagement() {
                         {l.author || '—'} · {l.category}
                       </Typography>
                       {l.has_pending_window_change && (
-                        <Chip size="small" color="warning" label="时间窗变更待审" sx={{ mt: 0.5 }} />
+                        <Chip size="small" color="warning" label={tr("时间窗变更待审", "Time window change pending")} sx={{ mt: 0.5 }} />
                       )}
                     </TableCell>
                     <TableCell>
@@ -2467,7 +2469,7 @@ function LiveSurveyManagement() {
                       </Typography>
                       {l.has_pending_window_change && (
                         <Typography variant="caption" color="warning.main" display="block">
-                          待审: {formatLiveWindow(l.pending_online_start, l.pending_online_end)}
+                          {tr("待审: ", "Pending: ")}{formatLiveWindow(l.pending_online_start, l.pending_online_end)}
                         </Typography>
                       )}
                       {l.status === 'approved' && (
@@ -2499,10 +2501,10 @@ function LiveSurveyManagement() {
                       <Stack direction="row" spacing={0.5} justifyContent="center" flexWrap="wrap">
                         {(l.status === 'pending' || l.has_pending_window_change) && (
                           <Button size="small" variant="contained" color="success" onClick={() => handleApprove(l.id)}>
-                            批准
+                            {tr("批准", "Approve")}
                           </Button>
                         )}
-                        <Tooltip title="打开问卷">
+                        <Tooltip title={tr("打开问卷", "Open survey")}>
                           <IconButton
                             size="small"
                             component="a"
@@ -2515,7 +2517,7 @@ function LiveSurveyManagement() {
                         </Tooltip>
                         {l.status !== 'revoked' && (
                           <Button size="small" color="warning" onClick={() => handleRevoke(l.id, l.title)}>
-                            撤销
+                            {tr("撤销", "Withdraw")}
                           </Button>
                         )}
                         <IconButton size="small" color="error" onClick={() => handleDelete(l.id, l.title)}>
@@ -2550,6 +2552,7 @@ function LiveSurveyManagement() {
 // ─── Main AdminDashboard Page ────────────────────────────────────────────────
 
 export default function AdminDashboard() {
+  useLanguageRefresh();
   const navigate = useNavigate();
   const [tab, setTab]           = useState(0);
   const [checking, setChecking] = useState(true);
@@ -2563,7 +2566,7 @@ export default function AdminDashboard() {
     setCheckError('');
     const timer = setTimeout(() => {
       if (cancel) return;
-      setCheckError('数据库正忙，暂时无法确认管理员身份。请稍后再试。');
+      setCheckError(tr('数据库正忙，暂时无法确认管理员身份。请稍后再试。', "The database is busy and cannot confirm admin access right now. Please try again later."));
       setChecking(false);
     }, 12000);
     checkIsAdmin().then(ok => {
@@ -2575,7 +2578,7 @@ export default function AdminDashboard() {
     }).catch(() => {
       if (cancel) return;
       clearTimeout(timer);
-      setCheckError('数据库正忙，暂时无法确认管理员身份。请稍后再试。');
+      setCheckError(tr('数据库正忙，暂时无法确认管理员身份。请稍后再试。', "The database is busy and cannot confirm admin access right now. Please try again later."));
       setChecking(false);
     });
     return () => {
@@ -2596,7 +2599,7 @@ export default function AdminDashboard() {
     return (
       <Container maxWidth="sm" sx={{ mt: 8 }}>
         <Alert severity="warning">{checkError}</Alert>
-        <Button sx={{ mt: 2 }} onClick={() => setCheckAttempt((n) => n + 1)}>重试</Button>
+        <Button sx={{ mt: 2 }} onClick={() => setCheckAttempt((n) => n + 1)}>{tr("重试", "Retry")}</Button>
       </Container>
     );
   }
@@ -2605,10 +2608,10 @@ export default function AdminDashboard() {
     return (
       <Container maxWidth="sm" sx={{ mt: 8 }}>
         <Alert severity="error">
-          您没有管理员权限，无法访问此页面。
+          {tr("您没有管理员权限，无法访问此页面。", "You do not have admin access to this page.")}
         </Alert>
         <Button sx={{ mt: 2 }} startIcon={<ArrowBack />} onClick={() => navigate('/admin')}>
-          返回管理面板
+          {tr("返回管理面板", "Back to the admin panel")}
         </Button>
       </Container>
     );
@@ -2616,15 +2619,18 @@ export default function AdminDashboard() {
 
   return (
     <AdminShell
-      title="平台管理"
+      title={tr("平台管理", "Platform admin")}
       backTo="/admin"
       maxWidth="xl"
       actions={(
-        <Tooltip title="返回首页">
-          <IconButton onClick={() => navigate('/')} size="small">
-            <Home />
-          </IconButton>
-        </Tooltip>
+        <>
+          <RegionSwitcher variant="public" />
+          <Tooltip title={tr("返回首页", "Back to homepage")}>
+            <IconButton onClick={() => navigate('/')} size="small">
+              <Home />
+            </IconButton>
+          </Tooltip>
+        </>
       )}
     >
       <Box sx={{ mx: { xs: -2, sm: -3 }, mt: { xs: -2, sm: -3 }, mb: 2 }}>
@@ -2635,20 +2641,20 @@ export default function AdminDashboard() {
           variant="scrollable"
           scrollButtons="auto"
         >
-          <Tab label="平台增长" />
-          <Tab label="模板与论文" />
-          <Tab label="用户建议" />
-          <Tab label="模板管理" />
-          <Tab label="项目概览" />
-          <Tab label="预览媒体库" />
-          <Tab label="自定义交互审核" />
+          <Tab label={tr("平台增长", "Platform growth")} />
+          <Tab label={tr("模板与论文", "Templates & papers")} />
+          <Tab label={tr("用户建议", "User feedback")} />
+          <Tab label={tr("模板管理", "Templates")} />
+          <Tab label={tr("项目概览", "Projects")} />
+          <Tab label={tr("预览媒体库", "Preview media library")} />
+          <Tab label={tr("自定义交互审核", "Custom interaction review")} />
           <Tab label="Live Surveys" />
-          <Tab label="论文库" />
+          <Tab label={tr("论文库", "Paper library")} />
           <Tab label="Survey Design" />
           <Tab label="SP-Bench" />
           <Tab label="News" />
-          <Tab label="免费模型" />
-          <Tab label="Doc / News 审核" />
+          <Tab label={tr("免费模型", "Free models")} />
+          <Tab label={tr("Doc / News 审核", "Doc / News review")} />
         </Tabs>
       </Box>
       {tab === 0 && <SiteGrowthSection onOpenFreeModel={() => setTab(12)} onOpenFeedback={() => setTab(2)} />}

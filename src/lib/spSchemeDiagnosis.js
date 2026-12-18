@@ -16,11 +16,12 @@ import {
   siteMatchLevel,
   siteMediaFolders,
 } from './spSite';
+import { tr } from './adminLang';
 
 export const SP_SCHEME_KIND_LABELS = {
-  site: { label: 'SP-Scheme 页面', color: 'success', hint: '页面按 SP-Scheme 声明了题目，平台按题记录并分析。' },
-  asIs: { label: '原样导入', color: 'warning', hint: '页面不符合 SP-Scheme，平台只原样记录页面发出的数据，不做分析。' },
-  package: { label: 'SP-Scheme 题目', color: 'info', hint: '用 SP-Scheme 导入的题目，由平台自己的问卷页面展示。' },
+  site: { get label() { return tr('SP-Scheme 页面', "SP-Scheme page"); }, color: 'success', get hint() { return tr('页面按 SP-Scheme 声明了题目，平台按题记录并分析。', "The page declares its questions by SP-Scheme; the platform records and analyses them per question."); } },
+  asIs: { get label() { return tr('原样导入', "Imported as is"); }, color: 'warning', get hint() { return tr('页面不符合 SP-Scheme，平台只原样记录页面发出的数据，不做分析。', "The page does not follow SP-Scheme; the platform only records what the page sends, without analysis."); } },
+  package: { get label() { return tr('SP-Scheme 题目', "SP-Scheme questions"); }, color: 'info', get hint() { return tr('用 SP-Scheme 导入的题目，由平台自己的问卷页面展示。', "Questions imported with SP-Scheme, shown by the platform's own survey page."); } },
 };
 
 /** 'site' | 'asIs' | 'package' | null */
@@ -114,15 +115,15 @@ export function diagnoseSpSchemeProject(project = {}) {
 
   if (!kind) {
     add(draftKind ? 'error' : 'ok',
-      draftKind ? '参与者看到的版本里没有上传的页面' : '不是 SP-Scheme 项目',
-      draftKind ? '草稿里有上传的页面，但已发布的版本里没有，需要重新发布。' : '这个项目用平台自己的问卷页面。');
+      draftKind ? tr('参与者看到的版本里没有上传的页面', "The version participants see has no uploaded page") : tr('不是 SP-Scheme 项目', "Not an SP-Scheme project"),
+      draftKind ? tr('草稿里有上传的页面，但已发布的版本里没有，需要重新发布。', "The draft has an uploaded page but the published version does not; publish again.") : tr('这个项目用平台自己的问卷页面。', "This project uses the platform's own survey page."));
     return { kind, served, draftDiffers, checks, media: { given: {}, total: 0 } };
   }
 
-  add('ok', `类型：${SP_SCHEME_KIND_LABELS[kind].label}`, SP_SCHEME_KIND_LABELS[kind].hint);
+  add('ok', tr(`类型：${SP_SCHEME_KIND_LABELS[kind].label}`, `Type: ${SP_SCHEME_KIND_LABELS[kind].label}`), SP_SCHEME_KIND_LABELS[kind].hint);
   add(draftDiffers ? 'warn' : 'ok',
-    served.published ? `参与者看到的是已发布的第 ${served.version || '?'} 版` : '参与者看到的是当前草稿（项目没有用发布管理）',
-    draftDiffers ? '草稿里的页面或关联的图库文件夹和已发布版不一样，参与者看不到这些改动，需要重新发布。' : '');
+    served.published ? tr(`参与者看到的是已发布的第 ${served.version || '?'} 版`, `Participants see published version ${served.version || '?'}`) : tr('参与者看到的是当前草稿（项目没有用发布管理）', "Participants see the current draft (the project does not use releases)"),
+    draftDiffers ? tr('草稿里的页面或关联的图库文件夹和已发布版不一样，参与者看不到这些改动，需要重新发布。', "The page or linked library folders in the draft differ from the published version; participants do not see these changes until you publish again.") : '');
 
   if (kind === 'package') {
     return { kind, served, draftDiffers, checks, media: { given: {}, total: 0 } };
@@ -143,54 +144,54 @@ export function diagnoseSpSchemeProject(project = {}) {
   const walk = (elements) => (elements || []).forEach((el) => { if (el && shouldInjectMedia(el)) drawn.push(el); walk(el?.elements); });
   (config.pages || []).forEach((page) => walk(page.elements));
 
-  add(served.pool.length ? 'ok' : 'warn', `图库里有 ${served.pool.length} 个文件`,
-    linked.length ? `页面关联的文件夹：${linked.join('、')}。页面能拿到其中 ${libraryCount} 张。` : '页面没有关联图库文件夹。');
+  add(served.pool.length ? 'ok' : 'warn', tr(`图库里有 ${served.pool.length} 个文件`, `The library has ${served.pool.length} files`),
+    linked.length ? tr(`页面关联的文件夹：${linked.join('、')}。页面能拿到其中 ${libraryCount} 张。`, `Folders linked to the page: ${linked.join(', ')}. The page can get ${libraryCount} of them.`) : tr('页面没有关联图库文件夹。', "The page has no linked library folder."));
 
   if (drawn.length) {
-    add(served.pool.length || !served.published ? 'ok' : 'error', `${drawn.length} 道题的图片由平台按题抽取`,
-      `${drawn.slice(0, 6).map((el) => `${el.name}（每次 ${el.imageCount || 1} 张${el.trialCount > 1 ? `，做 ${el.trialCount} 次` : ''}）`).join('、')}。`
-      + (served.pool.length ? '每个参与者从项目图库随机抽。' : (served.published ? '但已发布版本的图库是空的，抽不到图。' : '项目图库是空的，会用平台预览图库里的图片（适合试跑）。')));
+    add(served.pool.length || !served.published ? 'ok' : 'error', tr(`${drawn.length} 道题的图片由平台按题抽取`, `Images for ${drawn.length} questions are drawn by the platform per question`),
+      tr(`${drawn.slice(0, 6).map((el) => `${el.name}（每次 ${el.imageCount || 1} 张${el.trialCount > 1 ? `，做 ${el.trialCount} 次` : ''}）`).join('、')}。`, `${drawn.slice(0, 6).map((el) => `${el.name} (${el.imageCount || 1} per draw${el.trialCount > 1 ? `, ${el.trialCount} times` : ''})`).join(', ')}.`)
+      + (served.pool.length ? tr('每个参与者从项目图库随机抽。', "Each participant gets a random draw from the project library.") : (served.published ? tr('但已发布版本的图库是空的，抽不到图。', "But the published version's library is empty, so nothing can be drawn.") : tr('项目图库是空的，会用平台预览图库里的图片（适合试跑）。', "The project library is empty, so images from the platform preview library are used (fine for a trial run)."))));
   }
   if (!served.pool.length && !served.published && (calls.folders.length || calls.dynamic || slots.some((slot) => !slot.count))) {
     // Same rule as the participant page (SurveyApp): an empty library falls back to the preview library.
-    add('warn', '项目图库是空的：参与者会看到平台预览图库里的图片',
-      '适合试跑。正式收数据前，请把研究用的图片上传到项目图库（文件夹名和页面要的一致），否则答卷里记的是预览图。');
+    add('warn', tr('项目图库是空的：参与者会看到平台预览图库里的图片', "The project library is empty: participants will see images from the platform preview library"),
+      tr('适合试跑。正式收数据前，请把研究用的图片上传到项目图库（文件夹名和页面要的一致），否则答卷里记的是预览图。', "Fine for a trial run. Before collecting real data, upload the study images into the project library (folder names matching what the page asks for), or responses will record preview images."));
   } else if (calls.folders.length || calls.dynamic) {
     calls.folders.forEach((folder) => {
       const n = mediaFor(given, folder).length;
-      add(n ? 'ok' : 'error', `页面向平台要文件夹「${folder || '根目录'}」的图片：${n} 张`,
-        n ? '每个参与者由页面自己的代码决定怎么抽、怎么排。'
-          : '平台没有给它任何图片，页面会显示空白或用它自带的图片。检查图库里有没有这个文件夹，并在 Builder 里把它关联到页面，然后重新发布。');
+      add(n ? 'ok' : 'error', tr(`页面向平台要文件夹「${folder || '根目录'}」的图片：${n} 张`, `The page asks the platform for images in folder “${folder || 'root'}”: ${n}`),
+        n ? tr('每个参与者由页面自己的代码决定怎么抽、怎么排。', "The page's own code decides how each participant's images are drawn and ordered.")
+          : tr('平台没有给它任何图片，页面会显示空白或用它自带的图片。检查图库里有没有这个文件夹，并在 Builder 里把它关联到页面，然后重新发布。', "The platform gave it no images, so the page shows blanks or its own images. Check that the folder exists in the library, link it to the page in Builder, then publish again."));
     });
-    if (calls.dynamic) add(libraryCount ? 'ok' : 'error', '页面用变量向平台要图片', libraryCount ? `平台给了它 ${libraryCount} 张。` : '平台没有给它任何图片。');
+    if (calls.dynamic) add(libraryCount ? 'ok' : 'error', tr('页面用变量向平台要图片', "The page asks the platform for images through a variable"), libraryCount ? tr(`平台给了它 ${libraryCount} 张。`, `The platform gave it ${libraryCount}.`) : tr('平台没有给它任何图片。', "The platform gave it no images."));
   } else if (slots.length) {
     slots.forEach((slot) => {
       if (slot.count) {
-        add('warn', `图片列表 ${slot.name} 里已经写死了 ${slot.count} 个图片`,
-          '平台只会填充空列表；这里每个参与者看到的都是这几张，是否随机全看页面自己的代码。想用图库随机，把它改成空列表（如 const photos = []）。');
+        add('warn', tr(`图片列表 ${slot.name} 里已经写死了 ${slot.count} 个图片`, `Image list ${slot.name} already has ${slot.count} images hard-coded`),
+          tr('平台只会填充空列表；这里每个参与者看到的都是这几张，是否随机全看页面自己的代码。想用图库随机，把它改成空列表（如 const photos = []）。', "The platform only fills empty lists; here every participant sees these same images, and any randomness is up to the page's own code. To draw randomly from the library, change it to an empty list (e.g. const photos = [])."));
       } else {
-        add(libraryCount ? 'ok' : 'error', `空图片列表 ${slot.name}`,
-          libraryCount ? `平台会把 ${libraryCount} 张图库图片按每人不同的随机顺序填进去，并随答卷记录。`
-            : '图库里没有可填的图片，列表会一直是空的。在 Builder 里关联图片所在的文件夹并重新发布。');
+        add(libraryCount ? 'ok' : 'error', tr(`空图片列表 ${slot.name}`, `Empty image list ${slot.name}`),
+          libraryCount ? tr(`平台会把 ${libraryCount} 张图库图片按每人不同的随机顺序填进去，并随答卷记录。`, `The platform fills in ${libraryCount} library images in a different random order for each person and records them with the response.`)
+            : tr('图库里没有可填的图片，列表会一直是空的。在 Builder 里关联图片所在的文件夹并重新发布。', "The library has no images to fill in, so the list stays empty. Link the folder with the images in Builder and publish again."));
       }
     });
   } else if (!drawn.length) {
-    add('warn', '页面没有向平台要图片',
-      '没有调用 SPSite.getMedia，也没有平台能识别的空图片列表（名字含 photo/image/img/pic/media 的 const xxx = []），所以平台不会给它随机图片。'
-      + (referenced ? ` 页面自己按文件名引用了 ${referenced} 个媒体文件，其中 ${pageFiles} 个在图库里找到了。` : '')
-      + (external ? ` 页面里还直接写了 ${external} 个外部图片网址。` : ''));
+    add('warn', tr('页面没有向平台要图片', "The page does not ask the platform for images"),
+      tr('没有调用 SPSite.getMedia，也没有平台能识别的空图片列表（名字含 photo/image/img/pic/media 的 const xxx = []），所以平台不会给它随机图片。', "It does not call SPSite.getMedia and has no empty image list the platform recognises (a const xxx = [] whose name contains photo/image/img/pic/media), so the platform will not give it random images.")
+      + (referenced ? tr(` 页面自己按文件名引用了 ${referenced} 个媒体文件，其中 ${pageFiles} 个在图库里找到了。`, ` The page itself references ${referenced} media files by name; ${pageFiles} of them were found in the library.`) : '')
+      + (external ? tr(` 页面里还直接写了 ${external} 个外部图片网址。`, ` The page also hard-codes ${external} external image URLs.`) : ''));
   }
 
   if (kind === 'site') {
     const { errors, warnings } = checkSiteHtml(html, buildSiteQuestions(config).map((q) => q.name), { allowedHosts: config.spSite.allowedHosts || [] });
-    if (!errors.length) add('ok', '页面会把回答按题交给平台', '调用了 SPSite.answer 和 SPSite.complete。');
-    errors.forEach((e) => add('error', '回答记录有问题', e));
-    warnings.forEach((w) => add('warn', '提醒', w));
+    if (!errors.length) add('ok', tr('页面会把回答按题交给平台', "The page hands answers to the platform per question"), tr('调用了 SPSite.answer 和 SPSite.complete。', "Calls SPSite.answer and SPSite.complete."));
+    errors.forEach((e) => add('error', tr('回答记录有问题', "Problem with answer recording"), e));
+    warnings.forEach((w) => add('warn', tr('提醒', "Note"), w));
   } else {
     const completes = /SPSite\s*\.\s*complete\s*\(/.test(html);
-    add('ok', '原样记录：平台保存页面发出的请求和页面自己存的进度',
-      completes ? '页面会调用 SPSite.complete() 提交。'
-        : '页面存的进度里出现 done/finished=true 时自动提交，否则参与者要点页面下方平台条上的提交按钮。');
+    add('ok', tr('原样记录：平台保存页面发出的请求和页面自己存的进度', "Recorded as is: the platform stores the page's requests and the progress the page saves itself"),
+      completes ? tr('页面会调用 SPSite.complete() 提交。', "The page calls SPSite.complete() to submit.")
+        : tr('页面存的进度里出现 done/finished=true 时自动提交，否则参与者要点页面下方平台条上的提交按钮。', "Submits automatically when the page's saved progress has done/finished=true; otherwise participants press the submit button on the platform bar below the page."));
   }
 
   return { kind, served, draftDiffers, checks, media: { given, total: libraryCount + pageFiles } };
@@ -219,12 +220,12 @@ export function summarizeResponses(rows = []) {
 
 function responseLine(s) {
   const parts = [
-    `${s.questions.length} 个题目有答案${s.questions.length ? `（${s.questions.slice(0, 8).join(', ')}${s.questions.length > 8 ? '…' : ''}）` : ''}`,
-    s.requests ? `${s.requests} 条页面请求` : null,
-    s.pageState.length ? `页面存储 ${s.pageState.length} 项` : null,
-    s.mediaLists.length ? `平台填入的图片列表 ${s.mediaLists.join(', ')}` : null,
-    s.trialsWithImages ? `${s.trialsWithImages} 条带展示图片的记录` : null,
-    s.displayedImages ? `displayed_images ${s.displayedImages} 张` : null,
+    tr(`${s.questions.length} 个题目有答案${s.questions.length ? `（${s.questions.slice(0, 8).join(', ')}${s.questions.length > 8 ? '…' : ''}）` : ''}`, `${s.questions.length} questions answered${s.questions.length ? ` (${s.questions.slice(0, 8).join(', ')}${s.questions.length > 8 ? '…' : ''})` : ''}`),
+    s.requests ? tr(`${s.requests} 条页面请求`, `${s.requests} page requests`) : null,
+    s.pageState.length ? tr(`页面存储 ${s.pageState.length} 项`, `${s.pageState.length} page storage items`) : null,
+    s.mediaLists.length ? tr(`平台填入的图片列表 ${s.mediaLists.join(', ')}`, `Image lists filled by the platform: ${s.mediaLists.join(', ')}`) : null,
+    s.trialsWithImages ? tr(`${s.trialsWithImages} 条带展示图片的记录`, `${s.trialsWithImages} records with shown images`) : null,
+    s.displayedImages ? tr(`displayed_images ${s.displayedImages} 张`, `displayed_images: ${s.displayedImages}`) : null,
   ].filter(Boolean);
   return `- ${s.createdAt || '?'}：${parts.join('；')}`;
 }
@@ -233,39 +234,39 @@ const LEVEL_MARK = { ok: '✓', warn: '!', error: '✗' };
 
 export function diagnosisText(project, diagnosis, { responseCount = null, samples = [], mediaReport = null } = {}) {
   const lines = [
-    `# 项目诊断：${project.name || '未命名'}`,
+    tr(`# 项目诊断：${project.name || '未命名'}`, `# Project diagnosis: ${project.name || 'Untitled'}`),
     '',
-    `项目 ID：${project.id}`,
-    `用户 ID：${project.user_id || '—'}`,
-    `生成时间：${new Date().toISOString()}`,
+    tr(`项目 ID：${project.id}`, `Project ID: ${project.id}`),
+    tr(`用户 ID：${project.user_id || '—'}`, `User ID: ${project.user_id || '—'}`),
+    tr(`生成时间：${new Date().toISOString()}`, `Generated: ${new Date().toISOString()}`),
     '',
-    '## 检查结果',
+    tr('## 检查结果', "## Check results"),
     '',
     ...diagnosis.checks.map((c) => `${LEVEL_MARK[c.level]} ${c.title}${c.detail ? `\n  ${c.detail}` : ''}`),
     '',
-    '## 答卷',
+    tr('## 答卷', "## Responses"),
     '',
-    responseCount == null ? '答卷数量：读取失败' : `答卷数量：${responseCount}`,
-    ...(samples.length ? ['', '最近几份答卷里记下了什么：', ...samples.map(responseLine)] : []),
+    responseCount == null ? tr('答卷数量：读取失败', "Responses: failed to read") : tr(`答卷数量：${responseCount}`, `Responses: ${responseCount}`),
+    ...(samples.length ? ['', tr('最近几份答卷里记下了什么：', "What the latest responses recorded:"), ...samples.map(responseLine)] : []),
   ];
   if (mediaReport) {
-    lines.push('', '## 包里的图片', '', `已打包 ${mediaReport.saved} 个文件${mediaReport.skipped ? `，超出上限未打包 ${mediaReport.skipped} 个（见 media.csv）` : ''}${mediaReport.failed.length ? `，下载失败 ${mediaReport.failed.length} 个` : ''}。`);
-    mediaReport.failed.slice(0, 20).forEach((f) => lines.push(`- 失败：${f.path}（${f.error}）`));
+    lines.push('', tr('## 包里的图片', "## Images in the package"), '', tr(`已打包 ${mediaReport.saved} 个文件${mediaReport.skipped ? `，超出上限未打包 ${mediaReport.skipped} 个（见 media.csv）` : ''}${mediaReport.failed.length ? `，下载失败 ${mediaReport.failed.length} 个` : ''}。`, `Packed ${mediaReport.saved} files${mediaReport.skipped ? `, ${mediaReport.skipped} over the limit not packed (see media.csv)` : ''}${mediaReport.failed.length ? `, ${mediaReport.failed.length} failed to download` : ''}.`));
+    mediaReport.failed.slice(0, 20).forEach((f) => lines.push(tr(`- 失败：${f.path}（${f.error}）`, `- Failed: ${f.path} (${f.error})`)));
   }
-  lines.push('', '## 文件说明', '',
-    '- index.html：参与者实际看到的上传页面（原样，未经平台注入）',
-    '- index.draft.html：草稿里的页面（只有和已发布版不同时才有）',
-    '- 其他 json/csv：页面里嵌入的数据文件，放回上传时的路径',
-    '- media/：页面能拿到的图库文件，按图库文件夹放',
-    '- media.csv：图库全部文件及是否给到页面',
-    '- config.json / config.draft.json：项目设置（页面 html 已拿出来单独存）',
-    '- responses-sample.json：最近几份答卷原文');
+  lines.push('', tr('## 文件说明', "## Files"), '',
+    tr('- index.html：参与者实际看到的上传页面（原样，未经平台注入）', "- index.html: the uploaded page participants actually see (as is, without platform injection)"),
+    tr('- index.draft.html：草稿里的页面（只有和已发布版不同时才有）', "- index.draft.html: the page in the draft (only when it differs from the published version)"),
+    tr('- 其他 json/csv：页面里嵌入的数据文件，放回上传时的路径', "- other json/csv: data files embedded in the page, at their upload paths"),
+    tr('- media/：页面能拿到的图库文件，按图库文件夹放', "- media/: library files the page can get, by library folder"),
+    tr('- media.csv：图库全部文件及是否给到页面', "- media.csv: every library file and whether it was given to the page"),
+    tr('- config.json / config.draft.json：项目设置（页面 html 已拿出来单独存）', "- config.json / config.draft.json: project settings (the page html is stored separately)"),
+    tr('- responses-sample.json：最近几份答卷原文', "- responses-sample.json: raw text of the latest responses"));
   return lines.join('\n');
 }
 
 function withoutHtml(config = {}) {
   if (!config?.spSite?.html) return config;
-  return { ...config, spSite: { ...config.spSite, html: '(见 index.html)' } };
+  return { ...config, spSite: { ...config.spSite, html: tr('(见 index.html)', "(see index.html)") } };
 }
 
 /** JSON / CSV files embedded in the page (<script id="sp-data">). */
