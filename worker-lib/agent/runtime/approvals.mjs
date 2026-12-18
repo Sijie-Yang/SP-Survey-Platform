@@ -190,3 +190,23 @@ export function checkpointForJob(stored, jobCheckpoint) {
   ])];
   return approved.length ? { ...stored, approvedToolCalls: approved } : stored;
 }
+
+/**
+ * The request a run was started with, for the part that carries on after the researcher's answer.
+ * A run stored without its request (every run before 2026-12-18, see createRun) gets it put together
+ * from its own row and its message in the session's log, so it can still carry on.
+ */
+export function requestForResume(run = {}, events = []) {
+  const stored = run?.request_payload && typeof run.request_payload === 'object' ? run.request_payload : {};
+  if (String(stored.message || '').trim()) return stored;
+  const said = [...(events || [])].reverse().find((event) => event?.type === 'user.message'
+    && (event.run_id === run.id || event.runId === run.id || event.payload?.taskId === run.id));
+  return {
+    ...stored,
+    message: String(said?.payload?.content || ''),
+    projectId: stored.projectId || run.project_id || null,
+    provider: stored.provider || run.provider || null,
+    model: stored.model || run.model || null,
+    assistantMode: stored.assistantMode || said?.payload?.assistantMode || run.assistant_mode || 'agent',
+  };
+}

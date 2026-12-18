@@ -93,3 +93,25 @@ test('theme and image placement edits preserve the preparation key and current p
   expect(screen.getByText('Second page body')).toBeInTheDocument();
   expect(screen.queryByText('First page body')).not.toBeInTheDocument();
 });
+
+test('a wording-only change reaches a preview nobody edits in (Studio after the AI changed a title)', async () => {
+  const project = { preloadedImages: [] };
+  const config = (question, page = 'About you') => ({
+    title: 'Night walk',
+    pages: [
+      { name: 'intro', elements: [{ type: 'html', name: 'h1', html: '<p>First page body</p>' }] },
+      { name: 'about', title: page, elements: [{ type: 'text', name: 'walk_willing', title: question }] },
+    ],
+  });
+  const { rerender } = render(<SurveyPreview config={config('Would you walk here at night?')} currentProject={project} interactive />);
+  expect(await screen.findByText('First page body')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: /next/i }));
+  expect(await screen.findByText('Would you walk here at night?')).toBeInTheDocument();
+
+  // The saved survey is read again with one title changed: same sample, same page, new words.
+  rerender(<SurveyPreview config={config('Would you stroll here at night?', 'A little about you')} currentProject={{ ...project }} interactive />);
+  expect(await screen.findByText('Would you stroll here at night?')).toBeInTheDocument();
+  expect(screen.queryByText('Would you walk here at night?')).not.toBeInTheDocument();
+  expect(screen.getByText('A little about you')).toBeInTheDocument();
+  expect(screen.queryByText('First page body')).not.toBeInTheDocument();
+});
