@@ -47,7 +47,13 @@ BEGIN
   INSERT INTO public.guest_ai_trials (day, ip_hash, tries)
   VALUES (today, p_ip_hash, 1)
   ON CONFLICT (day, ip_hash) DO UPDATE SET tries = guest_ai_trials.tries + 1, updated_at = now();
-  -- Rows older than a week are not needed.
+  -- Rows older than a week are not needed: keep only the day's totals
+  -- (guest_ai_days, made by guest_ai_stats.sql; skipped until that is run).
+  IF to_regclass('public.guest_ai_days') IS NOT NULL THEN
+    EXECUTE 'INSERT INTO public.guest_ai_days (day, visitors, tries)
+      SELECT day, COUNT(*), SUM(tries) FROM public.guest_ai_trials WHERE day < $1 - 7 GROUP BY day
+      ON CONFLICT (day) DO UPDATE SET visitors = EXCLUDED.visitors, tries = EXCLUDED.tries' USING today;
+  END IF;
   DELETE FROM public.guest_ai_trials WHERE day < today - 7;
   RETURN json_build_object('allowed', true, 'used', mine + 1);
 END;

@@ -11,7 +11,9 @@ import { supabase } from './supabase';
 //     an ordinary day costs a handful of tiny requests at most;
 //   - fails silently (the SQL not run yet, offline, signed out).
 
-export const USER_STEPS = ['open', 'ai_message', 'upload', 'test_fill', 'publish', 'results_view', 'export'];
+// 'guest_keep': signed up after trying the AI on the homepage without an
+// account, and Studio took that page or description (guest_ai_stats.sql).
+export const USER_STEPS = ['open', 'ai_message', 'upload', 'test_fill', 'publish', 'results_view', 'export', 'guest_keep'];
 
 const MEMO_PREFIX = 'sp-user-steps:';
 const memory = new Map();
