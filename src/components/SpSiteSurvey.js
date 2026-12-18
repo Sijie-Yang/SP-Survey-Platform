@@ -5,6 +5,7 @@ import { buildSiteQuestions, siteMatchLevel, siteMediaFolders, sitePreviewMediaF
 import { clearStoredTrialsAnswer, collectSurveyDataWithTrials, forgetTrialsAnswer, isTrialsAnswer, persistTrialsAnswer } from '../lib/trialNavigation';
 import { detectPageLanguage, pageHasText } from '../lib/pageLanguage';
 import { surveyUiStrings } from '../lib/surveyLocale';
+import { participantChrome, refusedNotice } from '../lib/participantChrome';
 
 /** Response key holding every request the page sent with data, exactly as sent. */
 export const SP_SITE_REQUESTS_KEY = '__sp_requests';
@@ -103,7 +104,7 @@ export function completesOn(url, pattern) {
  * repeat for the same participant, so a page that draws its own images draws
  * the same ones after a refresh and can continue where the answers stop.
  */
-export default function SpSiteSurvey({ model, surveyJson, language, mediaPool = [], previewLibrary = false, status = 'active', completionCode = '', randomSeed = null, onPageLanguage }) {
+export default function SpSiteSurvey({ model, surveyJson, language, mediaPool = [], previewLibrary = false, status = 'active', completionCode = '', randomSeed = null, pageLanguage: knownPageLanguage = '', onPageLanguage }) {
   const questions = useMemo(() => buildSiteQuestions(surveyJson, { language }), [surveyJson, language]);
   const media = useMemo(() => (previewLibrary ? sitePreviewMediaFolders(mediaPool, surveyJson) : siteMediaFolders(mediaPool, surveyJson)), [mediaPool, previewLibrary, surveyJson]);
   const match = useMemo(() => siteMatchLevel(surveyJson), [surveyJson]);
@@ -127,22 +128,23 @@ export default function SpSiteSurvey({ model, surveyJson, language, mediaPool = 
   // completes; nothing is rendered here and SpSiteFrame has already validated them.
   model.clearInvisibleValues = 'none';
 
-  // The language this participant was reading on the page (it may offer several): the end
-  // screen and completion code follow it. Kept from the last message with enough text to tell.
+  // The language this participant is reading on the page (it may offer several): the platform's
+  // own words here and on the screens after follow it. `knownPageLanguage` is the one kept from
+  // their last visit; each message with enough text to tell updates it.
   const studyLanguage = language || surveyJson.locale || 'en';
-  const [pageLanguage, setPageLanguage] = useState('');
-  const pageLanguageRef = useRef('');
+  const [pageLanguage, setPageLanguage] = useState(knownPageLanguage || '');
+  const pageLanguageRef = useRef(knownPageLanguage || '');
   const onPage = (page) => {
     if (done.current || !pageHasText(page)) return;
     const found = detectPageLanguage(page, studyLanguage);
     if (!found || found === pageLanguageRef.current) return;
     pageLanguageRef.current = found;
     setPageLanguage(found);
+    onPageLanguage?.(found);
   };
 
   const complete = (answers, info) => {
     if (done.current) return;
-    if (pageLanguageRef.current) onPageLanguage?.(pageLanguageRef.current);
     done.current = true;
     if (info?.screenedOut === true) model.setValue(SP_SITE_END_KEY, 'screened_out');
     model.doComplete();
@@ -209,23 +211,20 @@ export default function SpSiteSurvey({ model, surveyJson, language, mediaPool = 
     if (showBar && area !== 'sp-media' && pageSaysFinished(value)) complete();
   };
 
-  const zh = /^zh/i.test(pageLanguage || studyLanguage);
-  const endText = surveyUiStrings(pageLanguage || studyLanguage);
+  const shownLanguage = pageLanguage || studyLanguage;
+  const endText = surveyUiStrings(shownLanguage);
+  const chrome = participantChrome(shownLanguage);
   const barText = status === 'completed'
     ? `✓ ${endText.participantThanks} ${endText.participantSaved}${completionCode ? ` ${endText.participantCompletionCode} ${completionCode}` : ''}`
     : status === 'submitting'
       ? endText.participantSaving
-      : (zh
-        ? 'SP-Survey 正在原样记录你在本页的作答。页面完成时会自动提交；如果没有自动提交，请点“完成并提交”。'
-        : 'SP-Survey is recording your answers on this page as they are. It submits when the page finishes; if it does not, click “Finish and submit”.');
+      : chrome.recording;
 
   return (
     <div style={{ position: 'fixed', inset: 0, zIndex: 1, background: '#fff', display: 'flex', flexDirection: 'column' }} data-testid="sp-site-survey">
       {refused && status === 'active' && (
         <div role="alert" data-testid="sp-site-refused" style={{ padding: '10px 16px', background: '#fdecea', color: '#611a15', borderBottom: '1px solid #f5c6cb', fontSize: 14, lineHeight: 1.5 }}>
-          {zh
-            ? `还没有提交成功：有必答的题没有记录到答案（${refused.slice(0, 3).join('；')}${refused.length > 3 ? ` 等 ${refused.length} 题` : ''}）。请回到这些题补答后再提交；如果都已经答过，请把这句话告诉研究者。`
-            : `Not submitted yet: a required question has no recorded answer (${refused.slice(0, 3).join('; ')}${refused.length > 3 ? `, ${refused.length} in all` : ''}). Please answer and submit again; if you already answered everything, tell the researcher what this says.`}
+          {refusedNotice(shownLanguage, refused)}
         </div>
       )}
       <div style={{ flex: 1, minHeight: 0 }}>
@@ -251,7 +250,7 @@ export default function SpSiteSurvey({ model, surveyJson, language, mediaPool = 
           randomSeed={seed}
         />
       </div>
-      <EthicsApprovalNote surveyJson={surveyJson} language={language} style={{ borderTop: '1px solid #e0e0e0', background: '#fafafa' }} />
+      <EthicsApprovalNote surveyJson={surveyJson} language={pageLanguage || language} style={{ borderTop: '1px solid #e0e0e0', background: '#fafafa' }} />
       {showBar && (
         <div
           data-testid="sp-site-raw-bar"
@@ -263,7 +262,7 @@ export default function SpSiteSurvey({ model, surveyJson, language, mediaPool = 
             onClick={complete}
             style={{ padding: '6px 14px', borderRadius: 6, border: '1px solid #1976d2', background: '#1976d2', color: '#fff', cursor: 'pointer', fontSize: 13 }}
           >
-            {zh ? '完成并提交' : 'Finish and submit'}
+            {chrome.finish}
           </button>}
         </div>
       )}

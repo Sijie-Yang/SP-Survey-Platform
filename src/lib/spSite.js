@@ -775,6 +775,22 @@ export const SP_SITE_SDK_SOURCE = `
     } catch (e) { text = ''; }
     return { lang: String(document.documentElement.getAttribute('lang') || ''), text: text.replace(/\\s+/g, ' ').slice(0, 3000) };
   }
+  // Also once the page is drawn and after each press (a language button, a next screen), so the
+  // platform knows the language from the first screen on. Only sent when what is on screen changed.
+  // The timers are taken here, before the preview helper replaces them: its walk-through runs a
+  // page's own timers ahead of time and must not see this one.
+  var lastPageTold = '', pageTimer = null;
+  var laterTimer = window.setTimeout.bind(window), dropTimer = window.clearTimeout.bind(window);
+  function tellPage() {
+    var p = pageLanguage();
+    var key = p.lang + '|' + p.text.slice(0, 400);
+    if (key === lastPageTold) return;
+    lastPageTold = key;
+    post({ type: 'page', page: p });
+  }
+  function tellPageSoon() { dropTimer(pageTimer); pageTimer = laterTimer(tellPage, 500); }
+  document.addEventListener('click', tellPageSoon, true);
+  if (document.readyState === 'complete') tellPageSoon(); else window.addEventListener('load', tellPageSoon);
   // Script errors and failed requests go to the platform (shown in the Builder
   // preview, and fed back to the model when a page is converted).
   var problemCount = 0, seenProblems = {};
