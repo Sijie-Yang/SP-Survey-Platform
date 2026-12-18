@@ -46,6 +46,48 @@ test('an answer is refused while a slider on screen was never moved', async () =
   sdk.restore();
 });
 
+test('several sliders on a screen, each recorded as it is moved: the slider in hand is taken', async () => {
+  const comfort = { ...rating, name: 'comfort' };
+  const sdk = startSdk({ questions: [rating, comfort], media: lib });
+  document.body.innerHTML = '<div id="box"><input type="range" id="a" min="1" max="7" value="4"><input type="range" id="b" min="1" max="7" value="4"></div><button id="next">Next</button>';
+  const results = [];
+  // The page's own listener, as AI-written pages do it: record inside the slider's input event.
+  document.getElementById('box').addEventListener('input', (e) => { results.push(window.SPSite.answer(e.target.id === 'a' ? 'safety' : 'comfort', Number(e.target.value), { trial: 0 })); });
+  document.getElementById('a').dispatchEvent(new Event('input', { bubbles: true }));
+  // Slider b has not been moved yet, and the answer for slider a is taken all the same.
+  expect(sdk.sent.filter((m) => m.type === 'answer').map((m) => m.name)).toEqual(['safety']);
+  expect(sdk.sent.some((m) => m.type === 'refused')).toBe(false);
+  // Once that event is over, the rule is the old one: an answer sent from a button while b is untouched is refused,
+  // and the host is told which question it was.
+  document.getElementById('next').dispatchEvent(new Event('click', { bubbles: true }));
+  const late = await window.SPSite.answer('comfort', 4, { trial: 0 });
+  expect(late).toMatchObject({ ok: false, error: 'Please move the slider to give your rating.' });
+  expect(sdk.sent.filter((m) => m.type === 'refused')).toEqual([expect.objectContaining({ name: 'comfort', message: 'Please move the slider to give your rating.' })]);
+  // Without a press in between as well: the slider's event has been through the page's listeners.
+  const after = await window.SPSite.answer('comfort', 4, { trial: 0 });
+  expect(after.ok).toBe(false);
+  document.getElementById('b').dispatchEvent(new Event('input', { bubbles: true }));
+  expect(sdk.sent.filter((m) => m.type === 'answer').map((m) => m.name)).toEqual(['safety', 'comfort']);
+  sdk.restore();
+});
+
+test('a page that records every slider of the screen when one is moved: the ones not moved are still refused', () => {
+  const comfort = { ...rating, name: 'comfort' };
+  const sdk = startSdk({ questions: [rating, comfort], media: lib });
+  document.body.innerHTML = '<div id="box"><input type="range" id="a" min="1" max="7" value="4"><input type="range" id="b" min="1" max="7" value="4"></div>';
+  document.getElementById('box').addEventListener('input', () => {
+    window.SPSite.answer('safety', Number(document.getElementById('a').value), { trial: 0 });
+    window.SPSite.answer('comfort', Number(document.getElementById('b').value), { trial: 0 });
+  });
+  const a = document.getElementById('a');
+  a.value = '6';
+  a.dispatchEvent(new Event('input', { bubbles: true }));
+  // Slider a was moved to 6 and its answer is 6: taken. Slider b still stands at its starting point 4: refused.
+  expect(sdk.sent.filter((m) => m.type === 'answer').map((m) => [m.name, m.value])).toEqual([['safety', 6]]);
+  expect(sdk.sent.filter((m) => m.type === 'refused').map((m) => m.name)).toEqual(['comfort']);
+  sdk.restore();
+});
+
 test('a round answered with { trial } and no shown records the library image on screen', () => {
   const sdk = startSdk({ questions: [rating], media: lib });
   document.body.innerHTML = '<img src="https://media.sp-survey.org/u/p/streets/b.jpg">';
