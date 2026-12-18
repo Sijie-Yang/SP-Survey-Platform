@@ -2,6 +2,7 @@ import ParticipantSurveySurface from './components/ParticipantSurveySurface';
 import ViewportLayoutFrame from './components/ViewportLayoutFrame';
 import PlatformBadge from './components/PlatformBadge';
 import SurveyCompletedScreen from './components/SurveyCompletedScreen';
+import { browserLanguage, participantChrome, recallPageLanguage, rememberPageLanguage } from './lib/participantChrome';
 import { submitWithRecovery } from './lib/recoverableSubmission';
 import { handleSurveyMediaError } from './lib/mediaRecovery';
 import { surveyRevision } from './lib/surveyRevision';
@@ -92,7 +93,6 @@ export default function SurveyApp() {
   const [surveyModel, setSurveyModel] = useState(null);
   const [publishedSurveyJson, setPublishedSurveyJson] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [loadingMessage, setLoadingMessage] = useState('Loading survey…');
   const [error, setError] = useState(null);
   const [useAdminConfig, setUseAdminConfig] = useState(true); // Use admin config by default
   const [adminConfigExists, setAdminConfigExists] = useState(false);
@@ -152,16 +152,25 @@ export default function SurveyApp() {
   const surveyPhaseRef = useRef('loading');
   const finalSurveyJsonRef = useRef(null);
   const imageTrackerRef = useRef({});
-  // An AI-written page may offer several languages: once it ends, the platform's own end
-  // screen follows the one this participant was reading (lib/pageLanguage.js).
-  const [sitePageLanguage, setSitePageLanguage] = useState('');
-  const sitePageLanguageRef = useRef('');
+  // An AI-written page may offer several languages, so the platform's own screens around it
+  // (continue-or-start-again, saving, thank-you, errors) follow the language this participant
+  // was reading (lib/pageLanguage.js). It is kept per study on this device, so someone who
+  // comes back is addressed in it before the page is on screen again.
+  const [sitePageLanguage, setSitePageLanguage] = useState(() => recallPageLanguage(new URLSearchParams(window.location.search).get('project')));
+  const sitePageLanguageRef = useRef(sitePageLanguage);
   const onSitePageLanguage = useCallback((code) => {
-    sitePageLanguageRef.current = code || '';
-    setSitePageLanguage(code || '');
+    if (!code || code === sitePageLanguageRef.current) return;
+    sitePageLanguageRef.current = code;
+    setSitePageLanguage(code);
+    rememberPageLanguage(projectIdRef.current, code);
   }, []);
-  const participantLocale = sitePageLanguage
-    || surveyModel || resumeDialog?.model || finalSurveyJsonRef.current || pendingSubmission?.survey_metadata?.survey_response_contract;
+  const surveyLocaleSource = surveyModel || resumeDialog?.model || finalSurveyJsonRef.current || pendingSubmission?.survey_metadata?.survey_response_contract;
+  // Only a study that is an AI-written page has a page language; until the study is known, the kept one stands.
+  const knownSurvey = publishedSurveyJson || resumeDialog?.finalSurveyJson || finalSurveyJsonRef.current;
+  const pageLanguage = !knownSurvey || knownSurvey.spSite?.html ? sitePageLanguage : '';
+  const participantLocale = pageLanguage || surveyLocaleSource;
+  // Before the study has loaded nothing says its language: the kept one, else the browser's.
+  const chromeText = participantChrome(participantLocale || browserLanguage());
   const participantText = surveyUiStrings(participantLocale);
 
   useEffect(() => {
@@ -374,7 +383,6 @@ export default function SurveyApp() {
       clearTrialsAnswerStore();
       clearInjectedMediaStore();
       setLoading(true);
-      setLoadingMessage('Loading survey…');
       
       // Register custom components
       registerImageRankingWidget();
@@ -382,7 +390,6 @@ export default function SurveyApp() {
       registerImageBooleanWidget();
       registerImageMatrixWidget();
       registerAllExtendedWidgets();
-      setLoadingMessage('Preparing questions and media…');
       let finalSurveyJson;
       let finalDisplayedImages = displayedImages;
       const imageTracker = {}; // Track displayed images for each question
@@ -448,6 +455,10 @@ export default function SurveyApp() {
       }
       if (!projectId) projectId = 'default';
       projectIdRef.current = projectId;
+      if (!sitePageLanguageRef.current) {
+        const kept = recallPageLanguage(projectId);
+        if (kept) { sitePageLanguageRef.current = kept; setSitePageLanguage(kept); }
+      }
       responseSinkRef.current = await fetchParticipantResponseSink(projectId);
       
       if (!participantIdRef.current) {
@@ -502,7 +513,6 @@ export default function SurveyApp() {
       }
 
       // Live Surveys approved-window gate (projects without a listing stay open by link)
-      setLoadingMessage('Checking survey availability…');
       const liveAccess = await withTimeout(
         getProjectLiveAccess(projectId),
         8000,
@@ -545,7 +555,6 @@ export default function SurveyApp() {
       // Response quota gate
       const responseQuota = Number(adminConfig?.responseQuota) || 0;
       if (responseQuota > 0) {
-        setLoadingMessage('Checking response quota…');
         const currentCount = await withTimeout(countProjectResponses(projectId), 8000, null);
         if (currentCount != null && currentCount >= responseQuota) {
           setQuotaClosed(true);
@@ -556,7 +565,6 @@ export default function SurveyApp() {
       }
       setQuotaClosed(false);
 
-      setLoadingMessage('Preparing questions and media…');
       balancePlanRef.current = null;
       
       // Build runtime Supabase config from project sources.
@@ -614,7 +622,6 @@ export default function SurveyApp() {
       if (resumeDraft?.finalSurveyJson) {
         finalSurveyJson = restoreDraftSurveyJson(resumeDraft, adminConfig);
         setAdminConfigExists(true);
-        setLoadingMessage('Restoring previous session…');
         if (resumeDraft.participantId) {
           participantIdRef.current = resumeDraft.participantId;
         }
@@ -622,7 +629,6 @@ export default function SurveyApp() {
         // Directly use admin configuration (already in standard SurveyJS format)
         // Use deep copy to avoid modifying the original config
         finalSurveyJson = JSON.parse(JSON.stringify(adminConfig));
-        setLoadingMessage('Resolving interactive skills…');
         await resolveSkillQuestions(finalSurveyJson);
 
         // Same as Admin Preview: project Media Dataset, else platform preview media library.
@@ -635,7 +641,6 @@ export default function SurveyApp() {
           return walk(page.elements);
         });
         if (needsSampledMedia && !mediaPool.length && !adminConfig?._spPublishedVersion) {
-          setLoadingMessage('Loading preview media library…');
           try {
             const { adaptSurveyForPreviewLibrary, listPreviewMedia } = await import('./lib/previewMediaLibrary');
             const preview = await withTimeout(listPreviewMedia(), 15000, []);
@@ -650,11 +655,6 @@ export default function SurveyApp() {
             console.warn('Preview media library unavailable for live survey:', err?.message || err);
           }
         }
-        setLoadingMessage(
-          mediaPool.length
-            ? (fromPreviewLibrary ? 'Assigning preview media…' : 'Assigning project media…')
-            : 'Preparing survey…',
-        );
 
         // Balanced sampling: the participant's number decides which stretch of each balanced
         // library they get, so every image ends up shown equally often. Surveys without a
@@ -1448,7 +1448,7 @@ export default function SurveyApp() {
     return (
       <Box sx={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', height: '100vh', gap: 2 }}>
         <CircularProgress />
-        <Typography variant="body2" color="text.secondary">{loadingMessage}</Typography>
+        <Typography variant="body2" color="text.secondary">{chromeText.loading}</Typography>
       </Box>
     );
   }
@@ -1488,10 +1488,9 @@ export default function SurveyApp() {
   if (surveyPhase === 'closed' || quotaClosed) {
     return (
       <Box sx={{ maxWidth: 560, mx: 'auto', p: 4, textAlign: 'center' }}>
-        <Typography variant="h5" sx={{ mb: 2, fontWeight: 600 }}>Survey closed</Typography>
+        <Typography variant="h5" sx={{ mb: 2, fontWeight: 600 }}>{chromeText.closedTitle}</Typography>
         <Typography variant="body1" color="text.secondary">
-          {liveClosedMessage
-            || 'This survey is no longer accepting responses. Thank you for your interest.'}
+          {liveClosedMessage || chromeText.closedBody}
         </Typography>
       </Box>
     );
@@ -1528,12 +1527,12 @@ export default function SurveyApp() {
         <Alert severity="error" sx={{ mb: 3, textAlign: 'left' }}>
           {submitError || participantText.participantSaveError}
         </Alert>
-        {!online && <Alert severity="warning" sx={{ mb: 2 }}>{resolveSurveyJsLocale(participantLocale) === 'zh-cn' ? '网络已断开。连接恢复后，请点击重试提交。' : 'You are offline. Reconnect, then retry the submission.'}</Alert>}
-        {!recoverySaved && <Alert severity="warning" sx={{ mb: 2 }}>{resolveSurveyJsLocale(participantLocale) === 'zh-cn' ? '浏览器无法保存恢复副本，请保持此页面打开，或下载答卷备份。' : 'This browser could not save a recovery copy. Keep this page open or download your answers.'}</Alert>}
+        {!online && <Alert severity="warning" sx={{ mb: 2 }}>{chromeText.offline}</Alert>}
+        {!recoverySaved && <Alert severity="warning" sx={{ mb: 2 }}>{chromeText.noRecovery}</Alert>}
         <Button sx={{ mb: 2 }} onClick={() => {
           const url = URL.createObjectURL(new Blob([JSON.stringify(pendingSubmission, null, 2)], { type: 'application/json' }));
           const a = document.createElement('a'); a.href = url; a.download = 'survey-response-backup.json'; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
-        }}>{resolveSurveyJsLocale(participantLocale) === 'zh-cn' ? '下载答卷备份' : 'Download answer backup'}</Button>
+        }}>{chromeText.downloadBackup}</Button>
         <Button
           variant="contained"
           size="large"
@@ -1558,10 +1557,10 @@ export default function SurveyApp() {
     return (
       <Box sx={{ p: 3 }}>
         <Alert severity="error" sx={{ mb: 2 }}>
-          Error loading survey: {error}
+          {chromeText.loadError} {error}
         </Alert>
         <Button variant="contained" onClick={initializeSurvey}>
-          Retry
+          {chromeText.retry}
         </Button>
       </Box>
     );
@@ -1645,6 +1644,7 @@ export default function SurveyApp() {
           status={surveyPhase}
           completionCode={completionInfo?.completionCode || ''}
           randomSeed={participantIdRef.current ? hashSeed(projectIdRef.current, participantIdRef.current) : null}
+          pageLanguage={pageLanguage}
           onPageLanguage={onSitePageLanguage}
         />
       )}
@@ -1674,7 +1674,7 @@ export default function SurveyApp() {
       )}
 
       <Dialog open={!!resumeDialog} onClose={() => {}}>
-        <DialogTitle>{participantText.participantResumeTitle}</DialogTitle>
+        <DialogTitle sx={{ textWrap: 'balance' }}>{participantText.participantResumeTitle}</DialogTitle>
         <DialogContent>
           <Typography variant="body2">
             {tf(participantText.participantResumeBody, {
