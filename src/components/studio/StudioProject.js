@@ -228,6 +228,8 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
   const [assistantDraft, setAssistantDraft] = useState(null);
   // What the researcher pointed at in the preview, waiting to go with their next message to the AI.
   const [pointed, setPointed] = useState([]);
+  // The AI's latest answer says the researcher's own model account refused (StudioAssistant reports it).
+  const [modelAccount, setModelAccount] = useState(null);
   // The image library is asked to open its upload window ({ id, folder }).
   const [uploadAsk, setUploadAsk] = useState(null);
   const [linkCopied, setLinkCopied] = useState(false);
@@ -527,7 +529,20 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
     <StudioCard data-testid="studio-preview" sx={{ p: { xs: 1.5, sm: 2 } }}>
       {kind === 'empty' ? (
         <Box sx={{ p: { xs: 0.5, sm: 1 } }}>
-          {aiChat && (
+          {aiChat && modelAccount && (
+            <Alert severity="warning" sx={{ mb: 2 }} data-testid="studio-empty-model-account">
+              {modelAccount.shared
+                ? L(
+                  'The AI has not written the first version yet: the free platform model is not available right now (see the AI panel). Nothing is wrong with the study itself. Send your request again later.',
+                  'AI 还没写出第一版：平台免费模型暂时不可用（原因见 AI 对话框）。研究本身没有问题，稍后再发一次请求即可。',
+                )
+                : L(
+                  'The AI has not written the first version yet: your own model account refused the request (see the AI panel). Nothing is wrong with the study itself. Fix the model, then send your request again.',
+                  'AI 还没写出第一版：你自己的模型账户拒绝了请求（原因见 AI 对话框）。研究本身没有问题。换好模型或充值后，再发一次请求即可。',
+                )}
+            </Alert>
+          )}
+          {aiChat && !modelAccount && (
             <Alert icon={<AutoAwesome fontSize="inherit" />} severity="info" sx={{ mb: 2 }} data-testid="studio-empty-ask-ai">
               {wide
                 ? L('Describe the study you want to the AI assistant on the left: it writes the first version here. Or use your own AI:', '在左边的 AI 助手里说说你想做的研究，它会把第一版写在这里。也可以用你自己的 AI：')
@@ -623,6 +638,7 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
       draft={assistantDraft}
       pointed={pointed}
       onPointedChange={setPointed}
+      onModelAccount={setModelAccount}
       bare
       card={!wide}
     />

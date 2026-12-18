@@ -1,3 +1,4 @@
+import { modelAccountText } from '../../../src/lib/modelAccountError.js';
 import { reviewFromEvents } from './review.mjs';
 
 /**
@@ -193,6 +194,19 @@ export function eventsToUiMessages(events = []) {
       }
     } else if ((ev.type === 'assistant.delta' || ev.type === 'assistant.message') && isReviewSubRunEvent(ev)) {
       continue;
+    } else if (ev.type === 'error' && ev.payload?.modelAccount && !isReviewSubRunEvent(ev)) {
+      // The run failed because of the researcher's model account (no credit, wrong key): kept in the
+      // conversation as its own message, so it is still there after a reload. The chat words it in the
+      // interface language from metadata.modelAccount (src/lib/modelAccountError.js).
+      messages.push({
+        id: `event-${ev.seq ?? messages.length}`,
+        role: 'assistant',
+        content: modelAccountText(ev.payload.modelAccount, (en) => en),
+        tools: [],
+        runId,
+        createdAt: ev.createdAt || ev.created_at,
+        metadata: { actionType: 'error', error: true, modelAccount: ev.payload.modelAccount },
+      });
     } else if (ev.type === 'assistant.delta' || ev.type === 'assistant.message') {
       if (!assistant) {
         assistant = {
