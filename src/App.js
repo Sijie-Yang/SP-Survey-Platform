@@ -9,6 +9,8 @@ import { createCustomTheme, DEFAULT_THEME_KEY } from './themes/themeConfig';
 import { ToastProvider } from './components/layout/ToastProvider';
 import { loginRedirectPath } from './lib/researcherEntry';
 import { recordUserStep } from './lib/userSteps';
+import RouteErrorPage from './pages/RouteErrorPage';
+
 const QuestionPreviewPage = lazy(() => import('./components/admin/QuestionPreviewPage'));
 const SurveyApp = lazy(() => import('./SurveyApp'));
 const AdminApp = lazy(() => import('./AdminApp'));
@@ -189,7 +191,10 @@ function ProtectedIntegrations() {
 }
 
 const router = createBrowserRouter(createRoutesFromElements(
-              <>
+              // One error page for every route: a part of the app that failed to load is fetched
+              // again and the page reloaded once; otherwise plain words and a reload button
+              // (before: the router's own "Unexpected Application Error!" page for developers).
+              <Route errorElement={<RouteErrorPage />}>
                 <Route path="/" element={<LandingPage />} />
                 <Route path="/templates" element={<TemplatesPage />} />
                 <Route path="/papers" element={<PapersLibraryPage />} />
@@ -224,7 +229,7 @@ const router = createBrowserRouter(createRoutesFromElements(
                 <Route path="/skill-editor" element={<ProtectedSkillEditor />} />
                 <Route path="/skill-editor/:id" element={<ProtectedSkillEditor />} />
                 <Route path="*" element={<NotFoundPage />} />
-              </>
+              </Route>
 ));
 
 export default function App() {

@@ -9,10 +9,13 @@
   "assets": {
     "directory": "build",
     "binding": "ASSETS",
-    "not_found_handling": "single-page-application",
-    // Browser navigations otherwise hit SPA index.html before the Worker
-    // (Sec-Fetch-Mode: navigate). Keep consent UI (/oauth/mcp) on the SPA;
-    // run the Worker first for OAuth/MCP/API endpoints.
+    // An address that matches no file goes to the Worker, which answers the app's page for the
+    // router's addresses and a plain 404 for a build file that is not there
+    // (worker-lib/missingBuildFile.mjs). With "single-page-application" the asset layer answered a
+    // missing /static file itself: index.html, status 200, kept by browsers for a year as that file.
+    "not_found_handling": "none",
+    // Keep consent UI (/oauth/mcp) on the app's page; run the Worker first for
+    // OAuth/MCP/API endpoints.
     "run_worker_first": [
       "/api/*",
       "/mcp",

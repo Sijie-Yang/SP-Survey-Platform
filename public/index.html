@@ -28,6 +28,31 @@
          every page (participant links included) blank until it timed out. The homepage title already
          renders in the system font, so nothing visible changes. -->
     <title>SP-Survey</title>
+    <!-- The app's main script or stylesheet did not arrive (every update of the site takes a few
+         seconds to reach all servers; a page opened in those seconds can ask a server that does not
+         have the new file yet): ask for it again and load the page once more. Once a minute per
+         file, so a file that is really missing cannot make the page reload for ever. The parts the
+         app fetches later are handled in src/lib/chunkRecovery.js. -->
+    <script>
+      (function () {
+        var KEY = 'sp-start-reloads';
+        window.addEventListener('error', function (event) {
+          var el = event && event.target;
+          var url = el && el.tagName === 'SCRIPT' ? el.src : (el && el.tagName === 'LINK' ? el.href : '');
+          if (!url || url.indexOf(window.location.origin + '/static/') !== 0) return;
+          if (!/\/static\/(js|css)\/main\.[^\/]+\.(js|css)$/.test(url)) return;
+          try {
+            var now = Date.now();
+            var tried = JSON.parse(window.sessionStorage.getItem(KEY) || '{}') || {};
+            if (tried[url] && now - tried[url] < 60000) return;
+            tried[url] = now;
+            window.sessionStorage.setItem(KEY, JSON.stringify(tried));
+          } catch (e) { return; }
+          var again = function () { window.location.reload(); };
+          try { window.fetch(url, { cache: 'reload' }).then(again, again); } catch (e) { again(); }
+        }, true);
+      })();
+    </script>
   </head>
   <body>
     <noscript>You need to enable JavaScript to run this app.</noscript>
