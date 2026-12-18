@@ -361,6 +361,8 @@ export function eventsToUiMessages(events = []) {
           verifyFailed: ev.payload?.verifyFailed === true,
           saveFailed: ev.payload?.status === 'failed' && ev.payload?.saveFailed === true,
           draftUpdatedAt: ev.payload?.draftUpdatedAt || assistant.metadata?.draftUpdatedAt || null,
+          // The researcher answered "not now" to a question the run asked (which tool it was for).
+          ...(ev.payload?.status === 'cancelled' && ev.payload?.declined ? { declined: ev.payload.declined } : {}),
         };
       }
     }

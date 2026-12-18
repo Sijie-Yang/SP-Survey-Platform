@@ -201,6 +201,22 @@ describe('AiAssistantSidebar', () => {
     expect(screen.getByTestId('ai-approve-publish-walk')).toHaveTextContent('The automatic walk-through did not pass');
   });
 
+  test('"not now" on the publish question: the steps say it was not published, with no tick and no "working"', () => {
+    renderSidebar({
+      assistant: assistantFixture({
+        messages: [
+          { id: 'u1', role: 'user', content: 'go live' },
+          // As the server keeps it: the publish call never ran, and the run's last word names it.
+          { id: 'a1', role: 'assistant', content: '', tools: [{ id: 'p1', name: 'survey_publish', status: 'unknown' }], metadata: { declined: 'survey_publish' } },
+        ],
+      }),
+    });
+    const steps = screen.getByTestId('ai-msg-steps');
+    expect(steps).toHaveTextContent('Not published · nothing was changed');
+    expect(steps).not.toHaveTextContent('✓');
+    expect(steps).not.toHaveTextContent('Working');
+  });
+
   test('shows live tool steps instead of only a spinner', () => {
     renderSidebar({
       assistant: assistantFixture({

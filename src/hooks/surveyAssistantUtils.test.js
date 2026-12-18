@@ -199,6 +199,17 @@ describe('surveyAssistantUtils', () => {
     expect(loadingStatusFromEvents([
       { type: 'run.status', payload: { status: 'awaiting_approval' } },
     ])).toBe('Waiting for your approval…');
+    // The question is open only until it is answered: after a "yes" the run is seen working again.
+    expect(loadingStatusFromEvents([
+      { type: 'tool.call', payload: { id: 'p1', name: 'survey_publish' } },
+      { type: 'approval.ask', payload: { toolCallId: 'p1' } },
+    ])).toBe('Waiting for your approval…');
+    expect(loadingStatusFromEvents([
+      { type: 'tool.call', payload: { id: 'p1', name: 'survey_publish' } },
+      { type: 'approval.ask', payload: { toolCallId: 'p1' } },
+      { type: 'approval.answer', payload: { toolCallId: 'p1', approved: true } },
+      { type: 'run.status', payload: { status: 'running' } },
+    ])).not.toBe('Waiting for your approval…');
     expect(loadingStatusFromEvents([
       { type: 'tool.call', payload: { id: 'verify', name: 'survey_get_draft', verification: true } },
     ])).toBe('Verifying saved draft…');
@@ -511,6 +522,16 @@ describe('the AI presses Publish or changes a setting', () => {
     expect(processHeadline([draft, publish({ published: false, reason: 'images' })])).toBe('没有发布：还没有上传图片');
     expect(processHeadline([draft, publish({ published: false, reason: 'folder_missing' })], { language: 'en' })).toBe('Not published: an image folder the page reads is missing');
     expect(processHeadline([draft, publish({ published: false, reason: 'something_new' })])).toBe('没有发布');
+  });
+
+  it('"not now" on the publish question: said as that, not as a stop', () => {
+    const asked = { name: 'survey_publish', status: 'unknown' };
+    expect(processHeadline([draft, asked], { stopped: true, declined: 'survey_publish' })).toBe('没有发布 · 问卷保持原样');
+    expect(processHeadline([draft, asked], { declined: 'survey_publish', language: 'en' })).toBe('Not published · nothing was changed');
+    const write = { name: 'sp_scheme_write_page', status: 'done', result: { saved: true, changed: 'page_changed' } };
+    expect(processHeadline([write, asked], { stopped: true, declined: 'survey_publish' })).toBe('修改已保存，没有发布');
+    // Another tool's question turned down keeps the plain lines.
+    expect(processHeadline([draft], { stopped: true, declined: 'survey_delete_project' })).not.toMatch(/发布/);
   });
 
   it('a setting saved: the page was not changed', () => {
