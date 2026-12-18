@@ -353,6 +353,17 @@ describe('surveyAssistantUtils', () => {
     expect(processHeadline([draft], { stopped: true })).not.toMatch(/没有改动/);
   });
 
+  test('a read that failed and then worked is not shown as a run that did not finish', () => {
+    const failedRead = { name: 'survey_get_draft', status: 'error', code: 'NOT_FOUND', result: { error: 'Page not found: undefined' } };
+    const goodRead = { name: 'survey_get_draft', status: 'done', result: { summary: 'Draft catalog loaded' } };
+    expect(processHeadline([failedRead, goodRead, goodRead])).toBe('执行过程');
+    expect(processHeadline([failedRead, goodRead], { language: 'en' })).toBe('Steps');
+    // Never worked, or another tool failed after it: still not finished.
+    expect(processHeadline([failedRead])).toBe('生成未完成');
+    expect(processHeadline([goodRead, failedRead])).toBe('生成未完成');
+    expect(processHeadline([goodRead, { name: 'sp_scheme_write_page', status: 'error', result: { error: 'x' } }])).toBe('生成未完成');
+  });
+
   test('headlines process from real tool pageCount and remembers expand state', () => {
     expect(processHeadline([
       { name: 'survey_submit_generated_draft', status: 'done', result: { pageCount: 6, verified: true } },

@@ -191,6 +191,8 @@ export async function loadStudyInfo(env, { accessToken = null, userId = null, pr
     return {
       text: studyStateText(row, { samples: empty ? await loadSamples(env) : null }),
       hasPage: Boolean(config?.spSite?.html),
+      // The page as saved, for the code the platform hands over itself (a walk-through's request to check).
+      html: typeof config?.spSite?.html === 'string' ? config.spSite.html : '',
       // Nothing to go on yet: no page, no question, no file in the media library.
       blank: !config?.spSite?.html && empty && !flatElements(config?.pages).length,
     };

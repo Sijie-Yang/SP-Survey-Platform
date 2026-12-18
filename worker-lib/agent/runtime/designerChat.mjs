@@ -57,6 +57,7 @@ import { runReviewRun } from './reviewRun.mjs';
 import { normalizeReviewOptions, normalizeReviewSettings } from './review.mjs';
 import { usageMeter } from '../usageLog.mjs';
 import { pointedText } from '../pointedTargets.mjs';
+import { walkScreenCodeBlock } from './walkScreenCode.mjs';
 import {
   annotateHistoryForModel,
   classifyUserIntent,
@@ -131,7 +132,7 @@ The study is one web page built with SP-Scheme: the page holds the welcome, cons
  * participant) found on the page as it is now, as text for the model; null
  * when the page was not walked. `passed` when it reached the end.
  */
-export function walkCheckFacts(raw) {
+export function walkCheckFacts(raw, { codeGiven = false } = {}) {
   if (!raw || typeof raw !== 'object' || !raw.verdict) return null;
   const clip = (value, max) => String(value || '').replace(/\s+/g, ' ').trim().slice(0, max);
   const names = (list) => (Array.isArray(list) ? list : []).slice(0, 12).map((item) => clip(typeof item === 'object' ? `${item.name}: ${item.count}` : item, 60)).filter(Boolean);
@@ -158,7 +159,11 @@ export function walkCheckFacts(raw) {
   }
   // The researcher's message is the walk-through's own request to check (Studio says so).
   if (raw.asked === 'check') {
-    lines.push('The researcher\'s message was sent with the walk-through\'s "Let AI check it" button. First read the page (survey_get_draft) and look at the part it names. If the page works there, say so in plain words, say what the walk-through could not do, and call no write tool: the page then stays exactly as it is. Call the write tool only for something that is really wrong, and say what it was.');
+    // The code comes with this message when the platform could read it (walkScreenCodeBlock below the facts).
+    const look = codeGiven
+      ? 'The code of the part it names is given below: read it there'
+      : 'First read the page\'s code (survey_get_draft with view "full") and look at the part it names';
+    lines.push(`The researcher's message was sent with the walk-through's "Let AI check it" button. ${look}. If the page works there, say so in plain words, say what the walk-through could not do, and call no write tool: the page then stays exactly as it is. Call the write tool only for something that is really wrong, and say what it was.`);
   }
   const passed = verdict === 'ok' || verdict === 'unmet';
   if (passed) {
@@ -551,7 +556,10 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
   });
   const studyState = studyInfo.text;
   // The platform's own walk-through of the page as it is now (Studio sends it with the message).
-  const walk = spSchemeMode ? walkCheckFacts(focus.walkCheck) : null;
+  // A request to check gets the code of that part with it: the model must not judge a screen from the list of questions.
+  const walkCode = spSchemeMode && focus.walkCheck?.asked === 'check' ? walkScreenCodeBlock(studyInfo.html, focus.walkCheck) : '';
+  const walkFacts = spSchemeMode ? walkCheckFacts(focus.walkCheck, { codeGiven: Boolean(walkCode) }) : null;
+  const walk = walkFacts && walkCode ? { ...walkFacts, text: `${walkFacts.text}\n${walkCode}` } : walkFacts;
   // SP-Scheme mode: a study with no page yet is written from whatever the
   // researcher typed (no "Shall I proceed?"), and a message that reports a
   // problem with the page (an error it showed, "doesn't work") is a request to fix it.
