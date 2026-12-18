@@ -705,6 +705,72 @@ describe('useSurveyAssistant', () => {
     mockLoadSurveyConfigForProject.mockResolvedValue(null);
   });
 
+  test('a run that saved a change and was then stopped (or told "not now"): the saved survey is shown', async () => {
+    // Production, 2026-12-18: "change the wording, then it can go out" → the AI saved the change and
+    // asked "publish now?" → "Not now". The change was saved, but Studio showed the old wording until a reload.
+    mockSendChatMessage.mockResolvedValue({
+      success: false,
+      code: 'CANCELLED',
+      error: 'Agent run cancelled.',
+      sessionId: 'sess-declined',
+      runId: 'run-declined',
+      draftMutated: true,
+      persisted: true,
+      draftUpdatedAt: '2026-12-18T11:24:26.185Z',
+    });
+    const saved = { title: '夜间散步', pages: [{ name: 'p1', elements: [{ type: 'rating', name: 'walk', title: '您晚上愿意独自散步吗？' }] }] };
+    mockLoadSurveyConfigForProject.mockResolvedValue(saved);
+    const onChange = jest.fn();
+    const { result } = renderHook(() => useSurveyAssistant({
+      currentProject: project('p1'),
+      surveyConfig: { title: '夜间散步', pages: [{ name: 'p1', elements: [{ type: 'rating', name: 'walk', title: '您晚上愿意一个人散步吗？' }] }] },
+      onSurveyConfigChange: onChange,
+    }));
+    await act(async () => {
+      result.current.applyCredentialStatus({
+        configuredProviders: ['openai'],
+        directory,
+        defaultRoute: { provider: 'openai', model: 'gpt-4o' },
+      });
+    });
+    act(() => result.current.setUserMessage('把“一个人”改成“独自”，改完就可以给大家看了吧'));
+    await act(async () => {
+      await result.current.handleSendMessage();
+    });
+    expect(mockLoadSurveyConfigForProject).toHaveBeenCalledWith('p1');
+    expect(onChange).toHaveBeenCalledWith(
+      expect.objectContaining({ pages: [expect.objectContaining({ elements: [expect.objectContaining({ title: '您晚上愿意独自散步吗？' })] })] }),
+      expect.objectContaining({ persisted: true, draftUpdatedAt: '2026-12-18T11:24:26.185Z', source: 'assistant' }),
+    );
+    expect(result.current.aiUndoAvailable).toBe(true);
+    mockLoadSurveyConfigForProject.mockReset();
+    mockLoadSurveyConfigForProject.mockResolvedValue(null);
+  });
+
+  test('a run that was stopped before it saved anything leaves the editor alone', async () => {
+    mockSendChatMessage.mockResolvedValue({ success: false, code: 'CANCELLED', error: 'Agent run cancelled.', sessionId: 's', runId: 'r' });
+    mockLoadSurveyConfigForProject.mockClear();
+    const onChange = jest.fn();
+    const { result } = renderHook(() => useSurveyAssistant({
+      currentProject: project('p1'),
+      surveyConfig: { title: 'T', pages: [] },
+      onSurveyConfigChange: onChange,
+    }));
+    await act(async () => {
+      result.current.applyCredentialStatus({
+        configuredProviders: ['openai'],
+        directory,
+        defaultRoute: { provider: 'openai', model: 'gpt-4o' },
+      });
+    });
+    act(() => result.current.setUserMessage('可以给大家看了'));
+    await act(async () => {
+      await result.current.handleSendMessage();
+    });
+    expect(mockLoadSurveyConfigForProject).not.toHaveBeenCalled();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   test('applies a review revision with an undo snapshot and reverts it through the save path', async () => {
     const before = { title: 'Before review', pages: [{ name: 'p1', elements: [{ name: 'q1', type: 'text' }] }] };
     const after = { title: 'Before review', pages: [{ name: 'p1', elements: [{ name: 'q1', type: 'text', description: 'Round 1' }] }] };

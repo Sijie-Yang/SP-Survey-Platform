@@ -606,6 +606,18 @@ export function createRunCancellationCheck(env, runId, {
   };
 }
 
+/**
+ * What a run that stopped at a question had already saved, for its last `run.status` event.
+ * A run can change the survey and then ask "publish now?": when the answer is "not now" (or the
+ * researcher presses Stop at the question) the change stays saved, and the editor has to hear of it,
+ * or it keeps showing the survey from before the change until the page is reloaded.
+ */
+export function savedSoFar(checkpoint) {
+  const draft = checkpoint && typeof checkpoint === 'object' ? checkpoint.latestDraft : null;
+  if (!draft?.draftUpdatedAt || draft.unchanged === true) return {};
+  return { persisted: true, draftMutated: true, draftUpdatedAt: draft.draftUpdatedAt };
+}
+
 export async function cancelRun(env, userId, runId) {
   const query = `?id=eq.${encodeURIComponent(runId)}&user_id=eq.${encodeURIComponent(userId)}`;
   // A run that is waiting for the researcher's answer has no part running that could record the stop.
@@ -643,7 +655,8 @@ export async function cancelRun(env, userId, runId) {
       sessionId: before.session_id,
       runId,
       type: 'run.status',
-      payload: { status: 'cancelled' },
+      // A change the run saved before it asked stays saved: the editor is told (see savedSoFar).
+      payload: { status: 'cancelled', ...savedSoFar(before.checkpoint) },
     }).catch(() => null);
   }
   return { success: true };

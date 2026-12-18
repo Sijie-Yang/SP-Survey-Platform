@@ -281,6 +281,30 @@ function runChangedDraft(events = [], runId) {
   ));
 }
 
+function endOfRunEvent(events = [], runId) {
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    const event = events[index];
+    const of = event.run_id || event.runId;
+    if (runId && of && of !== runId) continue;
+    if (event.type === 'run.status' && ['failed', 'cancelled'].includes(event.payload?.status)) return event;
+  }
+  return null;
+}
+
+/**
+ * What a run that was stopped, or turned down at its question, had already saved.
+ * The AI can change the survey and then ask "publish now?": after "not now" the change is still
+ * saved, so the editor must be given the saved survey, or it shows the old one until a reload.
+ */
+export function savedByEndedRun(events = [], runId) {
+  const end = endOfRunEvent(events, runId);
+  const stamp = end?.payload?.draftUpdatedAt || null;
+  if (end?.payload?.draftMutated === true || (end?.payload?.persisted === true && stamp)) {
+    return { draftMutated: true, persisted: true, draftUpdatedAt: stamp };
+  }
+  return {};
+}
+
 export async function listAiInbox(sessionId) {
   return agentFetch(`/api/agent/sessions/${encodeURIComponent(sessionId)}/inbox`);
 }
@@ -354,6 +378,17 @@ export async function waitForAgentRun(sessionId, runId, {
       return lastCompleted;
     }
     if (status === 'failed' || status === 'cancelled') {
+      // The run's last word is written just after the run is marked as ended (a stop, or "not now"
+      // on a question): read once more if it has not arrived, because it says what was saved.
+      if (!endOfRunEvent(events, currentRunId)) {
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        const late = await getAiSession(sessionId, after).catch(() => null);
+        if (late?.success && Array.isArray(late.events) && late.events.length) {
+          events = events.concat(late.events);
+          onSnapshot?.({ ...late, events, currentRunId });
+        }
+      }
+      const saved = savedByEndedRun(events, currentRunId);
       const errorEvent = [...events].reverse().find((event) => (
         (event.run_id || event.runId) === currentRunId && event.type === 'error'
       )) || [...events].reverse().find((event) => (
@@ -368,6 +403,8 @@ export async function waitForAgentRun(sessionId, runId, {
         code: errorEvent?.payload?.code || (status === 'cancelled' ? 'CANCELLED' : 'AGENT_RUN_FAILED'),
         error: errorEvent?.payload?.message || run?.error_summary || `Agent run ${status}.`,
         ...(errorEvent?.payload?.modelAccount ? { modelAccount: errorEvent.payload.modelAccount } : {}),
+        // A change the run saved before it ended stays saved (see savedByEndedRun).
+        ...saved,
       };
     }
     await new Promise((resolve) => setTimeout(resolve, intervalMs));

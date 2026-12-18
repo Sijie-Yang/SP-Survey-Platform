@@ -1172,6 +1172,31 @@ export default function useSurveyAssistant({
         // "Not now" on the publish question ends the run too: said as what it is.
         const declined = stopped ? declinedApprovalRef.current : null;
         declinedApprovalRef.current = null;
+        // The run changed the survey and saved it before it was stopped or told "not now" at its
+        // question: show the saved survey. Without this the editor kept the survey from before the
+        // change until the page was reloaded (seen on production, 2026-12-18).
+        if (result.draftMutated && request.projectId) {
+          const saved = await loadSurveyConfigForProject(request.projectId).catch(() => null);
+          if (saved && stillCurrent()) {
+            const savedConfig = postProcessAiConfig(saved);
+            // The change can be undone like any other the AI saved.
+            const undo = {
+              runId: result.runId,
+              before: aiUndoSnapshotRef.current?.before || JSON.parse(JSON.stringify(surveyConfigRef.current || {})),
+              afterSignature: JSON.stringify(savedConfig),
+              persisted: true,
+              draftUpdatedAt: result.draftUpdatedAt || null
+            };
+            aiUndoSnapshotRef.current = undo;
+            setAiUndoAvailable(true);
+            writeUndoSnapshot(typeof window !== 'undefined' ? window.sessionStorage : null, request.projectId, undo);
+            applySurveyConfig(savedConfig, request, {
+              persisted: true,
+              ...(result.draftUpdatedAt ? { draftUpdatedAt: result.draftUpdatedAt } : {}),
+              source: 'assistant'
+            });
+          }
+        }
         // The researcher's model account refused (no credit, wrong key): said in plain words, with the way out.
         const account = stopped ? null : modelAccountForFailure(result, routeProvider, routeModel);
         conversationHistoryRef.current?.addMessage('assistant', declined === 'survey_publish' ? uiPair(language, 'OK, not published. Tell me when you want it published.', '好，先不发布。想发布的时候再跟我说。') : stopped ? uiPair(language, 'Stopped.', '已停止。') : account ? modelAccountText(account, (en, zh) => uiPair(language, en, zh), {
