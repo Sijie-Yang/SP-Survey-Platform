@@ -38,6 +38,9 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
   const media = useMemo(() => (previewLibrary ? sitePreviewMediaFolders(mediaPool, config) : siteMediaFolders(mediaPool, config)), [mediaPool, previewLibrary, config]);
   const match = useMemo(() => siteMatchLevel(config), [config]);
   const converted = Boolean(config?.spSite?.convertedFrom);
+  // A page recorded as it is stays on screen after it submits; any other page is
+  // replaced by the platform's own thank-you page (see SurveyApp's siteStaysOpen).
+  const pageStays = converted || match.level === 'none';
   const width = VIEWPORT_WIDTH[viewport] || '100%';
   const control = useRef(null);
   const [skipping, setSkipping] = useState(false);
@@ -160,7 +163,33 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
           {pointing ? L('Now click what you want changed on the page below. Esc cancels.', '现在点一下页面上想改的地方，按 Esc 取消。') : skipNote || L('Preview only: skips this screen without answering or waiting. The survey link runs as a real survey.', '仅预览：不用作答、不用等计时，直接跳到下一屏。调查链接仍按正式调查运行。')}
         </Typography>
       </Box>
-      <Box sx={{ width, maxWidth: '100%', height, mx: 'auto', border: '1px solid', borderColor: 'divider', borderRadius: 1, overflow: 'hidden' }}>
+      <Box sx={{ position: 'relative', width, maxWidth: '100%', height, mx: 'auto', border: '1px solid', borderColor: 'divider', borderRadius: 1, overflow: 'hidden' }}>
+        {completed && !pageStays && (
+          // What the survey link shows at this point. Without it the page's own last
+          // words stay on screen ("Submitting…", often), and look like a submit that hangs.
+          <Box
+            data-testid="sp-site-preview-end"
+            sx={{ position: 'absolute', inset: 0, zIndex: 2, bgcolor: '#fff', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center', p: 3, gap: 1.5, overflow: 'auto' }}
+          >
+            <Typography variant="caption" sx={{ px: 1.25, py: 0.25, borderRadius: 5, bgcolor: 'grey.100', color: 'text.secondary' }}>
+              {L('Preview: what participants see after submitting', '预览：参与者提交后看到的页面')}
+            </Typography>
+            <Typography variant="h4" sx={{ fontWeight: 600 }}>{L('Thank you!', '感谢参与！')}</Typography>
+            <Typography variant="body1">{L('Thank you for completing the survey!', '感谢您完成问卷！')}</Typography>
+            <Typography variant="body1" sx={{ fontWeight: 600 }}>
+              {L('Completion code: one per participant, shown here', '完成码：每位参与者一个，显示在这里')}
+            </Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ maxWidth: 440 }}>
+              {L(
+                'The survey ends here and the answers are submitted. The platform shows this page in place of the survey page, so whatever the page itself says last ("Submitting…") is not seen. Nothing is submitted from the preview.',
+                '问卷到这里结束，答案提交成功。平台会用这一页换掉问卷页面，所以页面自己最后那句话（比如“正在提交…”）参与者看不到。预览不会提交数据。',
+              )}
+            </Typography>
+            <Button size="small" variant="outlined" onClick={restart} data-testid="sp-site-preview-end-restart">
+              {L('Preview again', '重新预览')}
+            </Button>
+          </Box>
+        )}
         <SpSiteFrame
           key={run}
           previewScript={onPoint ? PREVIEW_AND_PICK_SOURCE : SP_SITE_PREVIEW_TOOLS_SOURCE}
@@ -193,7 +222,9 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
           <Typography variant="subtitle2" sx={{ flex: 1 }}>
             {completed
-              ? L('Preview finished: the participant would now submit these answers, and the page stays on screen.', '预览完成：参与者此时会自动提交这些数据，页面保持显示。')
+              ? (pageStays
+                ? L('Preview finished: the participant would now submit these answers, and the page stays on screen.', '预览完成：参与者此时会自动提交这些数据，页面保持显示。')
+                : L('Preview finished: the participant would now submit these answers and see the platform\'s thank-you page.', '预览完成：参与者此时会提交这些答案，然后看到平台的感谢页。'))
               : L('Recorded so far', '目前记录的数据')}
           </Typography>
         </Box>

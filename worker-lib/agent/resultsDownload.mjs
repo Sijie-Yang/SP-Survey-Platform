@@ -124,6 +124,7 @@ function nativeReadme({ project, n, practice, site }) {
     'quality_flags                       automatic quality checks, separated by |; empty when none',
     'survey_revision                     the saved version of the questionnaire that was answered',
     '<question>                          the answer to that question; names and wording are in survey.json',
+    '<question>__answer                  the answer to a question named like one of the columns above',
     '<question>__<item>                  one column per item, slider or row of a multi-part question',
     '<question>__trial_count, __trials_json        repeated trials of a media question',
     '<question>__shown_images, __shown_media, ...  the stimuli this participant saw',
