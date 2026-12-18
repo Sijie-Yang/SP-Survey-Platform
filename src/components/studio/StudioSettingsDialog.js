@@ -14,6 +14,7 @@ import {
 import { DeleteOutline } from '@mui/icons-material';
 import ConfirmDialog from '../layout/ConfirmDialog';
 import { useL } from './studioUi';
+import { isUsableCompletionCode, studyCompletionCode } from '../../lib/completionCode';
 
 function quotaValue(raw) {
   const text = String(raw ?? '').trim();
@@ -23,7 +24,7 @@ function quotaValue(raw) {
 }
 
 /**
- * Name, description, response limit, delete. Each field saves when you leave
+ * Name, description, response limit, completion code, delete. Each field saves when you leave
  * it. `onSaveProject(fields)` and `onSaveConfig(patch)` resolve to
  * `{ success, error }` with the error already worded for the researcher.
  */
@@ -32,6 +33,7 @@ export default function StudioSettingsDialog({ open, project, config, onClose, o
   const [name, setName] = useState(project.name || '');
   const [description, setDescription] = useState(project.description || '');
   const [quota, setQuota] = useState(config?.responseQuota ?? '');
+  const [code, setCode] = useState(studyCompletionCode(config));
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState('');
@@ -43,6 +45,7 @@ export default function StudioSettingsDialog({ open, project, config, onClose, o
     setName(project.name || '');
     setDescription(project.description || '');
     setQuota(config?.responseQuota ?? '');
+    setCode(studyCompletionCode(config));
     setError('');
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -64,6 +67,15 @@ export default function StudioSettingsDialog({ open, project, config, onClose, o
     const next = quotaValue(quota);
     setQuota(next ?? '');
     if (next !== (config?.responseQuota ?? null)) run(() => onSaveConfig({ responseQuota: next }));
+  };
+
+  // One code for everyone who finishes; empty = a code of each participant's own.
+  const badCode = !isUsableCompletionCode(code);
+  const saveCode = () => {
+    if (badCode) return;
+    const next = code.trim();
+    setCode(next);
+    if (next !== studyCompletionCode(config)) run(() => onSaveConfig({ completionCode: next || undefined }));
   };
 
   const remove = async () => {
@@ -100,6 +112,19 @@ export default function StudioSettingsDialog({ open, project, config, onClose, o
             onBlur={saveQuota}
             inputProps={{ min: 1 }}
             helperText={L('Leave empty for no limit. The survey closes when the limit is reached.', '留空表示不限。达到上限后问卷自动关闭。')}
+            fullWidth
+          />
+          <TextField
+            label={L('Completion code (optional)', '完成码（可选）')}
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            onBlur={saveCode}
+            error={badCode}
+            inputProps={{ maxLength: 64, 'data-testid': 'studio-completion-code' }}
+            helperText={badCode
+              ? L('Letters, digits, - and _ only.', '只能包含字母、数字、- 和 _。')
+              : L('Fill this in when everyone who finishes should get the same code (a panel\'s code): the thank-you page shows it after the answers are saved. Leave empty and each participant gets a code of their own.',
+                '需要所有完成的人拿到同一个码时填（比如招募平台给的码）：答卷保存后，感谢页显示这个码。留空则每位参与者各有一个平台生成的码。')}
             fullWidth
           />
           {error && <Alert severity="error">{error}</Alert>}

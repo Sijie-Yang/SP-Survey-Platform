@@ -1077,6 +1077,47 @@ describe('local server (server.js) and upload links', () => {
   });
 });
 
+describe('survey_set_completion_code', () => {
+  it('sets one fixed code on the draft, keeps the page, and a later import of the page keeps the code', async () => {
+    db = fakeSupabase();
+    const env = baseEnv();
+    const made = await callTool(env, 'sp_scheme_import', { html: buildExampleSite() });
+    assert.equal(made.isError, false, JSON.stringify(made.body));
+    const projectId = made.body.projectId;
+    const before = JSON.parse(JSON.stringify(db.tables.projects[0].survey_config_draft));
+
+    const set = await callTool(env, 'survey_set_completion_code', { projectId, code: 'HX-2026' });
+    assert.equal(set.isError, false, JSON.stringify(set.body));
+    assert.equal(set.body.completionCode, 'HX-2026');
+    assert.equal(set.body.pageChanged, false);
+    // The answer does not carry the page's HTML back to the agent.
+    assert.notEqual(typeof set.body.surveyConfig.spSite.html, 'string');
+    const draft = db.tables.projects[0].survey_config_draft;
+    assert.equal(draft.completionCode, 'HX-2026');
+    assert.equal(draft.spSite.html, before.spSite.html, 'the page is exactly as it was');
+    assert.deepEqual({ ...draft, completionCode: undefined }, { ...before, completionCode: undefined });
+
+    // Writing the page again (an AI changing something else) does not lose or change the code.
+    const again = await callTool(env, 'sp_scheme_import', { projectId, html: buildExampleSite(), expectedDraftUpdatedAt: db.tables.projects[0].draft_updated_at });
+    assert.equal(again.isError, false, JSON.stringify(again.body));
+    assert.equal(db.tables.projects[0].survey_config_draft.completionCode, 'HX-2026');
+
+    const bad = await callTool(env, 'survey_set_completion_code', { projectId, code: 'two words' });
+    assert.equal(bad.isError, true);
+    assert.equal(db.tables.projects[0].survey_config_draft.completionCode, 'HX-2026');
+
+    const removed = await callTool(env, 'survey_set_completion_code', { projectId, code: '' });
+    assert.equal(removed.isError, false, JSON.stringify(removed.body));
+    assert.equal('completionCode' in db.tables.projects[0].survey_config_draft, false);
+  });
+
+  it('needs the write scope', async () => {
+    db = fakeSupabase({ projects: [projectRow()] });
+    const denied = await callTool(baseEnv(), 'survey_set_completion_code', { projectId: 'proj_1_abc', code: 'X1' }, { scopes: ['surveys:read'] });
+    assert.equal(denied.isError, true);
+  });
+});
+
 describe('tools/list for the Claude connector directory', () => {
   async function listAs(userId) {
     const { handleMcpRequest } = await import('./server.mjs');

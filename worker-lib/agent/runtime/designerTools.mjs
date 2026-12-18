@@ -2,6 +2,7 @@ import { DESIGN_CAPABILITIES } from '../../designProtocol.mjs';
 import {
   applyProjectOperations,
   getDraft,
+  saveDraft,
 } from '../projectHandlers.mjs';
 import { normalizeOperationsArg, validateSurveyConfig } from '../../designProtocol.mjs';
 import {
@@ -30,6 +31,12 @@ import {
 } from '../../generationContracts.mjs';
 import { draftCatalog, pickQuestion } from './toolArgs.mjs';
 import { evaluateSurveyContract } from '../../answerability.mjs';
+import {
+  SET_COMPLETION_CODE_DESCRIPTION,
+  SET_COMPLETION_CODE_PARAMETERS,
+  SET_COMPLETION_CODE_TOOL,
+  setCompletionCode,
+} from '../completionCodeSetting.mjs';
 
 function skillsCapabilitySchema(skillId) {
   const guide = DESIGN_CAPABILITIES.questionTypeGuide?.skillquestion || {};
@@ -473,6 +480,35 @@ export function createDesignerTools({
     },
   ];
 
+  // One setting of the study, changed by plain code: the page is not written again.
+  if (assistantMode === 'spscheme' || assistantMode === 'agent') {
+    tools.push({
+      name: SET_COMPLETION_CODE_TOOL,
+      description: SET_COMPLETION_CODE_DESCRIPTION,
+      minPermission: 'edit_draft',
+      executionMode: 'exclusive',
+      parameters: SET_COMPLETION_CODE_PARAMETERS,
+      async execute(args) {
+        const scopedId = currentProjectId();
+        if (!scopedId) throw new Error('projectId is required');
+        try {
+          return await setCompletionCode(args?.code, {
+            read: () => getDraft(env, accessToken, scopedId, request, ownerUserId),
+            save: (body) => saveDraft(env, accessToken, scopedId, body, writerSource, ownerUserId),
+          });
+        } catch (error) {
+          if (error?.code !== 'INVALID_COMPLETION_CODE') throw error;
+          throw modeToolError({
+            code: 'INVALID_TOOL_ARGUMENTS',
+            path: 'code',
+            message: error.message,
+            retryAction: 'repair_args',
+            repairHint: 'Ask the researcher for the code exactly as their panel gave it; do not make one up.',
+          });
+        }
+      },
+    });
+  }
   if (assistantMode === 'generate') {
     tools.splice(3, 0, {
       name: 'survey_submit_generated_draft',
