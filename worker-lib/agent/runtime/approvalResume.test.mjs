@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { answerRunApproval, checkpointForJob, withApprovedToolCall } from './approvals.mjs';
 import { eventsToUiMessages } from './events.mjs';
+import { cancelRun, savedSoFar } from './sessions.mjs';
 
 const env = () => ({ SUPABASE_URL: 'https://example.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'service-role' });
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -85,6 +86,56 @@ describe('the researcher answers the "publish now?" question', () => {
     const steps = messages.find((message) => message.role === 'assistant');
     assert.equal(steps.metadata.declined, 'survey_publish');
     assert.equal(steps.tools.some((tool) => tool.status === 'running'), false);
+  });
+});
+
+describe('a run changed the survey, then asked "publish now?", and was told "not now" or stopped', () => {
+  const saved = { step: 2, latestDraft: { surveyConfig: { pages: [] }, draftUpdatedAt: '2026-12-18T11:24:26.185+00:00' } };
+
+  it('not now: the run\'s last word says the change is saved, with the draft\'s time', async () => {
+    await withFakeDatabase({ checkpoint: saved }, async (calls) => {
+      await answerRunApproval(env(), 'user-1', 'ap-1', false);
+      const last = calls.map((call) => call.body).find((body) => (body?.p_type || body?.type) === 'run.status');
+      const payload = last.p_payload || last.payload || {};
+      assert.equal(payload.status, 'cancelled');
+      assert.equal(payload.declined, 'survey_publish');
+      assert.equal(payload.persisted, true);
+      assert.equal(payload.draftMutated, true);
+      assert.equal(payload.draftUpdatedAt, '2026-12-18T11:24:26.185+00:00');
+    });
+  });
+
+  it('stopped at the question: the same is said', async () => {
+    await withFakeDatabase({ id: 'run-1', session_id: 's-1', status: 'awaiting_approval', checkpoint: saved }, async (calls) => {
+      await cancelRun(env(), 'user-1', 'run-1');
+      const last = calls.map((call) => call.body).find((body) => (body?.p_type || body?.type) === 'run.status');
+      const payload = last.p_payload || last.payload || {};
+      assert.equal(payload.status, 'cancelled');
+      assert.equal(payload.persisted, true);
+      assert.equal(payload.draftUpdatedAt, '2026-12-18T11:24:26.185+00:00');
+    });
+  });
+
+  it('nothing saved, or a write that left the page as it was: nothing is claimed', () => {
+    assert.deepEqual(savedSoFar({ step: 2 }), {});
+    assert.deepEqual(savedSoFar(null), {});
+    assert.deepEqual(savedSoFar({ latestDraft: { draftUpdatedAt: 't', unchanged: true } }), {});
+    assert.deepEqual(savedSoFar({ latestDraft: { surveyConfig: {} } }), {});
+  });
+
+  it('the chat\'s card for that run reads "saved", not "check not finished"', () => {
+    const messages = eventsToUiMessages([
+      { seq: 1, type: 'user.message', runId: 'run-1', payload: { content: '改一下，然后可以给大家看了吧' } },
+      { seq: 2, type: 'tool.call', runId: 'run-1', payload: { id: 'call-1', name: 'survey_apply_operations', args: {} } },
+      { seq: 3, type: 'tool.result', runId: 'run-1', payload: { id: 'call-1', name: 'survey_apply_operations', ok: true, result: { summary: 'Applied 1 operation(s) and saved' } } },
+      { seq: 4, type: 'approval.ask', runId: 'run-1', payload: { toolCallId: 'call-9', toolName: 'survey_publish', risk: 'publish' } },
+      { seq: 5, type: 'approval.answer', runId: 'run-1', payload: { toolCallId: 'call-9', approved: false } },
+      { seq: 6, type: 'run.status', runId: 'run-1', payload: { status: 'cancelled', declined: 'survey_publish', ...savedSoFar(saved) } },
+    ]);
+    const steps = messages.find((message) => message.role === 'assistant');
+    assert.equal(steps.metadata.persisted, true);
+    assert.equal(steps.metadata.verifyFailed, false);
+    assert.equal(steps.metadata.draftUpdatedAt, '2026-12-18T11:24:26.185+00:00');
   });
 });
 

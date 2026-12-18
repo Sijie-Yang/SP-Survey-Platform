@@ -1,5 +1,5 @@
 import { supabaseRest } from '../../supabaseUserClient.mjs';
-import { appendEvent } from './sessions.mjs';
+import { appendEvent, savedSoFar } from './sessions.mjs';
 
 export const APPROVAL_RISKS = new Set(['publish', 'delete', 'upload']);
 
@@ -122,6 +122,7 @@ export async function answerRunApproval(env, userId, approvalId, approved) {
   // nothing happened). The claim is given back on "no" as well.
   const released = { claimed_by: null, lease_expires_at: null };
   let body;
+  let savedBeforeAsking = {};
   if (approved) {
     // The next part reads the checkpoint stored on the run, so the go-ahead is written into it.
     const rows = await supabaseRest(env, {
@@ -140,6 +141,13 @@ export async function answerRunApproval(env, userId, approvalId, approved) {
     };
   } else {
     body = { status: 'cancelled', approval_request: null, updated_at: now, finished_at: now };
+    // What the run had saved before it asked: its last word below says so.
+    const rows = await supabaseRest(env, {
+      path: '/rest/v1/ai_runs',
+      serviceRole: true,
+      query: `${runQuery}&select=checkpoint&limit=1`,
+    }).catch(() => null);
+    savedBeforeAsking = savedSoFar(Array.isArray(rows) ? rows[0]?.checkpoint : rows?.checkpoint);
   }
   const patch = (extra) => supabaseRest(env, {
     path: '/rest/v1/ai_runs',
@@ -161,7 +169,7 @@ export async function answerRunApproval(env, userId, approvalId, approved) {
       sessionId: approval.session_id,
       runId: approval.run_id,
       type: 'run.status',
-      payload: { status: 'cancelled', declined: approval.tool_name || true },
+      payload: { status: 'cancelled', declined: approval.tool_name || true, ...savedBeforeAsking },
     });
   }
   return { approval, resume: Boolean(approved) };

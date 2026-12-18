@@ -132,6 +132,49 @@ describe('Agent API asynchronous runs', () => {
     expect(global.fetch.mock.calls[2][0]).toContain('/api/agent/sessions/session-1?after=2');
   });
 
+  test('a run that saved a change and was then told "not now" reports the change as saved', async () => {
+    const { waitForAgentRun } = await import('./agentApi');
+    const before = [
+      { seq: 1, run_id: 'run-1', type: 'tool.result', payload: { name: 'sp_scheme_write_page', ok: true } },
+      { seq: 2, run_id: 'run-1', type: 'approval.answer', payload: { approved: false } },
+    ];
+    global.fetch
+      // The run is already marked as ended; its last word arrives a moment later.
+      .mockImplementationOnce(() => jsonResponse({
+        success: true, run: { id: 'run-1', status: 'cancelled' }, runs: [], events: before, messages: [], nextCursor: 2,
+      }))
+      .mockImplementationOnce(() => jsonResponse({
+        success: true,
+        run: { id: 'run-1', status: 'cancelled' },
+        runs: [],
+        events: [{ seq: 3, run_id: 'run-1', type: 'run.status', payload: { status: 'cancelled', declined: 'survey_publish', persisted: true, draftMutated: true, draftUpdatedAt: 'v7' } }],
+        messages: [],
+      }));
+    const result = await waitForAgentRun('session-1', 'run-1', { intervalMs: 1 });
+    expect(result.success).toBe(false);
+    expect(result.code).toBe('CANCELLED');
+    expect(result.draftMutated).toBe(true);
+    expect(result.draftUpdatedAt).toBe('v7');
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  test('a stopped run that saved nothing reports nothing saved', async () => {
+    const { waitForAgentRun, savedByEndedRun } = await import('./agentApi');
+    global.fetch.mockImplementation(() => jsonResponse({
+      success: true,
+      run: { id: 'run-1', status: 'cancelled' },
+      runs: [],
+      events: [{ seq: 1, run_id: 'run-1', type: 'run.status', payload: { status: 'cancelled' } }],
+      messages: [],
+    }));
+    const result = await waitForAgentRun('session-1', 'run-1', { intervalMs: 1 });
+    expect(result.code).toBe('CANCELLED');
+    expect(result.draftMutated).toBeUndefined();
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    // Another run's end says nothing about this one.
+    expect(savedByEndedRun([{ run_id: 'other', type: 'run.status', payload: { status: 'cancelled', draftMutated: true } }], 'run-1')).toEqual({});
+  });
+
   test('cancels the server run when the browser watcher times out', async () => {
     const { waitForAgentRun } = await import('./agentApi');
     global.fetch.mockImplementation((url) => {
