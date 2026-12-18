@@ -8,6 +8,7 @@ import {
   formatToolDiagnostics,
   shouldShowToolDiagnostics,
   hasAppliedSurveyChange,
+  removedAnalysesFromTools,
   savedAnalysesFromTools,
   savedResultsAnalysis,
   isStaleAssistantRequest,
@@ -481,6 +482,22 @@ describe('surveyAssistantUtils', () => {
     expect(savedResultsAnalysis([saved], 'r2')).toBe(false);
     expect(savedResultsAnalysis([{ ...saved, payload: { ...saved.payload, result: { saved: false, alreadyExists: true } } }], 'r1')).toBe(false);
     expect(savedResultsAnalysis([{ type: 'tool.result', run_id: 'r1', payload: { name: 'survey_results_summary', ok: true, result: { analysisSaved: true } } }], 'r1')).toBe(false);
+  });
+  it('a run that only removed a saved analysis or panel says so, and Results is read again', () => {
+    const analysis = { name: 'survey_remove_analysis', status: 'done', result: { removed: true, analysisRemoved: true, questionName: 'street_task' } };
+    const panel = { name: 'survey_remove_analysis', status: 'done', result: { removed: true, analysisRemoved: true, panelId: 'panel_1', questionNames: ['comfort', 'gender'] } };
+    expect(processHeadline([analysis])).toBe('分析已从结果页删除 · 问卷和答卷没有改动');
+    expect(processHeadline([analysis], { language: 'en' })).toBe('Analysis removed from Results · survey and responses not changed');
+    expect(processHeadline([panel])).toBe('分析面板已从结果页删除 · 问卷和答卷没有改动');
+    expect(processHeadline([analysis, panel], { language: 'en' })).toBe('2 analyses removed from Results · survey and responses not changed');
+    // Only listed, or not found: nothing was removed, no such line.
+    const listed = { name: 'survey_remove_analysis', status: 'done', result: { removed: false, listed: true, analyses: ['street_task'], panels: [] } };
+    expect(processHeadline([listed])).toBe('执行过程');
+    expect(removedAnalysesFromTools([listed, analysis, panel]).length).toBe(2);
+    expect(savedAnalysesFromTools([listed, analysis, panel]).length).toBe(0);
+    const event = (result) => ({ type: 'tool.result', run_id: 'r1', payload: { name: 'survey_remove_analysis', ok: true, result } });
+    expect(savedResultsAnalysis([event(analysis.result)], 'r1')).toBe(true);
+    expect(savedResultsAnalysis([event(listed.result)], 'r1')).toBe(false);
   });
   it('a run that only set the completion code is not called "made N pages"', () => {
     // The steps as the chat gets them on production (2026-12-18): the setting, then the platform's read-back.

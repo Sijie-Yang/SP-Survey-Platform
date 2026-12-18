@@ -27,9 +27,10 @@ const GENERATE = /(?:regenerate|rebuild|redesign|design|create|make|build|genera
 const WHY = /(?:为什么|为啥|怎么回事|\bwhy\b|了(?:吗|么|没|没有)\s*$)/i;
 const PAGE_COUNT = /(?:现在|当前)?有几[页题]|多少[页题]|page count|how many pages|how many questions/i;
 const CONTINUE = /继续刚才|继续该项|继续之前那|切换到调整并执行|continue (?:the )?(?:last|previous|prior) (?:task|change|edit)|switch to adjust and (?:run|execute)/i;
-// Making an analysis on the Results page ("生成分析" for a question, an analysis panel of several): the
-// survey itself is not changed, so this is never a draft edit (in SP-Scheme mode a draft edit rewrites the page).
-const RESULTS_ANALYSIS = /(?:生成分析|AI\s*分析|分析面板|(?:做|加|添加|新增|增加|生成|创建|建|出|跑|点)(?:一下|一个|个|上|出)?[^，,。；;]{0,16}分析|analysis panel|(?:generate|create|add|make|run|build|do)\b[^.;]{0,40}\banalys[ei]s|\banaly[sz]e\b)/i;
+// Making an analysis on the Results page ("生成分析" for a question, an analysis panel of several), or
+// removing a saved one: the survey itself is not changed, so this is never a draft edit (in SP-Scheme
+// mode a draft edit rewrites the page; "删掉性别那题的分析" must not be read as "delete the question").
+const RESULTS_ANALYSIS = /(?:生成分析|AI\s*分析|分析面板|(?:做|加|添加|新增|增加|生成|创建|建|出|跑|点)(?:一下|一个|个|上|出)?[^，,。；;]{0,16}分析|(?:删除|删掉|删了|删|去掉|移除|拿掉|撤掉)[^，,。；;]{0,16}(?:分析|面板)|(?:分析|面板)[^，,。；;]{0,8}(?:删除|删掉|删了|去掉|移除|拿掉|撤掉)|analysis panel|(?:generate|create|add|make|run|build|do)\b[^.;]{0,40}\banalys[ei]s|(?:remove|delete|drop|get rid of)\b[^.;]{0,40}\b(?:analys[ei]s|panels?)\b|\banaly[sz]e\b)/i;
 // …unless the clause is about wording on the page, or asks what such a thing is.
 const NOT_RESULTS_ANALYSIS = /(?:改成|改为|换成|替换|文字|说明|是什么|什么是|怎么用|在哪|wording|\btext\b|\brename\b|what(?:'s| is)|where is)/i;
 const CURRENT_QUESTION = /(?:这道题|这题|当前题|这个标题|this question|this title|the current question)/i;

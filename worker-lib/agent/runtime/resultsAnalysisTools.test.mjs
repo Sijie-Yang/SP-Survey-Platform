@@ -9,6 +9,7 @@ import {
   ADD_PANEL_TOOL,
   ANALYSIS_NOT_MADE_NOTE,
   GENERATE_ANALYSIS_TOOL,
+  REMOVE_ANALYSIS_TOOL,
   RESULTS_ANALYSIS_TOOLS,
   addAnalysisPanelForProject,
   createResultsAnalysisTools,
@@ -16,6 +17,7 @@ import {
   generateQuestionAnalysisForProject,
   offersGenerateAnalysis,
   orderForModel,
+  removeAnalysisForProject,
 } from '../resultsAnalysisTools.mjs';
 import { applyAssistantModeToTools, getAssistantModePolicy } from './modes.mjs';
 import { classifyUserIntent } from './taskIntent.mjs';
@@ -67,6 +69,7 @@ function fakeIo(view, { plan = PLAN } = {}) {
   const io = {
     loadView: async () => ({ ...view, project: { ...view.project } }),
     analyse: async (body) => { calls.analyse.push(body); return { success: true, provider: 'test', model: 'stand-in', plan: typeof plan === 'function' ? plan(body) : plan }; },
+    readMetadata: async () => ({ ...(view.project.metadata || {}) }),
     changeMetadata: async (_id, change) => { view.project.metadata = change({ ...(view.project.metadata || {}) }); calls.saves += 1; return view.project.metadata; },
     taskHtml: async () => '',
   };
@@ -342,13 +345,13 @@ describe('survey_add_analysis_panel', () => {
 describe('the tools in the Assistant', () => {
   const tools = createResultsAnalysisTools({ env: {}, ctx: { userId: 'u1' }, projectIdOf: () => 'proj_1', io: fakeIo(study()).io });
 
-  it('are two, act on the bound study, and are kept out of the read-only modes', async () => {
-    assert.deepEqual(tools.map((tool) => tool.name), [GENERATE_ANALYSIS_TOOL, ADD_PANEL_TOOL]);
-    assert.deepEqual([...RESULTS_ANALYSIS_TOOLS], [GENERATE_ANALYSIS_TOOL, ADD_PANEL_TOOL]);
+  it('are three, act on the bound study, and are kept out of the read-only modes', async () => {
+    assert.deepEqual(tools.map((tool) => tool.name), [GENERATE_ANALYSIS_TOOL, ADD_PANEL_TOOL, REMOVE_ANALYSIS_TOOL]);
+    assert.deepEqual([...RESULTS_ANALYSIS_TOOLS], [GENERATE_ANALYSIS_TOOL, ADD_PANEL_TOOL, REMOVE_ANALYSIS_TOOL]);
     const readOnly = applyAssistantModeToTools(tools, getAssistantModePolicy('question'));
     assert.equal(readOnly.length, 0);
     const agent = applyAssistantModeToTools(tools, getAssistantModePolicy('agent'));
-    assert.equal(agent.length, 2);
+    assert.equal(agent.length, 3);
     // A run started from the Results tab has the "ask" permission: these still run.
     const registry = createToolRegistry(agent);
     const out = await registry.execute(ADD_PANEL_TOOL, { questionNames: ['comfort', 'gender'] }, { permission: 'ask' });
@@ -368,6 +371,169 @@ describe('the tools in the Assistant', () => {
     }
     assert.equal(classifyUserIntent('分析面板是什么').resultsAnalysis, false);
     assert.equal(classifyUserIntent('现在有多少份答卷').resultsAnalysis, false);
+  });
+
+  it('a request to remove a saved analysis or panel is never a change to the survey', () => {
+    // "删掉性别那题的分析" read as a change to the survey would make SP-Scheme mode rewrite the page.
+    for (const text of ['删掉性别那题的分析', '把三条街那道题的分析删除', '把那个分析面板删掉', '去掉街道和性别的面板', 'Remove the analysis of street_choice', 'Delete the panel with gender and walking']) {
+      for (const mode of ['spscheme', 'agent']) {
+        const intent = classifyUserIntent(text, mode);
+        assert.equal(intent.draftWrite, false, text);
+        assert.equal(intent.write, false, text);
+        assert.equal(intent.resultsAnalysis, true, text);
+      }
+    }
+    // Still what they were: a change to the page, the study itself, a question.
+    assert.equal(classifyUserIntent('去掉页面上的说明文字').draftWrite, true);
+    assert.equal(classifyUserIntent('remove question 3').draftWrite, true);
+    assert.deepEqual(classifyUserIntent('删除项目').goals, ['delete']);
+    assert.equal(classifyUserIntent('把“分析”两个字删掉，改成“结果”').resultsAnalysis, false);
+  });
+});
+
+describe('survey_remove_analysis', () => {
+  const saved = () => ({
+    spSchemeBackups: ['kept'],
+    resultsAiAnalyses: { street_task: { plan: PLAN, code: '' }, other_task: { plan: PLAN, code: '' } },
+    resultsAiPanels: [
+      { id: 'panel_new', questions: ['street_task', 'gender'], ask: 'do women feel less safe?', analyses: {} },
+      { id: 'panel_old', questions: ['comfort', 'gender'], ask: '', analyses: {} },
+    ],
+  });
+
+  it('called with nothing removes nothing and lists what the Results page keeps', async () => {
+    const view = study({ metadata: saved() });
+    const { io, calls } = fakeIo(view);
+    const out = await removeAnalysisForProject({}, {}, 'proj_1', {}, io);
+    assert.equal(out.removed, false);
+    assert.equal(out.listed, true);
+    assert.deepEqual(out.analyses, ['street_task', 'other_task']);
+    assert.deepEqual(out.panels, [
+      { panelId: 'panel_new', questionNames: ['street_task', 'gender'], notes: 'do women feel less safe?' },
+      { panelId: 'panel_old', questionNames: ['comfort', 'gender'] },
+    ]);
+    assert.equal(calls.saves, 0);
+    assert.equal(out.analysisRemoved, undefined);
+    const empty = await removeAnalysisForProject({}, {}, 'proj_1', {}, fakeIo(study()).io);
+    assert.deepEqual([empty.analyses, empty.panels], [[], []]);
+    assert.match(empty.note, /no saved analysis and no panel/);
+  });
+
+  it('removes one question\'s saved analysis and nothing else', async () => {
+    const view = study({ metadata: saved() });
+    const { io, calls } = fakeIo(view);
+    const out = await removeAnalysisForProject({}, {}, 'proj_1', { questionName: 'street_task' }, io);
+    assert.equal(out.removed, true);
+    assert.equal(out.analysisRemoved, true);
+    assert.equal(out.summary, 'Analysis of street_task removed');
+    assert.deepEqual(out.left, { analyses: 1, panels: 2 });
+    assert.equal(calls.saves, 1);
+    assert.deepEqual(Object.keys(view.project.metadata.resultsAiAnalyses), ['other_task']);
+    assert.equal(view.project.metadata.resultsAiPanels.length, 2);
+    assert.deepEqual(view.project.metadata.spSchemeBackups, ['kept']);
+  });
+
+  it('a question with no saved analysis: nothing is removed, and what is saved is named', async () => {
+    const view = study({ metadata: saved() });
+    const { io, calls } = fakeIo(view);
+    // "gender" is in the survey and in two panels, but has no analysis of its own.
+    const out = await removeAnalysisForProject({}, {}, 'proj_1', { questionName: 'gender' }, io);
+    assert.equal(out.removed, false);
+    assert.equal(out.notFound, true);
+    assert.deepEqual(out.analyses, ['street_task', 'other_task']);
+    assert.equal(out.panels.length, 2);
+    assert.equal(calls.saves, 0);
+    assert.equal(JSON.stringify(view.project.metadata), JSON.stringify(saved()));
+  });
+
+  it('removes the panel made of exactly the named questions, in any order, or the one with the id', async () => {
+    const view = study({ metadata: saved() });
+    const { io } = fakeIo(view);
+    const out = await removeAnalysisForProject({}, {}, 'proj_1', { panelQuestionNames: ['gender', 'comfort'] }, io);
+    assert.equal(out.removed, true);
+    assert.equal(out.analysisRemoved, true);
+    assert.equal(out.panelId, 'panel_old');
+    assert.equal(out.summary, 'Analysis panel removed (2 questions)');
+    assert.deepEqual(view.project.metadata.resultsAiPanels.map((panel) => panel.id), ['panel_new']);
+    assert.equal(Object.keys(view.project.metadata.resultsAiAnalyses).length, 2);
+    const byId = await removeAnalysisForProject({}, {}, 'proj_1', { panelId: 'panel_new' }, io);
+    assert.equal(byId.removed, true);
+    assert.deepEqual(byId.left, { analyses: 2, panels: 0 });
+    assert.deepEqual(view.project.metadata.resultsAiPanels, []);
+  });
+
+  it('some of a panel\'s questions, or a wrong id, removes nothing', async () => {
+    const view = study({ metadata: saved() });
+    const { io, calls } = fakeIo(view);
+    for (const args of [{ panelQuestionNames: ['gender'] }, { panelQuestionNames: ['street_task', 'gender', 'comfort'] }, { panelId: 'panel_gone' }]) {
+      const out = await removeAnalysisForProject({}, {}, 'proj_1', args, io);
+      assert.equal(out.removed, false, JSON.stringify(args));
+      assert.equal(out.notFound, true);
+      assert.equal(out.panels.length, 2);
+    }
+    assert.equal(calls.saves, 0);
+    // Two panels of the same questions (made by hand on the page): the id decides.
+    const twins = study({ metadata: { resultsAiPanels: [{ id: 'a', questions: ['comfort', 'gender'], analyses: {} }, { id: 'b', questions: ['gender', 'comfort'], analyses: {} }] } });
+    const both = await removeAnalysisForProject({}, {}, 'proj_1', { panelQuestionNames: ['comfort', 'gender'] }, fakeIo(twins).io);
+    assert.equal(both.removed, false);
+    assert.match(both.note, /More than one/);
+    assert.equal(twins.project.metadata.resultsAiPanels.length, 2);
+  });
+
+  it('one thing per call', async () => {
+    const { io } = fakeIo(study({ metadata: saved() }));
+    await assert.rejects(
+      () => removeAnalysisForProject({}, {}, 'proj_1', { questionName: 'street_task', panelId: 'panel_new' }, io),
+      (error) => error.code === 'INVALID_TOOL_ARGUMENTS',
+    );
+  });
+
+  it('removed elsewhere in the meantime: says so, changes nothing', async () => {
+    const view = study({ metadata: saved() });
+    const { io } = fakeIo(view);
+    const late = { ...io, changeMetadata: async (_id, change) => { const now = { spSchemeBackups: ['kept'], resultsAiAnalyses: {}, resultsAiPanels: [] }; const next = change(now); assert.equal(next, now); return next; } };
+    const one = await removeAnalysisForProject({}, {}, 'proj_1', { questionName: 'street_task' }, late);
+    assert.equal(one.removed, false);
+    assert.equal(one.analysisRemoved, undefined);
+    const two = await removeAnalysisForProject({}, {}, 'proj_1', { panelId: 'panel_new' }, late);
+    assert.equal(two.removed, false);
+  });
+
+  it('in the stored project: only the metadata of the own study is written, the survey and responses stay', async () => {
+    const view = study();
+    const db = fakeSupabase({
+      projects: [projectRow({ survey_config_draft: view.surveyConfig, metadata: saved() }), projectRow({ id: 'proj_2_zzz', user_id: 'u2', metadata: saved() })],
+      responses: view.rows.map((row) => ({ ...row, project_id: 'proj_1_abc' })),
+    });
+    try {
+      const env = baseEnv();
+      const ctx = { accessToken: null, userId: 'u1', serviceRole: true };
+      const tools = createResultsAnalysisTools({ env, ctx, projectIdOf: () => 'proj_1_abc' });
+      const remove = tools.find((tool) => tool.name === REMOVE_ANALYSIS_TOOL);
+      const before = JSON.stringify(db.tables.projects[0].survey_config_draft);
+      const listed = await remove.execute({});
+      assert.equal(listed.panels.length, 2);
+      assert.equal(db.calls.filter((call) => call.method === 'PATCH').length, 0);
+      const out = await remove.execute({ questionName: 'street_task' });
+      assert.equal(out.removed, true, JSON.stringify(out).slice(0, 300));
+      const panel = await remove.execute({ panelQuestionNames: ['street_task', 'gender'] });
+      assert.equal(panel.removed, true);
+      const row = db.tables.projects[0];
+      assert.deepEqual(Object.keys(row.metadata.resultsAiAnalyses), ['other_task']);
+      assert.deepEqual(row.metadata.resultsAiPanels.map((item) => item.id), ['panel_old']);
+      assert.deepEqual(row.metadata.spSchemeBackups, ['kept']);
+      assert.equal(JSON.stringify(row.survey_config_draft), before);
+      assert.equal(db.tables.survey_responses.length, view.rows.length);
+      const patches = db.calls.filter((call) => call.method === 'PATCH');
+      assert.equal(patches.length, 2);
+      assert.ok(patches.every((call) => /id=eq\.proj_1_abc/.test(call.query) && /user_id=eq\.u1/.test(call.query) && Object.keys(call.body).join() === 'metadata'));
+      // Someone else's study keeps everything, and is refused.
+      assert.equal(JSON.stringify(db.tables.projects[1].metadata), JSON.stringify(saved()));
+      const foreign = createResultsAnalysisTools({ env, ctx, projectIdOf: () => 'proj_2_zzz' }).find((tool) => tool.name === REMOVE_ANALYSIS_TOOL);
+      await assert.rejects(() => foreign.execute({ questionName: 'street_task' }), (error) => error.code === 'PROJECT_NOT_FOUND');
+    } finally {
+      db.restore();
+    }
   });
 });
 

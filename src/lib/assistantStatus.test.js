@@ -102,6 +102,18 @@ test('Classic mode\'s steps are told in the researcher\'s words too', () => {
   expect(toolSummaryText('Applied 3 operation(s) and saved', 'en')).toBe('Applied 3 operation(s) and saved');
 });
 
+test('removing a saved analysis is named and reported in the researcher\'s words', () => {
+  expect(toolLabel({ name: 'survey_remove_analysis' }, 'zh')).toBe('删除已保存的分析');
+  expect(toolLabel({ name: 'survey_remove_analysis' }, 'en')).toBe('Remove a saved analysis');
+  expect(toolSummaryText('Saved analyses listed', 'zh')).toBe('看过了结果页上已保存的分析');
+  expect(toolSummaryText('Analysis of street_task removed', 'zh')).toBe('street_task 的分析已从结果页删除');
+  expect(toolSummaryText('gender: no saved analysis', 'zh')).toBe('gender 没有已保存的分析，没有改动');
+  expect(toolSummaryText('Analysis panel removed (2 questions)', 'zh')).toBe('分析面板已从结果页删除（2 道题）');
+  expect(toolSummaryText('Analysis panel removed (1 question)', 'zh')).toBe('分析面板已从结果页删除（1 道题）');
+  expect(toolSummaryText('No saved panel of these questions', 'zh')).toBe('没有找到这几道题的面板，没有改动');
+  expect(toolSummaryText('Analysis of street_task removed', 'en')).toBe('Analysis of street_task removed');
+});
+
 test('the two Results tools are named and reported in the researcher\'s words', () => {
   expect(toolLabel({ name: 'survey_generate_question_analysis' }, 'zh')).toBe('为一道题生成分析');
   expect(toolLabel({ name: 'survey_add_analysis_panel' }, 'en')).toBe('Add an analysis panel');

@@ -666,7 +666,7 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
     : '';
   const resultsScope = focus.resultsScope || null;
   const resultsBlock = resultsScope
-    ? `\nResults analysisScope (authoritative; do not silently change it):\n${JSON.stringify(resultsScope)}\nCall survey_results_summary with this scope. Platform computes statistics including TrueSkill. Explain numbers; never invent methods, significance, or causal claims. Results tasks never change the survey: do not edit, publish, or delete. Saving an analysis to the Results page (survey_generate_question_analysis, survey_add_analysis_panel) is allowed when the researcher asks for one. survey_export_responses returns a downloadable file, not CSV text to quote.`
+    ? `\nResults analysisScope (authoritative; do not silently change it):\n${JSON.stringify(resultsScope)}\nCall survey_results_summary with this scope. Platform computes statistics including TrueSkill. Explain numbers; never invent methods, significance, or causal claims. Results tasks never change the survey: do not edit, publish, or delete. Saving an analysis to the Results page (survey_generate_question_analysis, survey_add_analysis_panel), or removing a saved one (survey_remove_analysis), is allowed when the researcher asks for it. survey_export_responses returns a downloadable file, not CSV text to quote.`
     : '';
   // What the study and its media library hold now, read fresh for every message.
   const studyInfo = assistantMode === 'review' ? { text: '', hasPage: null } : await loadStudyInfo(env, {

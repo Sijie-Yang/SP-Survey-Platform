@@ -178,15 +178,20 @@ export function isDraftWriteTool(name) {
   return DRAFT_WRITE_TOOLS.has(name);
 }
 // "Generate analysis" and the analysis panel, run by the Assistant (worker-lib/agent/resultsAnalysisTools.mjs).
-const RESULTS_ANALYSIS_TOOLS = new Set(['survey_generate_question_analysis', 'survey_add_analysis_panel']);
+const RESULTS_ANALYSIS_TOOLS = new Set(['survey_generate_question_analysis', 'survey_add_analysis_panel', 'survey_remove_analysis']);
 /** The analyses the Assistant saved to the Results page in these steps (their tool results), oldest first. */
 export function savedAnalysesFromTools(tools = []) {
   return tools.filter(tool => RESULTS_ANALYSIS_TOOLS.has(tool?.name) && tool.status === 'done' && tool.result && typeof tool.result === 'object' && tool.result.analysisSaved === true).map(tool => tool.result);
 }
-/** Did this run save an analysis to the Results page? (from the run's events) */
+/** The saved analyses and panels the Assistant removed from the Results page in these steps, oldest first. */
+export function removedAnalysesFromTools(tools = []) {
+  return tools.filter(tool => RESULTS_ANALYSIS_TOOLS.has(tool?.name) && tool.status === 'done' && tool.result && typeof tool.result === 'object' && tool.result.analysisRemoved === true).map(tool => tool.result);
+}
+/** Did this run change what the Results page keeps: an analysis saved, or one removed? (from the run's events) */
 export function savedResultsAnalysis(events = [], runId = '') {
   return events.some(event => event?.type === 'tool.result' && RESULTS_ANALYSIS_TOOLS.has(event?.payload?.name) && event?.payload?.ok !== false
-    && event?.payload?.result?.analysisSaved === true && (!runId || !(event.run_id || event.runId) || (event.run_id || event.runId) === runId));
+    && (event?.payload?.result?.analysisSaved === true || event?.payload?.result?.analysisRemoved === true)
+    && (!runId || !(event.run_id || event.runId) || (event.run_id || event.runId) === runId));
 }
 // Publish and the Settings window, pressed by the Assistant (worker-lib/agent/studyActions.mjs).
 const isDone = tool => tool?.status === 'done' && tool.result && typeof tool.result === 'object';
@@ -480,6 +485,15 @@ export function processHeadline(tools = [], {
       ? L(panels === 1 ? 'Analysis panel saved to Results' : `${panels} analysis panels saved to Results`, panels === 1 ? '分析面板已保存到结果页' : `${panels} 个分析面板已保存到结果页`)
       : L(analyses.length === 1 ? 'Analysis saved to Results' : `${analyses.length} analyses saved to Results`, analyses.length === 1 ? '分析已保存到结果页' : `${analyses.length} 项分析已保存到结果页`);
     return what + L(' · survey not changed', ' · 问卷没有改动');
+  }
+  // Only a saved analysis or panel was removed from the Results page.
+  const removed = removedAnalysesFromTools(collapsed);
+  if (removed.length && !wrotePage && !codeSteps.length) {
+    const panels = removed.filter(result => result.panelId).length;
+    const what = panels === removed.length
+      ? L(panels === 1 ? 'Analysis panel removed from Results' : `${panels} analysis panels removed from Results`, panels === 1 ? '分析面板已从结果页删除' : `${panels} 个分析面板已从结果页删除`)
+      : L(removed.length === 1 ? 'Analysis removed from Results' : `${removed.length} analyses removed from Results`, removed.length === 1 ? '分析已从结果页删除' : `${removed.length} 项分析已从结果页删除`);
+    return what + L(' · survey and responses not changed', ' · 问卷和答卷没有改动');
   }
   // SP-Scheme page writer: whether the page changed and what the media library holds are facts the platform knows.
   const page = running ? null : pageWriteFacts(collapsed);
