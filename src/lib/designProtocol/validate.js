@@ -6,6 +6,7 @@
 import { isKnownQuestionType, questionHasTrait } from '../platformSchema/index.js';
 import { describeDimensionIncomplete, matrixItemLabel } from '../sliderScale.js';
 import { evaluateSurveyContract } from './answerability.js';
+import { roundsWarnings } from './roundsCheck.js';
 
 function structuredIssue(issue, severity = 'error') {
   return {
@@ -220,6 +221,9 @@ export function validateSurveyConfig(surveyConfig, options = {}) {
       });
     });
   }
+
+  // The same question about several images: copies of it, or all the images above one answer.
+  roundsWarnings(surveyConfig).forEach((item) => warnings.push(item));
 
   const contract = evaluateSurveyContract(surveyConfig, options);
   contract.errors.forEach((item) => {

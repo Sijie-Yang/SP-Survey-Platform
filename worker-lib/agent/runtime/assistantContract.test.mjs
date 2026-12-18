@@ -9,8 +9,9 @@ import {
 } from '../../generationContracts.mjs';
 import { validateSurveyConfig } from '../../designProtocol.mjs';
 import { compactJsonForModel } from './toolArgs.mjs';
-import { createDesignerTools } from './designerTools.mjs';
+import { createDesignerTools, fixBeforeReply } from './designerTools.mjs';
 import { summarizeWorkingCopy } from './taskIntent.mjs';
+import { DESIGNER_SYSTEM } from './designerChat.mjs';
 
 describe('generation contracts', () => {
   it('has a minimum answerable example for every question type', () => {
@@ -110,6 +111,51 @@ describe('context compaction and queries', () => {
     assert.equal(second.cached, true);
     const skills = await tool.execute({ domain: 'skills', skillId: 'preset_image_preference_slider' });
     assert.equal(skills.schema.imageCount, 2);
+  });
+
+  it('a question type or field group named without a domain is answered about that one, not with the overview again', async () => {
+    // Calls as DeepSeek V4.1 Flash made them in Classic mode on production (2026-12-18): each got the
+    // 12 KB overview back, and the model asked once more.
+    const tool = createDesignerTools({}).find((item) => item.name === 'survey_capabilities');
+    const consent = await tool.execute({ questionType: 'consent' });
+    assert.equal(consent.summary, 'Loaded questions capabilities');
+    assert.equal(consent.schema.type, 'consent');
+    const rating = await tool.execute({ questionType: 'imagerating' });
+    assert.match(rating.schema.media.trial, /trialCount N asks this question N times/);
+    assert.match(rating.schema.media.imageCount, /above ONE answer/);
+    const skill = await tool.execute({ skillId: 'preset_image_preference_slider' });
+    assert.equal(skill.schema.imageCount, 2);
+    // "trial" is a trait, not a field group: the answer says which groups exist and what the word names.
+    const trial = await tool.execute({ fieldGroup: 'trial' });
+    assert.equal(trial.schema.unknownFieldGroup, true);
+    assert.ok(trial.schema.fieldGroups.includes('stimulus'));
+    assert.ok(trial.schema.types.includes('imagerating'));
+    assert.match(trial.schema.meaning, /N times in a row/);
+    const none = await tool.execute({ fieldGroup: 'nonsense' });
+    assert.equal(none.schema.unknownFieldGroup, true);
+    assert.equal(none.schema.types, undefined);
+    const overview = await createDesignerTools({}).find((item) => item.name === 'survey_capabilities').execute({});
+    assert.equal(overview.summary, 'Loaded overview capabilities');
+    assert.ok(overview.capabilities.rules.some((rule) => /ONE question with trialCount N/.test(rule)));
+  });
+
+  it('a save says first what the survey does differently from what was asked', () => {
+    const warnings = [
+      { code: 'ROUNDS_COPIES', message: '"a_01" to "a_10" are 10 copies of one question.' },
+      { code: 'CONTRACT_SOMETHING', message: 'other' },
+      { message: 'no code' },
+    ];
+    assert.deepEqual(fixBeforeReply({ warnings }), { fixBeforeReply: ['"a_01" to "a_10" are 10 copies of one question.'] });
+    assert.deepEqual(fixBeforeReply({ warnings: warnings.slice(1) }), {});
+    assert.deepEqual(fixBeforeReply(null), {});
+  });
+
+  it('Classic mode is told how to reply and how to ask one question about several images', () => {
+    assert.match(DESIGNER_SYSTEM, /Reply in the language of the researcher's latest message/);
+    assert.match(DESIGNER_SYSTEM, /short chat message to a colleague/);
+    assert.match(DESIGNER_SYSTEM, /ONE question with trialCount N/);
+    assert.match(DESIGNER_SYSTEM, /fixBeforeReply/);
+    assert.match(DESIGNER_SYSTEM, /do not send the whole survey to survey_validate before saving/);
   });
 
   it('reads unsaved working copy without saving', async () => {

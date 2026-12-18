@@ -801,13 +801,12 @@ export default function ChatAssistant({
                                           {summary ? (
                                             <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.25 }}>
                                               {toolSummaryText(summary, language)}
-                                              {tool.result?.target ? ` · ${tool.result.target}` : ''}
                                             </Typography>
                                           ) : null}
                                           {showDiagnostics(tool) ? (
                                             <Accordion disableGutters sx={{ boxShadow: 'none', '&:before': { display: 'none' } }}>
                                               <AccordionSummary sx={{ minHeight: 28, px: 0 }}>
-                                                <Typography variant="caption" color="text.secondary">诊断详情</Typography>
+                                                <Typography variant="caption" color="text.secondary">{/^en/i.test(String(language || '')) ? 'Details' : '诊断详情'}</Typography>
                                               </AccordionSummary>
                                               <AccordionDetails sx={{ px: 0, pt: 0 }}>
                                                 <Typography variant="caption" color="text.secondary" sx={{ display: 'block', fontFamily: 'monospace', whiteSpace: 'pre-wrap' }}>
@@ -888,7 +887,7 @@ export default function ChatAssistant({
                                   ) : null}
                                 <Stack direction="row" spacing={1} sx={{ mt: 0.75, flexWrap: 'wrap' }}>
                                   <Button size="small" onClick={() => window.dispatchEvent(new CustomEvent('sp-assistant-open-preview'))}>
-                                    打开预览
+                                    {/^en/i.test(String(language || '')) ? 'Open preview' : '打开预览'}
                                   </Button>
                                   <Button
                                     size="small"
@@ -896,11 +895,11 @@ export default function ChatAssistant({
                                       setDiffOpen((current) => ({ ...current, [msg.runId]: !current[msg.runId] }));
                                     }}
                                   >
-                                    查看修改
+                                    {/^en/i.test(String(language || '')) ? 'Show changes' : '查看修改'}
                                   </Button>
                                   {aiUndoAvailable && (
                                     <Button size="small" color="warning" onClick={() => onRevertAiChange?.(msg.runId)}>
-                                      撤销本次修改
+                                      {/^en/i.test(String(language || '')) ? 'Undo this change' : '撤销本次修改'}
                                     </Button>
                                   )}
                                 </Stack>

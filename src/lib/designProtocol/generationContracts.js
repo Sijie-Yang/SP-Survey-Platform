@@ -250,7 +250,7 @@ const TYPE_OVERLAYS = {
     minimumExample: { type: 'imageranking', name: 'rank_scenes', title: 'Rank these scenes', imageCount: 4, ...MEDIA_SAMPLING },
   },
   imagerating: {
-    useWhen: 'Rate one or more images',
+    useWhen: 'Rate an image on a scale (N images one after another: trialCount N, imageCount 1)',
     answerOptions: 'runtime_media_pool',
     answerShape: 'rating',
     analysisFamily: 'rating',
@@ -442,6 +442,9 @@ const TYPE_OVERLAYS = {
   },
 };
 
+/** One answer per screen; the images are only what is looked at. */
+const ONE_ANSWER_STIMULUS = /^(image|media)(rating|boolean|checkbox|matrix|slidergroup|pointallocation)$/;
+
 export function getPresetSkillContract(skillId) {
   return PRESET_SKILLS.find((preset) => preset.skillId === skillId) || null;
 }
@@ -471,7 +474,12 @@ export function getGenerationContract(typeId, schema = PLATFORM_SCHEMA) {
       stimulus: (definition.traits || []).includes('stimulus'),
       folders: (definition.traits || []).includes('stimulus') ? 'optional mediaFolders / category tags on the dataset' : 'not used',
       category: (definition.traits || []).includes('stimulus') ? 'mediaAssignmentMode=category uses dataset folder tags' : 'not used',
-      trial: (definition.traits || []).includes('trial') ? 'trialCount repeats the same sampling rule' : 'single presentation',
+      trial: (definition.traits || []).includes('trial')
+        ? 'trialCount N asks this question N times in a row, each round with newly drawn media and its own answer (Results reports per image). Use it for the same question about N images; do not write N copies of the question.'
+        : 'single presentation',
+      ...(ONE_ANSWER_STIMULUS.test(typeId)
+        ? { imageCount: 'How many images are on screen at once above ONE answer. One image per round: imageCount 1, and trialCount N for N images.' }
+        : {}),
     },
     illustrations: {
       streetScene: typeId.includes('slider')

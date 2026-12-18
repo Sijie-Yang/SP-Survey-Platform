@@ -7,6 +7,7 @@ import {
   PLATFORM_SCHEMA_HASH,
   QUESTION_TYPE_IDS,
 } from '../platformSchema/index.js';
+import { ROUNDS_RULE } from './roundsCheck.js';
 
 export const AGENT_SCOPES = {
   READ: 'surveys:read',
@@ -39,6 +40,7 @@ export const DESIGN_CAPABILITIES = {
     'Product "Publish to Main Page" is the homepage listing flow, not gating the share URL.',
     'Use expectedDraftUpdatedAt for optimistic concurrency on every write.',
     'Prefer image*/media*/skillquestion for visual preference studies — not only text/rating.',
+    ROUNDS_RULE,
     'Media pipeline has several layers (see mediaAssignment). Default simple case: imageSelectionMode=huggingface_random (UI: Random from project media pool), mediaAssignmentMode=individual, choices:[]. Runtime injects files from the project Media Dataset.',
     'Do not put skillHtml on survey questions. Use skillquestion with skillId from skillPresets (preset_*) or skill_list / skill_save (your private library).',
     'media* may use mediaSlots for multi-modal (video+audio+image). Empty mediaSlots = legacy single-pool path.',
@@ -57,7 +59,7 @@ export const DESIGN_CAPABILITIES = {
       '2. Assignment unit: mediaAssignmentMode individual | set | category (legacy group → set)',
       '3. Optional folder scope: mediaFolders[] limits which tagged folders are eligible',
       '4. Optional mediaSlots[]: multi-modal slots (fixed / random / set_member / category) with setBinding shared',
-      '5. Optional trialCount: multi-trial loop redraws with same rules',
+      '5. Optional trialCount N: the question is asked N times in a row, each round with newly drawn media (same rules) and its own answer',
       '6. Runtime: pickRandomMediaForQuestion / resolveMediaSlots fills choices, imageLinks, mediaSlotsResolved — do not pre-fill choices for random modes',
     ],
     imageSelectionMode: {

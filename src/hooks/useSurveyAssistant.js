@@ -865,8 +865,10 @@ export default function useSurveyAssistant({
         }
       });
       // The run reports the draft without the page HTML; an SP-Scheme run changed the page,
-      // so read the whole saved survey (page included) before showing it.
-      if (sendMode === 'spscheme' && result?.draftMutated && result?.persisted && request.projectId) {
+      // so read the whole saved survey (page included) before showing it. A Classic run that came
+      // through the runner reports no survey at all: without this read Studio kept showing the study
+      // as it was before the AI saved ("No survey yet" after a first version; seen on production, 2026-12-18).
+      if (result?.draftMutated && result?.persisted && request.projectId && (sendMode === 'spscheme' || !result.surveyConfig)) {
         const full = await loadSurveyConfigForProject(request.projectId).catch(() => null);
         if (full) result.surveyConfig = full;
       }

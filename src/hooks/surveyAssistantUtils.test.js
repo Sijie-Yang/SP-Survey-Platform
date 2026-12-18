@@ -368,6 +368,15 @@ describe('surveyAssistantUtils', () => {
     expect(processHeadline([
       { name: 'survey_submit_generated_draft', status: 'done', result: { pageCount: 6, verified: true } },
     ])).toBe('已生成 6 页问卷，保存已核对');
+    // Classic mode: a change to one question is not "made 3 pages" (seen on production, 2026-12-18).
+    const verifiedRead = { name: 'survey_get_draft', status: 'done', verification: true, result: { pageCount: 3, verified: true } };
+    const edit = { name: 'survey_apply_operations', status: 'done', result: { summary: 'Applied 1 operation(s) and saved', applied: [{ op: 'updateQuestion', name: 'age' }], pageCount: 3 } };
+    const whole = { name: 'survey_apply_operations', status: 'done', result: { applied: [{ op: 'replaceConfig' }], pageCount: 3 } };
+    expect(processHeadline([edit, verifiedRead])).toBe('问卷已修改，保存已核对');
+    expect(processHeadline([edit, verifiedRead], { language: 'en' })).toBe('Survey changed, saved and checked');
+    expect(processHeadline([edit])).toBe('问卷已修改，已保存');
+    expect(processHeadline([whole, verifiedRead])).toBe('已生成 3 页问卷，保存已核对');
+    expect(processHeadline([whole, edit, verifiedRead])).toBe('已生成 3 页问卷，保存已核对');
     // SP-Scheme page writer: the platform says whether the page changed and what the library holds.
     const check = { name: 'survey_get_draft', status: 'done', verification: true, result: { pageCount: 4, verified: true } };
     expect(processHeadline([
