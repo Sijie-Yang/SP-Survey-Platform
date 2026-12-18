@@ -3,6 +3,8 @@ import EthicsApprovalNote from './EthicsApprovalNote';
 import SpSiteFrame from './SpSiteFrame';
 import { buildSiteQuestions, siteMatchLevel, siteMediaFolders, sitePreviewMediaFolders } from '../lib/spSite';
 import { clearStoredTrialsAnswer, collectSurveyDataWithTrials, forgetTrialsAnswer, isTrialsAnswer, persistTrialsAnswer } from '../lib/trialNavigation';
+import { detectPageLanguage, pageHasText } from '../lib/pageLanguage';
+import { surveyUiStrings } from '../lib/surveyLocale';
 
 /** Response key holding every request the page sent with data, exactly as sent. */
 export const SP_SITE_REQUESTS_KEY = '__sp_requests';
@@ -101,7 +103,7 @@ export function completesOn(url, pattern) {
  * repeat for the same participant, so a page that draws its own images draws
  * the same ones after a refresh and can continue where the answers stop.
  */
-export default function SpSiteSurvey({ model, surveyJson, language, mediaPool = [], previewLibrary = false, status = 'active', completionCode = '', randomSeed = null }) {
+export default function SpSiteSurvey({ model, surveyJson, language, mediaPool = [], previewLibrary = false, status = 'active', completionCode = '', randomSeed = null, onPageLanguage }) {
   const questions = useMemo(() => buildSiteQuestions(surveyJson, { language }), [surveyJson, language]);
   const media = useMemo(() => (previewLibrary ? sitePreviewMediaFolders(mediaPool, surveyJson) : siteMediaFolders(mediaPool, surveyJson)), [mediaPool, previewLibrary, surveyJson]);
   const match = useMemo(() => siteMatchLevel(surveyJson), [surveyJson]);
@@ -125,8 +127,22 @@ export default function SpSiteSurvey({ model, surveyJson, language, mediaPool = 
   // completes; nothing is rendered here and SpSiteFrame has already validated them.
   model.clearInvisibleValues = 'none';
 
+  // The language this participant was reading on the page (it may offer several): the end
+  // screen and completion code follow it. Kept from the last message with enough text to tell.
+  const studyLanguage = language || surveyJson.locale || 'en';
+  const [pageLanguage, setPageLanguage] = useState('');
+  const pageLanguageRef = useRef('');
+  const onPage = (page) => {
+    if (done.current || !pageHasText(page)) return;
+    const found = detectPageLanguage(page, studyLanguage);
+    if (!found || found === pageLanguageRef.current) return;
+    pageLanguageRef.current = found;
+    setPageLanguage(found);
+  };
+
   const complete = (answers, info) => {
     if (done.current) return;
+    if (pageLanguageRef.current) onPageLanguage?.(pageLanguageRef.current);
     done.current = true;
     if (info?.screenedOut === true) model.setValue(SP_SITE_END_KEY, 'screened_out');
     model.doComplete();
@@ -193,11 +209,12 @@ export default function SpSiteSurvey({ model, surveyJson, language, mediaPool = 
     if (showBar && area !== 'sp-media' && pageSaysFinished(value)) complete();
   };
 
-  const zh = /^zh/i.test(language || surveyJson.locale || '');
+  const zh = /^zh/i.test(pageLanguage || studyLanguage);
+  const endText = surveyUiStrings(pageLanguage || studyLanguage);
   const barText = status === 'completed'
-    ? (zh ? `✓ 已提交，谢谢参与！${completionCode ? `完成码：${completionCode}` : ''}` : `✓ Submitted, thank you!${completionCode ? ` Completion code: ${completionCode}` : ''}`)
+    ? `✓ ${endText.participantThanks} ${endText.participantSaved}${completionCode ? ` ${endText.participantCompletionCode} ${completionCode}` : ''}`
     : status === 'submitting'
-      ? (zh ? '正在提交…' : 'Submitting…')
+      ? endText.participantSaving
       : (zh
         ? 'SP-Survey 正在原样记录你在本页的作答。页面完成时会自动提交；如果没有自动提交，请点“完成并提交”。'
         : 'SP-Survey is recording your answers on this page as they are. It submits when the page finishes; if it does not, click “Finish and submit”.');
@@ -228,6 +245,7 @@ export default function SpSiteSurvey({ model, surveyJson, language, mediaPool = 
           onCapture={onCapture}
           onState={onState}
           onRefused={onRefused}
+          onPage={onPage}
           onComplete={complete}
           title={model.title || 'Survey'}
           randomSeed={seed}

@@ -26,3 +26,12 @@ describe('PlatformBadge', () => {
     expect(container).toBeEmptyDOMElement();
   });
 });
+
+test('the thank-you screen shows the logo, also after an uploaded page, in the survey language', () => {
+  const json = { spSite: { html: '<p>x</p>' } };
+  render(<PlatformBadge surveyJson={json} locale="ja" endScreen />);
+  const link = screen.getByTestId('platform-badge');
+  expect(link.querySelector('img')).toHaveAttribute('alt', 'SP-Survey');
+  expect(link).toHaveTextContent('で作成');
+  expect(showPlatformBadge({ ...json, hidePlatformBadge: true }, { endScreen: true })).toBe(false);
+});

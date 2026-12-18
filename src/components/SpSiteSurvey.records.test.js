@@ -64,3 +64,23 @@ test('after submitting, the page stays and the bar shows the completion code', (
   expect(screen.getByTestId('sp-site-bar-text').textContent).toContain('ABC123');
   expect(screen.queryByRole('button', { name: '完成并提交' })).toBeNull();
 });
+
+test('the end bar and the language handed up follow the language the page was showing', () => {
+  const { act } = require('@testing-library/react');
+  const json = { locale: 'en', pages: [], spSite: { html: '<html><body>page</body></html>', convertedFrom: 'x.html' } };
+  const model = new Model(json);
+  model.doComplete = () => {};
+  const told = [];
+  const { rerender } = render(<SpSiteSurvey model={model} surveyJson={json} language="en" onPageLanguage={(code) => told.push(code)} />);
+  const frame = screen.getByTestId('sp-site-frame');
+  act(() => {
+    window.dispatchEvent(new MessageEvent('message', {
+      source: frame.contentWindow,
+      data: { source: 'sp-site', type: 'state', area: 'localStorage', key: 'survey', value: '{"done":true}', page: { lang: 'en', text: '感谢参与！你的回答已经记录。' } },
+    }));
+  });
+  expect(told).toEqual(['zh']);
+  rerender(<SpSiteSurvey model={model} surveyJson={json} language="en" status="completed" completionCode="ABC123" onPageLanguage={() => {}} />);
+  expect(screen.getByTestId('sp-site-bar-text').textContent).toContain('完成码');
+  expect(screen.getByTestId('sp-site-bar-text').textContent).toContain('ABC123');
+});

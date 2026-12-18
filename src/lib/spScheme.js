@@ -479,6 +479,7 @@ Put this block inside \`<head>\`, before the preview shim:
 - A slider has no answer until the participant moves it: show no number at first and keep the forward button off until every slider on the screen was moved. The platform refuses an answer while a slider on screen was never touched.
 - Every element has a unique, stable \`name\` (lowercase letters, digits, underscores). Choice, row, column and dimension ids must be unique within their question.
 - \`title\` / \`description\` hold the wording, in the survey's \`locale\` language; your page may show them or its own text.
+- A page that offers several languages sets \`document.documentElement.lang\` (\`en\`, \`zh\`, \`zh-TW\`, \`ja\`, \`ko\`, \`es\`, \`fr\`, \`de\`, \`pt\`, \`fi\`) to the language on screen whenever the participant switches. The platform's thank-you screen and completion code follow the language the participant was reading.
 - Pages group questions for the researcher's overview only; your page decides the real flow.
 - Start with a \`consent\` question when the study collects data from people, and mark questions the participant must answer with \`"isRequired": true\`.
 - Do not include API keys, tokens, Supabase settings or any credential.

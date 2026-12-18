@@ -4,7 +4,7 @@ import PlatformBadge from './components/PlatformBadge';
 import { submitWithRecovery } from './lib/recoverableSubmission';
 import { handleSurveyMediaError } from './lib/mediaRecovery';
 import { surveyRevision } from './lib/surveyRevision';
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import { Model } from "survey-core";
 import { Survey } from "survey-react-ui";
 import "survey-core/defaultV2.min.css";
@@ -151,7 +151,16 @@ export default function SurveyApp() {
   const surveyPhaseRef = useRef('loading');
   const finalSurveyJsonRef = useRef(null);
   const imageTrackerRef = useRef({});
-  const participantLocale = surveyModel || resumeDialog?.model || finalSurveyJsonRef.current || pendingSubmission?.survey_metadata?.survey_response_contract;
+  // An AI-written page may offer several languages: once it ends, the platform's own end
+  // screen follows the one this participant was reading (lib/pageLanguage.js).
+  const [sitePageLanguage, setSitePageLanguage] = useState('');
+  const sitePageLanguageRef = useRef('');
+  const onSitePageLanguage = useCallback((code) => {
+    sitePageLanguageRef.current = code || '';
+    setSitePageLanguage(code || '');
+  }, []);
+  const participantLocale = sitePageLanguage
+    || surveyModel || resumeDialog?.model || finalSurveyJsonRef.current || pendingSubmission?.survey_metadata?.survey_response_contract;
   const participantText = surveyUiStrings(participantLocale);
 
   useEffect(() => {
@@ -1276,7 +1285,7 @@ export default function SurveyApp() {
             survey_revision: revision.id,
             survey_response_contract: revision.contract,
             published_version: finalSurveyJson._spPublishedVersion || null,
-            ...(finalSurveyJson.spSite ? { sp_site: { id: finalSurveyJson.spSite.id || null, version: finalSurveyJson.spSite.version || null, allowed_hosts: finalSurveyJson.spSite.allowedHosts || [], match: siteMatchLevel(finalSurveyJson).level, captured_requests: Array.isArray(responses?.[SP_SITE_REQUESTS_KEY]) ? responses[SP_SITE_REQUESTS_KEY].length : 0, preview_media_library: sitePreviewLibraryRef.current, ...(siteEnded ? { ended: siteEnded } : {}) } } : {}),
+            ...(finalSurveyJson.spSite ? { sp_site: { id: finalSurveyJson.spSite.id || null, version: finalSurveyJson.spSite.version || null, allowed_hosts: finalSurveyJson.spSite.allowedHosts || [], match: siteMatchLevel(finalSurveyJson).level, captured_requests: Array.isArray(responses?.[SP_SITE_REQUESTS_KEY]) ? responses[SP_SITE_REQUESTS_KEY].length : 0, preview_media_library: sitePreviewLibraryRef.current, ...(siteEnded ? { ended: siteEnded } : {}), ...(sitePageLanguageRef.current ? { page_language: sitePageLanguageRef.current } : {}) } } : {}),
             // Answers given on the platform's sample images are not study data: a test
             // fill, which the response count, Results and every export leave out (practiceRows.js).
             ...(sitePreviewLibraryRef.current || previewLibraryRef.current
@@ -1536,7 +1545,7 @@ export default function SurveyApp() {
               : 'This was a test fill: the study has no images of its own yet, so you saw the platform\'s sample images. The response is saved but does not count toward the study\'s results.'}
           </Alert>
         )}
-        <PlatformBadge surveyJson={publishedSurveyJson} locale={participantLocale} sx={{ mt: 3 }} />
+        <PlatformBadge surveyJson={publishedSurveyJson} locale={participantLocale} sx={{ mt: 3 }} endScreen />
       </Box>
     );
   }
@@ -1664,6 +1673,7 @@ export default function SurveyApp() {
           status={surveyPhase}
           completionCode={completionInfo?.completionCode || ''}
           randomSeed={participantIdRef.current ? hashSeed(projectIdRef.current, participantIdRef.current) : null}
+          onPageLanguage={onSitePageLanguage}
         />
       )}
 
