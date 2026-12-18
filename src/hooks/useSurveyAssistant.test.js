@@ -615,6 +615,49 @@ describe('useSurveyAssistant', () => {
     );
   });
 
+  test('a Classic run that reports no survey: the saved survey is read and shown', async () => {
+    // As a finished run comes back from the server (production, 2026-12-18): saved, but no survey in
+    // the result. Studio then kept showing "No survey yet" until a reload.
+    mockSendChatMessage.mockResolvedValue({
+      success: true,
+      runtime: true,
+      message: '做好了',
+      intent: 'adjust',
+      sessionId: 'sess-classic',
+      runId: 'run-classic',
+      surveyConfig: null,
+      draftMutated: true,
+      persisted: true,
+      draftUpdatedAt: '2026-12-18T03:08:00.000Z',
+    });
+    const saved = { title: '街景安全感调查', pages: [{ name: 'p1', elements: [{ type: 'imagerating', name: 'safety', trialCount: 10 }] }] };
+    mockLoadSurveyConfigForProject.mockResolvedValue(saved);
+    const onChange = jest.fn();
+    const { result } = renderHook(() => useSurveyAssistant({
+      currentProject: project('p1'),
+      surveyConfig: { title: '', pages: [] },
+      onSurveyConfigChange: onChange,
+    }));
+    await act(async () => {
+      result.current.applyCredentialStatus({
+        configuredProviders: ['openai'],
+        directory,
+        defaultRoute: { provider: 'openai', model: 'gpt-4o' },
+      });
+    });
+    act(() => result.current.setUserMessage('街景安全感调查，10 张图每张 1–7 分'));
+    await act(async () => {
+      await result.current.handleSendMessage();
+    });
+    expect(mockLoadSurveyConfigForProject).toHaveBeenCalledWith('p1');
+    expect(onChange).toHaveBeenCalledWith(
+      expect.objectContaining({ title: '街景安全感调查' }),
+      expect.objectContaining({ persisted: true, source: 'assistant' }),
+    );
+    mockLoadSurveyConfigForProject.mockReset();
+    mockLoadSurveyConfigForProject.mockResolvedValue(null);
+  });
+
   test('applies a review revision with an undo snapshot and reverts it through the save path', async () => {
     const before = { title: 'Before review', pages: [{ name: 'p1', elements: [{ name: 'q1', type: 'text' }] }] };
     const after = { title: 'Before review', pages: [{ name: 'p1', elements: [{ name: 'q1', type: 'text', description: 'Round 1' }] }] };

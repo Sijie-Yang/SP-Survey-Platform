@@ -81,3 +81,16 @@ test('the wait for a first version is told as four stages that only move forward
   expect(firstRunStage('Using sp_scheme_write_page…', { phase: 'writing', why: 'write' }, 2)).toBe(2);
   expect(firstRunStage('', null, 0)).toBe(0);
 });
+
+test('Classic mode\'s steps are told in the researcher\'s words too', () => {
+  // The lines the step list showed raw on production (2026-12-18).
+  expect(toolSummaryText('Loaded overview capabilities', 'zh')).toBe('看过了');
+  expect(toolSummaryText('Loaded questions capabilities', 'zh')).toBe('看过了');
+  expect(toolSummaryText('Already loaded questions contract for this schema version', 'zh')).toBe('之前看过了');
+  expect(toolSummaryText('Candidate is valid', 'zh')).toBe('检查通过');
+  expect(toolSummaryText('Applied 3 operation(s) and saved', 'zh')).toBe('已保存（3 处改动）');
+  const broken = 'Write arguments were not valid JSON. Do not save a guessed survey.';
+  expect(toolSummaryText(broken, 'zh')).toBe('这一步写出的内容不完整，没有保存');
+  expect(toolSummaryText(broken, 'en')).toBe('What the AI wrote in this step was incomplete, so nothing was saved');
+  expect(toolSummaryText('Applied 3 operation(s) and saved', 'en')).toBe('Applied 3 operation(s) and saved');
+});

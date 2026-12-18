@@ -59,6 +59,7 @@ import { normalizeReviewOptions, normalizeReviewSettings } from './review.mjs';
 import { usageMeter } from '../usageLog.mjs';
 import { pointedText } from '../pointedTargets.mjs';
 import { walkScreenCodeBlock } from './walkScreenCode.mjs';
+import { ROUNDS_RULE } from '../../../src/lib/designProtocol/roundsCheck.js';
 import {
   annotateHistoryForModel,
   classifyUserIntent,
@@ -85,7 +86,7 @@ Workflow:
 1. Always call survey_capabilities before designing or editing.
 2. Always call survey_get_draft before any edit and retain draftUpdatedAt.
 3. You must finish a design/edit request by successfully calling survey_apply_operations. For a new survey, regenerate, or complete redesign, use one replaceConfig operation: operations must be a JSON array, e.g. [{"op":"replaceConfig","surveyConfig":{title,pages}}]. For a small edit, use incremental operations. Query survey_capabilities as needed (overview, then questionType / fieldGroup / skillId). Same-version repeats are cached. Use skill_list, not survey_skill_list. Prefer preset_* skillId values. setTheme merges unless replace=true.
-4. Call survey_validate after substantial edits.
+4. survey_apply_operations checks the survey itself and refuses one with errors: do not send the whole survey to survey_validate before saving it. survey_validate without a surveyConfig checks the saved draft.
 5. Never AI-generate images to upload. Use project / template / preview media.
 6. Respect the project's existing media selection (fixed urls, folders, or random) and Skill ids. Do not force huggingface_random or rewrite custom skillId values.
 7. Do not put skillHtml on questions. Do not include API keys.
@@ -94,6 +95,14 @@ Workflow:
 10. In Agent mode you may inspect projects, templates, media, Skills, and results. Publishing, deletion, and Skill/source upload pause for explicit user approval.
 11. After saving, verify the authoritative draft before reporting completion.
 12. If the user only asks what a setting means, answer without calling survey_apply_operations.
+13. ${ROUNDS_RULE}
+14. When a save result carries fixBeforeReply, the survey was saved but does something else than the researcher asked for: correct it with another survey_apply_operations before you reply, unless the researcher asked for exactly that design.
+
+Replying:
+- Reply in the language of the researcher's latest message, also when the survey or the earlier turns are in another language.
+- Write each reply as a short chat message to a colleague: what you made or changed, in terms of what participants will see, and anything the researcher still has to do. Plain sentences, no headings, no tables.
+- Leave out save times, tool names, and the internal names of pages, questions, settings and answer values (consent_page, excludePreviouslyUsedImages, under_18…), unless the researcher asks about one by name. The project's pictures are its "image library" (图片库).
+- Say only what a tool result showed you. Do not describe platform behaviour you have not read in a result.
 
 If the user only asks a question, answer without tools.
 History is background. Do not execute a prior rejected, cancelled, or finished write unless the current message explicitly continues that task. Page-count questions never publish or rewrite.`;

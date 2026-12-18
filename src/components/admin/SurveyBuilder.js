@@ -89,6 +89,7 @@ import {
 } from '../../lib/questionNames';
 // Old API functions removed - now using chatApi.js
 import { getSurveyValidationWarningStrings } from '../../lib/designProtocol';
+import { roundsWarningPlain } from '../../lib/designProtocol/roundsCheck';
 
 /** Compact color picker row for Theme Customization */
 function ThemeColorField({ label, hint, value, onChange }) {
@@ -635,7 +636,7 @@ export default function SurveyBuilder({ config, onChange, currentProject, onProj
               : uiPair(language, 'Things to check (you can keep working)', '可以检查的地方（不影响继续编辑）')}
           </Typography>
           {validationWarnings.slice(0, 5).map((w, i) => (
-            <Typography key={i} variant="body2">• {uiPair(language, w, COMMON_WARNINGS_ZH[w] || w)}</Typography>
+            <Typography key={i} variant="body2">• {uiPair(language, roundsWarningPlain(w) || w, COMMON_WARNINGS_ZH[w] || roundsWarningPlain(w, true) || w)}</Typography>
           ))}
           {validationWarnings.length > 5 && (
             <Typography variant="caption">+ {validationWarnings.length - 5} more</Typography>

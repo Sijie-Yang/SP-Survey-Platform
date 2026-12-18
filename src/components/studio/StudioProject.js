@@ -277,6 +277,12 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
   const aiChat = Boolean(auth?.user?.id) && !localMode;
   // On a phone the assistant is a tab of its own; on a wide screen it is always beside the tabs.
   useEffect(() => { if (wide && tab === 'ai') setTab('survey'); }, [wide, tab]);
+  // "Open preview" under a change the AI saved (the chat sends this; the classic editor opens its own preview).
+  useEffect(() => {
+    const openPreview = () => setTab('survey');
+    window.addEventListener('sp-assistant-open-preview', openPreview);
+    return () => window.removeEventListener('sp-assistant-open-preview', openPreview);
+  }, []);
 
   /** Apply one change to a fresh read and show the result. Run it inside `queue`. */
   const applyWrite = useCallback(async (change) => {

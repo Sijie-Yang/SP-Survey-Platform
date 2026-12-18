@@ -155,7 +155,13 @@ export function toolLabel(tool, language = 'zh') {
 /** A tool's one-line result in the researcher's language: the platform's own English lines are translated. */
 export function toolSummaryText(summary, language = 'zh') {
   const text = String(summary || '').trim();
-  if (!text || !zhOf(language)) return text;
+  if (!text) return text;
+  // English: the two lines that read as instructions to a model, in the researcher's words.
+  if (!zhOf(language)) {
+    if (/^Write arguments were not valid JSON\./i.test(text)) return 'What the AI wrote in this step was incomplete, so nothing was saved';
+    if (/^Write arguments were truncated\./i.test(text)) return 'What the AI wrote in this step was cut off, so nothing was saved';
+    return text;
+  }
   const rules = [
     [/^Draft catalog loaded$/i, '读到了问卷'],
     [/^Draft ".*" loaded$/i, '读到了问卷'],
@@ -168,6 +174,16 @@ export function toolSummaryText(summary, language = 'zh') {
     [/^Changed the page and saved it$/i, '改好页面并保存了'],
     [/^Wrote the page and saved it$/i, '写好页面并保存了'],
     [/^Nothing changed: the page writer returned the page exactly as it was$/i, '页面没有变化'],
+    // Classic mode's own steps (seen raw in the step list on production, 2026-12-18).
+    [/^Loaded (\w+) capabilities$/i, '看过了'],
+    [/^Already loaded (\w+) contract for this schema version$/i, '之前看过了'],
+    [/^Candidate is valid$/i, '检查通过'],
+    [/^Candidate has errors$/i, '检查出问题，正在改'],
+    [/^Current draft is valid$/i, '保存的问卷检查通过'],
+    [/^Current draft has errors$/i, '保存的问卷有问题'],
+    [/^Applied (\d+) operation\(s\) and saved$/i, '已保存（$1 处改动）'],
+    [/^Write arguments were not valid JSON\..*$/i, '这一步写出的内容不完整，没有保存'],
+    [/^Write arguments were truncated\..*$/i, '这一步写出的内容太长被截断，没有保存'],
   ];
   for (const [pattern, out] of rules) if (pattern.test(text)) return text.replace(pattern, out);
   return text;

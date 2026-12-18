@@ -46,3 +46,13 @@ test('supports structured Markdown and blocks executable HTML and unsafe links',
   expect(html).not.toContain('href="javascript:');
   expect(html).not.toContain('<img');
 });
+
+test('a <br> written in a description is a line break, not text on the page', () => {
+  // As the built-in AI wrote a consent text in Classic mode (2026-12-18): the tag was shown as it stands.
+  const html = descriptionMarkdownToHtml('本研究约需 5 分钟。<br/>您可以随时退出。<br>谢谢 <BR />参与');
+  expect(html).not.toContain('&lt;br');
+  expect(html.match(/<br \/>/g)).toHaveLength(3);
+  expect(html).toContain('您可以随时退出。');
+  // Other tags stay text.
+  expect(descriptionMarkdownToHtml('a <b>bold</b>')).not.toContain('<b>');
+});
