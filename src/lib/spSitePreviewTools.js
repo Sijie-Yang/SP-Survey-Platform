@@ -163,6 +163,9 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
     return parts.join('|').replace(/[0-9]+/g, '') + '#' + counters();
   }
 
+  function pictures() {
+    return all('img,video').map(function (el) { return el.currentSrc || el.src || ''; }).join('|');
+  }
   // What makes a screen this screen: its pictures, fields, headings and trial counter. A message that comes up
   // ("please answer every row") or a choice that lights up leaves it as it is.
   function scene() {
@@ -214,12 +217,14 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
 
   // A forward button that is there but switched off: the page wants every
   // row answered first.
-  function lockedForward() {
-    return all('button,input[type=submit],input[type=button],[role=button]').some(function (el) {
+  function isOff(el) { return el.disabled || el.getAttribute('aria-disabled') === 'true'; }
+  function lockedForwardButton() {
+    return all('button,input[type=submit],input[type=button],[role=button]').filter(function (el) {
       var t = label(el);
-      return (el.disabled || el.getAttribute('aria-disabled') === 'true') && FORWARD_RE.test(t) && !BACK_RE.test(t);
-    });
+      return isOff(el) && FORWARD_RE.test(t) && !BACK_RE.test(t);
+    })[0] || null;
   }
+  function lockedForward() { return !!lockedForwardButton(); }
 
   // ---- Answering what is empty -----------------------------------------------
   function setValue(el, value) {
@@ -386,11 +391,15 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
   // Clickable choices the page drew itself: rating buttons, images to pick.
   function optionItems() {
     var forward = forwardButton();
+    var areas = dragTargets().filter(drawingArea);
     var cands = all('button,[role=button],[role=radio],[role=option],[role=slider],[data-v],[data-value],img,figure,.opt,.option,.choice,.card,div,span,li,td').filter(function (el) {
       if (el === forward || el.disabled || BACK_RE.test(label(el))) return false;
       if (!langOk && languageSwitch(el)) return false;
       if (el.querySelector('input,select,textarea') || el.closest('label')) return false;
       if (el.closest('a[href]:not([href="#"])')) return false;
+      // What sits inside a drawing area is a mark the participant drew (a box, a point), not a choice:
+      // pressing it usually takes the mark away again.
+      if (areas.some(function (a) { return a !== el && a.contains(el); })) return false;
       var s = window.getComputedStyle(el);
       return el.tagName === 'BUTTON' || PRESS_ROLE_RE.test(String(el.getAttribute('role') || '').trim()) || s.cursor === 'pointer';
     });
@@ -431,7 +440,7 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
       el.dispatchEvent(new TouchEvent({ down: 'touchstart', move: 'touchmove', up: 'touchend' }[type], { bubbles: true, cancelable: true, touches: type === 'up' ? [] : [touch], targetTouches: type === 'up' ? [] : [touch], changedTouches: [touch] }));
     } catch (e) { /* no touch support */ }
   }
-  async function dragAll(before) {
+  function dragTargets() {
     var cands = all('canvas,svg,[draggable=true],img,div,span').filter(function (el) {
       var s = window.getComputedStyle(el);
       if (/grab|move|resize|crosshair/.test(s.cursor) || el.getAttribute('draggable') === 'true' || el.tagName === 'CANVAS') return true;
@@ -441,11 +450,35 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
       return el.tagName === 'IMG' && p && window.getComputedStyle(p).touchAction === 'none' && s.position === 'absolute';
     });
     // The innermost one: the handle, not its track; the pictures, not their board.
-    cands = cands.filter(function (el) { return !cands.some(function (o) { return o !== el && el.contains(o); }); }).slice(0, 40);
+    return cands.filter(function (el) { return !cands.some(function (o) { return o !== el && el.contains(o); }); }).slice(0, 40);
+  }
+  // An area to draw on (boxes or points on a picture), not a handle to move: large, and it takes the
+  // pointer itself.
+  function drawingArea(el) {
+    if (el.tagName === 'CANVAS') return true;
+    if (el.tagName === 'IMG' || el.getAttribute('draggable') === 'true') return false;
+    var r = el.getBoundingClientRect();
+    if (r.width < 120 || r.height < 90) return false;
+    var s = window.getComputedStyle(el);
+    return s.touchAction === 'none' || /crosshair/.test(s.cursor);
+  }
+  // How often each drawing area was drawn on: the next mark goes to another part of it, so a page that
+  // asks for "at least two boxes" gets two different ones.
+  var drawn = typeof WeakMap === 'function' ? new WeakMap() : null;
+  var SPOTS = [[0.12, 0.14], [0.56, 0.14], [0.12, 0.56], [0.56, 0.56], [0.34, 0.34], [0.34, 0.08]];
+  async function dragAll(before) {
+    var cands = dragTargets();
     for (var i = 0; i < cands.length; i += 1) {
       var r = cands[i].getBoundingClientRect();
       var x = r.left + r.width / 2, y = r.top + r.height / 2;
       var dx = Math.max(20, Math.min(160, r.width * 0.3)), dy = cands[i].tagName === 'CANVAS' ? Math.min(60, r.height * 0.2) : 12 * ((i % 5) - 2);
+      var times = drawn && drawn.get(cands[i]) || 0;
+      if (drawingArea(cands[i]) && (times > 0 || cands[i].tagName !== 'CANVAS')) {
+        var spot = SPOTS[times % SPOTS.length];
+        x = r.left + r.width * spot[0]; y = r.top + r.height * spot[1];
+        dx = r.width * 0.3; dy = r.height * 0.3;
+      }
+      if (drawn) drawn.set(cands[i], times + 1);
       pointer(cands[i], 'down', x, y);
       for (var step = 1; step <= 6; step += 1) { pointer(cands[i], 'move', x + (dx * step) / 6, y + (dy * step) / 6); }
       pointer(cands[i], 'up', x + dx, y + dy);
@@ -674,7 +707,23 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
         for (var i = 0; i < 3 && fillInputs(); i += 1) await wait(8);
         var base = signature();
         if (pass === 0 && base !== start && !forwardButton()) return { moved: true };
+        var lock = lockedForwardButton();
+        var round = counters();
+        var shown = pictures();
         var step = await act(base, pass > 0);
+        // A screen that asks for several things before its forward button comes on (draw two boxes, name
+        // each in a pop-up, pick one of them): the first drag is not the screen done. Carry on with the
+        // same screen (same switched-off button, same pictures, same round) until that button has been
+        // pressed, so one press is still one screen.
+        for (var more = 0; step === 'drag' || (more > 0 && step && step !== 'button' && step !== 'time'); more += 1) {
+          if (more >= 14 || !lock || !document.contains(lock) || !visible(lock) || counters() !== round || pictures() !== shown) break;
+          // The button has come on: press it, and the screen is done.
+          if (!isOff(lock)) { press(lock); if (await settle(signature())) step = 'button'; break; }
+          for (var f = 0; f < 3 && fillInputs(); f += 1) await wait(8);
+          var again = await act(signature(), false);
+          if (!again) break;
+          step = again;
+        }
         if (step) return { moved: true, step: step };
         // Nothing to press yet: run the clock until the screen changes or
         // something becomes pressable (buttons that unlock after a few seconds).
