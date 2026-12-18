@@ -107,6 +107,10 @@ export async function runToolLoop({
   // (content) => string: the final reply when no page was saved in this run
   // (SP-Scheme mode adds a note when it claims a change). Optional.
   replyWithoutChange = null,
+  // (content, { succeeded }) => string: called when the model answers without a tool call. A returned
+  // text is given to the model once, as a reminder of what it has not done; it then answers again or
+  // makes the call. '' lets the reply stand. Optional.
+  beforeFinalReply = null,
 }) {
   const terminalToolNames = new Set(terminalTools || []);
   const writeToolNames = new Set(writeTools?.length ? writeTools : DEFAULT_WRITE_TOOLS);
@@ -359,9 +363,21 @@ export async function runToolLoop({
         workSteps += 1;
         continue;
       }
+      if (!calls.length && typeof beforeFinalReply === 'function' && step < maxSteps - 1) {
+        const reminder = beforeFinalReply(last.content || '', { succeeded: successfulTools });
+        if (reminder && !working.some((item) => item?.role === 'user' && item.content === reminder)) {
+          working.push(last.raw || { role: 'assistant', content: last.content || '' });
+          working.push({ role: 'user', content: reminder });
+          await emit('step.end', { step, status: 'continuing', reason: 'reminder', said: String(last.content || '').slice(0, 500) });
+          activeStep = null;
+          step += 1;
+          workSteps += 1;
+          continue;
+        }
+      }
       // No page was saved, or the page writer handed the page back as it was: the reply must not claim a change.
       if (!calls.length && (!latestDraft || latestDraft.unchanged) && typeof replyWithoutChange === 'function' && last.content) {
-        last = { ...last, content: replyWithoutChange(last.content, { unchanged: Boolean(latestDraft?.unchanged) }) };
+        last = { ...last, content: replyWithoutChange(last.content, { unchanged: Boolean(latestDraft?.unchanged), succeeded: successfulTools }) };
       }
       if (last.content) {
         await emit('assistant.delta', { step, content: last.content });

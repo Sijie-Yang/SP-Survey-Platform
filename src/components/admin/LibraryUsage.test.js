@@ -47,3 +47,12 @@ test('period buttons reload with the number of days', async () => {
   fireEvent.click(screen.getByText('近 30 天'));
   expect(getLibraryUsage).toHaveBeenLastCalledWith(30);
 });
+
+// These checks read the Chinese admin texts (the admin screens follow the
+// site language; see src/lib/adminLang.js).
+// eslint-disable-next-line import/first
+import { setAdminLanguage as setAdminLanguageForTest } from '../../lib/adminLang';
+beforeEach(() => {
+  localStorage.setItem('sp-survey-language', 'zh');
+  setAdminLanguageForTest('zh');
+});

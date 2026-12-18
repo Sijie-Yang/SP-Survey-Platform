@@ -3,6 +3,7 @@ import { Box, Chip, Stack, Tooltip } from '@mui/material';
 import { filterMediaByType, inferMediaType } from './mediaUtils';
 import { listPreviewMedia } from './previewMediaLibrary';
 import { supabase } from './supabase';
+import { tr } from './adminLang';
 
 export const DEFAULT_TEMPLATE_COVER = '/hero/streetscape-poster.jpg';
 export const TEMPLATE_COVER_DIR = '/project_templates/cover_images';
@@ -39,12 +40,12 @@ export function resolveTemplateCover(template, options) {
 }
 
 export const COVER_SOURCE_LABELS = {
-  coverFile: '专用封面',
-  thumbnail: '已设封面',
-  library: '模板图库',
-  bundled: '内置图库',
-  preset: '预览图库',
-  default: '默认图',
+  get coverFile() { return tr('专用封面', "Dedicated cover"); },
+  get thumbnail() { return tr('已设封面', "Cover set"); },
+  get library() { return tr('模板图库', "Template library"); },
+  get bundled() { return tr('内置图库', "Built-in library"); },
+  get preset() { return tr('预览图库', "Preview library"); },
+  get default() { return tr('默认图', "Default image"); },
 };
 
 export function coverFileUrl(coverFile) {
@@ -105,21 +106,21 @@ export function describeTemplateCover(template, {
 export function coverSourceDetail(status) {
   if (!status?.source) return '';
   if (status.source === 'coverFile') {
-    return `落地页使用仓库封面 ${coverFileUrl(status.coverFile)}。媒体库里另选的图片不会替换这张封面。`;
+    return tr(`落地页使用仓库封面 ${coverFileUrl(status.coverFile)}。媒体库里另选的图片不会替换这张封面。`, `The landing page uses the repo cover ${coverFileUrl(status.coverFile)}. An image picked in the media library does not replace it.`);
   }
   if (status.source === 'thumbnail') {
-    return '落地页使用这里设置的封面。清除后会改用模板图片库，没有图片再用预览媒体库。';
+    return tr('落地页使用这里设置的封面。清除后会改用模板图片库，没有图片再用预览媒体库。', "The landing page uses the cover set here. After clearing, it uses the template image library, then the preview media library if there are no images.");
   }
   if (status.source === 'library') {
-    return '没有专用封面，也没有单独设置。落地页使用该模板图片库里的第一张图片。';
+    return tr('没有专用封面，也没有单独设置。落地页使用该模板图片库里的第一张图片。', "No dedicated cover and nothing set here. The landing page uses the first image in this template's image library.");
   }
   if (status.source === 'bundled') {
-    return '没有专用封面。落地页使用仓库里该模板自带的图片。';
+    return tr('没有专用封面。落地页使用仓库里该模板自带的图片。', "No dedicated cover. The landing page uses this template's own images in the repo.");
   }
   if (status.source === 'preset') {
-    return '没有专用封面，模板自己也没有图片。落地页使用预览媒体库。';
+    return tr('没有专用封面，模板自己也没有图片。落地页使用预览媒体库。', "No dedicated cover and the template has no images. The landing page uses the preview media library.");
   }
-  return '没有可用图片。落地页使用默认封面。';
+  return tr('没有可用图片。落地页使用默认封面。', "No usable image. The landing page uses the default cover.");
 }
 
 let coverIndexPromise;

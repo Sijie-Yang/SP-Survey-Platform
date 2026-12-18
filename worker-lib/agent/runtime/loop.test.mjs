@@ -120,7 +120,8 @@ describe('runtime tool loop', () => {
         onEvent: async () => {},
         replyWithoutChange: (text, facts) => { seen.push(facts); return `${text}\n\n(Platform check: the page is the same.)`; },
       });
-      assert.deepEqual(seen, [{ unchanged: true }]);
+      // The check is also told which tools worked in this run (an analysis saved to Results is not "nothing saved").
+      assert.deepEqual(seen, [{ unchanged: true, succeeded: ['sp_scheme_write_page'] }]);
       assert.match(result.content, /passed again\.\n\n\(Platform check: the page is the same\.\)$/);
       assert.equal(result.latestDraft.unchanged, true);
     } finally {

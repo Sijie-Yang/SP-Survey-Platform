@@ -21,11 +21,11 @@
  * the picked questions' answers (a relation between two questions, a figure
  * the fixed analyses do not give). Those numbers are not checked here.
  */
-import { checkPlan, fieldInventory, runPlan } from './analysisPlan';
-import { buildAnalysisRecords, computeAnalysisBlocks, describeRecordShape, evaluateAnalysis, generateQuestionAnalysis, makeSavedAnalysis, pageMediaUrls, sampleRecords } from './aiQuestionAnalysis';
-import { pearson, spearman } from './siliconAgreement';
-import { reverseByName, scaleBlocks, scaleSummary } from './scaleScore';
-import { growingLists } from './roundSnapshots';
+import { checkPlan, fieldInventory, runPlan } from './analysisPlan.js';
+import { buildAnalysisRecords, computeAnalysisBlocks, describeRecordShape, evaluateAnalysis, generateQuestionAnalysis, makeSavedAnalysis, pageMediaUrls, sampleRecords } from './aiQuestionAnalysis.js';
+import { pearson, spearman } from './siliconAgreement.js';
+import { reverseByName, scaleBlocks, scaleSummary } from './scaleScore.js';
+import { growingLists } from './roundSnapshots.js';
 
 /** A scale of ten statements and two questions to compare by still fit in one panel. */
 export const PANEL_MAX_QUESTIONS = 12;

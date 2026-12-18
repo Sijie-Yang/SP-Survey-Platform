@@ -1,0 +1,456 @@
+/**
+ * The two things a researcher does with a press on the Results page, done for
+ * them by the Assistant (or any agent over MCP):
+ *
+ *  - survey_generate_question_analysis: "Generate analysis" on the card of a
+ *    question the platform does not analyse by itself (a custom question of an
+ *    SP-Scheme page, an advanced custom task, a page imported as it is);
+ *  - survey_add_analysis_panel: "Analysis panel" for picked questions.
+ *
+ * Both run the very code the buttons run (src/lib/aiQuestionAnalysis.js,
+ * src/lib/analysisPanels.js) and save to the same place (the project's
+ * metadata), so what the Assistant makes is what the Results page then shows:
+ * the model only writes a PLAN (what each stored field means), and every number
+ * is computed by the platform from that plan.
+ *
+ * One limit, stated in every result it touches: the buttons can also have the
+ * model write code for fields no plan can express, and run it in the browser's
+ * sandbox. A Worker cannot run model-written code, so that step is left to the
+ * button on the Results page.
+ */
+import { supabaseRest } from '../supabaseUserClient.mjs';
+import { buildAnalysisRecords, evaluateAnalysis, generateQuestionAnalysis, hasPlannableAnswers, readSavedAnalyses, savedParts } from '../../src/lib/aiQuestionAnalysis.js';
+import {
+  PANEL_ASK,
+  PANEL_MAX_QUESTIONS,
+  PANEL_MAX_SAVED,
+  evaluatePanel,
+  generatePanel,
+  makePanel,
+  panelQuestions,
+  questionTitle,
+  readSavedPanels,
+} from '../../src/lib/analysisPanels.js';
+import { loadResultsView } from './resultsHandlers.mjs';
+import { handleResultsAiAnalysis } from './resultsAiAnalysis.mjs';
+import { getSkill } from './skillHandlers.mjs';
+
+export const GENERATE_ANALYSIS_TOOL = 'survey_generate_question_analysis';
+export const ADD_PANEL_TOOL = 'survey_add_analysis_panel';
+/** Tools that save something to the Results page and leave the survey itself alone. */
+export const RESULTS_ANALYSIS_TOOLS = Object.freeze([GENERATE_ANALYSIS_TOOL, ADD_PANEL_TOOL]);
+
+export const GENERATE_ANALYSIS_DESCRIPTION = 'Results page, "Generate analysis" on one question, done for the researcher. For a question the platform does not chart by itself: a custom question of an SP-Scheme page (type "custom"), an advanced custom task, or any question of a page imported as it is. The platform reads the stored answers, has the model write a plan (what each recorded field means), computes every number itself from that plan, and saves the analysis: the researcher then sees it on that question\'s card in Results. Pass questionName exactly as in the survey; notes (optional) are the researcher\'s own words on how to read the answers. The result holds the plan and the computed tables: report from these numbers only. A question of an ordinary type (rating, choice, image rating…) needs none: the platform analyses it already, read it with survey_results_summary. When an analysis already exists it is returned as it is; pass regenerate: true only when the researcher asks to make it again. This changes nothing in the survey or the page.';
+
+export const GENERATE_ANALYSIS_PARAMETERS = Object.freeze({
+  type: 'object',
+  additionalProperties: false,
+  required: ['questionName'],
+  properties: {
+    questionName: { type: 'string', description: 'The question\'s name, exactly as in the survey.' },
+    notes: { type: 'string', description: 'Optional: what the researcher said about how to read this question\'s answers.' },
+    regenerate: { type: 'boolean', description: 'true only when the researcher asks to make an existing analysis again.' },
+  },
+});
+
+export const ADD_PANEL_DESCRIPTION = `Results page, "Analysis panel", done for the researcher: analyse several picked questions together and save the panel, which then shows in Results. Pass questionNames (1 to ${PANEL_MAX_QUESTIONS}, exactly as in the survey). A picked question that everyone answers with one of a few options (gender, condition) becomes a group, and the other picked questions are compared by it; several choice questions alone are shown against each other. The platform computes every number; the result holds the tables: report from these numbers only, and answer what the researcher asked from them yourself. notes (optional) are the researcher's own words on what they want to see. Up to ${PANEL_MAX_SAVED} panels are kept. This changes nothing in the survey or the page.`;
+
+export const ADD_PANEL_PARAMETERS = Object.freeze({
+  type: 'object',
+  additionalProperties: false,
+  required: ['questionNames'],
+  properties: {
+    questionNames: { type: 'array', minItems: 1, maxItems: PANEL_MAX_QUESTIONS, items: { type: 'string' }, description: 'Names of the questions to analyse together, exactly as in the survey.' },
+    notes: { type: 'string', description: 'Optional: what the researcher wants to see, in their words.' },
+  },
+});
+
+/** One paragraph for the Assistant's instructions (both modes). */
+export const RESULTS_ACTIONS_RULE = `The researcher can ask you to do what the buttons on the Results page do. For a question the platform does not chart by itself (type "custom", or an advanced custom task) call ${GENERATE_ANALYSIS_TOOL} with its name: that is the "Generate analysis" button (生成分析). To look at several questions together, for example ratings compared by gender, call ${ADD_PANEL_TOOL} with their names: that is the "Analysis panel" (分析面板). Both save to the Results page and change nothing in the survey or the page, so never use a tool that changes the survey for such a request. Afterwards say in plain words what the numbers in the result show and that it is now on the Results page (结果页); when the result says nothing was saved, say why in plain words. Never say an analysis was made unless one of these two tools returned saved: true in this turn.`;
+
+/** Said once to a model that answered a request for an analysis without reading or making anything. */
+export const ANALYSIS_NOT_MADE_NOTE = `[Platform] Nothing was read from the responses and no analysis was made or saved in this turn. If the researcher asked for an analysis to be made ("Generate analysis" on a question, or an analysis panel of several questions), call ${GENERATE_ANALYSIS_TOOL} or ${ADD_PANEL_TOOL} now. If they asked what the answers show, call survey_results_summary. If neither applies, give your answer again, and do not say that an analysis was made or saved.`;
+
+const CODE_ONLY_ON_PAGE = 'Fields that need model-written code are analysed only by the button on the Results page (the code runs in the browser).';
+const MAX_RESULT_CHARS = 5200;
+
+function fail(message, code, extra = {}) {
+  return Object.assign(new Error(message), { status: 400, code, ...extra });
+}
+
+const isCustomTask = (question) => question?.type === 'skillquestion' && !String(question?.skillId || '').startsWith('preset_');
+
+/** Does the Results page offer "Generate analysis" on this question? (same rule as ResultsAnalysis.js) */
+export function offersGenerateAnalysis(question, surveyConfig) {
+  return Boolean(surveyConfig?.spSite?.convertedFrom) || question?.type === 'custom' || isCustomTask(question);
+}
+
+/** A computed block as the model reads it: its table, cut to a few rows. */
+function blockDigest(block, maxRows) {
+  const table = block?.table;
+  const out = { type: block?.type, title: String(block?.title || '').slice(0, 120) };
+  if (block?.type === 'coverage') {
+    if (block.summary) out.summary = String(block.summary).slice(0, 300);
+    if (block.note) out.note = String(block.note).slice(0, 240);
+  } else if (block?.note) out.note = String(block.note).slice(0, 160);
+  if (Number.isFinite(block?.n)) out.n = block.n;
+  if (Number.isFinite(block?.matchCount)) out.comparisons = block.matchCount;
+  if (block?.kendall?.w != null) out.kendallW = block.kendall.w;
+  if (table?.rows?.length) {
+    out.columns = table.columns;
+    out.rows = table.rows.slice(0, maxRows).map((row) => row.map((cell) => (typeof cell === 'string' && cell.length > 80 ? `${cell.slice(0, 80)}…` : cell)));
+    if (table.rows.length > maxRows) out.moreRows = table.rows.length - maxRows;
+  }
+  return out;
+}
+
+/** Blocks for a tool result, kept under `budget` characters by showing fewer rows of each. */
+export function digestBlocks(blocks, { budget = MAX_RESULT_CHARS, maxBlocks = 8 } = {}) {
+  const list = (blocks || []).filter((b) => b && b.type !== 'note').slice(0, maxBlocks);
+  for (const rows of [10, 6, 4, 2]) {
+    const out = list.map((b) => blockDigest(b, rows));
+    if (JSON.stringify(out).length <= budget || rows === 2) return out;
+  }
+  return [];
+}
+
+const planFields = (plan) => (plan?.fields || []).slice(0, 24).map((e) => ({
+  field: e.path,
+  use: e.use,
+  ...(e.meaning ? { meaning: String(e.meaning).slice(0, 100) } : {}),
+}));
+
+async function readMetadata(env, ctx, projectId) {
+  const scope = ctx.serviceRole ? `&user_id=eq.${encodeURIComponent(ctx.userId)}` : '';
+  const rows = await supabaseRest(env, {
+    path: '/rest/v1/projects',
+    accessToken: ctx.accessToken,
+    serviceRole: ctx.serviceRole,
+    query: `?id=eq.${encodeURIComponent(projectId)}${scope}&select=metadata`,
+  });
+  const row = Array.isArray(rows) ? rows[0] : null;
+  if (!row) throw Object.assign(new Error('Project not found'), { status: 404, code: 'PROJECT_NOT_FOUND' });
+  return row.metadata && typeof row.metadata === 'object' ? { ...row.metadata } : {};
+}
+
+/** Read the metadata again, change it, write it: another tab's analysis saved meanwhile is not lost. */
+async function changeMetadata(env, ctx, projectId, change) {
+  const metadata = change(await readMetadata(env, ctx, projectId));
+  const scope = ctx.serviceRole ? `&user_id=eq.${encodeURIComponent(ctx.userId)}` : '';
+  const rows = await supabaseRest(env, {
+    path: '/rest/v1/projects',
+    method: 'PATCH',
+    accessToken: ctx.accessToken,
+    serviceRole: ctx.serviceRole,
+    query: `?id=eq.${encodeURIComponent(projectId)}${scope}&select=id`,
+    body: { metadata },
+    prefer: 'return=representation',
+  });
+  if (!Array.isArray(rows) || !rows.length) throw Object.assign(new Error('The analysis could not be saved.'), { status: 409, code: 'ANALYSIS_NOT_SAVED' });
+  return metadata;
+}
+
+function defaultIo(env, ctx) {
+  return {
+    loadView: (projectId) => loadResultsView(env, ctx, projectId),
+    // The same model call as the button: the researcher's own Assistant model, or the platform's free one.
+    analyse: (body) => handleResultsAiAnalysis(env, ctx.userId, body),
+    changeMetadata: (projectId, change) => changeMetadata(env, ctx, projectId, change),
+    taskHtml: async (question) => {
+      const got = await getSkill(env, ctx, question.skillId, question.skillRevision || null).catch(() => null);
+      return got?.skill?.sourceHtml || '';
+    },
+  };
+}
+
+/** The page code the model reads field meanings from: the task's own HTML for a custom task, else the study's page. */
+function pageHtmlFor(view, io) {
+  const cache = new Map();
+  const page = typeof view.surveyConfig?.spSite?.html === 'string' ? view.surveyConfig.spSite.html : '';
+  return async (question) => {
+    if (!isCustomTask(question)) return page;
+    const key = `${question.skillId}@${question.skillRevision || ''}`;
+    if (!cache.has(key)) cache.set(key, Promise.resolve(io.taskHtml(question)).catch(() => ''));
+    return cache.get(key);
+  };
+}
+
+/** `request` for the shared generators: plans come from the model; a call for code gets none. */
+function planOnlyRequest(io, projectId, state) {
+  return async (body) => {
+    if (body?.mode !== 'plan') {
+      state.codeAsked = true;
+      return { code: '', provider: '', model: '' };
+    }
+    state.modelCalls += 1;
+    return io.analyse({ ...body, projectId });
+  };
+}
+
+// Model-written code never runs in the Worker.
+const noRunner = async () => ({ ok: false, error: 'Model-written code runs only on the Results page.' });
+
+function questionList(questions) {
+  return questions.slice(0, 60).map((q) => `${q.name} (${q.type || 'question'})`).join(', ');
+}
+
+function findQuestion(view, name) {
+  const wanted = String(name || '').trim();
+  const pool = [...view.questions, ...(view.surveyConfig?.spSite?.convertedFrom && Array.isArray(view.surveyConfig?.spSite?.pageQuestions) ? view.surveyConfig.spSite.pageQuestions : [])];
+  const found = pool.find((q) => q?.name === wanted);
+  if (!found) {
+    throw fail(`No question is named "${wanted}". Questions of this survey: ${questionList(pool) || '(none)'}.`, 'QUESTION_NOT_FOUND', { retryAction: 'repair_args' });
+  }
+  return found;
+}
+
+/**
+ * "Generate analysis" for one question.
+ * @param {object} ctx { accessToken, userId, serviceRole }
+ * @param {{ questionName: string, notes?: string, regenerate?: boolean }} args
+ */
+export async function generateQuestionAnalysisForProject(env, ctx, projectId, args = {}, io = defaultIo(env, ctx)) {
+  const view = await io.loadView(projectId);
+  const question = findQuestion(view, args.questionName);
+  const title = questionTitle(question);
+  if (!offersGenerateAnalysis(question, view.surveyConfig)) {
+    return {
+      summary: `${question.name}: the platform analyses this question by itself`,
+      saved: false,
+      notNeeded: true,
+      questionName: question.name,
+      note: `"${question.name}" is a ${question.type || 'standard'} question: the Results page already shows its analysis, and there is no "Generate analysis" for it. Read its numbers with survey_results_summary (view "question", questionName "${question.name}"). To look at it together with other questions, use ${ADD_PANEL_TOOL}.`,
+    };
+  }
+  const site = Boolean(view.surveyConfig?.spSite?.convertedFrom);
+  const records = buildAnalysisRecords(view.rows, question, { site });
+  if (!records.length) {
+    return {
+      summary: `${question.name}: no answers yet`,
+      saved: false,
+      noAnswers: true,
+      questionName: question.name,
+      responses: view.rows.length,
+      note: view.rows.length
+        ? `None of the ${view.rows.length} responses holds an answer to "${question.name}", so there is nothing to analyse yet.`
+        : 'The study has no responses yet (test fills on sample pictures do not count), so there is nothing to analyse. Nothing was saved.',
+    };
+  }
+  const htmlOf = pageHtmlFor(view, io);
+  const pageHtml = await htmlOf(question);
+  const existing = readSavedAnalyses(view.project)[question.name];
+  if (existing && args.regenerate !== true) {
+    const run = await evaluateAnalysis(existing, records, noRunner, { pageHtml });
+    const { plan, code } = savedParts(existing);
+    return {
+      summary: `${question.name}: an analysis already exists`,
+      saved: false,
+      alreadyExists: true,
+      questionName: question.name,
+      questionTitle: title,
+      records: records.length,
+      madeAt: existing.createdAt || existing.savedAt || null,
+      ...(plan ? { plan: { summary: String(plan.summary || '').slice(0, 300), fields: planFields(plan) } } : {}),
+      blocks: digestBlocks(run.platformBlocks),
+      note: `This question already has a saved analysis; it is shown on its card in Results and was not changed. ${code ? 'Part of it is model-written code whose tables are shown only on the Results page. ' : ''}Make it again (regenerate: true) only when the researcher asks for that.`,
+    };
+  }
+  const state = { modelCalls: 0, codeAsked: false };
+  const result = await generateQuestionAnalysis({
+    question,
+    records,
+    otherQuestions: question.pageOnly ? (view.surveyConfig?.spSite?.pageQuestions || []) : view.questions,
+    pageHtml,
+    instructions: String(args.notes || '').trim().slice(0, 2000),
+    request: planOnlyRequest(io, projectId, state),
+    runner: noRunner,
+  });
+  const plan = result.plan;
+  const usable = result.ok && plan && (result.platformBlocks || []).length > 0;
+  if (!usable) {
+    return {
+      summary: `${question.name}: could not be analysed here`,
+      saved: false,
+      needsResultsPage: true,
+      questionName: question.name,
+      records: records.length,
+      note: `${hasPlannableAnswers(records) ? 'The model\'s plan gave nothing the platform could compute.' : 'This question\'s answers are kept only in the page\'s own saved state, which needs model-written code to read.'} ${CODE_ONLY_ON_PAGE} Tell the researcher to open Results, find the card of "${title || question.name}" and press "Generate analysis" there. Nothing was saved.`,
+      ...(result.problems?.length ? { problems: result.problems.slice(0, 5).map((p) => String(p).slice(0, 200)) } : {}),
+    };
+  }
+  await io.changeMetadata(projectId, (metadata) => {
+    const analyses = metadata.resultsAiAnalyses && typeof metadata.resultsAiAnalyses === 'object' ? { ...metadata.resultsAiAnalyses } : {};
+    analyses[question.name] = result.saved;
+    return { ...metadata, resultsAiAnalyses: analyses };
+  });
+  const customFields = plan.fields.filter((e) => e.use === 'custom').map((e) => e.path);
+  return {
+    summary: `Analysis of ${question.name} saved`,
+    saved: true,
+    analysisSaved: true,
+    ...(existing ? { replaced: true } : {}),
+    questionName: question.name,
+    questionTitle: title,
+    records: records.length,
+    model: result.saved?.model || '',
+    plan: { summary: String(plan.summary || '').slice(0, 300), fields: planFields(plan) },
+    blocks: digestBlocks(result.platformBlocks),
+    ...(customFields.length ? { notAnalysed: customFields.slice(0, 12) } : {}),
+    ...(result.problems?.length ? { problems: result.problems.slice(0, 5).map((p) => String(p).slice(0, 200)) } : {}),
+    note: `Saved. The researcher sees it in Results, on the card of "${title || question.name}"; nothing in the survey or the page was changed. The numbers above were computed by the platform from ${records.length} response${records.length === 1 ? '' : 's'}: report only these.${customFields.length ? ` Not analysed here: ${customFields.slice(0, 12).join(', ')}. ${CODE_ONLY_ON_PAGE} Say so, and that "Regenerate" on that card adds them.` : ''}`,
+  };
+}
+
+const sameSet = (a, b) => a.length === b.length && a.every((name) => b.includes(name));
+
+function panelDigest(evaluated) {
+  const sections = (evaluated.sections || []).map((s) => ({ name: s.name, title: s.title, ...(s.error ? { error: String(s.error).slice(0, 200) } : {}), blocks: s.blocks }));
+  const total = sections.length + 3;
+  const budget = Math.max(600, Math.floor(MAX_RESULT_CHARS / total));
+  return {
+    ...(evaluated.groups?.length ? { groups: digestBlocks(evaluated.groups, { budget, maxBlocks: 3 }) } : {}),
+    questions: sections.map((s) => ({ ...s, blocks: digestBlocks(s.blocks.filter((b) => b.type !== 'coverage'), { budget, maxBlocks: 4 }) })),
+    ...(evaluated.cross?.length ? { together: digestBlocks(evaluated.cross, { budget, maxBlocks: 3 }) } : {}),
+    ...(evaluated.scale?.blocks?.length ? { scale: digestBlocks(evaluated.scale.blocks, { budget, maxBlocks: 2 }) } : {}),
+  };
+}
+
+/**
+ * "Analysis panel" for picked questions.
+ * @param {{ questionNames: string[], notes?: string }} args
+ */
+export async function addAnalysisPanelForProject(env, ctx, projectId, args = {}, io = defaultIo(env, ctx), { zh = true } = {}) {
+  const names = [...new Set((Array.isArray(args.questionNames) ? args.questionNames : [args.questionNames]).map((n) => String(n || '').trim()).filter(Boolean))];
+  if (!names.length) throw fail('questionNames is required: the names of the questions to analyse together.', 'INVALID_TOOL_ARGUMENTS', { retryAction: 'repair_args' });
+  if (names.length > PANEL_MAX_QUESTIONS) throw fail(`A panel takes at most ${PANEL_MAX_QUESTIONS} questions; ${names.length} were given.`, 'INVALID_TOOL_ARGUMENTS', { retryAction: 'repair_args' });
+  const view = await io.loadView(projectId);
+  if (view.surveyConfig?.spSite?.convertedFrom) {
+    return {
+      summary: 'Analysis panels are not offered for a page imported as it is',
+      saved: false,
+      notAvailable: true,
+      note: `This study is a page imported as it is: the platform does not know its questions, and Results offers no analysis panel for it. Use ${GENERATE_ANALYSIS_TOOL} on one question at a time instead.`,
+    };
+  }
+  const unknown = names.filter((name) => !view.questions.some((q) => q.name === name));
+  if (unknown.length) {
+    throw fail(`No question is named ${unknown.map((n) => `"${n}"`).join(', ')}. Questions of this survey: ${questionList(view.questions) || '(none)'}.`, 'QUESTION_NOT_FOUND', { retryAction: 'repair_args' });
+  }
+  if (!view.rows.length) {
+    return {
+      summary: 'No responses yet',
+      saved: false,
+      noAnswers: true,
+      note: 'The study has no responses yet (test fills on sample pictures do not count), so a panel would be empty. Nothing was saved.',
+    };
+  }
+  const htmlOf = pageHtmlFor(view, io);
+  const saved = readSavedPanels(view.project);
+  const settings = { questions: view.questions, rows: view.rows, site: false, pageHtmlOf: htmlOf, runner: noRunner, zh };
+  const twin = saved.find((p) => sameSet(p.questions, names));
+  if (twin) {
+    const evaluated = await evaluatePanel(twin, settings);
+    return {
+      summary: 'A panel of these questions already exists',
+      saved: false,
+      alreadyExists: true,
+      panelId: twin.id,
+      questionNames: twin.questions,
+      responses: view.rows.length,
+      ...panelDigest(evaluated),
+      note: 'Results already shows a panel of exactly these questions; it was not changed and no second one was added. Its numbers are above: report from them.',
+    };
+  }
+  if (saved.length >= PANEL_MAX_SAVED) {
+    return {
+      summary: `${PANEL_MAX_SAVED} panels are already saved`,
+      saved: false,
+      full: true,
+      note: `Results keeps at most ${PANEL_MAX_SAVED} panels and all are used. Ask the researcher to remove one there ("Remove" on a panel), then try again. Nothing was saved.`,
+    };
+  }
+  const state = { modelCalls: 0, codeAsked: false };
+  const notes = String(args.notes || '').trim().slice(0, 2000);
+  const made = await generatePanel({
+    questions: view.questions,
+    picked: names,
+    rows: view.rows,
+    site: false,
+    ask: notes,
+    pageHtmlOf: htmlOf,
+    request: planOnlyRequest(io, projectId, state),
+    runner: noRunner,
+    // The researcher's own question is answered by the Assistant from the numbers below, not by model code.
+    answer: async () => ({ ok: false, error: 'skipped' }),
+    zh,
+  });
+  if (!made.ok) {
+    const none = made.error === 'no answers' || (made.failed || []).every((f) => f.error === 'no answers');
+    return {
+      summary: none ? 'The picked questions have no answers yet' : 'The panel could not be made',
+      saved: false,
+      ...(none ? { noAnswers: true } : { failed: (made.failed || []).slice(0, 6) }),
+      note: none
+        ? 'None of the responses holds an answer to the picked questions. Nothing was saved.'
+        : `None of the picked questions could be analysed (${String(made.error || 'failed').slice(0, 200)}). ${CODE_ONLY_ON_PAGE} Nothing was saved.`,
+    };
+  }
+  const failed = (made.panel.failed || []).filter((f) => f.name !== PANEL_ASK);
+  const panel = makePanel({ questions: made.panel.questions, ask: notes, analyses: made.panel.analyses, failed, model: made.panel.model });
+  const evaluated = await evaluatePanel(panel, settings);
+  let full = false;
+  await io.changeMetadata(projectId, (metadata) => {
+    const current = Array.isArray(metadata.resultsAiPanels) ? metadata.resultsAiPanels : [];
+    if (current.length >= PANEL_MAX_SAVED) { full = true; return metadata; }
+    return { ...metadata, resultsAiPanels: [panel, ...current].slice(0, PANEL_MAX_SAVED) };
+  });
+  if (full) {
+    return { summary: `${PANEL_MAX_SAVED} panels are already saved`, saved: false, full: true, note: `Results keeps at most ${PANEL_MAX_SAVED} panels and all are used. Nothing was saved.` };
+  }
+  const roles = panelQuestions(panel, view.questions, view.rows);
+  return {
+    summary: `Analysis panel saved (${panel.questions.length} question${panel.questions.length === 1 ? '' : 's'})`,
+    saved: true,
+    analysisSaved: true,
+    panelId: panel.id,
+    questionNames: panel.questions,
+    ...(roles.groups.length ? { comparedBy: roles.groups.map((q) => q.name) } : {}),
+    responses: view.rows.length,
+    ...panelDigest(evaluated),
+    ...(failed.length ? { failed: failed.slice(0, 6) } : {}),
+    note: `Saved. The researcher sees the panel in Results, under "Analysis panel"; nothing in the survey or the page was changed. The numbers above were computed by the platform from ${view.rows.length} response${view.rows.length === 1 ? '' : 's'}: report only these, and answer what the researcher asked from them.${failed.length ? ` Not analysed: ${failed.map((f) => f.name).join(', ')}. ${CODE_ONLY_ON_PAGE}` : ''}`,
+  };
+}
+
+/** The two tools, for the built-in Assistant and for MCP. `projectIdOf(args)` gives the study they act on. */
+export function createResultsAnalysisTools({ env, ctx, projectIdOf, language = '', io = null }) {
+  const zh = !/^en/i.test(String(language || ''));
+  const scoped = (args) => {
+    const projectId = projectIdOf(args);
+    if (!projectId) throw Object.assign(new Error('projectId is required'), { status: 400 });
+    return projectId;
+  };
+  return [
+    {
+      name: GENERATE_ANALYSIS_TOOL,
+      description: GENERATE_ANALYSIS_DESCRIPTION,
+      // Open to a run started from the Results tab (permission "ask"); kept out of the read-only modes by savesToResults.
+      minPermission: 'ask',
+      savesToResults: true,
+      domain: 'results',
+      executionMode: 'exclusive',
+      parameters: GENERATE_ANALYSIS_PARAMETERS,
+      execute: (args) => generateQuestionAnalysisForProject(env, ctx, scoped(args), args, { ...defaultIo(env, ctx), ...(io || {}) }),
+    },
+    {
+      name: ADD_PANEL_TOOL,
+      description: ADD_PANEL_DESCRIPTION,
+      minPermission: 'ask',
+      savesToResults: true,
+      domain: 'results',
+      executionMode: 'exclusive',
+      parameters: ADD_PANEL_PARAMETERS,
+      execute: (args) => addAnalysisPanelForProject(env, ctx, scoped(args), args, { ...defaultIo(env, ctx), ...(io || {}) }, { zh }),
+    },
+  ];
+}

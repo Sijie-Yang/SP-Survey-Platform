@@ -141,3 +141,12 @@ test('the table shows 50 projects per page and pages through the rest', async ()
   expect(await screen.findByText('项目50')).toBeTruthy();
   expect(screen.queryByText('项目0')).toBeNull();
 }, 20000);
+
+// These checks read the Chinese admin texts (the admin screens follow the
+// site language; see src/lib/adminLang.js).
+// eslint-disable-next-line import/first
+import { setAdminLanguage as setAdminLanguageForTest } from '../lib/adminLang';
+beforeEach(() => {
+  localStorage.setItem('sp-survey-language', 'zh');
+  setAdminLanguageForTest('zh');
+});

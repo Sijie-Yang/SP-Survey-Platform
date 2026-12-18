@@ -30,3 +30,12 @@ describe('CandidatePapers', () => {
     expect(screen.getByRole('link', { name: 'PDF' }).getAttribute('href')).toBe('https://media.example/x.pdf');
   });
 });
+
+// These checks read the Chinese admin texts (the admin screens follow the
+// site language; see src/lib/adminLang.js).
+// eslint-disable-next-line import/first
+import { setAdminLanguage as setAdminLanguageForTest } from '../../lib/adminLang';
+beforeEach(() => {
+  localStorage.setItem('sp-survey-language', 'zh');
+  setAdminLanguageForTest('zh');
+});

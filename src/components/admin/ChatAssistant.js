@@ -76,6 +76,7 @@ import {
   readProcessExpanded,
   shouldShowToolDiagnostics,
   saveStatusFromRun,
+  savedAnalysesFromTools,
   writeProcessExpanded,
   writeResultFromTools,
 } from '../../hooks/surveyAssistantUtils';
@@ -905,6 +906,13 @@ export default function ChatAssistant({
                                   )}
                                 </Stack>
                                 </Box>
+                              ) : null}
+                              {/* An analysis the AI saved is on the Results page: one press goes there. */}
+                              {!isUser && !running && savedAnalysesFromTools(tools).length > 0 ? (
+                                <Button size="small" variant="outlined" sx={{ mb: 1 }} data-testid="ai-open-results"
+                                  onClick={() => window.dispatchEvent(new CustomEvent('sp-assistant-open-results'))}>
+                                  {/^en/i.test(String(language || '')) ? 'Open Results' : '打开结果页'}
+                                </Button>
                               ) : null}
                               {isUser ? (
                                 msg.content ? (

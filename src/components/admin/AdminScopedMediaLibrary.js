@@ -41,6 +41,8 @@ import {
   MAX_SUPPLEMENTARY_FILES,
   SUPPLEMENTARY_ACCEPT,
 } from '../../lib/templateRequest';
+import { useLanguageRefresh } from '../../contexts/RegionContext';
+import { tr } from '../../lib/adminLang';
 
 function formatBytes(n) {
   if (!n && n !== 0) return '';
@@ -122,6 +124,7 @@ export default function AdminScopedMediaLibrary({
   thumbnailUrl = null,
   onSetThumbnail = null,
 }) {
+  useLanguageRefresh();
   const tx = useMediaLibraryText();
   const prefix = String(r2Prefix || '').replace(/\/?$/, '/');
   const showSupplementary = enableSupplementary ?? !!allowTemplateKeys;
@@ -893,7 +896,7 @@ export default function AdminScopedMediaLibrary({
                 disabled={!singleSelectedImage || busy}
                 onClick={() => onSetThumbnail(singleSelectedImage.url)}
               >
-                设为首页封面
+                {tr("设为首页封面", "Set as homepage cover")}
               </Button>
               {thumbnailUrl && (
                 <Button
@@ -902,7 +905,7 @@ export default function AdminScopedMediaLibrary({
                   disabled={busy}
                   onClick={() => onSetThumbnail(null)}
                 >
-                  清除封面
+                  {tr("清除封面", "Clear cover")}
                 </Button>
               )}
             </>
