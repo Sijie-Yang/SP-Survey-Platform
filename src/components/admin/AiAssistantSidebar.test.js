@@ -241,6 +241,38 @@ describe('AiAssistantSidebar', () => {
     expect(box).not.toHaveTextContent('published version');
   });
 
+  test('a request to restore a version says which version and what happens, with Restore and Not now', () => {
+    const onDecision = jest.fn();
+    const first = renderSidebar({
+      assistant: assistantFixture({
+        handleApprovalDecision: onDecision,
+        // The shape the server sends: tool_name + arguments_preview.
+        pendingApproval: { id: 'r1', tool_name: 'survey_restore_version', risk: 'publish', arguments_preview: { kind: 'restore_version', version: 2, publishedAt: '2026-12-18T10:20:00.000Z', liveVersion: 3, newVersion: 4, unpublishedChanges: true, fingerprint: 'v2|live3|x' } },
+      }),
+    });
+    const box = screen.getByTestId('ai-approve-restore-version');
+    expect(box).toHaveTextContent('Restore v2?');
+    expect(box).toHaveTextContent('Published Dec 18, 2026');
+    expect(box).toHaveTextContent('v2 is published again as a new version (v4). New participants get it right away.');
+    expect(screen.getByTestId('ai-approve-restore-version-draft')).toHaveTextContent('including the changes you have not published');
+    expect(box).toHaveTextContent('Responses you have received and the other versions stay.');
+    // Not the publish box, and no raw tool name.
+    expect(screen.queryByTestId('ai-approve-publish')).toBeNull();
+    expect(box).not.toHaveTextContent('survey_restore_version');
+    fireEvent.click(screen.getByTestId('ai-approve-restore-version-no'));
+    expect(onDecision).toHaveBeenLastCalledWith(false);
+    fireEvent.click(screen.getByTestId('ai-approve-restore-version-yes'));
+    expect(onDecision).toHaveBeenLastCalledWith(true);
+    first.unmount();
+    renderSidebar({
+      assistant: assistantFixture({
+        pendingApproval: { id: 'r2', toolName: 'survey_restore_version', risk: 'publish', argumentsPreview: { kind: 'restore_version', version: 1, liveVersion: 2, newVersion: 3, unpublishedChanges: false, fingerprint: 'f' } },
+      }),
+    });
+    expect(screen.getByTestId('ai-approve-restore-version-draft')).not.toHaveTextContent('not published');
+    expect(screen.getByTestId('ai-approve-restore-version')).not.toHaveTextContent('Published ');
+  });
+
   test('the publish question says so when the walk-through has not passed', () => {
     renderSidebar({
       assistant: assistantFixture({

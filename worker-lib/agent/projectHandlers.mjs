@@ -538,6 +538,26 @@ export async function listVersions(env, accessToken, projectId, ownerUserId = nu
   return { success: true, versions: rows || [] };
 }
 
+/**
+ * The published versions for "Restore", newest first: `{ version, publishedAt, restorable }`. A version
+ * from before the image list was kept with each version cannot be restored. Reads no page and no
+ * image list, so it stays small for large studies (the same read as Studio's version history).
+ */
+export async function listRestorableVersions(env, accessToken, projectId, ownerUserId = null) {
+  await loadOwnedProject(env, accessToken, projectId, ownerUserId);
+  const rows = await supabaseRest(env, {
+    path: '/rest/v1/project_config_versions',
+    accessToken,
+    serviceRole: Boolean(ownerUserId),
+    query: `?project_id=eq.${encodeURIComponent(projectId)}&select=version,published_at,snap:media_snapshot->imageDatasetConfig&order=version.desc&limit=50`,
+  });
+  return (rows || []).map((row) => ({
+    version: row.version,
+    publishedAt: row.published_at,
+    restorable: row.snap !== null && row.snap !== undefined,
+  }));
+}
+
 export async function rollbackProject(env, accessToken, projectId, body, ownerUserId = null) {
   const version = Number(body?.version);
   if (!Number.isInteger(version)) {

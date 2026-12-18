@@ -192,7 +192,7 @@ export async function runToolLoop({
         toolName: resumed.name,
         content: [{
           type: 'text',
-          text: compactJsonForModel(redactSecrets(resumed.result)),
+          text: compactJsonForModel(redactSecrets(resultForModel(resumed.result))),
         }],
         isError: false,
         timestamp: Date.now(),
@@ -473,7 +473,7 @@ export async function runToolLoop({
           toolName: outcome.name,
           content: [{
             type: 'text',
-            text: compactJsonForModel(redactSecrets(outcome.result)),
+            text: compactJsonForModel(redactSecrets(resultForModel(outcome.result))),
           }],
           isError: !outcome.ok,
           outcome: outcome.outcome,
@@ -1165,6 +1165,19 @@ function contextSummary(messages) {
   return messages.find((message) => (
     message?.role === 'user' && String(message.content || '').includes('<context_summary>')
   ))?.content || '';
+}
+
+/**
+ * What the model reads of a tool's result. A restore (survey_restore_version) hands the restored survey
+ * to the editor in `surveyConfig`; the model needs what happened, not the survey: with the survey in it a
+ * long result is cut down and the facts (which version, what was replaced) are lost.
+ */
+export function resultForModel(result) {
+  if (result && typeof result === 'object' && result.restored === true && result.surveyConfig) {
+    const { surveyConfig, ...facts } = result;
+    return facts;
+  }
+  return result;
 }
 
 function compactResult(result) {

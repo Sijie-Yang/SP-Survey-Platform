@@ -183,6 +183,23 @@ test('deleting files from the image library is named and reported in the researc
   expect(toolSummaryText('Deleted 12 files from the image library', 'en')).toBe('Deleted 12 files from the image library');
 });
 
+test('restoring an earlier version is named and reported in the researcher\'s words', () => {
+  expect(toolLabel({ name: 'survey_restore_version' }, 'zh')).toBe('恢复以前的版本');
+  expect(toolLabel({ name: 'survey_restore_version' }, 'en')).toBe('Go back to an earlier version');
+  expect(toolSummaryText('Restored version 2; it is published as version 4', 'zh')).toBe('已恢复第 2 版，现在是第 4 版');
+  expect(toolSummaryText('3 published version(s)', 'zh')).toBe('共 3 个已发布的版本');
+  expect(toolSummaryText('Nothing published yet', 'zh')).toBe('还没有发布过');
+  expect(toolSummaryText('Nothing restored: nothing was published yet', 'zh')).toBe('没有恢复：还没有发布过');
+  expect(toolSummaryText('Nothing restored: there is no version 9', 'zh')).toBe('没有恢复：没有第 9 版');
+  expect(toolSummaryText('Nothing restored: version 1 is too old to restore', 'zh')).toBe('没有恢复：第 1 版太旧');
+  expect(toolSummaryText('Nothing restored: version 3 is what participants get now', 'zh')).toBe('没有恢复：参与者现在用的就是第 3 版');
+  expect(toolSummaryText('Nothing restored: the researcher has not confirmed', 'zh')).toBe('没有恢复：还没有确认');
+  expect(toolSummaryText('Nothing restored: the study changed after the confirm', 'zh')).toBe('没有恢复：确认之后研究又改过');
+  expect(toolSummaryText('Nothing restored: the study changed just now', 'zh')).toBe('没有恢复：确认之后研究又改过');
+  expect(toolSummaryText('Restored version 2; it is published as version 4', 'en')).toBe('Restored version 2; it is published as version 4');
+  expect(localizeLoadingStatus('Using survey_restore_version…', { aiSidebarStatusUsingTool: '正在调用 {tool}…' })).toBe('正在查看历史版本…');
+});
+
 test('tidying the image library is named and reported in the researcher\'s words', () => {
   expect(toolLabel({ name: 'survey_organize_media' }, 'zh')).toBe('整理图片库');
   expect(toolLabel({ name: 'survey_organize_media' }, 'en')).toBe('Tidy the image library');
