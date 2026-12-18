@@ -27,15 +27,17 @@ export function createToolRegistry(initial = []) {
           });
         }
       }
+      // A tool may decide per call whether it needs the researcher's go (survey_publish: not when they asked for it).
+      const risk = typeof tool.risk === 'function' ? tool.risk(args || {}, ctx) : tool.risk;
       if (
-        tool.risk
+        risk
         && typeof ctx?.approvalGate === 'function'
         && !ctx?.approvedToolCalls?.has?.(ctx.toolCallId)
       ) {
         await ctx.approvalGate({
           toolCallId: ctx.toolCallId,
           name,
-          risk: tool.risk,
+          risk,
           args: args || {},
         });
       }

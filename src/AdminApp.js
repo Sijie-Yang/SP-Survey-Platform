@@ -421,11 +421,25 @@ export default function AdminApp() {
       const metadata = await loadProjectMetadata(projectId);
       if (metadata) setCurrentProject((prev) => (prev && prev.id === projectId ? { ...prev, metadata } : prev));
     };
+    // The AI published the study or changed its name or description: show that without a reload.
+    // (The survey itself comes through the draft sync below; only these fields are taken here.)
+    const studyChanged = async (event) => {
+      const projectId = event?.detail?.projectId;
+      if (!projectId) return;
+      const { getProjectById } = await import('./lib/projectManager');
+      const latest = await getProjectById(projectId).catch(() => null);
+      if (!latest) return;
+      setCurrentProject((prev) => (prev && prev.id === projectId
+        ? { ...prev, name: latest.name, description: latest.description, publishedVersion: latest.publishedVersion, publishedAt: latest.publishedAt, releaseManaged: latest.releaseManaged }
+        : prev));
+    };
     window.addEventListener('sp-assistant-open-results', openResults);
     window.addEventListener('sp-results-analysis-saved', analysisSaved);
+    window.addEventListener('sp-study-changed', studyChanged);
     return () => {
       window.removeEventListener('sp-assistant-open-results', openResults);
       window.removeEventListener('sp-results-analysis-saved', analysisSaved);
+      window.removeEventListener('sp-study-changed', studyChanged);
     };
   }, []);
   const [projectLoading, setProjectLoading] = useState(true);

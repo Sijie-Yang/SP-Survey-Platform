@@ -160,16 +160,45 @@ describe('AiAssistantSidebar', () => {
     renderSidebar({
       assistant: assistantFixture({
         pendingApproval: {
-          tool_name: 'survey_publish',
-          risk: 'publish',
+          tool_name: 'survey_delete_project',
+          risk: 'delete',
           arguments_preview: { projectId: 'proj_1', confirm: true, versionLabel: 'v3' },
         },
       }),
     });
-    expect(screen.getByText(/survey_publish/)).toBeInTheDocument();
-    expect(screen.getByText(/Risk: publish/)).toBeInTheDocument();
+    expect(screen.getByText(/survey_delete_project/)).toBeInTheDocument();
+    expect(screen.getByText(/Risk: delete/)).toBeInTheDocument();
     expect(screen.getByText(/Project: proj_1/)).toBeInTheDocument();
     expect(screen.getByText(/versionLabel=v3/)).toBeInTheDocument();
+  });
+
+  test('a request to publish is asked in plain words, with Publish and Not now', () => {
+    const onDecision = jest.fn();
+    renderSidebar({
+      assistant: assistantFixture({
+        handleApprovalDecision: onDecision,
+        pendingApproval: { id: 'a1', tool_name: 'survey_publish', risk: 'publish', arguments_preview: {} },
+      }),
+    });
+    const box = screen.getByTestId('ai-approve-publish');
+    expect(box).toHaveTextContent('Publish this study now?');
+    expect(box).toHaveTextContent('later changes reach them only after publishing again');
+    expect(box).not.toHaveTextContent('survey_publish');
+    expect(box).not.toHaveTextContent('Risk');
+    expect(screen.queryByTestId('ai-approve-publish-walk')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
+    expect(onDecision).toHaveBeenCalledWith(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Not now' }));
+    expect(onDecision).toHaveBeenCalledWith(false);
+  });
+
+  test('the publish question says so when the walk-through has not passed', () => {
+    renderSidebar({
+      assistant: assistantFixture({
+        pendingApproval: { id: 'a1', tool_name: 'survey_publish', risk: 'publish', arguments_preview: { walk: 'stuck' } },
+      }),
+    });
+    expect(screen.getByTestId('ai-approve-publish-walk')).toHaveTextContent('The automatic walk-through did not pass');
   });
 
   test('shows live tool steps instead of only a spinner', () => {

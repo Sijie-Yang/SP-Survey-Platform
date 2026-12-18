@@ -113,3 +113,18 @@ test('the two Results tools are named and reported in the researcher\'s words', 
   expect(toolSummaryText('12 panels are already saved', 'zh')).toBe('已经存了 12 个面板，满了');
   expect(toolSummaryText('Analysis panel saved (2 questions)', 'en')).toBe('Analysis panel saved (2 questions)');
 });
+
+test('publishing and settings steps read in the researcher\'s words', () => {
+  expect(toolLabel({ name: 'survey_publish' }, 'zh')).toBe('发布问卷');
+  expect(toolLabel({ name: 'survey_publish' }, 'en')).toBe('Publish the study');
+  expect(toolLabel({ name: 'survey_update_settings' }, 'zh')).toBe('修改研究设置');
+  expect(toolSummaryText('Published as version 3', 'zh')).toBe('已发布（第 3 版）');
+  expect(toolSummaryText('Published as version 3', 'en')).toBe('Published as version 3');
+  expect(toolSummaryText('Not published: no images uploaded yet', 'zh')).toBe('没有发布：还没有上传图片');
+  expect(toolSummaryText('Not published: an image folder the page reads is missing', 'zh')).toBe('没有发布：页面要用的图片文件夹还没有');
+  expect(toolSummaryText('Not published: the change before it was not saved', 'zh')).toBe('没有发布：前面的修改没有保存成功');
+  expect(toolSummaryText('Name set to "夜间街景"; Response limit set to 200', 'zh')).toBe('名称改为“夜间街景”；答卷上限设为 200');
+  expect(toolSummaryText('Description changed; Response limit removed', 'zh')).toBe('说明已修改；已取消答卷上限');
+  expect(toolSummaryText('The settings already were as asked', 'zh')).toBe('设置本来就是这样，没有改动');
+  expect(localizeLoadingStatus('Resuming approved action…', { aiSidebarStatusResuming: '继续…' })).toBe('继续…');
+});

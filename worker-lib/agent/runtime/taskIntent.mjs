@@ -5,6 +5,20 @@ const NEGATE_WRITE = /(?:不要实际|不要真的|不要执行|先不要|只(?:
 const PROJECT_META = /(?:项目名称|项目名|项目描述|project name|project title|project description|rename the project|改(?:一下)?项目)/i;
 const PUBLISH = /(?:\bpublish\b|发布到(?:参与者|主页|线上)?|正式发布)/i;
 const DELETE = /(?:delete the (?:project|survey)|remove the project|删除项目|删掉这个项目)/i;
+// A piece of the message that is nothing but the request to publish ("发布吧", "帮我把问卷发布一下",
+// "publish it"). Kept strict on purpose: such a message publishes without a second question, anything
+// looser ("发布后参与者能看到吗") does not.
+const PUBLISH_NOW_ZH = /^(?:(?:好的?|行|可以|嗯|那就?|那|现在|请|麻烦|帮我|帮忙|你|直接|就|马上|立刻|立即|确认|仍然|还是|都)[、 ]*)*(?:把(?:它|问卷|调查|研究|这个|这份问卷|这个问卷|这个研究|新版本?|修改|改动)?)?(?:重新|再次|再|正式)?发布(?:吧|啦|一下|问卷|调查|研究|它|这个|这份问卷|新版本?|新的版本|出去|上线|到线上|到参与者|正式版本?)*[.~ ]*$/;
+const PUBLISH_NOW_ZH_READY = /^(?:好的?[、 ]*|那[、 ]*|现在[、 ]*)*可以(?:重新|正式)?发布了[.~ ]*$/;
+const PUBLISH_NOW_EN = /^(?:(?:ok(?:ay)?|yes|sure|great|good|please|now|so|go ahead and|go ahead|can you|could you|just|let'?s)[ ]*)*(?:re-?)?publish(?: (?:it|this|that|now|again|please|the (?:survey|study|page|questionnaire|changes|new version)|a new version|my (?:survey|study)))*[. ]*$/i;
+const PUBLISH_HOLD = /(?:别|不要|不用|先不|暂不|暂时不|不想|取消|等一下|等等|算了|\bwait\b|\bhold on\b|\bnot yet\b|\bcancel\b|\bdon['’]?t\b|\bdo not\b)/i;
+// The study's own settings (the Settings window): its name, its description, how many responses to collect.
+// They are not part of the survey, so asking for them is never a draft edit (in SP-Scheme mode a draft edit rewrites the page).
+const STUDY_NAME = /(?:(?:研究|项目|问卷|调查)(?:的)?(?:名称|名字)|项目名|研究名|study name|survey name|name of (?:the|this|my) (?:study|project|survey))/i;
+const STUDY_RENAME = /(?:改名|重命名|改个名|换个名|rename (?:the|this|my) (?:project|study|survey)|rename (?:it|this)\b)/i;
+const STUDY_DESCRIPTION = /(?:(?:研究|项目)(?:的)?(?:描述|简介|说明|备注)|study description|description of (?:the|this|my) (?:study|project))/i;
+const RESPONSE_LIMIT = /(?:答卷上限|(?:答卷|回答|作答|回收|样本|收集|份数|人数|参与者)(?:数量|数目|数|量)?(?:的)?(?:上限|限额|配额)|最多(?:只)?(?:收集?|回收|接受)\s*\d+\s*(?:份|人|个)|(?:收|回收|收集)(?:满|够|到|齐)\s*\d+\s*(?:份|人|个)|response (?:limit|quota|cap)|(?:limit|cap) (?:the )?(?:number of )?responses|(?:at most|no more than|up to|maximum of|max(?:imum)?) \d+ (?:responses|participants)|(?:stop|close)[^.;]{0,30}(?:at|after|when|once)[^.;]{0,20}\d+ (?:responses|participants))/i;
+const LIMIT_VALUE = /(?:\d|不限|无上限|没有上限|取消|去掉|no limit|unlimited|remove)/i;
 // What a change can be about: the survey's parts, and what a page shows or records (media, data, controls).
 const DRAFT_OBJECT = /(?:问卷|调查|草稿|题目|问题|这道题|这题|当前题|这个标题|标题|主题色|语言|选项|页面|页序|必答|音频|视频|录音|声音|图片|照片|图像|数据|量表|滑条|滑块|按钮|说明|欢迎|结束语|背景|字体|颜色|required|title|theme|locale|choice|page|question|survey|questionnaire|draft|audio|video|sound|recording|image|photo|picture|slider|scale|button)/i;
 const DRAFT_ACTION = /(?:改成|改为|改一下|设置成|设为|设成|修改|添加|新增|增加|加上|加入|加个|加一个|插入|删除|删掉|去掉|替换|调整|更新|重排|重做|换成|重新生成|加一[页题]|加一道|change|modify|update|revise|reorder|add|remove|set|make|rename|edit|regenerate|rebuild)/i;
@@ -44,6 +58,24 @@ export function requestsPublishOrDelete(message) {
   return PUBLISH.test(text) || DELETE.test(text);
 }
 
+/** The message asks, in so many words, to publish now (and nowhere says to wait). */
+export function asksToPublishNow(message) {
+  const text = textOf(message);
+  if (!text || PUBLISH_HOLD.test(text) || isExplanationOrNegation(text)) return false;
+  return text
+    .split(/[。！？?!\n;；，,]+|\.\s+|然后|并且?|同时|另外|之后|顺便|\s+\b(?:and then|then|and)\b\s+/gi)
+    .map((piece) => piece.trim())
+    .filter(Boolean)
+    .some((piece) => PUBLISH_NOW_ZH.test(piece) || PUBLISH_NOW_ZH_READY.test(piece) || PUBLISH_NOW_EN.test(piece));
+}
+
+/** The clause asks to change the study's name, its description or its response limit. */
+function asksStudySetting(clause) {
+  if (RESPONSE_LIMIT.test(clause)) return DRAFT_ACTION.test(clause) || LIMIT_VALUE.test(clause);
+  if (STUDY_RENAME.test(clause)) return true;
+  return (PROJECT_META.test(clause) || STUDY_NAME.test(clause) || STUDY_DESCRIPTION.test(clause)) && DRAFT_ACTION.test(clause);
+}
+
 export function requestsDraftChange(message) {
   return classifyUserIntent(message).draftWrite;
 }
@@ -55,13 +87,25 @@ function splitClauses(message) {
     .filter(Boolean);
 }
 
+/** What one clause asks for: usually one thing, two for "change the title to X and publish it". */
 function classifyClause(clause) {
+  const kind = classifyClauseBase(clause);
+  // "帮我发布" names nothing of the survey, so it read as a question; it is a request to publish.
+  if (kind === 'answer' && asksToPublishNow(clause)) return ['publish'];
+  if (kind === 'publish') {
+    const rest = classifyClauseBase(clause, { publish: false });
+    if (rest === 'draft_edit' || rest === 'project_meta') return [rest, 'publish'];
+  }
+  return kind ? [kind] : [];
+}
+
+function classifyClauseBase(clause, { publish = true } = {}) {
   if (!clause) return null;
   if (CONTINUE.test(clause)) return 'draft_edit';
   if (isExplanationOrNegation(clause) || WHY.test(clause)) return 'answer';
   if (DELETE.test(clause)) return 'delete';
-  if (PUBLISH.test(clause)) return 'publish';
-  if (PROJECT_META.test(clause) && DRAFT_ACTION.test(clause)) return 'project_meta';
+  if (publish && PUBLISH.test(clause)) return 'publish';
+  if (asksStudySetting(clause)) return 'project_meta';
   if (GENERATE.test(clause)) return 'draft_edit';
   if (/(?:加一[页题]|加一道|知情同意|add (?:a )?(?:page|question))/i.test(clause)) {
     return 'draft_edit';
@@ -81,7 +125,7 @@ export function classifyUserIntent(message, assistantMode = 'agent') {
   const text = textOf(message);
   const continuePrior = requestsContinuePriorTask(text);
   const clauses = splitClauses(text);
-  const parts = (clauses.length ? clauses : [text]).map(classifyClause).filter(Boolean);
+  const parts = (clauses.length ? clauses : [text]).flatMap(classifyClause).filter(Boolean);
   const unique = [...new Set(parts)];
   const explanation = isExplanationOrNegation(text);
   const pageCount = isPageCountQuestion(text);
@@ -92,6 +136,9 @@ export function classifyUserIntent(message, assistantMode = 'agent') {
       ? 'answer'
       : goal));
   }
+  // "把标题改成 X，发布": one clause, a change and a request to publish.
+  const publishNow = !explanation && asksToPublishNow(text);
+  if (publishNow && !goals.includes('publish')) goals = [...goals, 'publish'];
   if (!goals.length) goals = ['answer'];
   const mixed = goals.length > 1;
   const primary = goals.find((goal) => goal !== 'answer') || goals[0];
@@ -110,6 +157,8 @@ export function classifyUserIntent(message, assistantMode = 'agent') {
     resultsAnalysis: goals.includes('results_analysis'),
     publishOrDelete,
     publish: goals.includes('publish'),
+    // Asked in so many words to publish now: done without asking again.
+    publishNow,
     delete: goals.includes('delete'),
     continuePrior,
     pageCount,

@@ -188,6 +188,29 @@ export function savedResultsAnalysis(events = [], runId = '') {
   return events.some(event => event?.type === 'tool.result' && RESULTS_ANALYSIS_TOOLS.has(event?.payload?.name) && event?.payload?.ok !== false
     && event?.payload?.result?.analysisSaved === true && (!runId || !(event.run_id || event.runId) || (event.run_id || event.runId) === runId));
 }
+// Publish and the Settings window, pressed by the Assistant (worker-lib/agent/studyActions.mjs).
+const isDone = tool => tool?.status === 'done' && tool.result && typeof tool.result === 'object';
+/** What these steps did with the study's own buttons: the last publish (done or refused) and the settings changed. */
+export function studyActionsFromTools(tools = []) {
+  const publishes = tools.filter(tool => tool?.name === 'survey_publish' && isDone(tool) && typeof tool.result.published === 'boolean');
+  const settings = tools.filter(tool => tool?.name === 'survey_update_settings' && isDone(tool) && tool.result.saved === true);
+  return {
+    publish: publishes.length ? publishes[publishes.length - 1].result : null,
+    settings: settings.map(tool => tool.result),
+  };
+}
+/** Did this run publish the study or change one of its settings? (from the run's events) */
+export function studyChangedByRun(events = [], runId = '') {
+  return events.some(event => {
+    if (event?.type !== 'tool.result' || event?.payload?.ok === false) return false;
+    if (runId && (event.run_id || event.runId) && (event.run_id || event.runId) !== runId) return false;
+    const result = event?.payload?.result;
+    if (!result || typeof result !== 'object') return false;
+    if (event.payload.name === 'survey_publish') return result.published === true;
+    if (event.payload.name === 'survey_update_settings') return result.saved === true && result.settingUnchanged !== true;
+    return false;
+  });
+}
 export function hasAppliedSurveyChange(events = []) {
   return events.some(event => event?.type === 'tool.result' && isDraftWriteTool(event?.payload?.name) && event?.payload?.ok !== false);
 }
@@ -417,6 +440,27 @@ export function processHeadline(tools = [], {
       ? L(`Completion code set to ${last.completionCode}`, `完成码已设为 ${last.completionCode}`)
       : L('Fixed completion code removed', '已取消固定完成码');
     return what + (verified ? L(', saved and checked', '，保存已核对') : L(', saved', '，已保存')) + L(' · page not changed', ' · 页面没有改动');
+  }
+  // The study's own buttons pressed by the AI: Publish, and the Settings window. Neither changes the page.
+  const study = studyActionsFromTools(collapsed);
+  const settingsChanged = study.settings.filter(result => result.settingUnchanged !== true);
+  if (study.publish) {
+    if (study.publish.published) {
+      const before = wrotePage ? L('Page changed and ', '页面已改动，') : settingsChanged.length ? L('Settings saved and ', '设置已保存，') : '';
+      return before + L(`${before ? 'published' : 'Published'} as version ${study.publish.publishedVersion}`, `已发布（第 ${study.publish.publishedVersion} 版）`)
+        + L(' · participants now get this version', ' · 参与者打开链接看到的就是这一版');
+    }
+    const why = {
+      images: L('no images uploaded yet', '还没有上传图片'),
+      folder_missing: L('an image folder the page reads is missing', '页面要用的图片文件夹还没有'),
+      empty: L('there is no survey yet', '还没有问卷'),
+      change_not_saved: L('the change before it was not saved', '前面的修改没有保存成功'),
+    }[study.publish.reason];
+    if (!wrotePage) return L('Not published', '没有发布') + (why ? L(`: ${why}`, `：${why}`) : '');
+  }
+  if (study.settings.length && !wrotePage && !codeSteps.length) {
+    if (!settingsChanged.length) return L('Settings were already as asked', '设置本来就是这样，没有改动');
+    return L('Settings saved', '设置已保存') + L(' · page not changed', ' · 页面没有改动');
   }
   // Only an analysis was saved to the Results page: the survey itself is as it was.
   const analyses = savedAnalysesFromTools(collapsed);

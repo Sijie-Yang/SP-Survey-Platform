@@ -4,6 +4,14 @@ import { createDesignerTools } from './designerTools.mjs';
 import { createPlatformTools } from './platformTools.mjs';
 import { createSpSchemePageTool, platformWriteCall, SP_SCHEME_WRITE_TOOL } from './spSchemePageTool.mjs';
 import { SET_COMPLETION_CODE_TOOL } from '../completionCodeSetting.mjs';
+import {
+  PUBLISH_NOT_DONE_NOTE,
+  PUBLISH_TOOL,
+  SETTINGS_NOT_DONE_NOTE,
+  STUDY_ACTIONS_RULE,
+  STUDY_ACTION_TOOLS,
+  STUDY_SETTINGS_TOOL,
+} from '../studyActions.mjs';
 import { ANALYSIS_NOT_MADE_NOTE, RESULTS_ACTIONS_RULE, RESULTS_ANALYSIS_TOOLS, createResultsAnalysisTools } from '../resultsAnalysisTools.mjs';
 import { loadStudyInfo } from './studyState.mjs';
 import { asksAboutPage, asksOnlyToCheck, claimsPageChange, quotedWords, reportsPageProblem, unchangedPageNote } from './pageChangeClaims.mjs';
@@ -95,12 +103,13 @@ Workflow:
 7. Do not put skillHtml on questions. Do not include API keys.
 8. When asked to create, design, or change the survey, never stop after describing it. Never paste the questionnaire as a markdown/JSON code block and claim it is saved. If a write fails, read the fresh draft again, correct the operation, and retry.
 9. survey_capabilities accepts domain plus questionType, fieldGroup, or skillId. Load exact contracts lazily. Read survey_get_draft view=catalog/page/question/workingCopy instead of dumping a huge draft.
-10. In Agent mode you may inspect projects, templates, media, Skills, and results. Publishing, deletion, and Skill/source upload pause for explicit user approval.
+10. In Agent mode you may inspect projects, templates, media, Skills, and results. Deletion and Skill/source upload pause for explicit user approval; so does publishing when the researcher's message did not ask for it.
 11. After saving, verify the authoritative draft before reporting completion.
 12. If the user only asks what a setting means, answer without calling survey_apply_operations.
 13. ${ROUNDS_RULE}
 14. When a save result carries fixBeforeReply, the survey was saved but does something else than the researcher asked for: correct it with another survey_apply_operations before you reply, unless the researcher asked for exactly that design.
 15. ${RESULTS_ACTIONS_RULE} Such a request needs neither survey_capabilities nor survey_get_draft.
+16. ${STUDY_ACTIONS_RULE} Such a request needs neither survey_capabilities nor survey_get_draft. For this study use survey_update_settings, not survey_update_project.
 
 Replying:
 - Reply in the language of the researcher's latest message, also when the survey or the earlier turns are in another language.
@@ -140,11 +149,12 @@ The study is one web page built with SP-Scheme: the page holds the welcome, cons
 - A completion code (also called payment code or finish code) is a setting of the study, never part of the page. Every participant already gets a code of their own on the platform's thank-you page, stored with their response. When the researcher wants ONE code for everyone (a recruitment panel's code), call survey_set_completion_code with the code they gave; an empty code removes it. Never call sp_scheme_write_page for a completion code, never have a code printed in the page and never add a question that asks participants to type one. If they gave no code, do not make one up: explain that everyone already gets their own, and ask for the code only if their panel needs a fixed one.
 - For how many responses there are or what the answers show, call survey_results_summary and answer from its numbers; never guess numbers.
 - ${RESULTS_ACTIONS_RULE}
+- ${STUDY_ACTIONS_RULE}
 - When the platform gives you the page's code (a <page-code> block below), answer questions about how a screen behaves from that code, and say only what it shows. Never say you cannot see the page's code when the block is there.
 - After the tool returns, say in one or two plain sentences what changed. If it was not saved, list the problems it returned and suggest what to ask for instead. If it returns unchanged, the page is exactly as before: say that nothing was changed and never that it is fixed.
 - The box on the study page where the researcher confirms how images are drawn is called "How images are drawn" (in Chinese always “抽图说明”): use that one name.
 - Reply in the researcher's language.
-- Write each reply as a short chat message to a colleague: plain sentences, no headings, no tables, and never tool or field names (sp_scheme_write_page, survey_set_completion_code, survey_add_analysis_panel, imagePlan, mediaNotes, awaitsUpload…). A short list is fine only for file or folder names.`;
+- Write each reply as a short chat message to a colleague: plain sentences, no headings, no tables, and never tool or field names (sp_scheme_write_page, survey_set_completion_code, survey_add_analysis_panel, survey_publish, survey_update_settings, imagePlan, mediaNotes, awaitsUpload…). A short list is fine only for file or folder names.`;
 
 /**
  * What the platform's walk-through (Studio presses through the page like a
@@ -251,6 +261,25 @@ export function draftChangeRequired({ policyRequires = false, spSchemeMode = fal
   return Boolean(policyRequires || (spSchemeMode && (hasPage === false || (problemReport && !askFirst))));
 }
 
+/**
+ * The one reminder a reply gets when the researcher asked for something that takes a tool call and the
+ * model answered without it (it would otherwise say "published" or "renamed" with nothing done).
+ * Returns null when nothing of the kind was asked.
+ */
+export function notDoneReminder({ intent = {}, hasAnalysisTools = false, hasStudyTools = false, held = () => false } = {}) {
+  const wantsAnalysis = Boolean(intent.resultsAnalysis && hasAnalysisTools);
+  const wantsPublish = Boolean(intent.publishNow && hasStudyTools);
+  const wantsSetting = Boolean(intent.projectMeta && hasStudyTools);
+  if (!wantsAnalysis && !wantsPublish && !wantsSetting) return null;
+  return (content, { succeeded = [] } = {}) => {
+    if (held()) return '';
+    if (wantsAnalysis && !succeeded.some((name) => RESULTS_ANALYSIS_TOOLS.includes(name) || name === 'survey_results_summary')) return ANALYSIS_NOT_MADE_NOTE;
+    if (wantsSetting && !succeeded.some((name) => name === STUDY_SETTINGS_TOOL || name === 'survey_update_project')) return SETTINGS_NOT_DONE_NOTE;
+    if (wantsPublish && !succeeded.includes(PUBLISH_TOOL)) return PUBLISH_NOT_DONE_NOTE;
+    return '';
+  };
+}
+
 export async function runDesignerChat(env, userId, body, request, ctx) {
   const projectId = body?.projectId || null;
   const message = String(body?.message || '').trim();
@@ -262,7 +291,6 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
   const modePolicy = getAssistantModePolicy(assistantMode, {
     goalRequiresDraftChange: draftRequestedByGoal,
     explicitRedesign: requestsExplicitRedesign(message),
-    denyPublish: !intent.publish,
   });
 
   const settings = await loadUserAiSettings(env, userId);
@@ -486,7 +514,16 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
   let boundProjectId = projectId;
   // Set once the study is read: the researcher said "check only" about a page that exists.
   let writesHeld = false;
+  // A change asked for in this message was tried and not saved: publishing after it would send out the survey without it.
+  // (A run that goes on in a second part carries the failed write with it.)
+  let changeNotSaved = Boolean(body?._checkpoint?.lastDraftWriteError);
   const spSchemeMode = assistantMode === 'spscheme';
+  // Publishing is done at once when this message asks for it in so many words and the platform's own
+  // walk-through of the page has not failed; otherwise the researcher confirms with a button first
+  // (what the Publish button does too when the walk-through has not passed).
+  const walkVerdictNow = String(body?.editorContext?.walkCheck?.verdict || '');
+  const walkNotPassed = ['running', 'stuck', 'long', 'unmet'].includes(walkVerdictNow);
+  const publishDirect = intent.publishNow === true && !walkNotPassed;
   const coreTools = createDesignerTools({
       env,
       accessToken: body?.accessToken,
@@ -498,6 +535,10 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
       assistantMode,
       generateGoal: assistantMode === 'generate' && intent.write ? parseGenerateGoals(message) : null,
       editorContext: body?.editorContext || null,
+      publishGate: {
+        risk: () => (publishDirect ? null : 'publish'),
+        changeFailed: () => changeNotSaved,
+      },
     });
   const domainTools = (assistantMode === 'agent' || assistantMode === 'question')
     ? createPlatformTools({
@@ -506,7 +547,8 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
       accessToken: body?._sessionPrepared ? null : body?.accessToken,
       projectId,
       request,
-    }).map((tool) => {
+    // Publishing this study is the Assistant's own survey_publish (it reads the study itself and checks it first).
+    }).filter((tool) => tool.name !== PUBLISH_TOOL).map((tool) => {
       if (tool.name !== 'survey_create_project' && tool.name !== 'survey_create_from_template') {
         return tool;
       }
@@ -548,11 +590,12 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
       language: body?.language || body?.locale || '',
     })
     : [];
-  // SP-Scheme mode: read tools, the one page-writing tool and the study's completion code; no
-  // question-by-question edits. Results are read for this study only, whatever id the model passes.
+  // SP-Scheme mode: read tools, the one page-writing tool, the study's completion code, and its own
+  // buttons (publish, settings); no question-by-question edits. Results are read for this study only,
+  // whatever id the model passes.
   const modeTools = spSchemeMode
     ? [
-      ...coreTools.filter((tool) => ['survey_get_draft', 'survey_preview_urls', SET_COMPLETION_CODE_TOOL].includes(tool.name)),
+      ...coreTools.filter((tool) => ['survey_get_draft', 'survey_preview_urls', SET_COMPLETION_CODE_TOOL, ...STUDY_ACTION_TOOLS].includes(tool.name)),
       ...createPlatformTools({
         env,
         userId,
@@ -578,12 +621,29 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
     ]
     : [...coreTools, ...domainTools, ...analysisTools];
   const heldTools = spSchemeMode
-    ? modeTools.map((tool) => (tool.name === SP_SCHEME_WRITE_TOOL || tool.name === SET_COMPLETION_CODE_TOOL
+    ? modeTools.map((tool) => (tool.name === SP_SCHEME_WRITE_TOOL || tool.name === SET_COMPLETION_CODE_TOOL || STUDY_ACTION_TOOLS.includes(tool.name)
       ? { ...tool, execute: (args, toolCtx) => (writesHeld ? { ...HELD_WRITE } : tool.execute(args, toolCtx)) }
       : tool))
     : modeTools;
+  // Whether the last change to the survey in this message was saved (survey_publish asks before it publishes).
+  const SURVEY_WRITE_TOOLS = [SP_SCHEME_WRITE_TOOL, 'survey_apply_operations', 'survey_submit_generated_draft'];
+  const watchedTools = heldTools.map((tool) => (SURVEY_WRITE_TOOLS.includes(tool.name)
+    ? {
+      ...tool,
+      async execute(args, toolCtx) {
+        try {
+          const out = await tool.execute(args, toolCtx);
+          changeNotSaved = Boolean(out && typeof out === 'object' && (out.saved === false || out.unchanged === true || out.held === true));
+          return out;
+        } catch (error) {
+          changeNotSaved = true;
+          throw error;
+        }
+      },
+    }
+    : tool));
   const registry = createToolRegistry(applyAssistantModeToTools(
-    heldTools,
+    watchedTools,
     modePolicy,
   ));
 
@@ -785,7 +845,10 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
             toolCallId,
             toolName: name,
             risk,
-            argumentsPreview: redactSecrets(args),
+            // The button the researcher gets says why it asks: the walk-through has not passed.
+            argumentsPreview: name === PUBLISH_TOOL && walkNotPassed
+              ? { ...redactSecrets(args), walk: walkVerdictNow }
+              : redactSecrets(args),
           });
           throw Object.assign(new Error(`Approval required for ${name}.`), {
             status: 409,
@@ -803,10 +866,10 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
       // eslint-disable-next-line no-nested-ternary
       // The first is the one the platform asks for by name; setting the completion code is a saved change too.
       writeTools: spSchemeMode
-        ? [SP_SCHEME_WRITE_TOOL, SET_COMPLETION_CODE_TOOL]
+        ? [SP_SCHEME_WRITE_TOOL, SET_COMPLETION_CODE_TOOL, STUDY_SETTINGS_TOOL]
         : assistantMode === 'generate'
           ? ['survey_submit_generated_draft']
-          : ['survey_apply_operations', SET_COMPLETION_CODE_TOOL],
+          : ['survey_apply_operations', SET_COMPLETION_CODE_TOOL, STUDY_SETTINGS_TOOL],
       checkCancelled,
       readInbox: () => claimSessionInput(env, session.id).catch(() => []),
       checkpoint: body?._checkpoint || null,
@@ -821,16 +884,18 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
       // An analysis saved to Results is a saved thing too: "added" in the reply is then true, and gets no note.
       replyWithoutChange: spSchemeMode
         ? (content, { unchanged = false, succeeded = [] } = {}) => ((unchanged || claimsPageChange(content))
-          && !(!unchanged && succeeded.some((name) => RESULTS_ANALYSIS_TOOLS.includes(name)))
+          && !(!unchanged && succeeded.some((name) => RESULTS_ANALYSIS_TOOLS.includes(name) || STUDY_ACTION_TOOLS.includes(name)))
           ? `${content}\n\n${unchangedPageNote(content, { writerReturnedSame: unchanged })}`
           : content)
         : null,
-      // Asked for an analysis and answered without a single call: told once what was not done.
-      beforeFinalReply: intent.resultsAnalysis && analysisTools.length
-        ? (content, { succeeded = [] } = {}) => (succeeded.some((name) => RESULTS_ANALYSIS_TOOLS.includes(name) || name === 'survey_results_summary')
-          ? ''
-          : ANALYSIS_NOT_MADE_NOTE)
-        : null,
+      // Asked for an analysis, to publish, or for a setting, and answered without a single call: told once what was not done.
+      beforeFinalReply: notDoneReminder({
+        intent,
+        hasAnalysisTools: analysisTools.length > 0,
+        // (Not from the classic Results tab: there the Assistant may only read and analyse.)
+        hasStudyTools: Boolean(registry.get(PUBLISH_TOOL)) && !resultsScope,
+        held: () => writesHeld,
+      }),
     });
     if (result.awaitingApproval) {
       await updateRunCheckpoint(env, run.id, result.checkpoint, 'awaiting_approval');
@@ -923,7 +988,7 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
       }
     }
     const succeededTools = new Set(result.successfulTools || []);
-    const projectWriteDone = succeededTools.has('survey_update_project');
+    const projectWriteDone = succeededTools.has('survey_update_project') || succeededTools.has(STUDY_SETTINGS_TOOL);
     const publishDone = succeededTools.has('survey_publish');
     if (draftRequested && !result.latestDraft?.surveyConfig && !projectWriteDone && !publishDone) {
       const writeFailure = result.lastDraftWriteError
