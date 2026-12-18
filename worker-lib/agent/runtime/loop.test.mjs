@@ -90,6 +90,43 @@ describe('runtime tool loop', () => {
     }
   });
 
+  it('the final reply passes through finalReply, in the result and in the chat, whatever the run saved', async () => {
+    const route = resolveModelRoute('qwen-dashscope', 'qwen3.6-flash');
+    const originalFetch = globalThis.fetch;
+    let turn = 0;
+    globalThis.fetch = async () => {
+      turn += 1;
+      return turn === 1 ? sseToolCalls([{ id: 'c1', name: 'survey_set_recruitment', args: { platform: 'prolific' } }]) : sseText('Paste LINK} on Prolific.');
+    };
+    try {
+      const registry = createToolRegistry([
+        { name: 'survey_set_recruitment', minPermission: 'edit_draft', parameters: { type: 'object', properties: {} }, execute: async () => ({ saved: true, draftUpdatedAt: 'v2', surveyConfig: { title: 'S', pages: [] } }) },
+      ]);
+      const events = [];
+      const result = await runToolLoop({
+        apiKey: 'test-key',
+        provider: 'qwen-dashscope',
+        baseUrl: route.baseUrl,
+        model: route.model.id,
+        modelRecord: route.model,
+        protocol: route.protocol,
+        compat: route.model.compat,
+        messages: [{ role: 'user', content: 'I recruit on Prolific.' }],
+        registry,
+        ctx: { permission: 'edit_draft' },
+        requireCapabilities: false,
+        writeTools: ['survey_set_recruitment'],
+        onEvent: async (event) => events.push(event),
+        finalReply: (text) => text.replace('LINK}', 'LINK'),
+      });
+      assert.equal(result.content, 'Paste LINK on Prolific.');
+      assert.equal(events.find((event) => event.type === 'assistant.message').payload.content, 'Paste LINK on Prolific.');
+      assert.ok(events.filter((event) => event.type === 'assistant.delta').every((event) => !String(event.payload.content).includes('LINK}')));
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
   it('adds the note to every reply after the page writer handed the page back as it was', async () => {
     const route = resolveModelRoute('qwen-dashscope', 'qwen3.6-flash');
     const originalFetch = globalThis.fetch;

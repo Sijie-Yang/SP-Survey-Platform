@@ -12,7 +12,7 @@ import {
   STUDY_ACTION_TOOLS,
   STUDY_SETTINGS_TOOL,
 } from '../studyActions.mjs';
-import { RECRUITMENT_NOT_DONE_NOTE, RECRUITMENT_RULE, RECRUITMENT_TOOL, RECRUITMENT_TOOLS } from '../recruitmentActions.mjs';
+import { RECRUITMENT_NOT_DONE_NOTE, RECRUITMENT_RULE, RECRUITMENT_TOOL, RECRUITMENT_TOOLS, repairPlatformLinks } from '../recruitmentActions.mjs';
 import { ANALYSIS_NOT_MADE_NOTE, RESULTS_ACTIONS_RULE, RESULTS_ANALYSIS_TOOLS, createResultsAnalysisTools } from '../resultsAnalysisTools.mjs';
 import { loadStudyInfo } from './studyState.mjs';
 import { asksAboutPage, asksOnlyToCheck, claimsPageChange, quotedWords, reportsPageProblem, unchangedPageNote } from './pageChangeClaims.mjs';
@@ -897,6 +897,8 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
           ? `${content}\n\n${unchangedPageNote(content, { writerReturnedSame: unchanged })}`
           : content)
         : null,
+      // A Prolific link copied with a brace too many sends no participant ID: the reply carries the exact one.
+      finalReply: repairPlatformLinks,
       // Asked for an analysis, to publish, or for a setting, and answered without a single call: told once what was not done.
       beforeFinalReply: notDoneReminder({
         intent,

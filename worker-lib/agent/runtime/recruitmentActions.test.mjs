@@ -6,6 +6,7 @@ import {
   RECRUITMENT_TOOLS,
   SHORT_LINK_TOOL,
   codeFromProlificLink,
+  repairPlatformLinks,
   setRecruitment,
   setShortLink,
 } from '../recruitmentActions.mjs';
@@ -459,5 +460,64 @@ describe('the study state says what is set', () => {
     assert.match(done, /Short link: \/s\/street-safety/);
     const open = studyStateText(row({}, { recruitment: { platform: 'other' } }));
     assert.match(open, /Recruitment platform: another panel, participant ID parameter not given yet\. Not complete yet/);
+  });
+});
+
+describe('the reply carries the platform link character for character', () => {
+  const SUFFIX = 'PROLIFIC_PID={{%PROLIFIC_PID%}}&STUDY_ID={{%STUDY_ID%}}&SESSION_ID={{%SESSION_ID%}}';
+  const SHORT = `https://sp-survey.org/s/night-walk?${SUFFIX}`;
+  const LONG_LINK = `https://sp-survey.org/survey?project=p1&${SUFFIX}`;
+
+  it('takes off the brace a model adds at the end (seen with DeepSeek V4.1 Flash on production)', () => {
+    const reply = `设置好了。把这条链接贴到 Prolific：\n\n\`\`\`\n${SHORT}}\n\`\`\`\n\n完成码是 C1A2B3C4。`;
+    const fixed = repairPlatformLinks(reply);
+    assert.ok(fixed.includes(`\n${SHORT}\n`));
+    assert.ok(!fixed.includes('}}}'));
+    assert.ok(fixed.endsWith('完成码是 C1A2B3C4。'));
+  });
+
+  it('puts back braces and percent signs that went missing, in the long link too', () => {
+    assert.equal(repairPlatformLinks(`Link: ${LONG_LINK.replace('{{%STUDY_ID%}}', '{%STUDY_ID%}')}`), `Link: ${LONG_LINK}`);
+    assert.equal(repairPlatformLinks(SHORT.replace(/[{}]/g, '')), SHORT);
+    assert.equal(repairPlatformLinks(SHORT.replace(/&/g, '&amp;')), SHORT);
+    assert.equal(repairPlatformLinks(SHORT.replace(/\{/g, '%7B').replace(/\}/g, '%7D')), SHORT);
+  });
+
+  it('keeps the full stop of the sentence and the text around the link', () => {
+    assert.equal(repairPlatformLinks(`Paste ${SHORT}}. Then press Save.`), `Paste ${SHORT}. Then press Save.`);
+    assert.equal(repairPlatformLinks(`把 ${SHORT}} 贴进去`), `把 ${SHORT} 贴进去`);
+    assert.equal(repairPlatformLinks(`[link](${SHORT}})`), `[link](${SHORT})`);
+  });
+
+  it('leaves an exact link, an example with a real ID, and a part of the ending alone', () => {
+    const untouched = [
+      `贴这条：${SHORT}`,
+      'https://sp-survey.org/s/night-walk?PROLIFIC_PID=5f3a9c&STUDY_ID=abc&SESSION_ID=xyz',
+      'Prolific 会把 PROLIFIC_PID={{%PROLIFIC_PID%}} 换成参与者编号。',
+      'https://sp-survey.org/s/night-walk?uid=123',
+      'https://app.prolific.com/submissions/complete?cc=C1A2B3C4',
+      '没有链接的普通回复。',
+      '',
+    ];
+    untouched.forEach((text) => assert.equal(repairPlatformLinks(text), text));
+    assert.equal(repairPlatformLinks(null), '');
+  });
+
+  it('repairs every copy in the reply', () => {
+    const fixed = repairPlatformLinks(`${SHORT}}\n\n或者长链接 ${LONG_LINK}}`);
+    assert.equal(fixed, `${SHORT}\n\n或者长链接 ${LONG_LINK}`);
+  });
+});
+
+describe('a short link set while a platform is set says which platform', () => {
+  it('names the platform next to the link to paste there', async () => {
+    const { io } = study({ recruitment: { platform: 'prolific', completionCode: 'C1A2B3C4' } });
+    const set = await setShortLink({ slug: 'night-walk' }, io);
+    assert.equal(set.recruitmentPlatform, 'prolific');
+    assert.match(set.platformLink, /^https:\/\/sp-survey\.org\/s\/night-walk\?PROLIFIC_PID=/);
+    const removed = await setShortLink({ remove: true }, io);
+    assert.equal(removed.recruitmentPlatform, 'prolific');
+    const plain = await setShortLink({ slug: 'plain' }, study().io);
+    assert.equal('recruitmentPlatform' in plain, false);
   });
 });

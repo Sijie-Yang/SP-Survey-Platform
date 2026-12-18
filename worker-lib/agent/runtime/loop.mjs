@@ -111,6 +111,9 @@ export async function runToolLoop({
   // text is given to the model once, as a reminder of what it has not done; it then answers again or
   // makes the call. '' lets the reply stand. Optional.
   beforeFinalReply = null,
+  // (content) => string: the last word on the final reply, whatever the run did (a platform link the
+  // model copied with a wrong character is put right there). Optional.
+  finalReply = null,
 }) {
   const terminalToolNames = new Set(terminalTools || []);
   const writeToolNames = new Set(writeTools?.length ? writeTools : DEFAULT_WRITE_TOOLS);
@@ -378,6 +381,10 @@ export async function runToolLoop({
       // No page was saved, or the page writer handed the page back as it was: the reply must not claim a change.
       if (!calls.length && (!latestDraft || latestDraft.unchanged) && typeof replyWithoutChange === 'function' && last.content) {
         last = { ...last, content: replyWithoutChange(last.content, { unchanged: Boolean(latestDraft?.unchanged), succeeded: successfulTools }) };
+      }
+      if (!calls.length && typeof finalReply === 'function' && last.content) {
+        const settled = finalReply(last.content);
+        if (typeof settled === 'string' && settled) last = { ...last, content: settled };
       }
       if (last.content) {
         await emit('assistant.delta', { step, content: last.content });

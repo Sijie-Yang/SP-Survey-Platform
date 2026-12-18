@@ -227,7 +227,7 @@ export function linkToCopyFromTools(tools = []) {
       if (result.saved === true && !result.recruitment) link = null;
       else if (typeof result.platformLink === 'string' && result.platformLink) link = { url: result.platformLink, kind: 'platform', platform: result.recruitment?.platform || '' };
     } else if (tool.name === 'survey_set_short_link' && result.shortLinkSaved === true) {
-      if (typeof result.platformLink === 'string' && result.platformLink) link = { url: result.platformLink, kind: 'platform', platform: link?.platform || '' };
+      if (typeof result.platformLink === 'string' && result.platformLink) link = { url: result.platformLink, kind: 'platform', platform: result.recruitmentPlatform || link?.platform || '' };
       else if (result.shortLink) link = { url: result.shortLink, kind: 'short', platform: '' };
       else link = null;
     }
@@ -530,7 +530,7 @@ export function processHeadline(tools = [], {
     }
     const lastLink = recruit.links[recruit.links.length - 1];
     if (lastLink) {
-      if (lastLink.shortLinkSaved === true) parts.push(lastLink.slug ? L(`Short link set: /s/${lastLink.slug}`, `短链接已设置：/s/${lastLink.slug}`) : L('Short link removed', '短链接已删除'));
+      if (lastLink.shortLinkSaved === true) parts.push(lastLink.slug ? (lastLink.previousShortLink ? L(`Short link changed to /s/${lastLink.slug}`, `短链接已改为 /s/${lastLink.slug}`) : L(`Short link set: /s/${lastLink.slug}`, `短链接已设置：/s/${lastLink.slug}`)) : L('Short link removed', '短链接已删除'));
       else if (lastLink.settingUnchanged === true) parts.push(lastLink.slug ? L(`The short link already was /s/${lastLink.slug}`, `短链接本来就是 /s/${lastLink.slug}`) : L('There was no short link', '本来就没有短链接'));
       else if (lastLink.taken === true) parts.push(L('Short link not set: that name is taken', '短链接没有设置：这个名字已被占用'));
       else if (lastLink.exists === true) parts.push(L(`Short link not changed: it is /s/${lastLink.slug}`, `短链接没有改动：现在是 /s/${lastLink.slug}`));
