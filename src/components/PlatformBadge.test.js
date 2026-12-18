@@ -26,3 +26,13 @@ describe('PlatformBadge', () => {
     expect(container).toBeEmptyDOMElement();
   });
 });
+
+test('the thank-you screen shows the logo alone, also after an uploaded page', () => {
+  const json = { spSite: { html: '<p>x</p>' } };
+  render(<PlatformBadge surveyJson={json} locale="ja" endScreen />);
+  const link = screen.getByTestId('platform-badge');
+  expect(link.querySelector('img')).toHaveAttribute('alt', 'SP-Survey');
+  expect(link).toHaveTextContent('');
+  expect(link).toHaveAttribute('href', PLATFORM_BADGE_URL);
+  expect(showPlatformBadge({ ...json, hidePlatformBadge: true }, { endScreen: true })).toBe(false);
+});

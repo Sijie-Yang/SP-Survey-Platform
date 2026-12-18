@@ -23,6 +23,7 @@ export default function SpSiteFrame({
   onCapture,
   onState,
   onRefused,
+  onPage,
   media = null,
   title = 'Survey',
   allowedHosts = [],
@@ -43,7 +44,7 @@ export default function SpSiteFrame({
   // When the page started or last recorded an answer: the start of the next round.
   const lastEventAt = useRef(null);
   const latest = useRef({});
-  latest.current = { questions, survey, onAnswer, onComplete, onProblem, onCapture, onState, onRefused, onPicked, onPickCancelled, media, requireAnswers };
+  latest.current = { questions, survey, onAnswer, onComplete, onProblem, onCapture, onState, onRefused, onPicked, onPickCancelled, onPage, media, requireAnswers };
   const skips = useRef({ seq: 0, pending: {} });
   // Questions and answers are embedded as boot data so the page can read them
   // synchronously; the key keeps the iframe from reloading on equal props.
@@ -86,6 +87,8 @@ export default function SpSiteFrame({
       const frame = frameRef.current?.contentWindow;
       const data = event.data;
       if (!frame || event.source !== frame || !data || data.source !== 'sp-site') return;
+      // What the participant is reading now (text + lang), for the platform's own end screen.
+      if (data.page && typeof data.page === 'object') latest.current.onPage?.({ lang: String(data.page.lang || ''), text: String(data.page.text || '') });
       if (data.type === 'hello') {
         lastEventAt.current = new Date().toISOString();
         reply(frame, {

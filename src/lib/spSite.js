@@ -764,6 +764,17 @@ export const SP_SITE_SDK_SOURCE = `
   var allowedHosts = (boot && boot.allowedHosts) || [];
   var submitHandlers = [], submitQueue = [];
   function post(msg) { window.parent.postMessage(Object.assign({ source: 'sp-site' }, msg), '*'); }
+  // The text on screen and the page's lang: the platform's thank-you screen and completion
+  // code follow the language this participant was reading (a page may offer several).
+  function pageLanguage() {
+    var text = '';
+    try {
+      text = String((document.body && document.body.innerText) || '');
+      var own = document.getElementById('sp-site-notice');
+      if (own && own.innerText) text = text.split(own.innerText).join(' ');
+    } catch (e) { text = ''; }
+    return { lang: String(document.documentElement.getAttribute('lang') || ''), text: text.replace(/\\s+/g, ' ').slice(0, 3000) };
+  }
   // Script errors and failed requests go to the platform (shown in the Builder
   // preview, and fed back to the model when a page is converted).
   var problemCount = 0, seenProblems = {};
@@ -846,7 +857,7 @@ export const SP_SITE_SDK_SOURCE = `
   function dispatch(item) {
     if (!submitHandlers.length) {
       submitQueue.push(item);
-      post({ type: 'capture', request: { kind: item.kind, url: item.url, method: item.method, data: item.data } });
+      post({ type: 'capture', request: { kind: item.kind, url: item.url, method: item.method, data: item.data }, page: pageLanguage() });
       return;
     }
     submitHandlers.forEach(function (fn) { try { fn(item); } catch (err) { console.error(err); } });
@@ -897,7 +908,7 @@ export const SP_SITE_SDK_SOURCE = `
       // Backup copy: whatever the page sends is kept raw, even when the adapter
       // answered it, so an adapter that forgets SPSite.answer loses nothing.
       if (r !== undefined && !/^(GET|HEAD)$/.test(req.method)) {
-        post({ type: 'capture', request: { kind: req.kind, url: req.url, method: req.method, data: req.data, answered: true } });
+        post({ type: 'capture', request: { kind: req.kind, url: req.url, method: req.method, data: req.data, answered: true }, page: pageLanguage() });
       }
       var status = r === undefined ? 0 : responseParts(r).status;
       post({ type: 'net', phase: 'end', id: id, status: status });
@@ -939,7 +950,7 @@ export const SP_SITE_SDK_SOURCE = `
   function sendState(area, key, value) {
     var id = area + ':' + key;
     clearTimeout(stateTimers[id]);
-    stateTimers[id] = setTimeout(function () { post({ type: 'state', area: area, key: String(key), value: value }); }, 300);
+    stateTimers[id] = setTimeout(function () { post({ type: 'state', area: area, key: String(key), value: value, page: pageLanguage() }); }, 300);
   }
   function memoryStorage(area) {
     var data = {};
@@ -1356,7 +1367,7 @@ export const SP_SITE_SDK_SOURCE = `
       // Only for a repeated question answered by round ({ trial }): a page-drawn record would otherwise change shape.
       if (shown == null && o.key == null && value != null && o.trial != null && q && q.trialCount > 1) shown = shownOnScreen(q);
       var told = value == null ? { shown: shown } : describeShown(shown);
-      return call('answer', { name: name, value: value === undefined ? null : value, trial: o.trial, shown: told.shown, key: o.key, screen: told.screen });
+      return call('answer', { name: name, value: value === undefined ? null : value, trial: o.trial, shown: told.shown, key: o.key, screen: told.screen, page: pageLanguage() });
     },
     imageSlot: function (name, fallback) {
       // A page's own image list (e.g. PHOTO_URLS). Files the page names itself
@@ -1380,7 +1391,7 @@ export const SP_SITE_SDK_SOURCE = `
     },
     // complete({ screenedOut: true }) ends the survey early for a participant
     // who does not qualify: later required questions are not asked for.
-    complete: function (options) { return call('complete', { screenedOut: !!(options && options.screenedOut) }); },
+    complete: function (options) { return call('complete', { screenedOut: !!(options && options.screenedOut), page: pageLanguage() }); },
     onRequest: function (fn) { requestHandlers.push(fn); },
     onSubmit: function (fn) {
       submitHandlers.push(fn);

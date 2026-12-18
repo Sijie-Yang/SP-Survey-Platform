@@ -1,10 +1,11 @@
 import ParticipantSurveySurface from './components/ParticipantSurveySurface';
 import ViewportLayoutFrame from './components/ViewportLayoutFrame';
 import PlatformBadge from './components/PlatformBadge';
+import SurveyCompletedScreen from './components/SurveyCompletedScreen';
 import { submitWithRecovery } from './lib/recoverableSubmission';
 import { handleSurveyMediaError } from './lib/mediaRecovery';
 import { surveyRevision } from './lib/surveyRevision';
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import { Model } from "survey-core";
 import { Survey } from "survey-react-ui";
 import "survey-core/defaultV2.min.css";
@@ -151,7 +152,16 @@ export default function SurveyApp() {
   const surveyPhaseRef = useRef('loading');
   const finalSurveyJsonRef = useRef(null);
   const imageTrackerRef = useRef({});
-  const participantLocale = surveyModel || resumeDialog?.model || finalSurveyJsonRef.current || pendingSubmission?.survey_metadata?.survey_response_contract;
+  // An AI-written page may offer several languages: once it ends, the platform's own end
+  // screen follows the one this participant was reading (lib/pageLanguage.js).
+  const [sitePageLanguage, setSitePageLanguage] = useState('');
+  const sitePageLanguageRef = useRef('');
+  const onSitePageLanguage = useCallback((code) => {
+    sitePageLanguageRef.current = code || '';
+    setSitePageLanguage(code || '');
+  }, []);
+  const participantLocale = sitePageLanguage
+    || surveyModel || resumeDialog?.model || finalSurveyJsonRef.current || pendingSubmission?.survey_metadata?.survey_response_contract;
   const participantText = surveyUiStrings(participantLocale);
 
   useEffect(() => {
@@ -1276,7 +1286,7 @@ export default function SurveyApp() {
             survey_revision: revision.id,
             survey_response_contract: revision.contract,
             published_version: finalSurveyJson._spPublishedVersion || null,
-            ...(finalSurveyJson.spSite ? { sp_site: { id: finalSurveyJson.spSite.id || null, version: finalSurveyJson.spSite.version || null, allowed_hosts: finalSurveyJson.spSite.allowedHosts || [], match: siteMatchLevel(finalSurveyJson).level, captured_requests: Array.isArray(responses?.[SP_SITE_REQUESTS_KEY]) ? responses[SP_SITE_REQUESTS_KEY].length : 0, preview_media_library: sitePreviewLibraryRef.current, ...(siteEnded ? { ended: siteEnded } : {}) } } : {}),
+            ...(finalSurveyJson.spSite ? { sp_site: { id: finalSurveyJson.spSite.id || null, version: finalSurveyJson.spSite.version || null, allowed_hosts: finalSurveyJson.spSite.allowedHosts || [], match: siteMatchLevel(finalSurveyJson).level, captured_requests: Array.isArray(responses?.[SP_SITE_REQUESTS_KEY]) ? responses[SP_SITE_REQUESTS_KEY].length : 0, preview_media_library: sitePreviewLibraryRef.current, ...(siteEnded ? { ended: siteEnded } : {}), ...(sitePageLanguageRef.current ? { page_language: sitePageLanguageRef.current } : {}) } } : {}),
             // Answers given on the platform's sample images are not study data: a test
             // fill, which the response count, Results and every export leave out (practiceRows.js).
             ...(sitePreviewLibraryRef.current || previewLibraryRef.current
@@ -1501,43 +1511,14 @@ export default function SurveyApp() {
   }
 
   if (surveyPhase === 'completed' && completionInfo && !siteStaysOpen) {
-    const defaultMsg = completionInfo.isRepeatMode
-      ? tf(participantText.participantRoundsCompleted, { n: completionInfo.repeatTotal })
-      : participantText.participantCompleted;
     return (
-      <Box sx={{ maxWidth: 560, mx: 'auto', p: 4, textAlign: 'center' }}>
-        <Typography variant="h4" sx={{ mb: 2, fontWeight: 600 }}>{participantText.participantThanks}</Typography>
-        <Typography variant="body1" sx={{ mb: 2 }}>
-          {completionMessage || defaultMsg}
-        </Typography>
-        {completionInfo.completionCode && (
-          <Typography variant="body1" sx={{ mb: 2, fontWeight: 600, letterSpacing: 1 }}>
-            {participantText.participantCompletionCode} <strong>{completionInfo.completionCode}</strong>
-          </Typography>
-        )}
-        {completionInfo.participantId && (
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            {participantText.participantIdLabel} <strong>{completionInfo.participantId}</strong>
-          </Typography>
-        )}
-        <Typography variant="caption" color="text.secondary">
-          {completionInfo.storage === 'own-supabase'
-            ? (resolveSurveyJsLocale(participantLocale) === 'zh-cn'
-              ? '回答已写入研究者的 Supabase。'
-              : "Your response was saved in the researcher's Supabase.")
-            : completionInfo.storage === 'file'
-            ? participantText.participantSavedLocally
-            : participantText.participantSaved}
-        </Typography>
-        {completionInfo.testFill && (
-          <Alert severity="info" sx={{ mt: 2, textAlign: 'left' }} data-testid="participant-test-fill">
-            {resolveSurveyJsLocale(participantLocale) === 'zh-cn'
-              ? '这是一份试填：这个研究还没有自己的图片，刚才看到的是平台的示例图片。这份回答已保存，但不计入研究结果。'
-              : 'This was a test fill: the study has no images of its own yet, so you saw the platform\'s sample images. The response is saved but does not count toward the study\'s results.'}
-          </Alert>
-        )}
-        <PlatformBadge surveyJson={publishedSurveyJson} locale={participantLocale} sx={{ mt: 3 }} />
-      </Box>
+      <SurveyCompletedScreen
+        text={participantText}
+        locale={participantLocale}
+        info={completionInfo}
+        message={completionMessage}
+        surveyJson={publishedSurveyJson}
+      />
     );
   }
 
@@ -1664,6 +1645,7 @@ export default function SurveyApp() {
           status={surveyPhase}
           completionCode={completionInfo?.completionCode || ''}
           randomSeed={participantIdRef.current ? hashSeed(projectIdRef.current, participantIdRef.current) : null}
+          onPageLanguage={onSitePageLanguage}
         />
       )}
 
