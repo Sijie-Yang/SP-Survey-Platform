@@ -711,6 +711,7 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
         var round = counters();
         var shown = pictures();
         var step = await act(base, pass > 0);
+        var chained = false;
         // A screen that asks for several things before its forward button comes on (draw two boxes, name
         // each in a pop-up, pick one of them): the first drag is not the screen done. Carry on with the
         // same screen (same switched-off button, same pictures, same round) until that button has been
@@ -718,11 +719,19 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
         for (var more = 0; step === 'drag' || (more > 0 && step && step !== 'button' && step !== 'time'); more += 1) {
           if (more >= 14 || !lock || !document.contains(lock) || !visible(lock) || counters() !== round || pictures() !== shown) break;
           // The button has come on: press it, and the screen is done.
-          if (!isOff(lock)) { press(lock); if (await settle(signature())) step = 'button'; break; }
+          if (!isOff(lock)) { chained = true; press(lock); if (await settle(signature())) step = 'button'; break; }
           for (var f = 0; f < 3 && fillInputs(); f += 1) await wait(8);
           var again = await act(signature(), false);
           if (!again) break;
+          chained = true;
           step = again;
+        }
+        // The button was pressed and the screen is still the same one, with only a notice added ("saved",
+        // then the next screen 0.7 s later): run that short wait now. Otherwise the next press finds the
+        // same button, presses it a second time, and the page jumps over a screen.
+        if (chained && step === 'button' && document.contains(lock) && visible(lock) && counters() === round && pictures() === shown) {
+          await fastForward(signature(), 2500);
+          await calm();
         }
         if (step) return { moved: true, step: step };
         // Nothing to press yet: run the clock until the screen changes or
