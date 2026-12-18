@@ -243,7 +243,8 @@ export default function LandingPage() {
             flexWrap="wrap"
             justifyContent="center"
             alignItems="center"
-            sx={{ '& .MuiButton-root': { whiteSpace: 'nowrap' } }}
+            // Six buttons: on wide screens let this row reach past the text column so they stay on one line.
+            sx={{ mx: { lg: -8 }, '& .MuiButton-root': { whiteSpace: 'nowrap' } }}
           >
             <Button
               variant="outlined"
@@ -309,7 +310,7 @@ export default function LandingPage() {
                 '&:hover': { borderColor: 'white', bgcolor: 'rgba(255,255,255,0.14)' },
               }}
             >
-              EPB
+              {t.landEpbJournal}
             </Button>
             <Button
               variant="outlined"
