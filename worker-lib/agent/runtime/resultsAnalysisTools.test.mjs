@@ -15,6 +15,7 @@ import {
   digestBlocks,
   generateQuestionAnalysisForProject,
   offersGenerateAnalysis,
+  orderForModel,
 } from '../resultsAnalysisTools.mjs';
 import { applyAssistantModeToTools, getAssistantModePolicy } from './modes.mjs';
 import { classifyUserIntent } from './taskIntent.mjs';
@@ -229,6 +230,83 @@ describe('survey_add_analysis_panel', () => {
     assert.equal(panel.extra, undefined);
   });
 
+  // Found live on 2026-12-18: the panel in Results had the table by gender, the result handed to the
+  // model listed only a question's first four tables, and the Assistant told the researcher that
+  // the panel "does not split the streets by gender".
+  it('tells the model the comparison by group of a custom question first, with every group', async () => {
+    const streets = ['commercial', 'riverside', 'residential'];
+    const reasons = ['lighting', 'people', 'open_view', 'familiar'];
+    const view = study();
+    view.rows.forEach((row, i) => {
+      row.responses.street_task = { type: 'custom', answer: { safest_street: streets[i % 3], main_reason: reasons[i % 4], certainty: 1 + (i % 5) }, shown_images: [] };
+      row.responses.gender = { type: 'radiogroup', answer: ['f', 'm', 'f', 'm', 'f', 'x'][i % 6], shown_images: [] };
+    });
+    view.questions[2].choices.push({ value: 'x', text: 'Other' });
+    const plan = { summary: 'Safest street, main reason, certainty.', fields: [
+      { path: 'safest_street', use: 'option', meaning: 'Safest street' },
+      { path: 'main_reason', use: 'option', meaning: 'Main reason' },
+      { path: 'certainty', use: 'score', meaning: 'Certainty', measure: 'Certainty', range: [1, 5] },
+      { path: '@comfort', use: 'skip', why: 'another question' },
+      // As the model wrote it live: background only. The panel turns it into the comparison.
+      { path: '@gender', use: 'group', meaning: 'Gender' },
+    ] };
+    const { io } = fakeIo(view, { plan });
+    const out = await addAnalysisPanelForProject({}, { userId: 'u1' }, 'proj_1', { questionNames: ['street_task', 'gender'], notes: 'do men and women pick different streets?' }, io);
+    assert.equal(out.saved, true);
+    assert.deepEqual(out.comparedBy, ['gender']);
+    const [panel] = readSavedPanels(view.project);
+    const shown = await evaluatePanel(panel, { questions: view.questions, rows: view.rows });
+    const byGroup = shown.sections[0].blocks.find((b) => b.groupBy && b.type === 'table');
+    assert.ok(byGroup, 'the panel in Results compares the custom question by gender');
+    assert.ok(shown.sections[0].blocks.filter((b) => b.type !== 'coverage').length > 4, 'more tables than the old digest listed');
+    const told = out.questions[0].blocks[0];
+    assert.equal(told.title, byGroup.title);
+    assert.deepEqual(told.columns, byGroup.table.columns);
+    assert.deepEqual(told.rows, byGroup.table.rows);
+    assert.equal(told.rows.length, 3);
+    assert.ok(told.columns.some((c) => /commercial/.test(c)) && told.columns.some((c) => /riverside/.test(c)));
+    assert.match(out.note, /Compared by "gender"/);
+    assert.doesNotMatch(out.note, /side by side/);
+    assert.ok(JSON.stringify(out).length < 7000);
+  });
+
+  it('says plainly when the picked questions are only listed side by side', async () => {
+    const { io } = fakeIo(study());
+    const out = await addAnalysisPanelForProject({}, { userId: 'u1' }, 'proj_1', { questionNames: ['street_task', 'comfort'] }, io);
+    assert.equal(out.saved, true);
+    assert.equal(out.comparedBy, undefined);
+    assert.match(out.note, /side by side/);
+    assert.match(out.note, /cannot be one/);
+    const twin = await addAnalysisPanelForProject({}, { userId: 'u1' }, 'proj_1', { questionNames: ['comfort', 'street_task'] }, io);
+    assert.equal(twin.alreadyExists, true);
+    assert.match(twin.note, /side by side/);
+  });
+
+  it('stays small with twelve questions, and counts the tables it leaves to the Results page', async () => {
+    const view = study();
+    const extra = Array.from({ length: 10 }, (_, i) => ({ name: `task_${i}`, type: 'custom', title: `Street task number ${i} with a rather long title to fill the tables` }));
+    view.questions.push(...extra);
+    view.surveyConfig.pages[0].elements = view.questions;
+    view.rows.forEach((row, i) => {
+      extra.forEach((q, k) => { row.responses[q.name] = { type: 'custom', answer: { place: ['north', 'south', 'east', 'west'][(i + k) % 4], mood: ['calm', 'tense', 'lively'][(i + k) % 3], sure: 1 + ((i + k) % 5) }, shown_images: [] }; });
+    });
+    const plan = (body) => (/"place"|place/.test(JSON.stringify(body.shape || body.sample || body)) && !/photo/.test(JSON.stringify(body.shape || body.sample || ''))
+      ? { summary: 'x', fields: [{ path: 'place', use: 'option', meaning: 'Place picked' }, { path: 'mood', use: 'option', meaning: 'Mood' }, { path: 'sure', use: 'score', meaning: 'Sure', measure: 'Sure', range: [1, 5] }] }
+      : PLAN);
+    const { io } = fakeIo(view, { plan });
+    const out = await addAnalysisPanelForProject({}, { userId: 'u1' }, 'proj_1', { questionNames: ['gender', 'comfort', ...extra.map((q) => q.name)] }, io);
+    assert.equal(out.saved, true);
+    assert.equal(out.questions.length, 11);
+    assert.ok(JSON.stringify(out).length < 7600, `result is ${JSON.stringify(out).length} characters`);
+    // Every question still leads with its comparison by gender, whole.
+    out.questions.filter((q) => q.blocks.length).forEach((q) => {
+      assert.match(q.blocks[0].title, /分组/);
+      assert.equal(q.blocks[0].rows.length, 2);
+    });
+    assert.ok(out.questions.filter((q) => q.blocks.length).length >= 8);
+    assert.match(out.note, /more tables? than listed here/);
+  });
+
   it('does not add a second panel of the same questions, and stops at the limit', async () => {
     const view = study();
     const { io, calls } = fakeIo(view);
@@ -418,5 +496,37 @@ describe('a model that answers a request for an analysis without a call', () => 
     const { result, sent } = await run([says('这个研究没有可以这样分析的题。')], []);
     assert.equal(sent.length, 2);
     assert.equal(result.content, '这个研究没有可以这样分析的题。');
+  });
+});
+
+describe('digest of an analysis for the model', () => {
+  const block = (extra) => ({ type: 'table', title: 't', table: { columns: ['a', 'b'], rows: Array.from({ length: 12 }, (_, i) => [`row ${i}`, i]) }, ...extra });
+
+  it('puts comparisons by group first and leaves out the bar that repeats the table', () => {
+    const blocks = [
+      block({ type: 'coverage', title: 'plan' }),
+      block({ title: 'overall' }),
+      block({ type: 'bar', title: 'means by gender', groupBy: '@gender' }),
+      block({ title: 'by gender', groupBy: '@gender' }),
+      block({ type: 'bar', title: 'means by age', groupBy: '@age' }),
+      { type: 'note', title: 'n' },
+    ];
+    assert.deepEqual(orderForModel(blocks).map((b) => b.title), ['by gender', 'means by age', 'plan', 'overall']);
+  });
+
+  it('cuts rows before tables, never a group row, and counts what it left out', () => {
+    const blocks = [block({ title: 'overall 1' }), block({ title: 'overall 2' }), block({ title: 'overall 3' }), block({ title: 'by gender', groupBy: '@gender', table: { columns: ['group', 'mean'], rows: Array.from({ length: 8 }, (_, i) => [`g${i}`, i]) } })];
+    const left = { count: 0 };
+    const out = digestBlocks(blocks, { budget: 420, left });
+    assert.equal(out[0].title, 'by gender');
+    assert.equal(out[0].rows.length, 8);
+    assert.equal(out[0].moreRows, undefined);
+    assert.ok(out.length < 4);
+    assert.equal(left.count, 4 - out.length);
+    assert.ok(out.slice(1).every((b) => b.rows.length === 2 && b.moreRows === 10));
+    // Roomy budget: everything, ten rows each.
+    const all = digestBlocks(blocks, { left: { count: 0 } });
+    assert.equal(all.length, 4);
+    assert.equal(all[1].rows.length, 10);
   });
 });
