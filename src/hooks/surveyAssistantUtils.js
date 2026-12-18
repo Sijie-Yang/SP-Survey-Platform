@@ -405,6 +405,13 @@ export function processHeadline(tools = [], {
   const pointedWords = pointedHeadline(page?.pointed, language);
   if (page?.changed === 'page_changed' && verified) return L('Page changed, saved and checked', '页面已改动，保存已核对') + (pointedWords ? ` · ${pointedWords}` : library);
   if (Number.isFinite(pageCount) && pageCount > 0) {
+    // Classic mode: a change to a question or two is not "made N pages". The save lists what it applied;
+    // only a whole new survey (replaceConfig) or a generated draft counts as made.
+    const applied = collapsed.filter(tool => isDraftWriteTool(tool?.name) && tool.status === 'done' && Array.isArray(tool?.result?.applied) && tool.result.applied.length);
+    const edited = applied.length > 0 && applied.every(tool => tool.result.applied.every(op => op?.op && op.op !== 'replaceConfig'))
+      && !collapsed.some(tool => tool?.name === 'survey_submit_generated_draft' && tool.status === 'done');
+    if (edited && verified) return L('Survey changed, saved and checked', '问卷已修改，保存已核对') + library;
+    if (edited && saved) return L('Survey changed, saved', '问卷已修改，已保存');
     const pages = L(`${pageCount} page${pageCount === 1 ? '' : 's'}`, `${pageCount} 页`);
     if (verified) return L(`Made ${pages}, saved and checked`, `已生成 ${pageCount} 页问卷，保存已核对`) + library;
     if (saved) return L(`Made ${pages}, saved`, `已生成 ${pageCount} 页问卷，已保存`);

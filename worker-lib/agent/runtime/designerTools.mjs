@@ -94,6 +94,18 @@ function generateOverview() {
   };
 }
 
+/**
+ * What a saved survey does differently from what was asked for, as the save's own check found it
+ * (copies of one question, many images above one answer): `{ fixBeforeReply: [...] }`, or {} when
+ * there is nothing. It goes right after the summary so the model does not miss it.
+ */
+export function fixBeforeReply(validation) {
+  const found = (Array.isArray(validation?.warnings) ? validation.warnings : [])
+    .filter((item) => /^ROUNDS_/.test(String(item?.code || '')))
+    .map((item) => item.message);
+  return found.length ? { fixBeforeReply: found } : {};
+}
+
 function compactQuestionsSchema() {
   const full = questionsCapabilitySchema();
   return {
@@ -129,6 +141,25 @@ function domainCapability(domain, assistantMode, query = {}) {
   if (domain === 'questions') {
     if (query.questionType) {
       return getGenerationContract(query.questionType);
+    }
+    if (query.fieldGroup && !PLATFORM_SCHEMA.questionFieldGroups?.[query.fieldGroup]) {
+      // Not a field group (the model asked for "trial", which is a trait): an empty answer made it ask
+      // again. Say which groups exist, and what the word does name.
+      const word = query.fieldGroup;
+      const withTrait = listGenerationContracts().filter((contract) => (contract.traits || []).includes(word));
+      const field = PLATFORM_SCHEMA.questionFields?.[word] || PLATFORM_SCHEMA.questionFields?.[`${word}Count`];
+      return {
+        fieldGroup: word,
+        unknownFieldGroup: true,
+        fieldGroups: Object.keys(PLATFORM_SCHEMA.questionFieldGroups || {}),
+        ...(withTrait.length ? {
+          trait: word,
+          types: withTrait.map((contract) => contract.type),
+          ...(withTrait[0].media?.[word] ? { meaning: withTrait[0].media[word] } : {}),
+        } : {}),
+        ...(field ? { field } : {}),
+        generationContractVersion: GENERATION_CONTRACT_VERSION,
+      };
     }
     if (query.fieldGroup) {
       const fields = PLATFORM_SCHEMA.questionFieldGroups?.[query.fieldGroup] || [];
@@ -274,7 +305,11 @@ export function createDesignerTools({
         },
       },
       async execute(args) {
-        const domain = args?.domain || 'overview';
+        // A question type, field group or Skill named without a domain is a question about that one:
+        // with "overview" as the fallback the model got the whole overview again for each such call
+        // (three to four times a run on production, 2026-12-18) and had to ask once more.
+        const domain = args?.domain
+          || (args?.questionType || args?.fieldGroup ? 'questions' : (args?.skillId ? 'skills' : 'overview'));
         const query = {
           domain,
           questionType: args?.questionType || '',
@@ -529,8 +564,11 @@ export function createDesignerTools({
           assistantMode,
         }, writerSource, ownerUserId);
         const stats = summarizeSurveyConfig(result.surveyConfig);
+        // Saved, but built in a way that gives the researcher something else than they asked for
+        // (copies of one question, or many images above one answer): said first, so it is not missed.
         return {
           summary: `Applied ${result.applied?.length || 0} operation(s) and saved`,
+          ...fixBeforeReply(result.validation),
           draftUpdatedAt: result.draftUpdatedAt,
           applied: result.applied,
           inverse: result.inverse,

@@ -31,3 +31,15 @@ test('worker validation rejects unprocessed structured annotation labels', () =>
   assert.equal(report.valid, false);
   assert.ok(report.errors.some((error) => error.path.endsWith('annotationLabels[0]')));
 });
+
+test('the same question about several images: copies and many images above one answer are warned about, rounds are not', () => {
+  const rating = (name, extra = {}) => ({ type: 'imagerating', name, title: `Photo ${name.slice(-2)}: how safe does this street feel?`, imageCount: 1, rateMin: 1, rateMax: 7, ...extra });
+  const codes = (elements) => validateSurveyConfig({ title: 't', pages: [{ name: 'ratings', elements }] }, { mode: 'compat' })
+    .warnings.map((item) => item.code).filter((code) => /^ROUNDS_/.test(String(code)));
+  // As DeepSeek V4.1 Flash wrote "rate each of 10 street photos" on production (2026-12-18), then its own "fix".
+  assert.deepEqual(codes(Array.from({ length: 10 }, (_, i) => rating(`safety_rating_${String(i + 1).padStart(2, '0')}`))), ['ROUNDS_COPIES']);
+  assert.deepEqual(codes([rating('safety_rating', { imageCount: 10 })]), ['ROUNDS_ONE_ANSWER']);
+  assert.deepEqual(codes([rating('safety_rating', { trialCount: 10 })]), []);
+  // Still a survey that can be saved: these are warnings.
+  assert.equal(validateSurveyConfig({ title: 't', pages: [{ name: 'p', elements: [rating('r', { imageCount: 10 })] }] }).valid, true);
+});

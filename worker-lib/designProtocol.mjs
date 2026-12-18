@@ -14,6 +14,7 @@ import {
   QUESTION_TYPE_IDS,
 } from './platformSchema.generated.mjs';
 import { surveyShareUrl } from '../src/lib/publicSlug.js';
+import { roundsWarnings, ROUNDS_RULE } from '../src/lib/designProtocol/roundsCheck.js';
 
 const OWN_RESPONSE_KEYS = new Set(['ownresponsesupabase', 'own_response_supabase']);
 
@@ -304,6 +305,9 @@ export function validateSurveyConfig(surveyConfig, options = {}) {
       });
     });
   }
+
+  // The same question about several images: copies of it, or all the images above one answer.
+  roundsWarnings(surveyConfig).forEach((item) => warnings.push(item));
 
   const contract = evaluateSurveyContract(surveyConfig, options);
   contract.errors.forEach((item) => {
@@ -721,6 +725,7 @@ export const DESIGN_CAPABILITIES = {
     'Use expectedDraftUpdatedAt for optimistic concurrency on every write.',
     'Prefer image*/media*/skillquestion for visual preference studies — not only text/rating.',
     'Media pipeline has several layers (see mediaAssignment). Default simple case: imageSelectionMode=huggingface_random, mediaAssignmentMode=individual, choices:[].',
+    ROUNDS_RULE,
     'Do not put skillHtml on survey questions. Use skillquestion with skillId from skillPresets (preset_*) or skill_list / skill_save (private library).',
     'media* may use mediaSlots for multi-modal. Empty mediaSlots = legacy single-pool path.',
     'For set mode, imageCount must equal files-per-set folder size. Folder tags live on Media Dataset.',
@@ -734,7 +739,7 @@ export const DESIGN_CAPABILITIES = {
       '2. mediaAssignmentMode: individual | set | category (legacy group→set)',
       '3. mediaFolders[] optional scope of tagged folders',
       '4. mediaSlots[] optional multi-modal (fixed/random/set_member/category, setBinding shared)',
-      '5. trialCount multi-trial redraw',
+      '5. trialCount N: the question is asked N times in a row, each round with newly drawn media and its own answer',
       '6. Runtime injection fills choices — do not pre-fill for random modes',
     ],
     mediaAssignmentMode: {

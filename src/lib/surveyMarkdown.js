@@ -11,7 +11,9 @@ const attached = new WeakSet();
 // One safe parser for the source editor, Layout Studio and participant survey.
 // Raw HTML and unsafe URL protocols stay disabled (micromark defaults).
 export function descriptionMarkdownToHtml(text) {
-  const source = String(text || '').replace(/\r\n/g, '\n').trim();
+  // Raw HTML is not rendered, and a model that wants a new line writes <br/>: participants saw the tag
+  // as text (seen on production, 2026-12-18). A <br> is a line break here, nothing else of HTML is taken.
+  const source = String(text || '').replace(/\r\n/g, '\n').replace(/[ \t]*<br\s*\/?>[ \t]*\n?/gi, '  \n').trim();
   if (!source) return '';
   return micromark(source, { extensions: [gfm()], htmlExtensions: [gfmHtml()] });
 }
