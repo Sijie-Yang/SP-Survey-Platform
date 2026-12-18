@@ -103,6 +103,31 @@ export async function guestRoute(env, { loadSubsidy = loadActiveSubsidy, resolve
 }
 
 /**
+ * One more for today's count of how tries end (supabase/guest_ai_stats.sql):
+ * 'ok' or 'failed' with the seconds the visitor waited, 'save_click' when they
+ * press Save / sign up. Numbers only. Never throws and never holds up the reply
+ * for long: a missing counter just means nothing is counted.
+ */
+export async function noteGuestOutcome(env, field, seconds = 0, { rest = supabaseRest } = {}) {
+  try {
+    await rest(env, {
+      path: '/rest/v1/rpc/bump_guest_ai_day',
+      method: 'POST',
+      serviceRole: true,
+      body: { p_field: field, p_seconds: Math.max(0, Math.min(3600, Math.round(Number(seconds) || 0))) },
+    });
+  } catch {
+    // Not counted.
+  }
+}
+
+/** POST /api/agent/sp-scheme/guest-event { event: 'save_click' } → { success: true }. */
+export async function handleGuestEvent(env, body, deps = {}) {
+  if (body?.event === 'save_click') await (deps.note || noteGuestOutcome)(env, 'save_click');
+  return { success: true };
+}
+
+/**
  * POST /api/agent/sp-scheme/guest-generate { request, currentHtml? } → { html, reply, check }.
  * With currentHtml the request is a change to that page; every call counts as one try.
  * deps let tests replace the counter, the route, the model and the sample library.
@@ -122,14 +147,24 @@ export async function handleGuestGenerate(env, request, body, deps = {}) {
   const ipHash = await visitorHash(requestIp(request), day, salt);
   const claimed = await (deps.claim || claimGuestTry)(env, ipHash);
   const chat = deps.chat || (await import('./runtime/providers.mjs')).chatCompletions;
-  const written = await writeSpSchemePage({
-    chat,
-    route,
-    request: text,
-    currentHtml,
-    mediaLibrary: [],
-    sampleLibrary: await (deps.loadSampleLibrary || loadSampleLibrary)(env),
-  });
+  const note = deps.note || noteGuestOutcome;
+  const startedAt = Date.now();
+  const waited = () => (Date.now() - startedAt) / 1000;
+  let written;
+  try {
+    written = await writeSpSchemePage({
+      chat,
+      route,
+      request: text,
+      currentHtml,
+      mediaLibrary: [],
+      sampleLibrary: await (deps.loadSampleLibrary || loadSampleLibrary)(env),
+    });
+  } catch (error) {
+    await note(env, 'failed', waited());
+    throw error;
+  }
+  await note(env, written.passed ? 'ok' : 'failed', waited());
   const triesLeft = Math.max(0, GUEST_TRIES_PER_VISITOR - (Number(claimed?.used) || GUEST_TRIES_PER_VISITOR));
   if (!written.passed) {
     throw Object.assign(fail('The AI did not manage to write a working page this time. Try describing the study a little differently.', 422, 'GUEST_PAGE_FAILED'), {

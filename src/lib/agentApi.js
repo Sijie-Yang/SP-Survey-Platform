@@ -600,6 +600,27 @@ export async function switchSpSchemeEditor(projectId, direction) {
 }
 
 /**
+ * A visitor who is trying without an account pressed Save / sign up: counted
+ * once per browser and day, as a number only. Never waits, never throws.
+ */
+export function noteGuestSaveClick() {
+  try {
+    const key = 'spGuestSaveClick';
+    const day = new Date().toISOString().slice(0, 10);
+    if (window.localStorage.getItem(key) === day) return;
+    window.localStorage.setItem(key, day);
+    fetch(`${API_BASE}/api/agent/sp-scheme/guest-event`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ event: 'save_click' }),
+      keepalive: true,
+    }).catch(() => {});
+  } catch {
+    // Not counted.
+  }
+}
+
+/**
  * Homepage try without an account: the built-in AI writes a first SP-Scheme
  * page, or changes `currentHtml` (nothing is saved; a few tries per visitor and day).
  * @returns {Promise<{ success: boolean, html?: string, reply?: string, triesLeft?: number, check?: object, error?: string, code?: string, status?: number }>}

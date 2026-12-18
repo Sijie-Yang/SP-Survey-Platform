@@ -25,7 +25,7 @@ import { handleSurveyTranslate } from './translate.mjs';
 import { handleResultsAiAnalysis } from './resultsAiAnalysis.mjs';
 import { handleSpSchemeFetchPage } from './spSchemeFetchPage.mjs';
 import { switchSpSchemeEditor } from './spSchemeSwitch.mjs';
-import { handleGuestGenerate } from './guestGenerate.mjs';
+import { handleGuestEvent, handleGuestGenerate } from './guestGenerate.mjs';
 import { useAgentRuntime } from './runtime/flags.mjs';
 import { startDesignerRun } from './runtime/designerChat.mjs';
 import {
@@ -293,6 +293,12 @@ export async function handleAgentAndMcpRoutes(request, env, ctx = null) {
     } catch (error) {
       return errorResponse(error, 500);
     }
+  }
+
+  // Homepage try: the visitor pressed Save / sign up (a number per day, nothing else).
+  if (pathname === '/api/agent/sp-scheme/guest-event' && request.method === 'POST') {
+    const body = await request.json().catch(() => ({}));
+    return jsonResponse(await handleGuestEvent(env, body).catch(() => ({ success: true })));
   }
 
   // OAuth endpoints
