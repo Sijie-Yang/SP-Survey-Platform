@@ -150,6 +150,7 @@ const TOOL_LABELS = {
   survey_set_completion_code: ['Set the completion code', '设置完成码'],
   survey_generate_question_analysis: ['Generate the analysis of a question', '为一道题生成分析'],
   survey_add_analysis_panel: ['Add an analysis panel', '添加分析面板'],
+  survey_remove_analysis: ['Remove a saved analysis', '删除已保存的分析'],
 };
 
 export function toolLabel(tool, language = 'zh') {
@@ -224,6 +225,13 @@ export function toolSummaryText(summary, language = 'zh') {
     [/^The picked questions have no answers yet$/i, '选的题还没有作答'],
     [/^The panel could not be made$/i, '面板没有生成'],
     [/^Analysis panels are not offered for a page imported as it is$/i, '原样导入的页面没有分析面板'],
+    // survey_remove_analysis.
+    [/^Saved analyses listed$/i, '看过了结果页上已保存的分析'],
+    [/^Analysis of (.+) removed$/i, '$1 的分析已从结果页删除'],
+    [/^(.+): no saved analysis$/i, '$1 没有已保存的分析，没有改动'],
+    [/^Analysis panel removed \((\d+) questions?\)$/i, '分析面板已从结果页删除（$1 道题）'],
+    [/^No saved panel of these questions$/i, '没有找到这几道题的面板，没有改动'],
+    [/^More than one panel of these questions$/i, '这几道题有不止一个面板，没有改动'],
     // Classic mode's own steps (seen raw in the step list on production, 2026-12-18).
     [/^Loaded (\w+) capabilities$/i, '看过了'],
     [/^Already loaded (\w+) contract for this schema version$/i, '之前看过了'],

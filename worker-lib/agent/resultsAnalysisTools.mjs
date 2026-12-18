@@ -1,13 +1,15 @@
 /**
- * The two things a researcher does with a press on the Results page, done for
+ * The things a researcher does with a press on the Results page, done for
  * them by the Assistant (or any agent over MCP):
  *
  *  - survey_generate_question_analysis: "Generate analysis" on the card of a
  *    question the platform does not analyse by itself (a custom question of an
  *    SP-Scheme page, an advanced custom task, a page imported as it is);
- *  - survey_add_analysis_panel: "Analysis panel" for picked questions.
+ *  - survey_add_analysis_panel: "Analysis panel" for picked questions;
+ *  - survey_remove_analysis: "Remove" on a saved analysis or on a saved panel
+ *    (called with nothing, it lists what is saved).
  *
- * Both run the very code the buttons run (src/lib/aiQuestionAnalysis.js,
+ * The first two run the very code the buttons run (src/lib/aiQuestionAnalysis.js,
  * src/lib/analysisPanels.js) and save to the same place (the project's
  * metadata), so what the Assistant makes is what the Results page then shows:
  * the model only writes a PLAN (what each stored field means), and every number
@@ -37,8 +39,9 @@ import { getSkill } from './skillHandlers.mjs';
 
 export const GENERATE_ANALYSIS_TOOL = 'survey_generate_question_analysis';
 export const ADD_PANEL_TOOL = 'survey_add_analysis_panel';
-/** Tools that save something to the Results page and leave the survey itself alone. */
-export const RESULTS_ANALYSIS_TOOLS = Object.freeze([GENERATE_ANALYSIS_TOOL, ADD_PANEL_TOOL]);
+export const REMOVE_ANALYSIS_TOOL = 'survey_remove_analysis';
+/** Tools that change what the Results page keeps and leave the survey itself alone. */
+export const RESULTS_ANALYSIS_TOOLS = Object.freeze([GENERATE_ANALYSIS_TOOL, ADD_PANEL_TOOL, REMOVE_ANALYSIS_TOOL]);
 
 export const GENERATE_ANALYSIS_DESCRIPTION = 'Results page, "Generate analysis" on one question, done for the researcher. For a question the platform does not chart by itself: a custom question of an SP-Scheme page (type "custom"), an advanced custom task, or any question of a page imported as it is. The platform reads the stored answers, has the model write a plan (what each recorded field means), computes every number itself from that plan, and saves the analysis: the researcher then sees it on that question\'s card in Results. Pass questionName exactly as in the survey; notes (optional) are the researcher\'s own words on how to read the answers. The result holds the plan and the computed tables: report from these numbers only. A question of an ordinary type (rating, choice, image rating…) needs none: the platform analyses it already, read it with survey_results_summary. When an analysis already exists it is returned as it is; pass regenerate: true only when the researcher asks to make it again. This changes nothing in the survey or the page.';
 
@@ -65,11 +68,23 @@ export const ADD_PANEL_PARAMETERS = Object.freeze({
   },
 });
 
+export const REMOVE_ANALYSIS_DESCRIPTION = `Results page, "Remove" on a saved analysis or on a saved analysis panel, done for the researcher. Called with nothing it removes nothing and lists what is saved: the questions that have a saved analysis, and each panel with its questions. To remove one question's saved analysis pass questionName (exactly as in the survey). To remove a panel pass panelQuestionNames: all the questions of that panel and no others (or panelId from the list). One thing per call; call again for the next. Use it only when the researcher asks to remove that analysis or panel; when it is not clear which one they mean, list first and ask. The responses, the survey and the page are not touched, and what was removed can be made again with ${GENERATE_ANALYSIS_TOOL} or ${ADD_PANEL_TOOL}.`;
+
+export const REMOVE_ANALYSIS_PARAMETERS = Object.freeze({
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    questionName: { type: 'string', description: 'Remove the saved analysis of this question (its name, exactly as in the survey).' },
+    panelQuestionNames: { type: 'array', maxItems: PANEL_MAX_QUESTIONS, items: { type: 'string' }, description: 'Remove the saved panel made of exactly these questions.' },
+    panelId: { type: 'string', description: 'Remove the saved panel with this id (from the list this tool gives when called with nothing).' },
+  },
+});
+
 /** One paragraph for the Assistant's instructions (both modes). */
-export const RESULTS_ACTIONS_RULE = `The researcher can ask you to do what the buttons on the Results page do. For a question the platform does not chart by itself (type "custom", or an advanced custom task) call ${GENERATE_ANALYSIS_TOOL} with its name: that is the "Generate analysis" button (生成分析). To look at several questions together, for example ratings compared by gender, call ${ADD_PANEL_TOOL} with their names: that is the "Analysis panel" (分析面板). Both save to the Results page and change nothing in the survey or the page, so never use a tool that changes the survey for such a request. Afterwards say in plain words what the numbers in the result show and that it is now on the Results page (结果页); when the result says nothing was saved, say why in plain words. Never say an analysis was made unless one of these two tools returned saved: true in this turn.`;
+export const RESULTS_ACTIONS_RULE = `The researcher can ask you to do what the buttons on the Results page do. For a question the platform does not chart by itself (type "custom", or an advanced custom task) call ${GENERATE_ANALYSIS_TOOL} with its name: that is the "Generate analysis" button (生成分析). To look at several questions together, for example ratings compared by gender, call ${ADD_PANEL_TOOL} with their names: that is the "Analysis panel" (分析面板). Both save to the Results page and change nothing in the survey or the page, so never use a tool that changes the survey for such a request. Afterwards say in plain words what the numbers in the result show and that it is now on the Results page (结果页); when the result says nothing was saved, say why in plain words. Never say an analysis was made unless one of these two tools returned saved: true in this turn. To take a saved analysis or a saved panel off the Results page ("Remove" there; 删除分析, 删除面板) call ${REMOVE_ANALYSIS_TOOL}; called with nothing it lists what is saved. Never say one was removed unless that tool returned removed: true in this turn.`;
 
 /** Said once to a model that answered a request for an analysis without reading or making anything. */
-export const ANALYSIS_NOT_MADE_NOTE = `[Platform] Nothing was read from the responses and no analysis was made or saved in this turn. If the researcher asked for an analysis to be made ("Generate analysis" on a question, or an analysis panel of several questions), call ${GENERATE_ANALYSIS_TOOL} or ${ADD_PANEL_TOOL} now. If they asked what the answers show, call survey_results_summary. If neither applies, give your answer again, and do not say that an analysis was made or saved.`;
+export const ANALYSIS_NOT_MADE_NOTE = `[Platform] Nothing was read from the responses and no analysis was made or saved in this turn. If the researcher asked for an analysis to be made ("Generate analysis" on a question, or an analysis panel of several questions), call ${GENERATE_ANALYSIS_TOOL} or ${ADD_PANEL_TOOL} now. If they asked to remove a saved analysis or panel, call ${REMOVE_ANALYSIS_TOOL} now. If they asked what the answers show, call survey_results_summary. If none applies, give your answer again, and do not say that an analysis was made, saved or removed.`;
 
 const CODE_ONLY_ON_PAGE = 'Fields that need model-written code are analysed only by the button on the Results page (the code runs in the browser).';
 const MAX_RESULT_CHARS = 5200;
@@ -181,6 +196,7 @@ function defaultIo(env, ctx) {
     loadView: (projectId) => loadResultsView(env, ctx, projectId),
     // The same model call as the button: the researcher's own Assistant model, or the platform's free one.
     analyse: (body) => handleResultsAiAnalysis(env, ctx.userId, body),
+    readMetadata: (projectId) => readMetadata(env, ctx, projectId),
     changeMetadata: (projectId, change) => changeMetadata(env, ctx, projectId, change),
     taskHtml: async (question) => {
       const got = await getSkill(env, ctx, question.skillId, question.skillRevision || null).catch(() => null);
@@ -490,7 +506,109 @@ export async function addAnalysisPanelForProject(env, ctx, projectId, args = {},
   };
 }
 
-/** The two tools, for the built-in Assistant and for MCP. `projectIdOf(args)` gives the study they act on. */
+/** What the Results page keeps: the questions with a saved analysis, and the saved panels (newest first). */
+function savedOnResults(metadata) {
+  const project = { metadata };
+  return {
+    analyses: Object.keys(readSavedAnalyses(project)),
+    panels: readSavedPanels(project).map((panel) => ({
+      panelId: panel.id,
+      questionNames: panel.questions,
+      ...(panel.ask ? { notes: String(panel.ask).slice(0, 160) } : {}),
+    })),
+  };
+}
+
+/**
+ * "Remove" on a saved analysis or a saved panel. Exactly what is named is removed, or nothing:
+ * a question without a saved analysis, or a set of questions no panel is made of, removes nothing
+ * and returns what is saved, so the model can ask the researcher which one they mean.
+ */
+export async function removeAnalysisForProject(env, ctx, projectId, args = {}, io = defaultIo(env, ctx)) {
+  const questionName = String(args.questionName || '').trim();
+  const panelId = String(args.panelId || '').trim();
+  const panelNames = [...new Set((Array.isArray(args.panelQuestionNames) ? args.panelQuestionNames : []).map((n) => String(n || '').trim()).filter(Boolean))];
+  const wantsPanel = Boolean(panelId || panelNames.length);
+  if (questionName && wantsPanel) {
+    throw fail('Name one thing to remove per call: either questionName (a question\'s saved analysis) or a panel (panelQuestionNames or panelId).', 'INVALID_TOOL_ARGUMENTS', { retryAction: 'repair_args' });
+  }
+  const before = savedOnResults(await io.readMetadata(projectId));
+  if (!questionName && !wantsPanel) {
+    const none = !before.analyses.length && !before.panels.length;
+    return {
+      summary: 'Saved analyses listed',
+      removed: false,
+      listed: true,
+      ...before,
+      note: none
+        ? 'The Results page keeps no saved analysis and no panel for this study. Nothing was removed.'
+        : 'Nothing was removed. These are the saved analyses (by question name) and panels on the Results page. To remove one, call again with questionName, or with panelQuestionNames / panelId.',
+    };
+  }
+  if (questionName) {
+    if (!before.analyses.includes(questionName)) {
+      return {
+        summary: `${questionName}: no saved analysis`,
+        removed: false,
+        notFound: true,
+        ...before,
+        note: `No analysis is saved for a question named "${questionName}". Nothing was removed. Questions with a saved analysis: ${before.analyses.map((n) => `"${n}"`).join(', ') || '(none)'}. A panel is removed with panelQuestionNames or panelId.`,
+      };
+    }
+    let gone = false;
+    const metadata = await io.changeMetadata(projectId, (current) => {
+      const analyses = { ...readSavedAnalyses({ metadata: current }) };
+      if (!(questionName in analyses)) return current;
+      delete analyses[questionName];
+      gone = true;
+      return { ...current, resultsAiAnalyses: analyses };
+    });
+    const after = savedOnResults(metadata);
+    return {
+      summary: gone ? `Analysis of ${questionName} removed` : `${questionName}: no saved analysis`,
+      removed: gone,
+      ...(gone ? { analysisRemoved: true, questionName } : { notFound: true }),
+      left: { analyses: after.analyses.length, panels: after.panels.length },
+      note: gone
+        ? `Removed: the card of "${questionName}" in Results no longer shows a saved analysis. The responses, the survey and the page were not touched. It can be made again with ${GENERATE_ANALYSIS_TOOL}.`
+        : 'It was no longer there (removed elsewhere meanwhile). Nothing was changed.',
+    };
+  }
+  const matches = before.panels.filter((panel) => (panelId ? panel.panelId === panelId : sameSet(panel.questionNames, panelNames)));
+  if (matches.length !== 1) {
+    return {
+      summary: matches.length ? 'More than one panel of these questions' : 'No saved panel of these questions',
+      removed: false,
+      notFound: !matches.length,
+      ...before,
+      note: matches.length
+        ? 'More than one saved panel is made of exactly these questions. Nothing was removed. Pass panelId of the one to remove (ask the researcher which when it is not clear).'
+        : `No saved panel ${panelId ? `has the id "${panelId}"` : 'is made of exactly these questions'}. Nothing was removed. The saved panels are listed above with their questions: pass all the questions of one panel and no others, or its panelId.`,
+    };
+  }
+  const target = matches[0];
+  let gone = false;
+  const metadata = await io.changeMetadata(projectId, (current) => {
+    const list = Array.isArray(current.resultsAiPanels) ? current.resultsAiPanels : [];
+    const kept = list.filter((panel) => panel?.id !== target.panelId);
+    if (kept.length === list.length) return current;
+    gone = true;
+    return { ...current, resultsAiPanels: kept };
+  });
+  const after = savedOnResults(metadata);
+  const count = target.questionNames.length;
+  return {
+    summary: gone ? `Analysis panel removed (${count} question${count === 1 ? '' : 's'})` : 'No saved panel of these questions',
+    removed: gone,
+    ...(gone ? { analysisRemoved: true, panelId: target.panelId, questionNames: target.questionNames } : { notFound: true }),
+    left: { analyses: after.analyses.length, panels: after.panels.length },
+    note: gone
+      ? `Removed: Results no longer shows the panel of ${target.questionNames.map((n) => `"${n}"`).join(', ')}. The responses, the survey and the page were not touched. A panel of the same questions can be made again with ${ADD_PANEL_TOOL}.`
+      : 'It was no longer there (removed elsewhere meanwhile). Nothing was changed.',
+  };
+}
+
+/** The tools, for the built-in Assistant and for MCP. `projectIdOf(args)` gives the study they act on. */
 export function createResultsAnalysisTools({ env, ctx, projectIdOf, language = '', io = null }) {
   const zh = !/^en/i.test(String(language || ''));
   const scoped = (args) => {
@@ -519,6 +637,16 @@ export function createResultsAnalysisTools({ env, ctx, projectIdOf, language = '
       executionMode: 'exclusive',
       parameters: ADD_PANEL_PARAMETERS,
       execute: (args) => addAnalysisPanelForProject(env, ctx, scoped(args), args, { ...defaultIo(env, ctx), ...(io || {}) }, { zh }),
+    },
+    {
+      name: REMOVE_ANALYSIS_TOOL,
+      description: REMOVE_ANALYSIS_DESCRIPTION,
+      minPermission: 'ask',
+      savesToResults: true,
+      domain: 'results',
+      executionMode: 'exclusive',
+      parameters: REMOVE_ANALYSIS_PARAMETERS,
+      execute: (args) => removeAnalysisForProject(env, ctx, scoped(args), args, { ...defaultIo(env, ctx), ...(io || {}) }),
     },
   ];
 }
