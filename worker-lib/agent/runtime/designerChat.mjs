@@ -61,6 +61,7 @@ import { pointedText } from '../pointedTargets.mjs';
 import { walkScreenCodeBlock } from './walkScreenCode.mjs';
 import { replyLanguageNote } from './replyLanguage.mjs';
 import { ROUNDS_RULE } from '../../../src/lib/designProtocol/roundsCheck.js';
+import { modelAccountProblem } from '../../../src/lib/modelAccountError.js';
 import {
   annotateHistoryForModel,
   classifyUserIntent,
@@ -998,11 +999,20 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
     };
   } catch (error) {
     const terminalStatus = error.code === 'CANCELLED' ? 'cancelled' : 'failed';
+    // The model provider refused because of the model ACCOUNT (no credit, wrong key, rate cap):
+    // the chat says that in plain words and offers the way out (src/lib/modelAccountError.js).
+    const account = terminalStatus === 'failed'
+      ? modelAccountProblem(error, { provider: cred?.provider || provider, model, shared: binding?.source === 'subsidy' })
+      : null;
     await finishRun(env, run.id, {
       status: terminalStatus,
-      error_summary: String(error.message || 'failed').slice(0, 400),
+      error_summary: `${account ? `[${account.code}${account.shared ? ' free model' : ' own key'}] ` : ''}${String(error.message || 'failed')}`.slice(0, 400),
     });
-    await emit(createEvent('error', redactSecrets({ message: error.message, code: error.code })));
+    await emit(createEvent('error', redactSecrets({
+      message: error.message,
+      code: account?.code || error.code,
+      ...(account ? { modelAccount: account } : {}),
+    })));
     await emit(createEvent('run.status', { status: terminalStatus }));
     throw error;
   }

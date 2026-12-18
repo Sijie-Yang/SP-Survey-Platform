@@ -173,7 +173,7 @@ export function StudioFirstRun({ project, request, onDone, config = null, mode =
  * `pointed` is what the researcher pointed at in the preview (labels over the
  * message box; sent with the next message, then cleared with `onPointedChange([])`).
  */
-export default function StudioAssistant({ project, config, defaultMode = 'spscheme', onSaved, onSaveConfig, ask = null, draft = null, bare = false, card = false, pointed = EMPTY, onPointedChange = null }) {
+export default function StudioAssistant({ project, config, defaultMode = 'spscheme', onSaved, onSaveConfig, ask = null, draft = null, bare = false, card = false, pointed = EMPTY, onPointedChange = null, onModelAccount = null }) {
   const L = useL();
   const { language } = useRegion();
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -202,6 +202,16 @@ export default function StudioAssistant({ project, config, defaultMode = 'spsche
       else if (next) onSaveConfig?.(next);
     },
   });
+  // The latest answer says the researcher's model account refused (no credit, wrong key): the study
+  // page says so too, so an empty study is not mistaken for a broken or classic one.
+  const latestReply = [...(assistant.messages || [])].reverse().find((item) => item?.role !== 'user');
+  const latestAccount = assistant.isLoading ? null : (latestReply?.metadata?.modelAccount || null);
+  const accountKey = latestAccount ? `${latestReply.id}:${latestAccount.kind}` : '';
+  const accountRef = useRef(latestAccount);
+  accountRef.current = latestAccount;
+  useEffect(() => {
+    onModelAccount?.(accountRef.current);
+  }, [accountKey, onModelAccount]);
   const pending = useRef(undefined);
   if (pending.current === undefined) pending.current = project?.id ? takePendingPrompt(project.id) : null;
   const cardRef = useRef(null);

@@ -80,6 +80,7 @@ import {
   writeResultFromTools,
 } from '../../hooks/surveyAssistantUtils';
 import ChatMarkdown from './ChatMarkdown';
+import ModelAccountNotice from './ModelAccountNotice';
 import { CHAT_GAP, chatBubbleSx, chatComposerRowSx, chatComposerSx, chatInputSx, chatListSx } from '../../lib/chatLook';
 import { ReviewCard, ReviewComposerOptions } from './ReviewPanel';
 import { reviewRoleEmoji, reviewRoleLabel } from '../../lib/reviewMode';
@@ -911,6 +912,18 @@ export default function ChatAssistant({
                                     {msg.content}
                                   </Typography>
                                 ) : null
+                              ) : msg.metadata?.modelAccount ? (
+                                // The researcher's own model account refused: plain words and the ways out.
+                                <ModelAccountNotice
+                                  account={msg.metadata.modelAccount}
+                                  language={language}
+                                  latest={index === messages.length - 1 && !isLoading}
+                                  modelOptions={isPlatformMode ? modelOptions : []}
+                                  lastRequest={[...messages.slice(0, index)].reverse().find((item) => item.role === 'user')?.content || ''}
+                                  disabled={isLoading}
+                                  onRouteChange={onRouteChange}
+                                  onSendMessage={onSendMessage}
+                                />
                               ) : (msg.metadata?.review ? null : (
                                 // While the AI writes its answer, the words appear as they come.
                                 <ChatMarkdown>{replyWithLive(msg, running)}</ChatMarkdown>

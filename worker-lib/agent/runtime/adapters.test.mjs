@@ -242,7 +242,7 @@ describe('pi-ai runtime adapter', () => {
           protocol: route.protocol,
           retryPolicy: { maxRetries: 1, initialMs: 0, maxMs: 0, jitter: 0 },
         }),
-        (error) => error.status === 401 && error.code === 'CLIENT',
+        (error) => error.status === 401 && error.code === 'MODEL_KEY',
       );
       assert.equal(calls, 1);
     } finally {

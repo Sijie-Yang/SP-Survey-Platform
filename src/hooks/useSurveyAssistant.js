@@ -13,6 +13,7 @@ import { buildAssistantModelOptions, clearPendingRun, clearSessionId, clearUndoS
 import { classifyUserIntent, initialLoadingStatus, shouldPrepareWrite } from './taskIntent';
 import { RegionContext } from '../contexts/RegionContext';
 import { DEFAULT_REVIEW_SETTINGS, cacheReviewSettings, normalizeClientReviewOptions, normalizeReviewSettings, readCachedReviewSettings, reviewDefaultMessage, reviewOptionsFromSettings } from '../lib/reviewMode';
+import { modelAccountProblem, modelAccountText } from '../lib/modelAccountError';
 function loadProjectFlag(projectId, key, fallback) {
   if (!projectId || typeof window === 'undefined') return fallback;
   const stored = window.localStorage.getItem(`${key}_${projectId}`);
@@ -725,8 +726,15 @@ export default function useSurveyAssistant({
     const {
       provider: routeProvider,
       model: routeModel
-    } = parseRoute(selectedRoute);
+    } = parseRoute(override.route || selectedRoute);
     const selectedProvider = assistantDirectory.find(item => item.id === routeProvider);
+    const routeShared = Boolean(assistantModelOptions.find(option => option.provider === routeProvider && option.model === routeModel)?.shared);
+    // The server names the problem (error event modelAccount); a failure that came another way is read here.
+    const modelAccountForFailure = (failure, provider, model) => failure?.modelAccount || modelAccountProblem(failure, {
+      provider,
+      model,
+      shared: routeShared
+    });
     if (platformMode && (!routeProvider || !routeModel || !selectedProvider?.configured)) {
       conversationHistoryRef.current?.addMessage('assistant', '⚠️ Select a configured model before sending. The previous provider may have been removed.', {
         actionType: 'system',
@@ -819,7 +827,7 @@ export default function useSurveyAssistant({
         sessionId: aiSessionId || null,
         provider: routeProvider || null,
         model: routeModel || null,
-        reasoningEffort: selectedEffort || null,
+        reasoningEffort: (override.route ? override.effort : selectedEffort) || null,
         assistantMode: sendMode,
         review: sendMode === 'review' ? reviewOptions : null,
         language,
@@ -1144,9 +1152,16 @@ export default function useSurveyAssistant({
       } else if (stillCurrent()) {
         // Stopped by the researcher: said as that, not as an error.
         const stopped = result.code === 'CANCELLED';
-        conversationHistoryRef.current?.addMessage('assistant', stopped ? uiPair(language, 'Stopped.', '已停止。') : `❌ Error: ${result.error}`, {
+        // The researcher's model account refused (no credit, wrong key): said in plain words, with the way out.
+        const account = stopped ? null : modelAccountForFailure(result, routeProvider, routeModel);
+        conversationHistoryRef.current?.addMessage('assistant', stopped ? uiPair(language, 'Stopped.', '已停止。') : account ? modelAccountText(account, (en, zh) => uiPair(language, en, zh), {
+          hasFree: assistantModelOptions.some(option => option.shared)
+        }) : `❌ Error: ${result.error}`, {
           actionType: stopped ? 'cancelled' : 'error',
-          error: !stopped
+          error: !stopped,
+          ...(account ? {
+            modelAccount: account
+          } : {})
         });
         refreshConversation();
       }
@@ -1168,9 +1183,15 @@ export default function useSurveyAssistant({
       setActiveRunId('');
       setIsLoading(false);
       setLoadingStatus('');
-      conversationHistoryRef.current?.addMessage('assistant', `❌ Unexpected error: ${error.message}`, {
+      const account = modelAccountForFailure(error, routeProvider, routeModel);
+      conversationHistoryRef.current?.addMessage('assistant', account ? modelAccountText(account, (en, zh) => uiPair(language, en, zh), {
+        hasFree: assistantModelOptions.some(option => option.shared)
+      }) : `❌ Unexpected error: ${error.message}`, {
         actionType: 'error',
-        error: true
+        error: true,
+        ...(account ? {
+          modelAccount: account
+        } : {})
       });
       refreshConversation();
     }
@@ -1179,7 +1200,7 @@ export default function useSurveyAssistant({
       if (inbox?.success) setInboxItems(inbox.inbox || []);
     }
     return stillCurrent() ? completedResult : undefined;
-  }, [aiSessionId, apiKeyValid, applySurveyConfig, assistantMode, assistantDirectory, contextEnabled, currentProject?.category, customPrompts, maxReviewRounds, multiAgentReviewEnabled, openaiApiKey, platformMode, refreshConversation, reviewMode, selectedEffort, selectedRoute, currentProject, editorSelection, editorSelectionSourceRef, handleAssistantModeChange, hasUnsavedChanges, language, lastSavedConfig, onPrepareWrite, reviewOptions, reviewSettings, userMessage]);
+  }, [aiSessionId, apiKeyValid, applySurveyConfig, assistantMode, assistantDirectory, assistantModelOptions, contextEnabled, currentProject?.category, customPrompts, maxReviewRounds, multiAgentReviewEnabled, openaiApiKey, platformMode, refreshConversation, reviewMode, selectedEffort, selectedRoute, currentProject, editorSelection, editorSelectionSourceRef, handleAssistantModeChange, hasUnsavedChanges, language, lastSavedConfig, onPrepareWrite, reviewOptions, reviewSettings, userMessage]);
   const handleApplyReview = useCallback(async (runId, rounds = []) => {
     if (!runId || reviewApplying) return;
     const request = {
