@@ -70,6 +70,7 @@ import {
 import { useAuth } from './contexts/AuthContext';
 import { supabase } from './lib/supabase';
 import { checkIsAdmin } from './lib/templateManager';
+import { loadProjectMetadata } from './lib/aiQuestionAnalysisStore';
 import { Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
 import { ADMIN_TAB_HISTORY_MAX, useAdminTabHistory } from './lib/adminTabHistory';
 import {
@@ -410,6 +411,23 @@ export default function AdminApp() {
     if (!wideLayout) setSidebarOpen(false);
   }, [wideLayout]);
   const [currentProject, setCurrentProject] = useState(null);
+  // An analysis the AI saved to Results: the saved analyses are read again, and "Open Results" under the reply goes to that tab.
+  const openResultsRef = useRef(() => {});
+  useEffect(() => {
+    const openResults = () => openResultsRef.current();
+    const analysisSaved = async (event) => {
+      const projectId = event?.detail?.projectId;
+      if (!projectId) return;
+      const metadata = await loadProjectMetadata(projectId);
+      if (metadata) setCurrentProject((prev) => (prev && prev.id === projectId ? { ...prev, metadata } : prev));
+    };
+    window.addEventListener('sp-assistant-open-results', openResults);
+    window.addEventListener('sp-results-analysis-saved', analysisSaved);
+    return () => {
+      window.removeEventListener('sp-assistant-open-results', openResults);
+      window.removeEventListener('sp-results-analysis-saved', analysisSaved);
+    };
+  }, []);
   const [projectLoading, setProjectLoading] = useState(true);
 
   // Restore keep-alive after refresh when a practice session (or UI selection) was persisted.
@@ -908,6 +926,7 @@ export default function AdminApp() {
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+  openResultsRef.current = () => goToAdminTab(4);
 
   // Save current project's state
   const saveCurrentProjectState = (updates = {}) => {

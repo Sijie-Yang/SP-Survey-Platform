@@ -4,6 +4,7 @@ import { createDesignerTools } from './designerTools.mjs';
 import { createPlatformTools } from './platformTools.mjs';
 import { createSpSchemePageTool, platformWriteCall, SP_SCHEME_WRITE_TOOL } from './spSchemePageTool.mjs';
 import { SET_COMPLETION_CODE_TOOL } from '../completionCodeSetting.mjs';
+import { ANALYSIS_NOT_MADE_NOTE, RESULTS_ACTIONS_RULE, RESULTS_ANALYSIS_TOOLS, createResultsAnalysisTools } from '../resultsAnalysisTools.mjs';
 import { loadStudyInfo } from './studyState.mjs';
 import { asksAboutPage, asksOnlyToCheck, claimsPageChange, quotedWords, reportsPageProblem, unchangedPageNote } from './pageChangeClaims.mjs';
 import { runToolLoop } from './loop.mjs';
@@ -98,6 +99,7 @@ Workflow:
 12. If the user only asks what a setting means, answer without calling survey_apply_operations.
 13. ${ROUNDS_RULE}
 14. When a save result carries fixBeforeReply, the survey was saved but does something else than the researcher asked for: correct it with another survey_apply_operations before you reply, unless the researcher asked for exactly that design.
+15. ${RESULTS_ACTIONS_RULE} Such a request needs neither survey_capabilities nor survey_get_draft.
 
 Replying:
 - Reply in the language of the researcher's latest message, also when the survey or the earlier turns are in another language.
@@ -136,11 +138,12 @@ The study is one web page built with SP-Scheme: the page holds the welcome, cons
 - Never invent image URLs or upload images. The page reads images from the study's image library; the researcher uploads them.
 - A completion code (also called payment code or finish code) is a setting of the study, never part of the page. Every participant already gets a code of their own on the platform's thank-you page, stored with their response. When the researcher wants ONE code for everyone (a recruitment panel's code), call survey_set_completion_code with the code they gave; an empty code removes it. Never call sp_scheme_write_page for a completion code, never have a code printed in the page and never add a question that asks participants to type one. If they gave no code, do not make one up: explain that everyone already gets their own, and ask for the code only if their panel needs a fixed one.
 - For how many responses there are or what the answers show, call survey_results_summary and answer from its numbers; never guess numbers.
+- ${RESULTS_ACTIONS_RULE}
 - When the platform gives you the page's code (a <page-code> block below), answer questions about how a screen behaves from that code, and say only what it shows. Never say you cannot see the page's code when the block is there.
 - After the tool returns, say in one or two plain sentences what changed. If it was not saved, list the problems it returned and suggest what to ask for instead. If it returns unchanged, the page is exactly as before: say that nothing was changed and never that it is fixed.
 - The box on the study page where the researcher confirms how images are drawn is called "How images are drawn" (in Chinese always “抽图说明”): use that one name.
 - Reply in the researcher's language.
-- Write each reply as a short chat message to a colleague: plain sentences, no headings, no tables, and never tool or field names (sp_scheme_write_page, survey_set_completion_code, imagePlan, mediaNotes, awaitsUpload…). A short list is fine only for file or folder names.`;
+- Write each reply as a short chat message to a colleague: plain sentences, no headings, no tables, and never tool or field names (sp_scheme_write_page, survey_set_completion_code, survey_add_analysis_panel, imagePlan, mediaNotes, awaitsUpload…). A short list is fine only for file or folder names.`;
 
 /**
  * What the platform's walk-through (Studio presses through the page like a
@@ -531,6 +534,19 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
     retryPolicy: resolved.retryPolicy,
     meter: usageMeter(env, { userId, binding, feature: 'sp-scheme-page', projectId, runId: run.id }),
   };
+  // What the Results page's buttons do ("Generate analysis", "Analysis panel"), for this study only.
+  const analysisTools = (spSchemeMode || assistantMode === 'agent')
+    ? createResultsAnalysisTools({
+      env,
+      ctx: {
+        accessToken: body?._sessionPrepared ? null : body?.accessToken,
+        userId,
+        serviceRole: Boolean(body?._sessionPrepared) || !body?.accessToken,
+      },
+      projectIdOf: () => boundProjectId || projectId,
+      language: body?.language || body?.locale || '',
+    })
+    : [];
   // SP-Scheme mode: read tools, the one page-writing tool and the study's completion code; no
   // question-by-question edits. Results are read for this study only, whatever id the model passes.
   const modeTools = spSchemeMode
@@ -546,6 +562,7 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
         ...tool,
         execute: (args, toolCtx) => tool.execute({ ...args, projectId: boundProjectId || projectId }, toolCtx),
       })),
+      ...analysisTools,
       createSpSchemePageTool({
         env,
         accessToken: body?.accessToken || null,
@@ -558,7 +575,7 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
         pointed: body?.editorContext?.pointed || null,
       }),
     ]
-    : [...coreTools, ...domainTools];
+    : [...coreTools, ...domainTools, ...analysisTools];
   const heldTools = spSchemeMode
     ? modeTools.map((tool) => (tool.name === SP_SCHEME_WRITE_TOOL || tool.name === SET_COMPLETION_CODE_TOOL
       ? { ...tool, execute: (args, toolCtx) => (writesHeld ? { ...HELD_WRITE } : tool.execute(args, toolCtx)) }
@@ -588,7 +605,7 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
     : '';
   const resultsScope = focus.resultsScope || null;
   const resultsBlock = resultsScope
-    ? `\nResults analysisScope (authoritative; do not silently change it):\n${JSON.stringify(resultsScope)}\nCall survey_results_summary with this scope. Platform computes statistics including TrueSkill. Explain numbers; never invent methods, significance, or causal claims. Results tasks are read-only: do not save, publish, or delete. survey_export_responses returns a downloadable file, not CSV text to quote.`
+    ? `\nResults analysisScope (authoritative; do not silently change it):\n${JSON.stringify(resultsScope)}\nCall survey_results_summary with this scope. Platform computes statistics including TrueSkill. Explain numbers; never invent methods, significance, or causal claims. Results tasks never change the survey: do not edit, publish, or delete. Saving an analysis to the Results page (survey_generate_question_analysis, survey_add_analysis_panel) is allowed when the researcher asks for one. survey_export_responses returns a downloadable file, not CSV text to quote.`
     : '';
   // What the study and its media library hold now, read fresh for every message.
   const studyInfo = assistantMode === 'review' ? { text: '', hasPage: null } : await loadStudyInfo(env, {
@@ -800,10 +817,18 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
           earlier: history.filter((item) => item.role === 'user').map((item) => String(item.content).replace(/^\[Prior task[^\]]*\]\n/, '')),
         })
         : null,
+      // An analysis saved to Results is a saved thing too: "added" in the reply is then true, and gets no note.
       replyWithoutChange: spSchemeMode
-        ? (content, { unchanged = false } = {}) => (unchanged || claimsPageChange(content)
+        ? (content, { unchanged = false, succeeded = [] } = {}) => ((unchanged || claimsPageChange(content))
+          && !(!unchanged && succeeded.some((name) => RESULTS_ANALYSIS_TOOLS.includes(name)))
           ? `${content}\n\n${unchangedPageNote(content, { writerReturnedSame: unchanged })}`
           : content)
+        : null,
+      // Asked for an analysis and answered without a single call: told once what was not done.
+      beforeFinalReply: intent.resultsAnalysis && analysisTools.length
+        ? (content, { succeeded = [] } = {}) => (succeeded.some((name) => RESULTS_ANALYSIS_TOOLS.includes(name) || name === 'survey_results_summary')
+          ? ''
+          : ANALYSIS_NOT_MADE_NOTE)
         : null,
     });
     if (result.awaitingApproval) {
@@ -930,6 +955,8 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
         verificationReason: result.draftVerificationReason || null,
         projectUpdated: projectWriteDone,
         published: publishDone,
+        // "Generate analysis" or an analysis panel was run for the researcher (see its result for what was saved).
+        resultsAnalysis: RESULTS_ANALYSIS_TOOLS.some((name) => succeededTools.has(name)),
         taskStatus: 'completed',
         ...(result.review ? { review: result.review } : {}),
       },
