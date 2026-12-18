@@ -177,6 +177,17 @@ const DRAFT_WRITE_TOOLS = new Set(['survey_apply_operations', 'survey_submit_gen
 export function isDraftWriteTool(name) {
   return DRAFT_WRITE_TOOLS.has(name);
 }
+// "Generate analysis" and the analysis panel, run by the Assistant (worker-lib/agent/resultsAnalysisTools.mjs).
+const RESULTS_ANALYSIS_TOOLS = new Set(['survey_generate_question_analysis', 'survey_add_analysis_panel']);
+/** The analyses the Assistant saved to the Results page in these steps (their tool results), oldest first. */
+export function savedAnalysesFromTools(tools = []) {
+  return tools.filter(tool => RESULTS_ANALYSIS_TOOLS.has(tool?.name) && tool.status === 'done' && tool.result && typeof tool.result === 'object' && tool.result.analysisSaved === true).map(tool => tool.result);
+}
+/** Did this run save an analysis to the Results page? (from the run's events) */
+export function savedResultsAnalysis(events = [], runId = '') {
+  return events.some(event => event?.type === 'tool.result' && RESULTS_ANALYSIS_TOOLS.has(event?.payload?.name) && event?.payload?.ok !== false
+    && event?.payload?.result?.analysisSaved === true && (!runId || !(event.run_id || event.runId) || (event.run_id || event.runId) === runId));
+}
 export function hasAppliedSurveyChange(events = []) {
   return events.some(event => event?.type === 'tool.result' && isDraftWriteTool(event?.payload?.name) && event?.payload?.ok !== false);
 }
@@ -406,6 +417,15 @@ export function processHeadline(tools = [], {
       ? L(`Completion code set to ${last.completionCode}`, `完成码已设为 ${last.completionCode}`)
       : L('Fixed completion code removed', '已取消固定完成码');
     return what + (verified ? L(', saved and checked', '，保存已核对') : L(', saved', '，已保存')) + L(' · page not changed', ' · 页面没有改动');
+  }
+  // Only an analysis was saved to the Results page: the survey itself is as it was.
+  const analyses = savedAnalysesFromTools(collapsed);
+  if (analyses.length && !wrotePage && !codeSteps.length) {
+    const panels = analyses.filter(result => result.panelId).length;
+    const what = panels === analyses.length
+      ? L(panels === 1 ? 'Analysis panel saved to Results' : `${panels} analysis panels saved to Results`, panels === 1 ? '分析面板已保存到结果页' : `${panels} 个分析面板已保存到结果页`)
+      : L(analyses.length === 1 ? 'Analysis saved to Results' : `${analyses.length} analyses saved to Results`, analyses.length === 1 ? '分析已保存到结果页' : `${analyses.length} 项分析已保存到结果页`);
+    return what + L(' · survey not changed', ' · 问卷没有改动');
   }
   // SP-Scheme page writer: whether the page changed and what the media library holds are facts the platform knows.
   const page = running ? null : pageWriteFacts(collapsed);

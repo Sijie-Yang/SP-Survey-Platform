@@ -35,6 +35,7 @@ import { resolveMcpAccessToken } from './worker-lib/oauth/mcpOAuth.mjs';
 import { runWeeklyPaperScan } from './worker-lib/research/paperLibrary.mjs';
 import { handleBenchRoutes, handleBenchQueueBatch } from './worker-lib/bench/handlers.mjs';
 import { supabaseRest } from './worker-lib/supabaseUserClient.mjs';
+import { handleShareCard } from './worker-lib/shareCard.mjs';
 import { publicTemplates } from './worker-lib/publicTemplates.mjs';
 import { suggestPaper } from './worker-lib/research/paperSuggest.mjs';
 import { handleAdminResultsRoutes } from './worker-lib/adminResults.mjs';
@@ -1066,6 +1067,10 @@ export default {
       // The binding is named ASSETS by default; if a custom name is configured
       // in wrangler.jsonc, prefer that and fall back to ASSETS.
       const assets = env.ASSETS || env.assets;
+      // Participant links get the survey's own title, introduction and image in chat link previews.
+      const shareCardResponse = await handleShareCard(request, env, ctx, { supabaseRest, assets })
+        .catch((error) => { console.warn('[share card]', error?.message || error); return null; });
+      if (shareCardResponse) return shareCardResponse;
       if (assets && typeof assets.fetch === 'function') {
         return await assets.fetch(request);
       }

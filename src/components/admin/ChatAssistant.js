@@ -76,10 +76,12 @@ import {
   readProcessExpanded,
   shouldShowToolDiagnostics,
   saveStatusFromRun,
+  savedAnalysesFromTools,
   writeProcessExpanded,
   writeResultFromTools,
 } from '../../hooks/surveyAssistantUtils';
 import ChatMarkdown from './ChatMarkdown';
+import ModelAccountNotice from './ModelAccountNotice';
 import { CHAT_GAP, chatBubbleSx, chatComposerRowSx, chatComposerSx, chatInputSx, chatListSx } from '../../lib/chatLook';
 import { ReviewCard, ReviewComposerOptions } from './ReviewPanel';
 import { reviewRoleEmoji, reviewRoleLabel } from '../../lib/reviewMode';
@@ -905,12 +907,31 @@ export default function ChatAssistant({
                                 </Stack>
                                 </Box>
                               ) : null}
+                              {/* An analysis the AI saved is on the Results page: one press goes there. */}
+                              {!isUser && !running && savedAnalysesFromTools(tools).length > 0 ? (
+                                <Button size="small" variant="outlined" sx={{ mb: 1 }} data-testid="ai-open-results"
+                                  onClick={() => window.dispatchEvent(new CustomEvent('sp-assistant-open-results'))}>
+                                  {/^en/i.test(String(language || '')) ? 'Open Results' : '打开结果页'}
+                                </Button>
+                              ) : null}
                               {isUser ? (
                                 msg.content ? (
                                   <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', lineHeight: 1.6, overflowWrap: 'anywhere', color: 'inherit' }}>
                                     {msg.content}
                                   </Typography>
                                 ) : null
+                              ) : msg.metadata?.modelAccount ? (
+                                // The researcher's own model account refused: plain words and the ways out.
+                                <ModelAccountNotice
+                                  account={msg.metadata.modelAccount}
+                                  language={language}
+                                  latest={index === messages.length - 1 && !isLoading}
+                                  modelOptions={isPlatformMode ? modelOptions : []}
+                                  lastRequest={[...messages.slice(0, index)].reverse().find((item) => item.role === 'user')?.content || ''}
+                                  disabled={isLoading}
+                                  onRouteChange={onRouteChange}
+                                  onSendMessage={onSendMessage}
+                                />
                               ) : (msg.metadata?.review ? null : (
                                 // While the AI writes its answer, the words appear as they come.
                                 <ChatMarkdown>{replyWithLive(msg, running)}</ChatMarkdown>

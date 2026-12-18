@@ -13,6 +13,11 @@ const GENERATE = /(?:regenerate|rebuild|redesign|design|create|make|build|genera
 const WHY = /(?:为什么|为啥|怎么回事|\bwhy\b|了(?:吗|么|没|没有)\s*$)/i;
 const PAGE_COUNT = /(?:现在|当前)?有几[页题]|多少[页题]|page count|how many pages|how many questions/i;
 const CONTINUE = /继续刚才|继续该项|继续之前那|切换到调整并执行|continue (?:the )?(?:last|previous|prior) (?:task|change|edit)|switch to adjust and (?:run|execute)/i;
+// Making an analysis on the Results page ("生成分析" for a question, an analysis panel of several): the
+// survey itself is not changed, so this is never a draft edit (in SP-Scheme mode a draft edit rewrites the page).
+const RESULTS_ANALYSIS = /(?:生成分析|AI\s*分析|分析面板|(?:做|加|添加|新增|增加|生成|创建|建|出|跑|点)(?:一下|一个|个|上|出)?[^，,。；;]{0,16}分析|analysis panel|(?:generate|create|add|make|run|build|do)\b[^.;]{0,40}\banalys[ei]s|\banaly[sz]e\b)/i;
+// …unless the clause is about wording on the page, or asks what such a thing is.
+const NOT_RESULTS_ANALYSIS = /(?:改成|改为|换成|替换|文字|说明|是什么|什么是|怎么用|在哪|wording|\btext\b|\brename\b|what(?:'s| is)|where is)/i;
 const CURRENT_QUESTION = /(?:这道题|这题|当前题|这个标题|this question|this title|the current question)/i;
 const THEME_OR_REQUIRED = /(?:主题色|主色|theme(?:\s*color)?|locale|语言|设为必答|设成必答|改为必答|make (?:it )?required|set (?:it )?required)/i;
 
@@ -61,6 +66,7 @@ function classifyClause(clause) {
   if (/(?:加一[页题]|加一道|知情同意|add (?:a )?(?:page|question))/i.test(clause)) {
     return 'draft_edit';
   }
+  if (RESULTS_ANALYSIS.test(clause) && !NOT_RESULTS_ANALYSIS.test(clause)) return 'results_analysis';
   if (THEME_OR_REQUIRED.test(clause) && (DRAFT_ACTION.test(clause) || CURRENT_QUESTION.test(clause))) {
     return 'draft_edit';
   }
@@ -81,7 +87,7 @@ export function classifyUserIntent(message, assistantMode = 'agent') {
   let goals = unique;
   if (continuePrior && !goals.includes('draft_edit')) goals = ['draft_edit', ...goals];
   if (explanation) {
-    goals = goals.map((goal) => (goal === 'publish' || goal === 'delete' || goal === 'draft_edit'
+    goals = goals.map((goal) => (goal === 'publish' || goal === 'delete' || goal === 'draft_edit' || goal === 'results_analysis'
       ? 'answer'
       : goal));
   }
@@ -99,6 +105,8 @@ export function classifyUserIntent(message, assistantMode = 'agent') {
     write,
     draftWrite,
     projectMeta,
+    // Asks for an analysis to be made on the Results page; the survey is not changed.
+    resultsAnalysis: goals.includes('results_analysis'),
     publishOrDelete,
     publish: goals.includes('publish'),
     delete: goals.includes('delete'),

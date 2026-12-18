@@ -1,3 +1,5 @@
+import { MODEL_ACCOUNT_CODES, modelAccountKind } from '../../../src/lib/modelAccountError.js';
+
 const RETRYABLE = new Set(['EMPTY_RESPONSE', 'RATE_LIMIT', 'SERVER', 'TIMEOUT', 'TRANSPORT']);
 
 export const DEFAULT_RETRY_POLICY = {
@@ -8,6 +10,10 @@ export const DEFAULT_RETRY_POLICY = {
 };
 
 export function classifyHttpError(status, message = '') {
+  // The researcher's model account refused (no credit left, a wrong key): retrying cannot help,
+  // and the Assistant says so in plain words (src/lib/modelAccountError.js).
+  const account = modelAccountKind({ status, message });
+  if (account === 'credits' || account === 'key') return MODEL_ACCOUNT_CODES[account];
   if (status === 429) return 'RATE_LIMIT';
   if (status === 408 || status === 504) return 'TIMEOUT';
   if (status >= 500) return 'SERVER';

@@ -926,8 +926,9 @@ export function runPlan(records, plan, { imageItemTable = false } = {}) {
       });
       return row;
     });
-    if (bars.length) blocks.push({ type: 'bar', platform: true, title: `按${title(g)}分组：${scoreKeys[0]} 平均分`, note: '每组人数少时差异不可靠。', items: bars, unit: '' });
-    blocks.push({ type: 'table', platform: true, title: `按${title(g)}分组`, note: `${g.path.startsWith('@') ? `${title(g)} 来自同一份答卷里的另一道题。` : ''}${byItem ? '胜出 % = 这一项被选中的次数 ÷ 它参与比较且选了其中一边的次数。' : ''}每组人数少时差异不可靠。`, columns, rows: tableRows });
+    // groupBy marks the two blocks that compare by a group: a short digest of the analysis (the Assistant's) keeps them first.
+    if (bars.length) blocks.push({ type: 'bar', platform: true, groupBy: g.path, title: `按${title(g)}分组：${scoreKeys[0]} 平均分`, note: '每组人数少时差异不可靠。', items: bars, unit: '' });
+    blocks.push({ type: 'table', platform: true, groupBy: g.path, title: `按${title(g)}分组`, note: `${g.path.startsWith('@') ? `${title(g)} 来自同一份答卷里的另一道题。` : ''}${byItem ? '胜出 % = 这一项被选中的次数 ÷ 它参与比较且选了其中一边的次数。' : ''}每组人数少时差异不可靠。`, columns, rows: tableRows });
     done(g, `分组：${levels.length} 组，各组的${[scoreKeys.length ? '平均分' : '', picks.length ? (byItem ? '胜出比例' : '选择比例') : '', optionCols.length ? '选项比例' : ''].filter(Boolean).join('、')}`);
   });
 

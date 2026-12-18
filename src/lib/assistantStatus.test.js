@@ -101,3 +101,15 @@ test('Classic mode\'s steps are told in the researcher\'s words too', () => {
   expect(toolSummaryText(broken, 'en')).toBe('What the AI wrote in this step was incomplete, so nothing was saved');
   expect(toolSummaryText('Applied 3 operation(s) and saved', 'en')).toBe('Applied 3 operation(s) and saved');
 });
+
+test('the two Results tools are named and reported in the researcher\'s words', () => {
+  expect(toolLabel({ name: 'survey_generate_question_analysis' }, 'zh')).toBe('为一道题生成分析');
+  expect(toolLabel({ name: 'survey_add_analysis_panel' }, 'en')).toBe('Add an analysis panel');
+  expect(toolSummaryText('Analysis of street_task saved', 'zh')).toBe('street_task 的分析已保存到结果页');
+  expect(toolSummaryText('street_task: an analysis already exists', 'zh')).toBe('street_task 已经有分析，没有改动');
+  expect(toolSummaryText('comfort: the platform analyses this question by itself', 'zh')).toBe('comfort 这类题平台自己会分析，不需要生成');
+  expect(toolSummaryText('Analysis panel saved (2 questions)', 'zh')).toBe('分析面板已保存到结果页（2 道题）');
+  expect(toolSummaryText('Analysis panel saved (1 question)', 'zh')).toBe('分析面板已保存到结果页（1 道题）');
+  expect(toolSummaryText('12 panels are already saved', 'zh')).toBe('已经存了 12 个面板，满了');
+  expect(toolSummaryText('Analysis panel saved (2 questions)', 'en')).toBe('Analysis panel saved (2 questions)');
+});

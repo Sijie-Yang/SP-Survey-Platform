@@ -214,6 +214,31 @@ async function loadScopedResponses(env, projectId, opts) {
   return fetchAllResponses(env, projectId);
 }
 
+/**
+ * What the Results page shows for a study in its default view: the questions
+ * of the version looked at and the response rows the filters leave (real
+ * answers of the newest version unless `filters` say otherwise). The AI
+ * analyses of the Assistant are written from exactly these.
+ */
+export async function loadResultsView(env, ctx, projectId, filters = {}) {
+  const project = await loadOwned(env, { ...ctx, projectId });
+  const opts = parseFilters({ ...filters, projectId, limit: EXPORT_MAX });
+  const all = await loadScopedResponses(env, projectId, opts);
+  const { surveyConfig, rows: versionRows } = versionView(all, draftConfig(project), opts);
+  if (filters.excludeFlagged === undefined && typeof surveyConfig?.excludeFlaggedFromAnalysis === 'boolean') {
+    opts.excludeFlagged = surveyConfig.excludeFlaggedFromAnalysis;
+  }
+  const rows = filterRows(linkSameScreenMedia(versionRows, surveyConfig), opts, surveyConfig);
+  if (rows.length > EXPORT_MAX) {
+    throw Object.assign(
+      new Error(`Too many responses (${rows.length}; max ${EXPORT_MAX}).`),
+      { status: 400, code: 'RESULTS_TOO_LARGE' },
+    );
+  }
+  const questions = flattenQuestions(surveyConfig).filter((q) => q?.name && !DISPLAY_ONLY_TYPES.has(q.type));
+  return { project, surveyConfig, questions, rows, surveyRevision: opts.surveyRevision || null };
+}
+
 function toFullRow(row) {
   return {
     id: row.id,

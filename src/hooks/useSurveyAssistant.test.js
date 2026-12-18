@@ -556,6 +556,53 @@ describe('useSurveyAssistant', () => {
     }));
   });
 
+  test('a run the own model account refused is said in plain words; the free model can be used for one send', async () => {
+    const freeDirectory = [
+      ...directory,
+      { id: 'qwen-dashscope', displayName: 'DashScope', configured: true, shared: true, userConfigured: false, models: [{ id: 'deepseek-v4.1-flash', label: 'DeepSeek V4.1 Flash', shared: true }] },
+    ];
+    // What the server reports for the park study of 2026-12-18 (own OpenRouter key, credits gone).
+    mockSendChatMessage.mockResolvedValueOnce({
+      success: false,
+      code: 'MODEL_CREDITS',
+      error: '402: {"message":"This request\'s maximum cost exceeds your available credits."}',
+      modelAccount: { kind: 'credits', code: 'MODEL_CREDITS', provider: 'openai', model: 'gpt-4o', shared: false },
+      sessionId: 'sess-p1',
+    });
+    const { result } = renderHook(() => useSurveyAssistant({
+      currentProject: project('p1'),
+      surveyConfig: { title: 'Live' },
+      onSurveyConfigChange: jest.fn(),
+    }));
+    await act(async () => {
+      result.current.applyCredentialStatus({
+        configuredProviders: ['openai'],
+        directory: freeDirectory,
+        defaultRoute: { provider: 'openai', model: 'gpt-4o' },
+      });
+    });
+    await act(async () => {
+      await result.current.handleSendMessage({ message: 'make a park survey' });
+    });
+    const last = result.current.messages[result.current.messages.length - 1];
+    expect(last.metadata.modelAccount).toEqual(expect.objectContaining({ kind: 'credits', provider: 'openai' }));
+    expect(last.content).toContain('OpenAI');
+    expect(last.content).not.toContain('402');
+    // A failure the old way (only the raw text) is read the same way.
+    mockSendChatMessage.mockResolvedValueOnce({ success: false, error: '401: Incorrect API key provided' });
+    await act(async () => {
+      await result.current.handleSendMessage({ message: 'again' });
+    });
+    const keyMsg = result.current.messages[result.current.messages.length - 1];
+    expect(keyMsg.metadata.modelAccount).toEqual(expect.objectContaining({ kind: 'key', provider: 'openai', model: 'gpt-4o', shared: false }));
+    // The button's send goes with the free model, whatever is selected.
+    mockSendChatMessage.mockResolvedValueOnce({ success: true, message: 'ok', sessionId: 'sess-p1' });
+    await act(async () => {
+      await result.current.handleSendMessage({ message: 'make a park survey', route: 'qwen-dashscope::deepseek-v4.1-flash', effort: '' });
+    });
+    expect(mockSendChatMessage.mock.calls[2][8]).toEqual(expect.objectContaining({ provider: 'qwen-dashscope', model: 'deepseek-v4.1-flash' }));
+  });
+
   test('updates survey config after a successful send', async () => {
     mockSendChatMessage.mockResolvedValue({
       success: true,

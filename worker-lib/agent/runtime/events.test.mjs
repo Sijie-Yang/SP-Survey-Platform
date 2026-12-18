@@ -75,6 +75,28 @@ describe('runtime events', () => {
     assert.equal(messages[1].content, 'Hello');
   });
 
+  it('keeps a model-account refusal in the conversation, so it is still there after a reload', () => {
+    const modelAccount = { kind: 'credits', code: 'MODEL_CREDITS', provider: 'openrouter', model: 'qwen/qwen-plus', shared: false };
+    const messages = eventsToUiMessages([
+      { type: 'user.message', run_id: 'r1', payload: { content: 'make a park survey' } },
+      { type: 'error', run_id: 'r1', payload: { message: '402: {"message":"…"}', code: 'MODEL_CREDITS', modelAccount } },
+      { type: 'run.status', run_id: 'r1', payload: { status: 'failed' } },
+    ]);
+    assert.equal(messages.length, 2);
+    assert.equal(messages[0].metadata.taskStatus, 'failed');
+    assert.equal(messages[1].role, 'assistant');
+    assert.deepEqual(messages[1].metadata.modelAccount, modelAccount);
+    assert.equal(messages[1].metadata.error, true);
+    assert.match(messages[1].content, /OpenRouter account \(qwen\/qwen-plus\) has run out of credit/);
+    // Any other failure stays as before (no extra message).
+    const other = eventsToUiMessages([
+      { type: 'user.message', run_id: 'r2', payload: { content: 'x' } },
+      { type: 'error', run_id: 'r2', payload: { message: 'boom', code: 'SERVER' } },
+      { type: 'run.status', run_id: 'r2', payload: { status: 'failed' } },
+    ]);
+    assert.equal(other.length, 1);
+  });
+
   it('attaches generate stage and error diagnostics to UI tools', () => {
     const messages = eventsToUiMessages([
       { type: 'tool.call', payload: { id: '1', name: 'survey_apply_operations' } },
