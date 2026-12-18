@@ -23,7 +23,10 @@
       "/oauth/token",
       "/oauth/approve",
       "/oauth/revoke",
-      "/oauth/db-check"
+      "/oauth/db-check",
+      // Participant links: the Worker writes the survey's own link-preview tags (worker-lib/shareCard.mjs).
+      "/s/*",
+      "/survey"
     ]
   },
   "compatibility_flags": [

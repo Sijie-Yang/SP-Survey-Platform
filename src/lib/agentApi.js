@@ -367,6 +367,7 @@ export async function waitForAgentRun(sessionId, runId, {
         status,
         code: errorEvent?.payload?.code || (status === 'cancelled' ? 'CANCELLED' : 'AGENT_RUN_FAILED'),
         error: errorEvent?.payload?.message || run?.error_summary || `Agent run ${status}.`,
+        ...(errorEvent?.payload?.modelAccount ? { modelAccount: errorEvent.payload.modelAccount } : {}),
       };
     }
     await new Promise((resolve) => setTimeout(resolve, intervalMs));

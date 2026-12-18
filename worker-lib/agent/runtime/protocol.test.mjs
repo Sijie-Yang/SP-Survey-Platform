@@ -34,12 +34,27 @@ describe('protocol compat and retry', () => {
     assert.equal(classifyHttpError(429), 'RATE_LIMIT');
     assert.equal(classifyHttpError(500), 'SERVER');
     assert.equal(classifyHttpError(400), 'CLIENT');
+    // The researcher's model account refused: not retried, named for the chat.
+    assert.equal(classifyHttpError(402, '402: {"message":"This request\'s maximum cost exceeds your available credits."}'), 'MODEL_CREDITS');
+    assert.equal(classifyHttpError(429, 'You exceeded your current quota. insufficient_quota'), 'MODEL_CREDITS');
+    assert.equal(classifyHttpError(401, 'Incorrect API key provided'), 'MODEL_KEY');
+    assert.equal(classifyHttpError(429, 'Rate limit exceeded'), 'RATE_LIMIT');
+    assert.equal(classifyHttpError(403, 'not available in your region'), 'CLIENT');
     assert.ok(retryDelayMs(1, { initialMs: 100, maxMs: 1000, jitter: 0 }) >= 100);
     const controller = new AbortController();
     controller.abort();
     await assert.rejects(() => withRetry(async () => {
       throw Object.assign(new Error('no'), { code: 'SERVER' });
     }, { signal: controller.signal, policy: { maxRetries: 2, initialMs: 1, maxMs: 2, jitter: 0 } }), /Cancelled/);
+  });
+
+  it('does not retry a request the model account refused', async () => {
+    let calls = 0;
+    await assert.rejects(() => withRetry(async () => {
+      calls += 1;
+      throw Object.assign(new Error('Insufficient Balance'), { status: 402, code: classifyHttpError(402, 'Insufficient Balance') });
+    }, { policy: { maxRetries: 3, initialMs: 1, maxMs: 2, jitter: 0 } }), (error) => error.code === 'MODEL_CREDITS');
+    assert.equal(calls, 1);
   });
 
   it('blocks private and non-https custom endpoints', () => {
