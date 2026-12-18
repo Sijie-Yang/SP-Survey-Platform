@@ -725,7 +725,9 @@ export default function ChatAssistant({
                           // A run the researcher stopped is over, whatever its last step still says.
                           // The steps are in the message before the "Stopped." line.
                           const stopped = msg.metadata?.actionType === 'cancelled' || messages[index + 1]?.metadata?.actionType === 'cancelled';
-                          const running = !stopped && (tools.some((tool) => tool.status === 'running') || Boolean(isLoading && index === messages.length - 1));
+                          // "Not now" to a question of the run (which tool it was for): kept by the server, and on the line written here at once.
+                          const declined = msg.metadata?.declined || messages[index + 1]?.metadata?.declined || null;
+                          const running = !stopped && !declined && (tools.some((tool) => tool.status === 'running') || Boolean(isLoading && index === messages.length - 1));
                           const nothingSaved = !running && stoppedBeforeSaving(tools, { stopped });
                           const failed = tools.some((tool) => tool.status === 'error');
                           const writeDone = writeResultFromTools(tools);
@@ -772,8 +774,8 @@ export default function ChatAssistant({
                                       data-testid={pageSame ? 'ai-msg-page-unchanged' : undefined}
                                       sx={{ fontWeight: pageSame ? 700 : 500, color: failed && !running ? 'error.main' : (pageSame ? 'warning.dark' : 'text.secondary') }}
                                     >
-                                      {(failed && !running) || pageSame || nothingSaved ? '' : (running ? '' : '✓ ')}
-                                      {processHeadline(tools, { running, stopped, language })}
+                                      {(failed && !running) || pageSame || nothingSaved || declined ? '' : (running ? '' : '✓ ')}
+                                      {processHeadline(tools, { running, stopped, declined, language })}
                                     </Typography>
                                   </AccordionSummary>
                                   <AccordionDetails sx={{ px: 0, pt: 0.5, display: 'grid', gap: 0.6 }}>

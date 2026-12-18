@@ -50,6 +50,7 @@ import {
 } from './runtime/sessions.mjs';
 import {
   answerRunApproval,
+  withApprovedToolCall,
   listPendingApprovals,
 } from './runtime/approvals.mjs';
 import { dispatchAgentRun } from './runtime/runDispatcher.mjs';
@@ -793,15 +794,7 @@ export async function handleAgentAndMcpRoutes(request, env, ctx = null) {
       if (decision.resume) {
         const run = await getOwnedRun(env, auth.userId, decision.approval.run_id);
         if (run) {
-          const checkpoint = {
-            ...(run.checkpoint || {}),
-            approvedToolCalls: [
-              ...new Set([
-                ...(run.checkpoint?.approvedToolCalls || []),
-                decision.approval.tool_call_id,
-              ]),
-            ],
-          };
+          const checkpoint = withApprovedToolCall(run.checkpoint, decision.approval.tool_call_id);
           await dispatchAgentRun(env, ctx, {
             kind: 'designer',
             userId: auth.userId,

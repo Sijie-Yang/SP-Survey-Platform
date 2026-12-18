@@ -113,19 +113,80 @@ export async function answerRunApproval(env, userId, approvalId, approved) {
       approved: Boolean(approved),
     },
   });
-  await supabaseRest(env, {
+  const runQuery = `?id=eq.${encodeURIComponent(approval.run_id)}`
+    + `&user_id=eq.${encodeURIComponent(userId)}`;
+  const now = new Date().toISOString();
+  // The part of the run that asked still holds the run's claim (for up to 90 s), and the part that
+  // carries on comes under another name: unless the claim is given back here, that part cannot take
+  // the run, and the run stays "queued" for ever (seen on production 2026-12-18: "Publish" pressed,
+  // nothing happened). The claim is given back on "no" as well.
+  const released = { claimed_by: null, lease_expires_at: null };
+  let body;
+  if (approved) {
+    // The next part reads the checkpoint stored on the run, so the go-ahead is written into it.
+    const rows = await supabaseRest(env, {
+      path: '/rest/v1/ai_runs',
+      serviceRole: true,
+      query: `${runQuery}&select=checkpoint&limit=1`,
+    }).catch(() => null);
+    const stored = Array.isArray(rows) ? rows[0]?.checkpoint : rows?.checkpoint;
+    body = {
+      status: 'queued',
+      approval_request: null,
+      updated_at: now,
+      ...(stored && Object.keys(stored).length
+        ? { checkpoint: withApprovedToolCall(stored, approval.tool_call_id) }
+        : {}),
+    };
+  } else {
+    body = { status: 'cancelled', approval_request: null, updated_at: now, finished_at: now };
+  }
+  const patch = (extra) => supabaseRest(env, {
     path: '/rest/v1/ai_runs',
     method: 'PATCH',
     serviceRole: true,
-    query: `?id=eq.${encodeURIComponent(approval.run_id)}`
-      + `&user_id=eq.${encodeURIComponent(userId)}`,
-    body: {
-      status: approved ? 'queued' : 'cancelled',
-      approval_request: null,
-      updated_at: new Date().toISOString(),
-      ...(approved ? {} : { finished_at: new Date().toISOString() }),
-    },
+    query: runQuery,
+    body: { ...body, ...extra },
     prefer: 'return=minimal',
   });
+  try {
+    await patch(released);
+  } catch {
+    await patch({});
+  }
+  if (!approved) {
+    // No part of the run is running that could say so itself: the run's last word is written here,
+    // so the steps in the chat stop reading "working" and say what was turned down.
+    await appendEvent(env, {
+      sessionId: approval.session_id,
+      runId: approval.run_id,
+      type: 'run.status',
+      payload: { status: 'cancelled', declined: approval.tool_name || true },
+    });
+  }
   return { approval, resume: Boolean(approved) };
+}
+
+/** A checkpoint with one more tool call the researcher said yes to. */
+export function withApprovedToolCall(checkpoint, toolCallId) {
+  const base = checkpoint && typeof checkpoint === 'object' ? checkpoint : {};
+  if (!toolCallId) return base;
+  return {
+    ...base,
+    approvedToolCalls: [...new Set([...(base.approvedToolCalls || []), toolCallId])],
+  };
+}
+
+/**
+ * The checkpoint a part of a run starts from: the one stored on the run, plus any go-ahead the job
+ * itself carries (the job is made at the moment the researcher says yes).
+ */
+export function checkpointForJob(stored, jobCheckpoint) {
+  const has = (value) => value && typeof value === 'object' && Object.keys(value).length > 0;
+  if (!has(stored)) return jobCheckpoint || null;
+  const approved = [...new Set([
+    ...(stored.approvedToolCalls || []),
+    ...((jobCheckpoint && jobCheckpoint.approvedToolCalls) || []),
+  ])];
+  return approved.length ? { ...stored, approvedToolCalls: approved } : stored;
 }

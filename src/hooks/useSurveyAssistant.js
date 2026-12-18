@@ -69,6 +69,8 @@ export default function useSurveyAssistant({
   const [aiSessionId, setAiSessionId] = useState(() => readSessionId(typeof window !== 'undefined' ? window.sessionStorage : null, projectId));
   const [activeRunId, setActiveRunId] = useState(() => readPendingRun(typeof window !== 'undefined' ? window.sessionStorage : null, projectId)?.runId || '');
   const [pendingApproval, setPendingApproval] = useState(null);
+  // The tool of a question the researcher just answered "not now" to (read when the run ends).
+  const declinedApprovalRef = useRef(null);
   const [userMessage, setUserMessage] = useState('');
   const [steerTarget, setSteerTarget] = useState('next-step');
   // A mode switch that changes the study (page <-> classic) waits for the researcher's answer.
@@ -1167,13 +1169,19 @@ export default function useSurveyAssistant({
       } else if (stillCurrent()) {
         // Stopped by the researcher: said as that, not as an error.
         const stopped = result.code === 'CANCELLED';
+        // "Not now" on the publish question ends the run too: said as what it is.
+        const declined = stopped ? declinedApprovalRef.current : null;
+        declinedApprovalRef.current = null;
         // The researcher's model account refused (no credit, wrong key): said in plain words, with the way out.
         const account = stopped ? null : modelAccountForFailure(result, routeProvider, routeModel);
-        conversationHistoryRef.current?.addMessage('assistant', stopped ? uiPair(language, 'Stopped.', '已停止。') : account ? modelAccountText(account, (en, zh) => uiPair(language, en, zh), {
+        conversationHistoryRef.current?.addMessage('assistant', declined === 'survey_publish' ? uiPair(language, 'OK, not published. Tell me when you want it published.', '好，先不发布。想发布的时候再跟我说。') : stopped ? uiPair(language, 'Stopped.', '已停止。') : account ? modelAccountText(account, (en, zh) => uiPair(language, en, zh), {
           hasFree: assistantModelOptions.some(option => option.shared)
         }) : `❌ Error: ${result.error}`, {
           actionType: stopped ? 'cancelled' : 'error',
           error: !stopped,
+          ...(declined ? {
+            declined
+          } : {}),
           ...(account ? {
             modelAccount: account
           } : {})
@@ -1340,6 +1348,7 @@ export default function useSurveyAssistant({
   }, [activeRunId, aiSessionId]);
   const handleApprovalDecision = useCallback(async approved => {
     if (!pendingApproval?.id) return;
+    declinedApprovalRef.current = approved ? null : pendingApproval.tool_name || pendingApproval.toolName || null;
     setLoadingStatus(approved ? 'Resuming approved action…' : 'Cancelling denied action…');
     const result = await answerAiRunApproval(pendingApproval.id, approved);
     if (!result?.success || !approved) {

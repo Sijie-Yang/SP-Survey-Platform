@@ -236,7 +236,9 @@ export function loadingStatusFromEvents(events = [], {
   }
   const recent = [...scoped].reverse();
   const status = latestRunStatus(scoped);
-  if (status === 'awaiting_approval' || recent.some(event => event?.type === 'approval.ask')) {
+  // Waiting only while the latest question has no answer yet: after a "yes" the run carries on.
+  const lastApproval = recent.find(event => event?.type === 'approval.ask' || event?.type === 'approval.answer');
+  if (status === 'awaiting_approval' || lastApproval?.type === 'approval.ask') {
     return 'Waiting for your approval…';
   }
   const activeCall = recent.find(event => event?.type === 'tool.call' && !scoped.some(candidate => candidate?.type === 'tool.result' && candidate?.payload?.id && candidate.payload.id === event.payload?.id));
@@ -411,11 +413,19 @@ export function stoppedBeforeSaving(tools = [], { stopped = false } = {}) {
 export function processHeadline(tools = [], {
   running = false,
   stopped = false,
+  declined = null,
   language = 'zh'
 } = {}) {
   const zh = !/^en/i.test(String(language || ''));
   const L = (en, cn) => zh ? cn : en;
   const collapsed = collapseRepeatedToolErrors(tools);
+  // Asked "publish now?" and the researcher answered "not now": said as that, not as a stop.
+  if (declined === 'survey_publish' && !running && !studyActionsFromTools(collapsed).publish?.published) {
+    const changed = collapsed.some(tool => (tool?.name === 'sp_scheme_write_page' || isDraftWriteTool(tool?.name)) && tool.status === 'done');
+    return changed
+      ? L('Change saved, not published', '修改已保存，没有发布')
+      : L('Not published · nothing was changed', '没有发布 · 问卷保持原样');
+  }
   // Stopped by the researcher while the page was still being written: the writer saves nothing then.
   if ((stopped || !running) && stoppedBeforeSaving(collapsed, { stopped })) return L('Stopped, the page was not changed', '已停止，页面没有改动');
   if (running) {

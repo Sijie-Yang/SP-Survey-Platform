@@ -61,7 +61,7 @@ import {
 } from './modes.mjs';
 import { parseGenerateGoals } from './generateGoals.mjs';
 import { dispatchAgentRun } from './runDispatcher.mjs';
-import { requestRunApproval } from './approvals.mjs';
+import { checkpointForJob, requestRunApproval } from './approvals.mjs';
 import { verifySavedDraft } from './draftVerify.mjs';
 import { runReviewRun } from './reviewRun.mjs';
 import { normalizeReviewOptions, normalizeReviewSettings } from './review.mjs';
@@ -1230,9 +1230,8 @@ export async function executeQueuedDesignerRun(env, job, ctx) {
       runId: job.runId,
     };
   }
-  const checkpoint = claimed.checkpoint && Object.keys(claimed.checkpoint).length
-    ? claimed.checkpoint
-    : (job.checkpoint || null);
+  // The stored checkpoint, with the researcher's go-ahead when this job follows a "yes".
+  const checkpoint = checkpointForJob(claimed.checkpoint, job.checkpoint);
   const request = new Request(`${env.APP_URL || 'https://sp-survey.org'}/api/agent/chat`, {
     method: 'POST',
   });

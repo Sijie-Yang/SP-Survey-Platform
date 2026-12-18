@@ -607,6 +607,8 @@ export function createRunCancellationCheck(env, runId, {
 
 export async function cancelRun(env, userId, runId) {
   const query = `?id=eq.${encodeURIComponent(runId)}&user_id=eq.${encodeURIComponent(userId)}`;
+  // A run that is waiting for the researcher's answer has no part running that could record the stop.
+  const before = await getOwnedRun(env, userId, runId).catch(() => null);
   try {
     await supabaseRest(env, {
       path: '/rest/v1/ai_runs',
@@ -634,6 +636,14 @@ export async function cancelRun(env, userId, runId) {
   const run = await getOwnedRun(env, userId, runId).catch(() => null);
   if (run?.session_id) {
     await voidQueuedSessionInput(env, run.session_id);
+  }
+  if (before?.status === 'awaiting_approval' && before.session_id) {
+    await appendEvent(env, {
+      sessionId: before.session_id,
+      runId,
+      type: 'run.status',
+      payload: { status: 'cancelled' },
+    }).catch(() => null);
   }
   return { success: true };
 }
