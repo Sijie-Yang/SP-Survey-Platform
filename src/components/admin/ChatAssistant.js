@@ -119,6 +119,19 @@ function approvalTargetText(approval, t) {
   return (t.aiSidebarApprovalProject || 'Project: {project}').replace('{project}', projectId);
 }
 
+// The AI asks to publish this study: said in the researcher's words, not as a tool name and a risk.
+function isPublishApproval(approval) {
+  return (approval?.tool_name || approval?.toolName) === 'survey_publish';
+}
+
+/** Why the platform asks before publishing: its walk-through of the page has not passed (Studio sends the verdict). */
+function publishWalkNote(approval, t) {
+  const walk = approvalPreview(approval).walk;
+  if (!walk) return '';
+  if (walk === 'running') return t.aiSidebarPublishWalkRunning || 'The automatic walk-through of the page has not finished yet.';
+  return t.aiSidebarPublishWalkFailed || 'The automatic walk-through did not pass, so participants may get stuck or skip a part. See the note above the page on the Survey tab.';
+}
+
 function approvalPreviewText(approval) {
   const preview = approvalPreview(approval);
   const keys = ['confirm', 'versionLabel', 'publishedVersion', 'name', 'skillId', 'path'];
@@ -1027,7 +1040,34 @@ export default function ChatAssistant({
         {blockReason === 'no-project' && (
           <Alert severity="info" sx={{ mb: 1, borderRadius: 2 }}>{t.aiSidebarSelectProject}</Alert>
         )}
-        {pendingApproval && (
+        {pendingApproval && isPublishApproval(pendingApproval) && (
+          <Alert
+            severity="info"
+            data-testid="ai-approve-publish"
+            sx={{ mb: 1, borderRadius: 2, '& .MuiAlert-message': { flex: 1, minWidth: 0 } }}
+          >
+            <Typography variant="body2" sx={{ fontWeight: 600 }}>
+              {t.aiSidebarPublishAsk || 'Publish this study now?'}
+            </Typography>
+            <Typography variant="caption" display="block">
+              {t.aiSidebarPublishHelp || 'Participants who open the link get this version; later changes reach them only after publishing again.'}
+            </Typography>
+            {publishWalkNote(pendingApproval, t) && (
+              <Typography variant="caption" display="block" color="warning.dark" data-testid="ai-approve-publish-walk">
+                {publishWalkNote(pendingApproval, t)}
+              </Typography>
+            )}
+            <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ mt: 1 }}>
+              <Button size="small" color="inherit" onClick={() => onApprovalDecision?.(false)} sx={{ whiteSpace: 'nowrap', textTransform: 'none' }}>
+                {t.aiSidebarPublishDeny || 'Not now'}
+              </Button>
+              <Button size="small" variant="contained" disableElevation onClick={() => onApprovalDecision?.(true)} sx={{ whiteSpace: 'nowrap', textTransform: 'none' }}>
+                {t.aiSidebarPublishApprove || 'Publish'}
+              </Button>
+            </Stack>
+          </Alert>
+        )}
+        {pendingApproval && !isPublishApproval(pendingApproval) && (
           <Alert
             severity="warning"
             sx={{ mb: 1, borderRadius: 2 }}

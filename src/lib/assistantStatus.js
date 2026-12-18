@@ -45,6 +45,8 @@ export function localizeLoadingStatus(status, t = {}) {
     'Working on your request…': t.aiSidebarStatusAgent || status,
     'Current mode is read-only…': t.aiSidebarStatusReadOnly || status,
     'Waiting for your approval…': t.aiSidebarStatusApproval,
+    'Resuming approved action…': t.aiSidebarStatusResuming || status,
+    'Cancelling denied action…': t.aiSidebarStatusDenied || status,
     'Retrying model request…': t.aiSidebarStatusRetrying,
     'Compacting context and continuing…': t.aiSidebarStatusCompacting,
     'Verifying saved draft…': t.aiSidebarStatusVerifying,
@@ -143,6 +145,8 @@ const TOOL_LABELS = {
   survey_preflight: ['Check the survey', '检查问卷'],
   survey_results_summary: ['Read the results', '读取结果'],
   survey_update_project: ['Change the study settings', '修改研究设置'],
+  survey_update_settings: ['Change the study settings', '修改研究设置'],
+  survey_publish: ['Publish the study', '发布问卷'],
   survey_set_completion_code: ['Set the completion code', '设置完成码'],
   survey_generate_question_analysis: ['Generate the analysis of a question', '为一道题生成分析'],
   survey_add_analysis_panel: ['Add an analysis panel', '添加分析面板'],
@@ -156,9 +160,27 @@ export function toolLabel(tool, language = 'zh') {
 }
 
 /** A tool's one-line result in the researcher's language: the platform's own English lines are translated. */
+// survey_update_settings lists what it changed, joined with "; " (worker-lib/agent/studyActions.mjs).
+const SETTING_PARTS = [
+  [/^Name set to "(.*)"$/i, '名称改为“$1”'],
+  [/^Description changed$/i, '说明已修改'],
+  [/^Description cleared$/i, '说明已清空'],
+  [/^Response limit set to (\d+)$/i, '答卷上限设为 $1'],
+  [/^Response limit removed$/i, '已取消答卷上限'],
+];
+
 export function toolSummaryText(summary, language = 'zh') {
   const text = String(summary || '').trim();
   if (!text) return text;
+  if (zhOf(language)) {
+    const parts = text.split('; ');
+    if (parts.every((part) => SETTING_PARTS.some(([pattern]) => pattern.test(part)))) {
+      return parts.map((part) => {
+        const [pattern, out] = SETTING_PARTS.find(([p]) => p.test(part));
+        return part.replace(pattern, out);
+      }).join('；');
+    }
+  }
   // English: the two lines that read as instructions to a model, in the researcher's words.
   if (!zhOf(language)) {
     if (/^Write arguments were not valid JSON\./i.test(text)) return 'What the AI wrote in this step was incomplete, so nothing was saved';
@@ -182,6 +204,13 @@ export function toolSummaryText(summary, language = 'zh') {
     [/^Fixed completion code removed$/i, '已取消固定完成码'],
     [/^The completion code already was (\S+)$/i, '完成码本来就是 $1'],
     [/^The study had no fixed completion code$/i, '本来就没有固定完成码'],
+    // survey_publish / survey_update_settings (worker-lib/agent/studyActions.mjs).
+    [/^Published as version (\d+)$/i, '已发布（第 $1 版）'],
+    [/^Not published: the change before it was not saved$/i, '没有发布：前面的修改没有保存成功'],
+    [/^Not published: there is no survey yet$/i, '没有发布：还没有问卷'],
+    [/^Not published: an image folder the page reads is missing$/i, '没有发布：页面要用的图片文件夹还没有'],
+    [/^Not published: no images uploaded yet$/i, '没有发布：还没有上传图片'],
+    [/^The settings already were as asked$/i, '设置本来就是这样，没有改动'],
     // survey_generate_question_analysis / survey_add_analysis_panel (worker-lib/agent/resultsAnalysisTools.mjs).
     [/^Analysis of (.+) saved$/i, '$1 的分析已保存到结果页'],
     [/^(.+): an analysis already exists$/i, '$1 已经有分析，没有改动'],

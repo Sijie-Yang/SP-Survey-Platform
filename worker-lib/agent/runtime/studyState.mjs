@@ -108,8 +108,16 @@ export function studyStateText(row, { samples = null } = {}) {
     const changed = row.draft_updated_at && row.published_at && new Date(row.draft_updated_at) > new Date(row.published_at);
     lines.push(`Published: version ${version}. Participants get that version${changed ? '; the draft was changed after it, and participants see the change only after publishing again' : ''}.`);
   } else {
-    lines.push('Published: not yet. The participant link works only after publishing.');
+    // Until the first publish the link shows the latest saved survey (Studio says the same next to the link).
+    lines.push('Published: not yet. The participant link already works and shows the latest saved survey, so every saved change is seen at once. Publishing makes a fixed version: from then on participants get that version, and later changes reach them only after publishing again.');
   }
+  // The study's other settings (the Settings window; survey_update_settings changes them).
+  const description = clip(row.description, 300);
+  if (description) lines.push(`Description (the researcher's own note, only they see it): ${description}`);
+  const limit = Number(config?.responseQuota);
+  lines.push(Number.isFinite(limit) && limit >= 1
+    ? `Response limit: ${Math.floor(limit)} (the survey closes by itself once that many responses are in).`
+    : 'Response limit: none.');
 
   const brief = mediaLibraryBrief(pool, prefix);
   if (brief.total) {
@@ -174,7 +182,7 @@ export const PLATFORM_FACTS = [
   '- Export: the Results tab downloads the responses (CSV and JSON in a ZIP, with a README that explains every column), and a dataset package for sharing.',
   '- Preview and test fills: the study page has a preview, which records nothing. A test fill is a response made through the link on the platform\'s sample images, which happens only when the survey shows images AND its media library was still empty: it is shown as a preview of the analysis and never counted as a response. A survey that uses no images has no test fills: every response through its link counts, empty media library or not. Whether the survey uses images is stated above ("How images are drawn"); never call a response a test fill from a guess.',
   '- The end of a survey: when the page calls SPSite.complete() and the answers are saved, the platform puts its own thank-you page in place of the survey page, with the completion code on it (stored with the response and shown in Results and in the export). The page\'s own last words ("Submitting…") are on screen only for a moment. The preview submits nothing and shows that thank-you page too.',
-  '- Publishing: the participant link shows the published version; changes after publishing reach participants only after publishing again.',
+  '- Publishing: once a study is published, the participant link shows the published version, and changes after publishing reach participants only after publishing again. The researcher publishes with the Publish button on the study page, or asks you to (survey_publish, when you have that tool).',
   '- Participants answer on the page only: choices, ratings, sliders, clicks on images, text. They cannot upload files.',
 ].join('\n');
 

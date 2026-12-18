@@ -302,6 +302,18 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
     };
   }, [projectId]);
 
+  // The AI published the study or changed a setting (name, description, response limit): read the study again,
+  // so the name, "Published" and the note next to the link are right without a reload.
+  const reloadRef = useRef(() => {});
+  useEffect(() => {
+    const studyChanged = (event) => {
+      if (event?.detail?.projectId !== projectId) return;
+      reloadRef.current();
+    };
+    window.addEventListener('sp-study-changed', studyChanged);
+    return () => window.removeEventListener('sp-study-changed', studyChanged);
+  }, [projectId]);
+
   /** Apply one change to a fresh read and show the result. Run it inside `queue`. */
   const applyWrite = useCallback(async (change) => {
     const result = await writeStudioProject(projectId, change);
@@ -466,6 +478,7 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
     const next = await refresh();
     if (next) savedRef.current(next);
   };
+  reloadRef.current = () => queue(reloadStudy);
   // Open the image library; with `ask` its upload window opens too (for that folder).
   const goUpload = (folder = '', ask = true) => {
     setTab('media');

@@ -32,6 +32,8 @@ import {
   writeStoredRoute,
   writeUndoSnapshot,
   processHeadline,
+  studyActionsFromTools,
+  studyChangedByRun,
   pageWriteFacts,
   pointedHeadline,
   readProcessExpanded,
@@ -485,5 +487,50 @@ describe('surveyAssistantUtils', () => {
     expect(processHeadline([set, page, readBack])).toMatch(/^页面已改动/);
     // A code that was refused set nothing.
     expect(processHeadline([{ name: 'survey_set_completion_code', status: 'error', result: { error: 'bad' } }])).not.toMatch(/完成码已设为/);
+  });
+});
+
+describe('the AI presses Publish or changes a setting', () => {
+  const publish = (result) => ({ name: 'survey_publish', status: 'done', result });
+  const settings = (result) => ({ name: 'survey_update_settings', status: 'done', result: { saved: true, pageChanged: false, ...result } });
+  const draft = { name: 'survey_get_draft', status: 'done', result: { pageCount: 3 } };
+
+  it('the steps line says it is published, and which version', () => {
+    const tools = [draft, publish({ published: true, publishedVersion: 3, summary: 'Published as version 3' })];
+    expect(processHeadline(tools)).toBe('已发布（第 3 版） · 参与者打开链接看到的就是这一版');
+    expect(processHeadline(tools, { language: 'en' })).toBe('Published as version 3 · participants now get this version');
+  });
+
+  it('a change and then publishing is one line', () => {
+    const write = { name: 'sp_scheme_write_page', status: 'done', result: { saved: true, changed: 'page_changed' } };
+    expect(processHeadline([write, publish({ published: true, publishedVersion: 2 })])).toBe('页面已改动，已发布（第 2 版） · 参与者打开链接看到的就是这一版');
+    expect(processHeadline([write, publish({ published: true, publishedVersion: 2 })], { language: 'en' })).toBe('Page changed and published as version 2 · participants now get this version');
+  });
+
+  it('not published: says so and why, never "made 3 pages"', () => {
+    expect(processHeadline([draft, publish({ published: false, reason: 'images' })])).toBe('没有发布：还没有上传图片');
+    expect(processHeadline([draft, publish({ published: false, reason: 'folder_missing' })], { language: 'en' })).toBe('Not published: an image folder the page reads is missing');
+    expect(processHeadline([draft, publish({ published: false, reason: 'something_new' })])).toBe('没有发布');
+  });
+
+  it('a setting saved: the page was not changed', () => {
+    expect(processHeadline([draft, settings({ changed: { name: 'X' }, summary: 'Name set to "X"' })])).toBe('设置已保存 · 页面没有改动');
+    expect(processHeadline([settings({ changed: { responseLimit: 200 } }), { name: 'survey_get_draft', verification: true, status: 'done', result: { verified: true, pageCount: 1 } }], { language: 'en' }))
+      .toBe('Settings saved · page not changed');
+    expect(processHeadline([settings({ settingUnchanged: true })])).toBe('设置本来就是这样，没有改动');
+  });
+
+  it('reads what was done from the steps and from a run\'s events', () => {
+    const tools = [settings({ changed: { name: 'X' } }), publish({ published: false, reason: 'images' }), publish({ published: true, publishedVersion: 4 })];
+    expect(studyActionsFromTools(tools).publish.publishedVersion).toBe(4);
+    expect(studyActionsFromTools(tools).settings).toHaveLength(1);
+    expect(studyActionsFromTools([draft])).toEqual({ publish: null, settings: [] });
+    const event = (name, result, run = 'r1', ok = true) => ({ type: 'tool.result', run_id: run, payload: { name, ok, result } });
+    expect(studyChangedByRun([event('survey_publish', { published: true })], 'r1')).toBe(true);
+    expect(studyChangedByRun([event('survey_publish', { published: false, reason: 'images' })], 'r1')).toBe(false);
+    expect(studyChangedByRun([event('survey_update_settings', { saved: true, changed: { name: 'X' } })], 'r1')).toBe(true);
+    expect(studyChangedByRun([event('survey_update_settings', { saved: true, settingUnchanged: true })], 'r1')).toBe(false);
+    expect(studyChangedByRun([event('survey_publish', { published: true }, 'other')], 'r1')).toBe(false);
+    expect(studyChangedByRun([event('survey_get_draft', { published: true })], 'r1')).toBe(false);
   });
 });

@@ -76,3 +76,25 @@ test('asking for an analysis on the Results page is not a change to the survey',
   expect(classifyUserIntent('做一个问卷分析居民对公园的看法').draftWrite).toBe(true);
   expect(classifyUserIntent('分析面板是什么').resultsAnalysis).toBe(false);
 });
+
+test('asking to publish, or for a setting of the study, is not a change to the survey', () => {
+  for (const text of ['帮我发布', '发布吧', '可以发布了', '帮我把问卷发布一下', 'Publish it', 'please publish the survey']) {
+    const intent = classifyUserIntent(text);
+    expect(intent.publishNow).toBe(true);
+    expect(intent.draftWrite).toBe(false);
+    expect(intent.write).toBe(true);
+    expect(shouldPrepareWrite({ assistantMode: 'agent', message: text })).toBe(false);
+  }
+  for (const text of ['发布后参与者能看到吗', '怎么发布', '先不要发布', '发布了吗', '可以发布吗', 'what happens after I publish', 'don\'t publish yet']) {
+    expect(classifyUserIntent(text).publishNow).toBe(false);
+  }
+  for (const text of ['把研究名称改成“夜间街景”', '把答卷上限设成 200', '最多收 200 份', '取消答卷上限', 'rename the study to Night Streets', 'set the response limit to 200']) {
+    const intent = classifyUserIntent(text);
+    expect(intent.projectMeta).toBe(true);
+    expect(intent.draftWrite).toBe(false);
+  }
+  const both = classifyUserIntent('把标题改成“夜间街景”，然后发布');
+  expect(both.draftWrite).toBe(true);
+  expect(both.publishNow).toBe(true);
+  expect(classifyUserIntent('把问卷标题改成“夜间街景”').projectMeta).toBe(false);
+});

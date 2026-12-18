@@ -2,8 +2,11 @@ import { DESIGN_CAPABILITIES } from '../../designProtocol.mjs';
 import {
   applyProjectOperations,
   getDraft,
+  publishProject,
   saveDraft,
+  updateProjectMeta,
 } from '../projectHandlers.mjs';
+import { loadOwned } from '../projectLifecycle.mjs';
 import { normalizeOperationsArg, validateSurveyConfig } from '../../designProtocol.mjs';
 import {
   PLATFORM_SCHEMA,
@@ -37,6 +40,16 @@ import {
   SET_COMPLETION_CODE_TOOL,
   setCompletionCode,
 } from '../completionCodeSetting.mjs';
+import {
+  PUBLISH_DESCRIPTION,
+  PUBLISH_PARAMETERS,
+  PUBLISH_TOOL,
+  STUDY_SETTINGS_DESCRIPTION,
+  STUDY_SETTINGS_PARAMETERS,
+  STUDY_SETTINGS_TOOL,
+  publishStudy,
+  updateStudySettings,
+} from '../studyActions.mjs';
 
 function skillsCapabilitySchema(skillId) {
   const guide = DESIGN_CAPABILITIES.questionTypeGuide?.skillquestion || {};
@@ -281,6 +294,9 @@ export function createDesignerTools({
   assistantMode = 'agent',
   generateGoal = null,
   editorContext = null,
+  // survey_publish: `risk()` says whether the researcher is asked to confirm with a button first;
+  // `changeFailed()` is true when a change asked for in the same message was not saved.
+  publishGate = null,
 } = {}) {
   const currentProjectId = () => getProjectId?.() || projectId;
   const applyContract = applyToolContract({ mode: assistantMode === 'generate' ? 'agent' : assistantMode || 'agent' });
@@ -539,6 +555,67 @@ export function createDesignerTools({
             message: error.message,
             retryAction: 'repair_args',
             repairHint: 'Ask the researcher for the code exactly as their panel gave it; do not make one up.',
+          });
+        }
+      },
+    });
+  }
+  // The study's own buttons, pressed for the researcher: Publish and the Settings window.
+  if (assistantMode === 'spscheme' || assistantMode === 'agent') {
+    tools.push({
+      name: PUBLISH_TOOL,
+      description: PUBLISH_DESCRIPTION,
+      minPermission: 'edit_draft',
+      domain: 'project',
+      // Asked for in so many words: done at once. Otherwise the researcher confirms with a button.
+      risk: typeof publishGate?.risk === 'function' ? publishGate.risk : 'publish',
+      executionMode: 'exclusive',
+      parameters: PUBLISH_PARAMETERS,
+      async execute(args) {
+        const scopedId = currentProjectId();
+        if (!scopedId) throw new Error('projectId is required');
+        return publishStudy(args, {
+          changeFailed: publishGate?.changeFailed || null,
+          read: async () => {
+            const draft = await getDraft(env, accessToken, scopedId, request, ownerUserId);
+            // The media library, for the one check the draft alone cannot make (a folder the page reads is missing).
+            const row = await loadOwned(env, ownerUserId
+              ? { serviceRole: true, userId: ownerUserId, projectId: scopedId }
+              : { accessToken, projectId: scopedId }).catch(() => null);
+            return {
+              ...draft,
+              library: Array.isArray(row?.preloaded_images) ? row.preloaded_images : null,
+              mediaPrefix: row?.user_id && row?.id ? `${row.user_id}/${row.id}/` : null,
+            };
+          },
+          publish: (body) => publishProject(env, accessToken, scopedId, { confirm: true, ...body }, ownerUserId),
+        });
+      },
+    });
+    tools.push({
+      name: STUDY_SETTINGS_TOOL,
+      description: STUDY_SETTINGS_DESCRIPTION,
+      minPermission: 'edit_draft',
+      domain: 'project',
+      executionMode: 'exclusive',
+      parameters: STUDY_SETTINGS_PARAMETERS,
+      async execute(args) {
+        const scopedId = currentProjectId();
+        if (!scopedId) throw new Error('projectId is required');
+        try {
+          return await updateStudySettings(args, {
+            read: () => getDraft(env, accessToken, scopedId, request, ownerUserId),
+            saveProject: (fields) => updateProjectMeta(env, accessToken, scopedId, fields, ownerUserId),
+            saveDraft: (body) => saveDraft(env, accessToken, scopedId, body, writerSource, ownerUserId),
+          });
+        } catch (error) {
+          if (!['NO_SETTING_GIVEN', 'INVALID_STUDY_NAME', 'INVALID_STUDY_DESCRIPTION', 'INVALID_RESPONSE_LIMIT'].includes(error?.code)) throw error;
+          throw modeToolError({
+            code: 'INVALID_TOOL_ARGUMENTS',
+            path: error.path || '',
+            message: error.message,
+            retryAction: 'repair_args',
+            repairHint: 'Pass only what the researcher asked to change; ask them when the new name or the number is not given.',
           });
         }
       },
