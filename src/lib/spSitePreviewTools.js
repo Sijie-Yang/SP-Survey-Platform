@@ -699,8 +699,25 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
   // sits in the head: a press sent before the body's script has run finds "Loading…" and nothing to press,
   // and the walk reported a page that works as stopped "at one screen" (a page that starts a quarter of a
   // second late was enough).
+  // And when the browser has given this frame its size. A frame gets it with the browser's next drawing of the
+  // page around it: at once in a tab in view, up to a second later in a pane that is not shown, and not at all
+  // in a tab in the background. Until then nothing here has a place on screen (no element is "visible", the
+  // window is 0 wide), so the helper found nothing to press on a page that was there, and the walk reported it
+  // as stopped "at one screen".
+  function sized() { return window.innerWidth > 0 && window.innerHeight > 0; }
+  var announced = false;
+  function announce() {
+    if (announced || !sized()) return;
+    announced = true;
+    window.removeEventListener('resize', announce);
+    window.parent.postMessage({ source: 'sp-site', type: 'preview-started' }, '*');
+  }
   function started() {
-    realSetTimeout(function () { window.parent.postMessage({ source: 'sp-site', type: 'preview-started' }, '*'); }, 0);
+    window.addEventListener('resize', announce);
+    (function look() {
+      announce();
+      if (!announced) realSetTimeout(look, 20);
+    })();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', started);
   else started();
