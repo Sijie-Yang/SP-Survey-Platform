@@ -369,9 +369,17 @@ export function walkSite(html, {
       // Four seconds for the page to say hello, looked at every 20 ms.
       for (let i = 0; i < 200 && !heard; i += 1) await wait(20);
       if (!heard) { close(noWalk('the page did not start')); return; }
-      // Then until its own scripts have run (the helper says so): a press before that finds an empty
-      // page. Four seconds at most (a script file that never arrives), and a moment to draw the first screen.
-      for (let i = 0; i < 200 && !started; i += 1) await wait(20);
+      // Then until its own scripts have run and the browser has given the frame its size (the helper says
+      // so): a press before that finds an empty page. Four seconds at most with this tab in view (a script
+      // file that never arrives), and a moment to draw the first screen. With the tab in the background the
+      // browser draws nothing, so the frame never gets a size there: that time does not count, and the walk
+      // goes on when the tab is looked at again.
+      const inView = () => !(typeof document !== 'undefined' && document.hidden);
+      for (let waited = 0; waited < 4000 && !started && !closed;) {
+        await wait(20);
+        if (inView()) waited += 20;
+      }
+      if (closed) return;
       await wait(100);
       let steps = 0;
       let stuck = null;
