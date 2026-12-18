@@ -10,7 +10,9 @@
  * studyStateText is pure; loadStudyState reads the project.
  */
 
-import { cleanCode } from '../../../src/lib/recruitment.js';
+import { cleanCode, normalizeRecruitment, recruitmentMissing } from '../../../src/lib/recruitment.js';
+import { validatePublicSlug } from '../../../src/lib/publicSlug.js';
+import { describeRecruitment } from '../recruitmentActions.mjs';
 import { flatElements } from '../../../src/lib/spSiteCore.js';
 import {
   mediaLibraryBrief,
@@ -164,6 +166,19 @@ export function studyStateText(row, { samples = null } = {}) {
     ? `Completion code: the researcher set one fixed code for everyone who finishes, ${fixedCode}.`
     : 'Completion code: no fixed code is set, so each participant gets a code of their own on the thank-you page.');
 
+  // The "Recruitment and short link" window (survey_set_recruitment, survey_set_short_link change them).
+  const recruitment = normalizeRecruitment(config);
+  if (recruitment) {
+    const missing = recruitmentMissing(recruitment);
+    lines.push(`Recruitment platform: ${describeRecruitment(recruitment)}.${missing.length ? ' Not complete yet, so participants are not sent back to the platform.' : ''}`);
+  } else {
+    lines.push('Recruitment platform: none set.');
+  }
+  const slug = validatePublicSlug(row.public_slug || '');
+  lines.push(slug.ok && slug.slug
+    ? `Short link: /s/${slug.slug} (the long link works too).`
+    : 'Short link: none (the study has its long link only).');
+
   return [
     'Study state right now (read by the platform from the study when this message arrived; it is newer than anything said earlier in this conversation):',
     ...lines,
@@ -183,6 +198,7 @@ export const PLATFORM_FACTS = [
   '- Preview and test fills: the study page has a preview, which records nothing. A test fill is a response made through the link on the platform\'s sample images, which happens only when the survey shows images AND its media library was still empty: it is shown as a preview of the analysis and never counted as a response. A survey that uses no images has no test fills: every response through its link counts, empty media library or not. Whether the survey uses images is stated above ("How images are drawn"); never call a response a test fill from a guess.',
   '- The end of a survey: when the page calls SPSite.complete() and the answers are saved, the platform puts its own thank-you page in place of the survey page, with the completion code on it (stored with the response and shown in Results and in the export). The page\'s own last words ("Submitting…") are on screen only for a moment. The preview submits nothing and shows that thank-you page too.',
   '- Publishing: once a study is published, the participant link shows the published version, and changes after publishing reach participants only after publishing again. The researcher publishes with the Publish button on the study page, or asks you to (survey_publish, when you have that tool).',
+  '- Recruitment and short link: the study page has a "Recruitment and short link" window (the icon next to the participant link). It sets the recruitment platform (Prolific, CloudResearch Connect or another panel): a participant who arrives from the platform with their ID is sent back there once the answers are saved (Prolific with its completion code, the others through a return link), and each platform ID can submit once. It also gives the study a short link (/s/name); the long link keeps working. You can set both for the researcher (survey_set_recruitment, survey_set_short_link, when you have those tools).',
   '- Participants answer on the page only: choices, ratings, sliders, clicks on images, text. They cannot upload files.',
 ].join('\n');
 

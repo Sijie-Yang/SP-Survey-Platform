@@ -8,6 +8,8 @@ import {
   formatToolDiagnostics,
   shouldShowToolDiagnostics,
   hasAppliedSurveyChange,
+  linkToCopyFromTools,
+  recruitmentFromTools,
   removedAnalysesFromTools,
   savedAnalysesFromTools,
   savedResultsAnalysis,
@@ -572,3 +574,103 @@ describe('the AI presses Publish or changes a setting', () => {
     expect(studyChangedByRun([event('survey_get_draft', { published: true })], 'r1')).toBe(false);
   });
 });
+
+describe('the AI fills in the "Recruitment and short link" window', () => {
+  const recruit = (result) => ({ name: 'survey_set_recruitment', status: 'done', result: { saved: true, pageChanged: false, ...result } });
+  const link = (result) => ({ name: 'survey_set_short_link', status: 'done', result: { pageChanged: false, ...result } });
+  const draft = { name: 'survey_get_draft', status: 'done', result: { pageCount: 3 } };
+
+  it('the steps line names the platform and never says a survey was made', () => {
+    const done = recruit({ recruitmentSaved: true, recruitment: { platform: 'prolific', completionCode: 'C1A2B3C4' }, missing: [] });
+    expect(processHeadline([draft, done])).toBe('招募平台已设为 Prolific · 页面没有改动');
+    expect(processHeadline([draft, done], { language: 'en' })).toBe('Recruitment set to Prolific · page not changed');
+    // The read-back after a save carries a page count; nothing was "made".
+    const readBack = { name: 'survey_get_draft', verification: true, status: 'done', result: { verified: true, pageCount: 3 } };
+    expect(processHeadline([done, readBack])).toBe('招募平台已设为 Prolific · 页面没有改动');
+  });
+
+  it('says what is still missing', () => {
+    expect(processHeadline([recruit({ recruitmentSaved: true, recruitment: { platform: 'prolific', completionCode: '' }, missing: ['completionCode'] })]))
+      .toBe('招募平台已设为 Prolific，还缺完成码 · 页面没有改动');
+    expect(processHeadline([recruit({ recruitmentSaved: true, recruitment: { platform: 'connect' }, missing: ['returnUrl'] })], { language: 'en' }))
+      .toBe('Recruitment set to CloudResearch Connect, the return link is still missing · page not changed');
+    expect(processHeadline([recruit({ recruitmentSaved: true, recruitment: { platform: 'other', idParam: '' }, missing: ['idParam'] })]))
+      .toBe('招募平台已设为 其他平台，还缺参与者 ID 的参数名 · 页面没有改动');
+  });
+
+  it('switched off, and nothing to change', () => {
+    expect(processHeadline([recruit({ recruitmentSaved: true, recruitment: null })])).toBe('已关闭招募平台 · 页面没有改动');
+    expect(processHeadline([recruit({ settingUnchanged: true, recruitment: { platform: 'prolific', completionCode: 'C1' } })])).toBe('招募设置本来就是这样，没有改动');
+    // Only looked at what is set: the plain lines stay.
+    expect(processHeadline([{ name: 'survey_set_recruitment', status: 'done', result: { saved: false, listed: true } }])).not.toMatch(/招募/);
+  });
+
+  it('the short link: set, removed, kept, taken', () => {
+    expect(processHeadline([link({ saved: true, shortLinkSaved: true, slug: 'street-safety' })])).toBe('短链接已设置：/s/street-safety · 页面没有改动');
+    expect(processHeadline([link({ saved: true, shortLinkSaved: true, slug: 'street-safety' })], { language: 'en' })).toBe('Short link set: /s/street-safety · page not changed');
+    expect(processHeadline([link({ saved: true, shortLinkSaved: true, slug: null })])).toBe('短链接已删除 · 页面没有改动');
+    expect(processHeadline([link({ saved: false, exists: true, slug: 'old-name' })])).toBe('短链接没有改动：现在是 /s/old-name');
+    expect(processHeadline([link({ saved: false, taken: true, slug: null })])).toBe('短链接没有设置：这个名字已被占用');
+    expect(processHeadline([link({ saved: true, settingUnchanged: true, slug: 'same' })])).toBe('短链接本来就是 /s/same');
+    // A first name was taken, the second went through: the line is about how it ended.
+    expect(processHeadline([link({ saved: false, taken: true }), link({ saved: true, shortLinkSaved: true, slug: 'streets-2026' })])).toBe('短链接已设置：/s/streets-2026 · 页面没有改动');
+  });
+
+  it('both in one message are one line; with a publish it reads as settings then published', () => {
+    const done = recruit({ recruitmentSaved: true, recruitment: { platform: 'prolific', completionCode: 'C1' }, missing: [] });
+    expect(processHeadline([done, link({ saved: true, shortLinkSaved: true, slug: 'streets' })])).toBe('招募平台已设为 Prolific · 短链接已设置：/s/streets · 页面没有改动');
+    expect(processHeadline([done, { name: 'survey_publish', status: 'done', result: { published: true, publishedVersion: 2 } }]))
+      .toBe('设置已保存，已发布（第 2 版） · 参与者打开链接看到的就是这一版');
+  });
+
+  it('a page change in the same message keeps the page\'s own line', () => {
+    const write = { name: 'sp_scheme_write_page', status: 'done', result: { saved: true, changed: 'page_changed' } };
+    const done = recruit({ recruitmentSaved: true, recruitment: { platform: 'prolific', completionCode: 'C1' }, missing: [] });
+    expect(processHeadline([write, done])).not.toMatch(/^招募平台/);
+  });
+
+  it('reads what was done from the steps; a new short link makes the study be read again', () => {
+    const tools = [recruit({ recruitmentSaved: true, recruitment: { platform: 'prolific' } }), link({ saved: false, listed: true }), link({ saved: true, shortLinkSaved: true, slug: 'x1' })];
+    expect(recruitmentFromTools(tools).recruitment).toHaveLength(1);
+    expect(recruitmentFromTools(tools).links).toHaveLength(1);
+    expect(recruitmentFromTools([draft])).toEqual({ recruitment: [], links: [] });
+    const event = (name, result, run = 'r1') => ({ type: 'tool.result', run_id: run, payload: { name, ok: true, result } });
+    expect(studyChangedByRun([event('survey_set_short_link', { saved: true, shortLinkSaved: true, slug: 'x1' })], 'r1')).toBe(true);
+    expect(studyChangedByRun([event('survey_set_short_link', { saved: false, exists: true })], 'r1')).toBe(false);
+    expect(studyChangedByRun([event('survey_set_recruitment', { saved: true, recruitmentSaved: true })], 'r1')).toBe(false);
+  });
+});
+
+describe('the link under a reply that set up recruitment or a short link', () => {
+  const recruit = (result) => ({ name: 'survey_set_recruitment', status: 'done', result });
+  const link = (result) => ({ name: 'survey_set_short_link', status: 'done', result });
+  const prolific = 'https://sp-survey.org/survey?project=p1&PROLIFIC_PID={{%PROLIFIC_PID%}}&STUDY_ID={{%STUDY_ID%}}&SESSION_ID={{%SESSION_ID%}}';
+
+  it('is the link for the platform, exactly as the platform built it', () => {
+    expect(linkToCopyFromTools([recruit({ saved: true, recruitmentSaved: true, recruitment: { platform: 'prolific' }, platformLink: prolific })]))
+      .toEqual({ url: prolific, kind: 'platform', platform: 'prolific' });
+    // Only asked what is set: the link is still there to copy.
+    expect(linkToCopyFromTools([recruit({ saved: false, listed: true, recruitment: { platform: 'connect' }, platformLink: 'https://sp-survey.org/s/x' })]))
+      .toEqual({ url: 'https://sp-survey.org/s/x', kind: 'platform', platform: 'connect' });
+  });
+
+  it('follows a short link set afterwards, and is the short link when no platform is set', () => {
+    const tools = [
+      recruit({ saved: true, recruitmentSaved: true, recruitment: { platform: 'prolific' }, platformLink: prolific }),
+      link({ saved: true, shortLinkSaved: true, slug: 'streets', shortLink: 'https://sp-survey.org/s/streets', platformLink: 'https://sp-survey.org/s/streets?PROLIFIC_PID={{%PROLIFIC_PID%}}' }),
+    ];
+    expect(linkToCopyFromTools(tools)).toEqual({ url: 'https://sp-survey.org/s/streets?PROLIFIC_PID={{%PROLIFIC_PID%}}', kind: 'platform', platform: 'prolific' });
+    expect(linkToCopyFromTools([link({ saved: true, shortLinkSaved: true, slug: 'streets', shortLink: 'https://sp-survey.org/s/streets' })]))
+      .toEqual({ url: 'https://sp-survey.org/s/streets', kind: 'short', platform: '' });
+  });
+
+  it('there is none when nothing was set, the platform was switched off, or the short link was not saved', () => {
+    expect(linkToCopyFromTools([])).toBe(null);
+    expect(linkToCopyFromTools([{ name: 'survey_get_draft', status: 'done', result: { platformLink: 'x' } }])).toBe(null);
+    expect(linkToCopyFromTools([recruit({ saved: true, recruitmentSaved: true, recruitment: null })])).toBe(null);
+    expect(linkToCopyFromTools([link({ saved: false, taken: true })])).toBe(null);
+    expect(linkToCopyFromTools([link({ saved: true, shortLinkSaved: true, slug: null, shortLink: null })])).toBe(null);
+    expect(linkToCopyFromTools([{ name: 'survey_set_recruitment', status: 'error', result: { platformLink: prolific } }])).toBe(null);
+  });
+});
+

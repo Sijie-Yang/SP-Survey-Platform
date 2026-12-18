@@ -27,6 +27,7 @@ import {
   SP_SCHEME_WORKFLOW_SUMMARY,
 } from './spSchemeWorkflow.mjs';
 import { checkPublishMedia } from '../../src/lib/publishMediaCheck.mjs';
+import { publicSlugErrorCode, validatePublicSlug } from '../../src/lib/publicSlug.js';
 
 function originFromRequest(request, env) {
   return env.APP_URL
@@ -218,7 +219,8 @@ export async function getDraft(env, accessToken, projectId, request, ownerUserId
   const surveyConfig = draftConfig(row);
   return {
     success: true,
-    project: sanitizeForAgent(projectCardFromRow(row)),
+    // publicSlug: the name of the study's short link (/s/name), '' when it has none.
+    project: { ...sanitizeForAgent(projectCardFromRow(row)), publicSlug: row.public_slug || '' },
     surveyConfig: sanitizeForAgent(surveyConfig),
     draftUpdatedAt: row.draft_updated_at || row.updated_at,
     publishedVersion: row.published_version || 0,
@@ -266,6 +268,48 @@ export async function updateProjectMeta(env, accessToken, projectId, body, userI
     success: true,
     project: sanitizeForAgent(projectCardFromRow(row)),
   };
+}
+
+/**
+ * Set or clear the study's short link (/s/{slug}); '' clears it. Owner only, like the
+ * set_project_public_slug function the Share window calls: with the researcher's own token that
+ * function is used; a queued run (no token) writes the column for the owner's row. The name is
+ * checked by the same rules either way (src/lib/publicSlug.js, and the table's own constraint).
+ * Throws with `slugCode`: 'invalid' | 'reserved' | 'taken' | 'forbidden' | 'unavailable' | 'unknown'.
+ */
+export async function setProjectPublicSlug(env, accessToken, projectId, rawSlug, userId = null) {
+  const check = validatePublicSlug(rawSlug);
+  if (!check.ok) {
+    throw Object.assign(new Error(`Short link name not usable (${check.code}).`), { status: 400, slugCode: check.code });
+  }
+  const slug = check.slug || null;
+  try {
+    if (!userId) {
+      const data = await rpc(env, 'set_project_public_slug', { p_project_id: projectId, p_slug: slug || '' }, accessToken);
+      return { success: true, publicSlug: data?.publicSlug ?? data?.publicslug ?? slug };
+    }
+    await loadOwnedProject(env, accessToken, projectId, userId);
+    const rows = await supabaseRest(env, {
+      path: '/rest/v1/projects',
+      method: 'PATCH',
+      serviceRole: true,
+      query: `?id=eq.${encodeURIComponent(projectId)}&user_id=eq.${encodeURIComponent(userId)}`,
+      body: { public_slug: slug, updated_at: new Date().toISOString() },
+      prefer: 'return=representation',
+    });
+    if (Array.isArray(rows) && !rows.length) {
+      throw Object.assign(new Error('not_owner'), { status: 403 });
+    }
+    return { success: true, publicSlug: slug };
+  } catch (error) {
+    if (error?.slugCode) throw error;
+    if (error?.code === 'PROJECT_NOT_FOUND' || error?.code === 'INVALID_PROJECT_ID') throw error;
+    const details = error?.details && typeof error.details === 'object' ? error.details : {};
+    const slugCode = /public_slug/.test(`${error?.message || ''} ${details.message || ''}`) && /PGRST204|schema cache|column/i.test(`${details.code || ''} ${error?.message || ''}`)
+      ? 'unavailable'
+      : publicSlugErrorCode({ code: details.code, message: error?.message, details: details.details, hint: details.hint });
+    throw Object.assign(error, { slugCode });
+  }
 }
 
 /** Delete owned project (+ R2 prefix when configured). */

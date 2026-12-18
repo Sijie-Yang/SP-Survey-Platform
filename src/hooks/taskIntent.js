@@ -33,6 +33,15 @@ const CONTINUE = /继续刚才|继续该项|继续之前那|切换到调整并�
 const RESULTS_ANALYSIS = /(?:生成分析|AI\s*分析|分析面板|(?:做|加|添加|新增|增加|生成|创建|建|出|跑|点)(?:一下|一个|个|上|出)?[^，,。；;]{0,16}分析|(?:删除|删掉|删了|删|去掉|移除|拿掉|撤掉)[^，,。；;]{0,16}(?:分析|面板)|(?:分析|面板)[^，,。；;]{0,8}(?:删除|删掉|删了|去掉|移除|拿掉|撤掉)|analysis panel|(?:generate|create|add|make|run|build|do)\b[^.;]{0,40}\banalys[ei]s|(?:remove|delete|drop|get rid of)\b[^.;]{0,40}\b(?:analys[ei]s|panels?)\b|\banaly[sz]e\b)/i;
 // …unless the clause is about wording on the page, or asks what such a thing is.
 const NOT_RESULTS_ANALYSIS = /(?:改成|改为|换成|替换|文字|说明|是什么|什么是|怎么用|在哪|wording|\btext\b|\brename\b|what(?:'s| is)|where is)/i;
+// The "Recruitment and short link" window: which platform participants come from (Prolific, CloudResearch
+// Connect, another panel), how they are sent back, and the study's short link. Settings of the study,
+// never part of the survey, so asking for them is never a draft edit ("做完问卷后跳回 Prolific" must not
+// be read as "make a survey").
+const RECRUITMENT = /(?:招募|招(?:人|被试|参与者)|Prolific|CloudResearch|见数|Credamo|(?:做完|答完|填完|完成|提交)(?:问卷|调查)?(?:之后|以后|后)?(?:再|就)?(?:自动)?(?:跳转|跳回|跳到|返回|回到)|(?:跳转|返回|回跳)链接|(?:参与者|被试|用户)\s*(?:ID|编号)[^，,。；;]{0,6}参数|\brecruit(?:ment|ing)?\b|completion (?:redirect|url|link)|(?:redirect|return) (?:link|url)|(?:sent?|redirect(?:ed)?|go|taken) back to (?:the )?(?:panel|platform))/i;
+const SHORT_LINK = /(?:短链接|短链|短网址|自定义链接|链接[^，,。；;]{0,8}(?:太长|短一点|短一些|缩短|简短)|\bshort(?:er)?[ -]?(?:link|url)\b|\bcustom (?:link|url)\b|\bvanity (?:link|url)\b|\bshorten\b[^.;]{0,24}\b(?:link|url)\b)/i;
+// …unless the clause is about wording on the page, asks what such a thing is, or asks for a survey to be made.
+const NOT_RECRUITMENT = /(?:文字|文案|欢迎语|标题|题目|说明里|写上|写着|写一句|页面上|是什么|什么是|怎么用|在哪|wording|\btext\b|\btitle\b|\bsentence\b|what(?:'s| is)|where is)/i;
+const MAKES_SURVEY = /(?:(?:重新)?(?:设计|创建|生成|制作|编写|构建)|做一?[个份])[^，,。；;]{0,48}(?:问卷|调查)|(?:regenerate|rebuild|redesign|design|create|build|generate|draft)\b.{0,48}\b(?:survey|questionnaire)/i;
 const CURRENT_QUESTION = /(?:这道题|这题|当前题|这个标题|this question|this title|the current question)/i;
 const THEME_OR_REQUIRED = /(?:主题色|主色|theme(?:\s*color)?|locale|语言|设为必答|设成必答|改为必答|make (?:it )?required|set (?:it )?required)/i;
 
@@ -70,6 +79,12 @@ export function asksToPublishNow(message) {
     .some((piece) => PUBLISH_NOW_ZH.test(piece) || PUBLISH_NOW_ZH_READY.test(piece) || PUBLISH_NOW_EN.test(piece));
 }
 
+/** The clause asks for the recruitment platform (its code, its return link) or the study's short link to be set. */
+function asksRecruitment(clause) {
+  if (!RECRUITMENT.test(clause) && !SHORT_LINK.test(clause)) return false;
+  return !NOT_RECRUITMENT.test(clause) && !MAKES_SURVEY.test(clause);
+}
+
 /** The clause asks to change the study's name, its description or its response limit. */
 function asksStudySetting(clause) {
   if (RESPONSE_LIMIT.test(clause)) return DRAFT_ACTION.test(clause) || LIMIT_VALUE.test(clause);
@@ -95,7 +110,7 @@ function classifyClause(clause) {
   if (kind === 'answer' && asksToPublishNow(clause)) return ['publish'];
   if (kind === 'publish') {
     const rest = classifyClauseBase(clause, { publish: false });
-    if (rest === 'draft_edit' || rest === 'project_meta') return [rest, 'publish'];
+    if (rest === 'draft_edit' || rest === 'project_meta' || rest === 'recruitment') return [rest, 'publish'];
   }
   return kind ? [kind] : [];
 }
@@ -107,6 +122,7 @@ function classifyClauseBase(clause, { publish = true } = {}) {
   if (DELETE.test(clause)) return 'delete';
   if (publish && PUBLISH.test(clause)) return 'publish';
   if (asksStudySetting(clause)) return 'project_meta';
+  if (asksRecruitment(clause)) return 'recruitment';
   if (GENERATE.test(clause)) return 'draft_edit';
   if (/(?:加一[页题]|加一道|知情同意|add (?:a )?(?:page|question))/i.test(clause)) {
     return 'draft_edit';
@@ -132,7 +148,7 @@ export function classifyUserIntent(message, assistantMode = 'agent') {
   let goals = unique;
   if (continuePrior && !goals.includes('draft_edit')) goals = ['draft_edit', ...goals];
   if (explanation) {
-    goals = goals.map((goal) => (goal === 'publish' || goal === 'delete' || goal === 'draft_edit' || goal === 'results_analysis'
+    goals = goals.map((goal) => (goal === 'publish' || goal === 'delete' || goal === 'draft_edit' || goal === 'results_analysis' || goal === 'recruitment'
       ? 'answer'
       : goal));
   }
@@ -155,6 +171,8 @@ export function classifyUserIntent(message, assistantMode = 'agent') {
     projectMeta,
     // Asks for an analysis to be made on the Results page; the survey is not changed.
     resultsAnalysis: goals.includes('results_analysis'),
+    // Asks for the recruitment platform or the short link to be set; the survey is not changed.
+    recruitment: goals.includes('recruitment'),
     publishOrDelete,
     publish: goals.includes('publish'),
     // Asked in so many words to publish now: done without asking again.
