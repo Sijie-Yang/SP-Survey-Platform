@@ -133,9 +133,9 @@ export async function lookupProjectRow(env, target, supabaseRest) {
     ? `public_slug=eq.${encodeURIComponent(target.value)}`
     : `id=eq.${encodeURIComponent(target.value)}`;
   const rows = await supabaseRest(env, {
-    path: 'projects',
+    path: '/rest/v1/projects',
     serviceRole: true,
-    query: `select=${select}&${filter}&limit=1`,
+    query: `?select=${select}&${filter}&limit=1`,
   });
   const row = Array.isArray(rows) ? rows[0] : null;
   if (!row) return null;

@@ -63,7 +63,8 @@ test('lookup reads the published version for release-managed projects', async ()
   const row = await lookupProjectRow({}, { kind: 'slug', value: 'cool-corner-15' }, fake);
   assert.equal(row.config_title, 'Published');
   assert.equal(row.first_image.url, 'https://m/p.jpg');
-  assert.match(seen.query, /public_slug=eq\.cool-corner-15/);
+  assert.match(seen.query, /^\?select=.*&public_slug=eq\.cool-corner-15/);
+  assert.equal(seen.path, '/rest/v1/projects');
   assert.ok(!/survey_config_published,|html/.test(seen.query));
   assert.equal(seen.serviceRole, true);
 });
