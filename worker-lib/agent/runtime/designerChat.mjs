@@ -59,6 +59,7 @@ import { normalizeReviewOptions, normalizeReviewSettings } from './review.mjs';
 import { usageMeter } from '../usageLog.mjs';
 import { pointedText } from '../pointedTargets.mjs';
 import { walkScreenCodeBlock } from './walkScreenCode.mjs';
+import { replyLanguageNote } from './replyLanguage.mjs';
 import { ROUNDS_RULE } from '../../../src/lib/designProtocol/roundsCheck.js';
 import {
   annotateHistoryForModel,
@@ -103,6 +104,7 @@ Replying:
 - Write each reply as a short chat message to a colleague: what you made or changed, in terms of what participants will see, and anything the researcher still has to do. Plain sentences, no headings, no tables.
 - Leave out save times, tool names, and the internal names of pages, questions, settings and answer values (consent_page, excludePreviouslyUsedImages, under_18…), unless the researcher asks about one by name. The project's pictures are its "image library" (图片库).
 - Say only what a tool result showed you. Do not describe platform behaviour you have not read in a result.
+- The box on the study page where the researcher confirms how images are drawn is called "How images are drawn" (in Chinese always “抽图说明”): use that one name.
 
 If the user only asks a question, answer without tools.
 History is background. Do not execute a prior rejected, cancelled, or finished write unless the current message explicitly continues that task. Page-count questions never publish or rewrite.`;
@@ -747,7 +749,7 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
           content: `${spSchemeMode ? SP_SCHEME_DESIGNER_SYSTEM : (assistantMode === 'generate' ? GENERATE_DESIGNER_SYSTEM : DESIGNER_SYSTEM)}\n\n${modePolicy.systemPrompt}${researchBlock}${spSchemeMode ? '' : editorBlock}${resultsBlock}${switchNote}${studyBlock}`,
         },
         ...history,
-        { role: 'user', content: currentTaskMessage(message, intent) },
+        { role: 'user', content: `${currentTaskMessage(message, intent)}${replyLanguageNote(message, body?.language)}` },
       ],
       registry,
       ctx: {
