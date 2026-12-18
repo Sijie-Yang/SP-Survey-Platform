@@ -298,6 +298,22 @@ test('a required question the page recorded empty: the AI is asked to show its o
   expect(asked).not.toMatch(/screenedOut/);
 });
 
+test('answers the platform refused on the way: the AI is told which and why, and not to drop "required"', async () => {
+  const onAskAi = jest.fn();
+  // As on production (2026-12-18): seven sliders on a screen, each recorded as it was moved, six of them refused.
+  const refused = { ran: true, finished: false, steps: 27, problems: [], stuck: { kind: 'early_end', screen: 'Ratings', button: 'Submit', answered: ['consent', 'rate_stay', 'age'], missing: ['rate_safety', 'rate_comfort'], refused: [{ name: 'rate_safety', message: 'Please move the slider to give your rating.' }, { name: 'rate_comfort', message: 'Please move the slider to give your rating.' }], error: 'SPSite.complete() was refused' } };
+  render(<RegionProvider><StudioWalkCheck project={project} config={config(new Date().toISOString())} walk={async () => refused} onAskAi={onAskAi} /></RegionProvider>);
+  await afterWalk();
+  const shown = await screen.findByTestId('studio-walk-stuck');
+  expect(shown.textContent).toMatch(/the platform refused those answers \("Please move the slider to give your rating\."\)/);
+  expect(shown.textContent).not.toMatch(/With some choices the page ends the survey/);
+  const asked = onAskAi.mock.calls[0][0];
+  expect(asked).toMatch(/recorded rate_safety, rate_comfort on the way, but the platform refused those answers \("Please move the slider to give your rating\."\)/);
+  expect(asked).toMatch(/when SPSite\.answer resolves with ok false, show its error and keep the participant on that screen/);
+  expect(asked).toMatch(/Do not take isRequired away/);
+  expect(asked).not.toMatch(/declare it without isRequired|screenedOut/);
+});
+
 test('a path that only finished after being sent back to skipped questions is named as such', async () => {
   const onAskAi = jest.fn();
   const back = { ran: true, finished: false, steps: 17, problems: [], stuck: { kind: 'early_end', recovered: true, screen: 'About you', button: '', answered: ['consent'], missing: ['choice_task', 'budget'], error: 'SPSite.complete() was refused' } };

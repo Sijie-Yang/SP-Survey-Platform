@@ -240,6 +240,18 @@ export function walkFixRequest(result, L) {
         `平台用几组不同的选项把页面各走了一遍。其中一条路上，页面停在${screen}，没有可以按的东西，也一直没有调用 SPSite.complete()，这位参与者答过的内容不会交上来。如果这条路是有意提前结束（参与者不符合条件，或不同意参加），请在显示这一屏之前调用 SPSite.complete({ screenedOut: true })：平台会收下这份回答并标记为“被筛掉”。其他内容不要改。`,
       );
     }
+    // The page did send these answers, the platform refused them, and the page went on all the same
+    // (seen on production, 2026-12-18: the request below this one told the AI to drop isRequired, which
+    // would have hidden that the ratings were never stored).
+    const refused = (stuck.refused || []).filter((item) => item?.name);
+    if (refused.length) {
+      const names = refused.map((item) => item.name).join(L(', ', '、'));
+      const reason = refused[0].message || '';
+      return L(
+        `The platform walked through the page. The page recorded ${names} on the way, but the platform refused those answers${reason ? ` ("${reason}")` : ''}, the page went on to the next screen all the same, and at ${screen} SPSite.complete() is refused because these required questions have no answer: that participant can never submit. Please make the page record them in a way the platform accepts (with several sliders on one screen, record each slider inside its own input or change event, or record all of them together when the participant presses the button after moving every slider), and when SPSite.answer resolves with ok false, show its error and keep the participant on that screen. Do not take isRequired away. Change nothing else.`,
+        `平台自动把页面走了一遍。页面在途中记录了 ${names}，但平台拒绝了这些答案${reason ? `（“${reason}”）` : ''}，页面却照样进入了下一屏；到${screen}时 SPSite.complete() 被拒绝，因为这些必答题没有答案，这位参与者永远交不了卷。请让页面用平台接受的方式记录它们（一屏有多个滑块时，在每个滑块自己的 input 或 change 事件里记录它，或者等参与者把每个滑块都拖过、按下按钮时一起记录），并且当 SPSite.answer 返回 ok 为 false 时，显示它的 error，把参与者留在这一屏。不要去掉 isRequired。其他内容不要改。`,
+      );
+    }
     // Recorded on the way, but empty: the page went past the question with nothing chosen. Seen on
     // production (2026-12-17): its options were never on screen, and "declare it without isRequired"
     // made the AI hide the question's fault instead of showing the options.
@@ -612,9 +624,13 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
         `With some choices the page stops at ${screen} and never submits. Participants who take that path see a last screen, but their answers are not saved.`,
         `选某些选项时，页面停在${screen}，没有提交。走这条路的参与者看到的是结束画面，但他们的回答没有存下来。`,
       )}
-      {stuck.kind === 'early_end' && !stuck.recovered && !stuck.silent && L(
+      {stuck.kind === 'early_end' && !stuck.recovered && !stuck.silent && !(stuck.refused || []).length && L(
         `With some choices the page ends the survey at ${screen} while required questions are unanswered (${(stuck.missing || []).join(', ')}). Participants who take that path could never submit.`,
         `选某些选项时，页面在${screen}就结束了问卷，但必答题还没有答（${(stuck.missing || []).join('、')}）。走这条路的参与者永远交不了卷。`,
+      )}
+      {stuck.kind === 'early_end' && !stuck.recovered && !stuck.silent && (stuck.refused || []).length > 0 && L(
+        `The page recorded ${stuck.refused.map((item) => item.name).join(', ')} on the way, but the platform refused those answers${stuck.refused[0].message ? ` ("${stuck.refused[0].message}")` : ''} and the page went on all the same. At ${screen} these required questions are still unanswered, so participants could never submit.`,
+        `页面在途中记录了 ${stuck.refused.map((item) => item.name).join('、')}，但平台拒绝了这些答案${stuck.refused[0].message ? `（“${stuck.refused[0].message}”）` : ''}，页面却照样往下走了。到${screen}时这些必答题仍然没有答案，参与者永远交不了卷。`,
       )}
       {stuck.kind === 'loop' && L(
         `The automatic walk-through stops at ${screen}${stuck.button ? `: after pressing "${stuck.button}" the page stays on this screen` : ': the page stays on this screen'}, so nothing after it can be reached. Participants would be stuck here too.`,

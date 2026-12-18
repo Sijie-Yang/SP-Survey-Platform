@@ -1135,12 +1135,25 @@ export const SP_SITE_SDK_SOURCE = `
   // A slider starts somewhere (often the middle). An answer while a slider on
   // screen was never touched would record that starting point as the
   // participant's rating, so it is refused until each slider is moved or tapped.
+  // A page that records each slider as it is moved (seven sliders on a screen, one question each) answers
+  // while that slider's own event is being handled, with that slider's value. That slider was moved, so
+  // its answer is taken whatever the other sliders on screen are at. Refusing it left only the slider moved
+  // last on record, and the participant could never submit (seen on production, 2026-12-18). Only an
+  // answer that IS the value of the slider in hand: a page that records every slider of the screen on any
+  // slider's event would otherwise store the starting points of the ones not moved.
   var touchedSliders = typeof WeakSet === 'function' ? new WeakSet() : null;
-  ['pointerdown', 'mousedown', 'touchstart', 'keydown', 'input', 'change'].forEach(function (type) {
+  var sliderInHand = null;
+  function isSlider(el) { return Boolean(el && el.tagName === 'INPUT' && el.type === 'range'); }
+  ['pointerdown', 'mousedown', 'touchstart', 'keydown', 'input', 'change', 'pointerup', 'mouseup', 'touchend', 'keyup', 'click'].forEach(function (type) {
     document.addEventListener(type, function (e) {
       var el = e.target;
-      if (touchedSliders && el && el.tagName === 'INPUT' && el.type === 'range') touchedSliders.add(el);
+      if (touchedSliders && isSlider(el)) touchedSliders.add(el);
+      // From here until this event has been through the page's listeners; anything else pressed ends it too.
+      sliderInHand = isSlider(el) ? el : null;
     }, true);
+    window.addEventListener(type, function (e) {
+      if (sliderInHand === e.target) sliderInHand = null;
+    }, false);
   });
   function onScreen(el) {
     if (!el || !el.getClientRects || !el.getClientRects().length) return false;
@@ -1148,8 +1161,14 @@ export const SP_SITE_SDK_SOURCE = `
     return !st || (st.visibility !== 'hidden' && st.display !== 'none');
   }
   function zh() { return /^zh/i.test(String(survey.language || survey.locale || document.documentElement.lang || '')); }
-  function untouchedSlider(q) {
+  function inHand(q, value) {
+    if (!sliderInHand || !touchedSliders.has(sliderInHand) || q.kind === 'sliders') return false;
+    if (typeof value !== 'number' && typeof value !== 'string') return false;
+    return String(value).trim() !== '' && Number(value) === Number(sliderInHand.value);
+  }
+  function untouchedSlider(q, value) {
     if (!touchedSliders || !q || !/^(rating|number|sliders)$/.test(q.kind)) return '';
+    if (inHand(q, value)) return '';
     var list = Array.prototype.slice.call(document.querySelectorAll('input[type=range]')).filter(function (el) { return !el.disabled && onScreen(el); });
     if (!list.length || list.every(function (el) { return touchedSliders.has(el); })) return '';
     return zh() ? '请先拖动滑块给出你的评分。' : 'Please move the slider to give your rating.';
@@ -1326,8 +1345,13 @@ export const SP_SITE_SDK_SOURCE = `
     answer: function (name, value, options) {
       var o = options || {};
       var q = window.SPSite.getQuestion(name);
-      var stop = value == null ? '' : untouchedSlider(q);
-      if (stop) { notice(stop); return Promise.resolve({ ok: false, error: stop }); }
+      var stop = value == null ? '' : untouchedSlider(q, value);
+      if (stop) {
+        notice(stop);
+        // The host hears of it too: a page that goes on after a refused answer ends with that question unanswered.
+        post({ type: 'refused', name: name, message: stop });
+        return Promise.resolve({ ok: false, error: stop });
+      }
       var shown = o.shown;
       // Only for a repeated question answered by round ({ trial }): a page-drawn record would otherwise change shape.
       if (shown == null && o.key == null && value != null && o.trial != null && q && q.trialCount > 1) shown = shownOnScreen(q);

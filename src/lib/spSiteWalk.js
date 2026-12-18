@@ -267,6 +267,7 @@ export function walkSite(html, {
     const forgiven = new Set();
     const order = new Map(questions.map((q, i) => [q.name, i]));
     const seenPics = new Set();
+    const sdkRefused = new Map();
     const post = (message) => frame.contentWindow?.postMessage({ source: 'sp-site-host', ...message }, '*');
     const onMessage = (event) => {
       const data = event.data;
@@ -276,6 +277,10 @@ export function walkSite(html, {
         started = true;
       } else if (data.type === 'hello') {
         post({ type: 'init', questions, survey: { ...survey, preview: true }, answers, media });
+      } else if (data.type === 'refused') {
+        // An answer the page's own platform script refused before sending it (a slider that was not moved).
+        const name = String(data.name || '');
+        if (name && !sdkRefused.has(name)) sdkRefused.set(name, String(data.message || '').slice(0, 200));
       } else if (data.type === 'problem' && data.kind !== 'resource') {
         const text = String(data.message || '');
         if (text && !problems.includes(text)) problems.push(text);
@@ -410,7 +415,7 @@ export function walkSite(html, {
         if (kind) {
           // The page ended the survey here and stays: required questions have no answer on this path.
           // (Also a page that ends by itself, once, on an end screen with nothing to press: nothing was recorded since.)
-          if (earlyMissing && (/^SPSite\.complete\(\) was refused/.test(refusal) || acceptedAtRefusal === accepted)) stuck = { ...at('early_end', completeRefusal), missing: earlyMissing };
+          if (earlyMissing && (/^SPSite\.complete\(\) was refused/.test(refusal) || acceptedAtRefusal === accepted)) stuck = { ...at('early_end', completeRefusal), missing: earlyMissing, refused: earlyMissing.filter((name) => sdkRefused.has(name)).map((name) => ({ name, message: sdkRefused.get(name) })) };
           else stuck = at(certainRefusal(kind, refusal) ? 'mismatch' : kind, refusal);
           // A last screen (nothing to press, nothing pending) after answers were recorded, and the page
           // never called SPSite.complete(): what this participant answered is not submitted.
