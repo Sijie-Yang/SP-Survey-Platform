@@ -346,7 +346,9 @@ describe('run claim and recovery', () => {
       assert.notEqual(result?.reason, 'terminal');
       assert.notEqual(result?.reason, 'not-claimable');
       assert.equal(claimed, true);
-      assert.equal(store.status, 'running');
+      // The stand-in database has no session, so this part ends with an error. It is recorded as a
+      // failure (it used to leave the run "running" for ever), never as a stop by the researcher.
+      assert.notEqual(store.status, 'cancelled');
       assert.equal(store.cancel_requested, false);
     } finally {
       globalThis.fetch = originalFetch;

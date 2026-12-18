@@ -1245,9 +1245,32 @@ export async function executeQueuedDesignerRun(env, job, ctx) {
       _claimedBy: job.claimedBy || claimed.claimed_by || `queue:${job.runId}`,
     }, request, ctx);
   } catch (error) {
+    // A part that fails before the run's own error handling is reached (a stored request with no
+    // message, a session that is gone) used to leave the run "running" with no word: the chat
+    // waited for ever. The failure is recorded here when the run has not recorded its end itself.
+    await recordUnhandledFailure(env, job, error).catch(() => null);
     // Provider retries and self-repair happen inside the durable loop. Once it
     // records a terminal failure, Queue-level replay would duplicate events.
     error.retryable = false;
     throw error;
   }
+}
+
+async function recordUnhandledFailure(env, job, error) {
+  const now = await getRunStatus(env, job.runId);
+  if (!now || TERMINAL_RUN_STATUSES.has(now.status)) return;
+  const status = error?.code === 'CANCELLED' ? 'cancelled' : 'failed';
+  await finishRun(env, job.runId, {
+    status,
+    error_summary: String(error?.message || 'failed').slice(0, 400),
+  });
+  if (status === 'failed') {
+    await appendEvent(env, {
+      sessionId: job.sessionId,
+      runId: job.runId,
+      type: 'error',
+      payload: redactSecrets({ message: String(error?.message || 'failed'), code: error?.code || null }),
+    });
+  }
+  await appendEvent(env, { sessionId: job.sessionId, runId: job.runId, type: 'run.status', payload: { status } });
 }

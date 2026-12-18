@@ -50,6 +50,7 @@ import {
 } from './runtime/sessions.mjs';
 import {
   answerRunApproval,
+  requestForResume,
   withApprovedToolCall,
   listPendingApprovals,
 } from './runtime/approvals.mjs';
@@ -800,7 +801,7 @@ export async function handleAgentAndMcpRoutes(request, env, ctx = null) {
             userId: auth.userId,
             sessionId: run.session_id,
             runId: run.id,
-            body: run.request_payload || {},
+            body: requestForResume(run, String(run.request_payload?.message || '').trim() ? [] : await listEvents(env, run.session_id)),
             checkpoint,
           });
         }

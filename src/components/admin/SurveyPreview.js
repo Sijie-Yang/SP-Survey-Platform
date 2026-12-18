@@ -192,6 +192,8 @@ export default function SurveyPreview({
   const studioRef = useRef(studio);
   studioRef.current = studio;
   const preparationRef = useRef(null);
+  // The survey the shown sample was prepared from (its wording is what the shown survey starts with).
+  const preparedFromRef = useRef(null);
   const [processedConfig, setProcessedConfig] = useState(null);
   const [mediaAssignments, setMediaAssignments] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -208,6 +210,7 @@ export default function SurveyPreview({
     const preparationKey = previewPreparationKey(config, currentProject);
     const processConfig = async () => {
       if (interactive && preparationRef.current?.key === preparationKey) {
+        preparedFromRef.current = config;
         setProcessedConfig(reorderPreparedPreview(preparationRef.current.config, config));
         return;
       }
@@ -524,11 +527,13 @@ export default function SurveyPreview({
         preparationRef.current = { key: preparationKey, config: configCopy };
         setMediaAssignments(mediaAssignmentLog);
         setMediaErrors(nextMediaErrors);
+        preparedFromRef.current = config;
         setProcessedConfig(configCopy);
       } catch (error) {
         if (cancelled) return;
         console.error('Error processing config for preview:', error);
         setMediaErrors([error.message || 'Preview could not load media.']);
+        preparedFromRef.current = config;
         setProcessedConfig(config);
       } finally {
         if (!cancelled) setLoading(false);
@@ -608,6 +613,45 @@ export default function SurveyPreview({
     model?.__spUnbindEditors?.();
     model?.dispose?.();
   }, [model]);
+
+  // A preview nobody edits in (Studio's preview of a question-by-question survey): titles and
+  // descriptions are not part of the key that draws the sample again (a wording change must not shuffle
+  // the images), so a survey saved again with only its wording changed kept the old words on screen
+  // until the page was reloaded (seen after the AI changed a question's title). The texts that differ
+  // from the survey the sample was prepared from are put onto the shown survey; everything else is
+  // left as the preparation made it.
+  useEffect(() => {
+    if (canEdit || !model) return;
+    const from = preparedFromRef.current;
+    if (!from || !config || from === config) return;
+    // Plain text only: a title kept per language (an object) is left alone.
+    const plain = (value) => (typeof value === 'string' ? value : (value == null ? '' : null));
+    const put = (live, field, now, was) => {
+      const next = plain(now);
+      const before = plain(was);
+      if (!live || next == null || before == null || next === before) return;
+      if ((live[field] || '') !== next) live[field] = next;
+    };
+    put(model, 'title', config.title, from.title);
+    put(model, 'description', config.description, from.description);
+    const pagesBefore = new Map((from.pages || []).map((page) => [page?.name, page]));
+    const questionsBefore = new Map((from.pages || []).flatMap((page) => page?.elements || []).map((element) => [element?.name, element]));
+    (config.pages || []).forEach((page) => {
+      const livePage = model.getPageByName(page?.name);
+      const pageBefore = pagesBefore.get(page?.name);
+      if (pageBefore) ['title', 'description'].forEach((field) => put(livePage, field, page[field], pageBefore[field]));
+      (page?.elements || []).forEach((element) => {
+        const before = questionsBefore.get(element?.name);
+        if (!before) return;
+        const live = model.getQuestionByName(element.name);
+        ['title', 'description'].forEach((field) => {
+          const shown = Boolean(live?.[field]);
+          put(live, field, element[field], before[field]);
+          if (field === 'description' && live && shown !== Boolean(live[field])) live.updateElementCss?.(true);
+        });
+      });
+    });
+  }, [canEdit, model, config]);
 
   useEffect(() => {
     if (!canEdit || !model) return undefined;

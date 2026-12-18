@@ -87,3 +87,91 @@ describe('the researcher answers the "publish now?" question', () => {
     assert.equal(steps.tools.some((tool) => tool.status === 'running'), false);
   });
 });
+
+describe('the part of a run that carries on after "yes" gets the run\'s own request', () => {
+  it('a run is stored WITH its request (the insert names only columns the table has)', async () => {
+    const { createRun } = await import('./sessions.mjs');
+    const posts = [];
+    const original = globalThis.fetch;
+    globalThis.fetch = async (url, init = {}) => {
+      const body = init.body ? JSON.parse(init.body) : null;
+      if (String(url).includes('/ai_runs') && init.method === 'POST') {
+        posts.push(body);
+        // As the database answers: a key that is not a column refuses the whole insert.
+        const columns = new Set(['session_id', 'user_id', 'project_id', 'status', 'provider', 'model', 'started_at', 'assistant_mode', 'request_payload', 'updated_at', 'parent_run_id', 'inbox_id']);
+        const unknown = Object.keys(body).filter((key) => !columns.has(key));
+        if (unknown.length) return json({ code: 'PGRST204', message: `Could not find the '${unknown[0]}' column of 'ai_runs'` }, 400);
+        return json([{ id: 'run-1', ...body }], 201);
+      }
+      return json([{}]);
+    };
+    try {
+      const run = await createRun(env(), {
+        sessionId: 's-1', userId: 'user-1', projectId: 'p-1', provider: 'x', model: 'y', status: 'queued', assistantMode: 'spscheme',
+        requestPayload: { message: '上线吧', projectId: 'p-1', assistantMode: 'spscheme' },
+      });
+      assert.equal(posts.length, 1, 'the first insert goes through');
+      assert.equal(run.request_payload.message, '上线吧');
+      assert.equal(run.assistant_mode, 'spscheme');
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it('a stored request is used as it is', async () => {
+    const { requestForResume } = await import('./approvals.mjs');
+    const stored = { message: '上线吧', projectId: 'p-1', assistantMode: 'agent', editorContext: { walkCheck: { verdict: 'passed' } } };
+    assert.equal(requestForResume({ id: 'run-1', request_payload: stored }, []), stored);
+  });
+
+  it('a run stored without its request gets it back from its row and its message in the log', async () => {
+    const { requestForResume } = await import('./approvals.mjs');
+    const run = { id: 'run-2', request_payload: {}, project_id: 'p-1', provider: 'qwen-dashscope', model: 'deepseek-v4.1-flash', assistant_mode: 'agent' };
+    const events = [
+      { type: 'user.message', run_id: 'run-1', payload: { content: 'an earlier message', assistantMode: 'spscheme' } },
+      { type: 'user.message', run_id: 'run-2', payload: { content: '嗯，那就让大家看到新的问法吧', assistantMode: 'agent', taskId: 'run-2' } },
+      { type: 'approval.ask', run_id: 'run-2', payload: {} },
+    ];
+    assert.deepEqual(requestForResume(run, events), {
+      message: '嗯，那就让大家看到新的问法吧',
+      projectId: 'p-1',
+      provider: 'qwen-dashscope',
+      model: 'deepseek-v4.1-flash',
+      assistantMode: 'agent',
+    });
+    // Nothing to go by: the message is empty, and the run then fails with a word (next test), not in silence.
+    assert.equal(requestForResume({ id: 'run-3', request_payload: {} }, events).message, '');
+  });
+
+  it('a part that fails before the run\'s own handling records the failure: the chat does not wait for ever', async () => {
+    const { executeQueuedDesignerRun } = await import('./designerChat.mjs');
+    const calls = [];
+    const original = globalThis.fetch;
+    let status = 'queued';
+    globalThis.fetch = async (url, init = {}) => {
+      const call = { url: String(url), method: init.method || 'GET', body: init.body ? JSON.parse(init.body) : null };
+      calls.push(call);
+      if (call.url.includes('/rpc/claim_ai_run')) { status = 'running'; return json([{ id: 'run-1', status, claimed_by: 'runner:run-1:b', checkpoint: {} }]); }
+      if (call.url.includes('/ai_runs') && call.method === 'PATCH') { if (call.body?.status) status = call.body.status; return json([{ id: 'run-1', status }]); }
+      if (call.url.includes('/ai_runs')) return json([{ id: 'run-1', status, user_id: 'user-1', session_id: 's-1' }]);
+      if (call.url.includes('/ai_session_events') && call.method === 'GET') return json([{ seq: 3 }]);
+      return json([{}]);
+    };
+    try {
+      await assert.rejects(
+        executeQueuedDesignerRun({ ...env(), APP_URL: 'https://sp-survey.org' }, {
+          kind: 'designer', userId: 'user-1', sessionId: 's-1', runId: 'run-1', claimedBy: 'runner:run-1:b',
+          body: {}, // what the live site handed over: a stored request with nothing in it
+        }),
+        (error) => /message is required/.test(error.message) && error.retryable === false,
+      );
+      assert.equal(status, 'failed');
+      const written = JSON.stringify(calls.filter((call) => call.method === 'POST').map((call) => call.body));
+      assert.match(written, /run\.status/);
+      assert.match(written, /"status":"failed"/);
+      assert.match(written, /message is required/);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+});

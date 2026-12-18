@@ -355,7 +355,9 @@ export async function createRun(env, {
     provider,
     model,
     started_at: status === 'running' ? new Date().toISOString() : null,
-    mode: assistantMode,
+    // (No `mode` here: ai_runs has no such column. While it was sent, every insert was refused and
+    // the retry below, which leaves the request out, was the one that went through: no run on the
+    // live site had its request stored, and a run could not carry on after "Publish this study now?".)
     assistant_mode: assistantMode,
     request_payload: {
       ...requestPayload,
@@ -376,7 +378,6 @@ export async function createRun(env, {
     });
     return Array.isArray(rows) ? rows[0] : rows;
   } catch (error) {
-    delete body.mode;
     delete body.request_payload;
     delete body.updated_at;
     try {
