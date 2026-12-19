@@ -608,10 +608,19 @@ describe('useSurveyAssistant', () => {
       });
     });
 
-    // The restored version is an AI page: the mode follows the study at once, with nothing sent.
+    // The restored version is an AI page: the mode follows the study at once, with nothing sent,
+    // and the chat says so right then. (On production a line added with the next message was never
+    // seen: the run's own transcript replaced it at once.)
+    const saidAbout = () => conversationHistory.getConversationHistory('p1').getAllMessages().filter((item) => /AI page|AI 页面/.test(item.content));
     rerender({ surveyConfig: page });
     expect(result.current.assistantMode).toBe('spscheme');
     expect(mockSendChatMessage).not.toHaveBeenCalled();
+    await waitFor(() => expect(saidAbout()).toHaveLength(1));
+    expect(saidAbout()[0].metadata?.actionType).toBe('system');
+    expect(result.current.messages.some((item) => /AI page|AI 页面/.test(item.content))).toBe(true);
+    await waitFor(() => {
+      expect(localStorage.getItem('assistantMode_p1')).toBe('spscheme');
+    });
 
     act(() => {
       result.current.setUserMessage('把题目里的“散步”改成“走路”');
@@ -623,24 +632,51 @@ describe('useSurveyAssistant', () => {
       projectId: 'p1',
       assistantMode: 'spscheme',
     }));
-    const said = conversationHistory.getConversationHistory('p1').getAllMessages();
-    const hint = said.findIndex((item) => item.metadata?.actionType === 'system' && /AI page|AI 页面/.test(item.content));
-    const asked = said.findIndex((item) => item.role === 'user');
-    expect(hint).toBeGreaterThanOrEqual(0);
-    expect(hint).toBeLessThan(asked);
-    expect(said.filter((item) => /AI page|AI 页面/.test(item.content))).toHaveLength(1);
-    await waitFor(() => {
-      expect(localStorage.getItem('assistantMode_p1')).toBe('spscheme');
-    });
+    // Said once: neither the message nor a later change of the survey adds a second line.
+    rerender({ surveyConfig: { ...page, title: 'Live 2' } });
+    expect(saidAbout().length).toBeLessThanOrEqual(1);
+  });
 
-    // Said once: the next message adds no second line.
-    act(() => {
-      result.current.setUserMessage('再把说明写短一点');
-    });
-    await act(async () => {
-      await result.current.handleSendMessage();
-    });
-    expect(conversationHistory.getConversationHistory('p1').getAllMessages().filter((item) => /AI page|AI 页面/.test(item.content))).toHaveLength(1);
+  test('the remembered mode is the researcher\'s pick: Classic stays remembered through the moment the old page is still on screen', async () => {
+    mockSwitchSpSchemeEditor.mockReset();
+    mockSwitchSpSchemeEditor.mockResolvedValue({ success: true, changed: true, draftUpdatedAt: 'd2' });
+    const page = { title: 'Live', spSite: { id: 'site-1', html: '<html></html>' } };
+    const classicConfig = { title: 'Live', pages: [{ name: 'p1', elements: [] }], spSchemeBackupAt: 'now' };
+    mockLoadSurveyConfigForProject.mockResolvedValueOnce(classicConfig);
+    const { result, rerender } = renderHook(({ surveyConfig }) => useSurveyAssistant({
+      currentProject: project('p1'),
+      surveyConfig,
+      defaultMode: 'spscheme',
+      onSurveyConfigChange: jest.fn(),
+    }), { initialProps: { surveyConfig: page } });
+    act(() => result.current.requestAssistantModeChange('agent'));
+    await act(async () => { await result.current.handleModeSwitchChoice('switch'); });
+    rerender({ surveyConfig: { ...page } });
+    await waitFor(() => expect(localStorage.getItem('assistantMode_p1')).toBe('agent'));
+    expect(result.current.assistantMode).toBe('agent');
+    expect(conversationHistory.getConversationHistory('p1').getAllMessages().some((item) => /AI page now|现在是 AI 页面/.test(item.content))).toBe(false);
+    rerender({ surveyConfig: classicConfig });
+    expect(localStorage.getItem('assistantMode_p1')).toBe('agent');
+    expect(result.current.assistantMode).toBe('agent');
+  });
+
+  test('a study opened right after another one does not take over that one\'s Classic pick', async () => {
+    // The classic editor keeps the Assistant while the study changes: for a moment the pick of the study before is still held.
+    localStorage.setItem('assistantMode_p1', 'agent');
+    localStorage.setItem('assistantMode_p2', 'spscheme');
+    const classic = { title: 'One', pages: [] };
+    const page = { title: 'Two', spSite: { id: 'site-2', html: '<html></html>' } };
+    const { result, rerender } = renderHook(({ id, surveyConfig }) => useSurveyAssistant({
+      currentProject: project(id),
+      surveyConfig,
+      onSurveyConfigChange: jest.fn(),
+    }), { initialProps: { id: 'p1', surveyConfig: classic } });
+    expect(result.current.assistantMode).toBe('agent');
+    rerender({ id: 'p2', surveyConfig: page });
+    await waitFor(() => expect(result.current.assistantMode).toBe('spscheme'));
+    expect(localStorage.getItem('assistantMode_p1')).toBe('agent');
+    expect(localStorage.getItem('assistantMode_p2')).toBe('spscheme');
+    expect(conversationHistory.getConversationHistory('p2').getAllMessages().some((item) => /AI page now|现在是 AI 页面/.test(item.content))).toBe(false);
   });
 
   test('a classic survey stays in Classic mode, and an AI page opened in SP-Scheme mode gets no extra line', async () => {
