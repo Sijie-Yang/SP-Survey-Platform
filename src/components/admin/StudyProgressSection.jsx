@@ -97,9 +97,13 @@ function PersonRow({ one, projectId, zh }) {
   </>;
 }
 
-export default function StudyProgressSection({ projectId, progress, zh, inProgressAnswers = null, folded = false }) {
-  // Studio: one line (who is part-way, who finished) that opens the table.
-  const [open, setOpen] = useState(!folded);
+export default function StudyProgressSection({ projectId, progress, zh, inProgressAnswers = null, folded = false, open: openProp, onOpenChange = null }) {
+  // Folded: one button (who is part-way, who finished) that opens the table. With `open` and
+  // `onOpenChange` the button lives in the caller's row and nothing is drawn here while shut.
+  const [openOwn, setOpenOwn] = useState(!folded);
+  const controlled = typeof onOpenChange === 'function';
+  const open = controlled ? Boolean(openProp) : openOwn;
+  const setOpen = controlled ? onOpenChange : setOpenOwn;
   const { people: allPeople, tables, error, loading, reload, data, checkedAt } = progress;
   const [showAll, setShowAll] = useState(false);
   const [freeing, setFreeing] = useState(null);
@@ -116,6 +120,7 @@ export default function StudyProgressSection({ projectId, progress, zh, inProgre
     try { await releaseSharedCell(supabase, projectId, freeing); setFreeing(null); await reload({ quiet: true }); } catch (err) { setFreeError(err?.message || String(err)); } finally { setBusy(false); }
   };
 
+  if (!open && controlled) return error ? <Alert severity="warning" sx={{ mb: 2 }}>{error}</Alert> : null;
   if (!open) {
     return <Box data-testid="study-progress" sx={{ mb: 2 }}>
       <Button size="small" color="inherit" onClick={() => setOpen(true)} endIcon={<ExpandMore />} data-testid="study-progress-open"

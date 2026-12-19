@@ -172,7 +172,8 @@ test('test fills made on different drafts are one entry, shown together', async 
     render(<RegionProvider><ResultsAnalysis currentProject={{id: 'project', name: 'Project'}} surveyConfig={config} initialDataSource="practice" /></RegionProvider>);
     await loaded(3);
     const box = screen.getByTestId('results-version-switch');
-    expect(within(box).getAllByRole('button')).toHaveLength(1);
+    expect(within(box).getAllByRole('button', { pressed: true })).toHaveLength(1);
+    expect(within(box).queryAllByRole('button', { pressed: false })).toHaveLength(0);
     expect(within(box).getByTestId('results-version-test-fills').textContent).toBe('Test fills · 3');
     expect(within(box).getByTestId('results-version-test-fills').getAttribute('aria-pressed')).toBe('true');
   } finally { global.fetch = previousFetch; }
@@ -469,7 +470,9 @@ test('responses from one version: no version buttons', async () => {
   fetchAdminResponsePage.mockResolvedValueOnce(responses).mockResolvedValue([]);
   render(<RegionProvider><ResultsAnalysis currentProject={{ id: 'p' }} surveyConfig={config} adminMode /></RegionProvider>);
   await loaded(2);
-  expect(screen.queryByTestId('results-version-switch')).toBeNull();
+  // The row holds only the button that opens the box to make an AI panel.
+  const row = await screen.findByTestId('results-version-switch');
+  expect(within(row).getAllByRole('button').map((b) => b.getAttribute('data-testid'))).toEqual(['ai-panel-open']);
 });
 
 test('Studio shows the same page: one bar with the download, question charts first, Overview last', async () => {
@@ -480,11 +483,16 @@ test('Studio shows the same page: one bar with the download, question charts fir
   expect(within(screen.getByTestId('results-studio-bar')).getByRole('button', { name: 'Download data' })).toBeTruthy();
   expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Questions', 'Response records', 'Data Quality', 'Overview']);
   expect(screen.getByRole('tab', { name: /^Questions$/i }).getAttribute('aria-selected')).toBe('true');
-  // Nothing narrowed: no scope chips. The box to make an AI panel starts as one button.
+  // Nothing narrowed: no scope chips. The box to make an AI panel opens from its button in the row
+  // and folds on a second press, or with the arrow in the box.
   expect(screen.queryByTestId('results-scope')).toBeNull();
-  // ... and folds back into it.
-  fireEvent.click(screen.getByTestId('ai-panel-open'));
-  expect(screen.queryByTestId('ai-panel-open')).toBeNull();
+  const opener = screen.getByTestId('ai-panel-open');
+  expect(opener.getAttribute('aria-expanded')).toBe('false');
+  fireEvent.click(opener);
+  expect(opener.getAttribute('aria-expanded')).toBe('true');
   fireEvent.click(screen.getByTestId('ai-panel-fold'));
-  expect(screen.getByTestId('ai-panel-open')).toBeTruthy();
+  expect(opener.getAttribute('aria-expanded')).toBe('false');
+  fireEvent.click(opener);
+  fireEvent.click(opener);
+  expect(opener.getAttribute('aria-expanded')).toBe('false');
 });

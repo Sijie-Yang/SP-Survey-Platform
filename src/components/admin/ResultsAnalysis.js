@@ -33,7 +33,7 @@ import DemographicFilterBar from './DemographicFilterBar';
 import GeographicEvaluativePanel, { AnalysisProgressBar, useGeographicEvaluativeMaps } from './GeographicEvaluativePanel';
 import { computeResultsOverview } from '../../lib/resultsWorkbench';
 import { createResultsReport, deleteResultsReport, readResultsReport, reportStaleness, writeResultsReport } from '../../lib/resultsReportStore';
-import { ResultsFilterForm, ResultsFilterShell, ResultsReportCard, ResultsScopeChips, ResultsToolbar, ResultsVersionSwitch, ResultsViewTabs } from './ResultsWorkbenchChrome';
+import { ResultsFilterForm, ResultsFilterShell, ResultsReportCard, ResultsScopeChips, ResultsToolbar, ResultsVersionSwitch, ResultsPillToggle, ResultsViewTabs } from './ResultsWorkbenchChrome';
 import useMediaQuery from '@mui/material/useMediaQuery';
 import { buildResponsesWideCsv, downloadResponsesWideCsv } from '../../lib/responsesWideExport';
 import { collectShownStimuli, downloadQuestionExportZip, downloadResultsExportZip, downloadSiteResultsZip, downloadDataQualityCsv } from '../../lib/questionSummaryExport';
@@ -2870,6 +2870,8 @@ export default function ResultsAnalysis({
   const [deleteError, setDeleteError] = useState(null);
   const [view, setView] = useState('questions');
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [progressOpen, setProgressOpen] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(false);
   const [selectedQuestionName, setSelectedQuestionName] = useState('');
   const [siliconRunId, setSiliconRunId] = useState('');
   const [siliconAgreementFiles, setSiliconAgreementFiles] = useState([]);
@@ -3592,6 +3594,12 @@ export default function ResultsAnalysis({
       downloadZip(`${folder}.zip`, files);
     })
   }, datasetItem];
+  // The row under the tabs: versions, then the two buttons that open task progress and the box to make an AI panel.
+  const canMakePanel = view === 'questions' && !loading && !analysisProgress && Boolean(readyQuestionCards) && Boolean(surveyConfig) && allQuestions.length > 0 && !siteConverted && answerableQuestions.length > 0;
+  const progressPeople = (studyProgress.people || []).filter(one => !one.is_test);
+  const progressCounts = savesProgress && studyProgress.data && !studyProgress.data.missing
+    ? { going: progressPeople.filter(one => one.status !== 'finished').length, done: progressPeople.filter(one => one.status === 'finished').length }
+    : null;
   return <ImageResolverContext.Provider value={imageNameToUrl}>
     <Box>
       {!hideHeader && <AdminPageHeader icon={<Assessment />} title={t.resultsTitle} description={t.resultsDescription} />}
@@ -3620,6 +3628,16 @@ export default function ResultsAnalysis({
           </Box>
           <ResultsVersionSwitch
             plain
+            extra={(savesProgress || canMakePanel) ? <>
+              {savesProgress && <ResultsPillToggle open={progressOpen} onChange={setProgressOpen} data-testid="study-progress-open">
+                {uiPair(language, 'Task progress', '任务进度')}
+                {progressCounts && <Box component="span" sx={{ fontWeight: 400, ml: 0.75, opacity: 0.8 }}>{uiPair(language, `${progressCounts.going} in progress · ${progressCounts.done} finished`, `${progressCounts.going} 人进行中 · ${progressCounts.done} 人已完成`)}</Box>}
+              </ResultsPillToggle>}
+              {canMakePanel && <ResultsPillToggle open={panelOpen} onChange={setPanelOpen} data-testid="ai-panel-open">
+                {uiPair(language, 'Pick questions to analyse together', '选几道题一起分析')}
+              </ResultsPillToggle>}
+            </> : null}
+            extraHint={savesProgress && withInProgress && dataSource === 'human' && progressRows.length ? uiPair(language, `Charts also count what ${progressRows.length} not yet submitted ${progressRows.length === 1 ? 'has' : 'have'} answered.`, `图表也算上 ${progressRows.length} 位未提交者已填的答案。`) : ''}
             t={t}
             tf={tf}
             options={revisionOptions}
@@ -3726,7 +3744,7 @@ export default function ResultsAnalysis({
 
       {/* People part-way through a task: on top, whatever the view, also before anyone has submitted. */}
       {savesProgress && <ParticipantFilesContext.Provider value={currentProject?.id || ''}>
-          <StudyProgressSection folded projectId={currentProject?.id} progress={studyProgress} zh={isChineseLanguage(language)}
+          <StudyProgressSection folded open={progressOpen} onOpenChange={setProgressOpen} projectId={currentProject?.id} progress={studyProgress} zh={isChineseLanguage(language)}
             inProgressAnswers={dataSource === 'human' && progressRows.length ? { count: progressRows.length, on: withInProgress, onChange: setWithInProgress } : null} />
         </ParticipantFilesContext.Provider>}
 
@@ -4070,7 +4088,7 @@ export default function ResultsAnalysis({
       {view === 'questions' && !loading && !analysisProgress && readyQuestionCards && surveyConfig && allQuestions.length > 0 && <>
 
           {!siteConverted && answerableQuestions.length > 0 && <ParticipantFilesContext.Provider value={currentProject?.id || ''}>
-            <AiAnalysisPanels folded questions={answerableQuestions} rows={shownResponses} people={panelPeople} panels={savedPanels} onChange={handleChangePanels} pageHtmlOf={panelPageHtml} numberOf={panelNumberOf} />
+            <AiAnalysisPanels folded making={panelOpen} onMakingChange={setPanelOpen} questions={answerableQuestions} rows={shownResponses} people={panelPeople} panels={savedPanels} onChange={handleChangePanels} pageHtmlOf={panelPageHtml} numberOf={panelNumberOf} />
           </ParticipantFilesContext.Provider>}
 
           {compactLayout ? <TextField select size="small" label={t.resultsSelectQuestion} value={selectedQuestion?.name || ''} onChange={e => setSelectedQuestionName(e.target.value)} SelectProps={{
