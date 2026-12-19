@@ -8,8 +8,8 @@
  * which says so.
  */
 import React, { useEffect, useMemo, useState } from 'react';
-import { Accordion, AccordionDetails, AccordionSummary, Alert, Autocomplete, createFilterOptions, Box, Button, Chip, CircularProgress, Divider, TextField, Typography } from '@mui/material';
-import { AutoAwesome, ExpandMore } from '@mui/icons-material';
+import { Accordion, AccordionDetails, AccordionSummary, Alert, Autocomplete, createFilterOptions, Box, Button, Chip, CircularProgress, Divider, IconButton, TextField, Typography } from '@mui/material';
+import { AutoAwesome, ExpandLess, ExpandMore } from '@mui/icons-material';
 import { useRegion } from '../../contexts/RegionContext';
 import { isChineseLanguage } from '../../lib/uiLanguages';
 import { PANEL_ASK, PANEL_MAX_QUESTIONS, PANEL_MAX_SAVED, evaluatePanel, generatePanel, panelQuestions, questionTitle } from '../../lib/analysisPanels';
@@ -147,9 +147,13 @@ function PanelView({ panel, questions, rows, people, site, pageHtmlOf, zh, busy,
  * questions: the survey's answerable questions. rows: the responses in view.
  * panels: saved list. onChange(change) persists `change(list)`.
  */
-export default function AiAnalysisPanels({ questions, rows, people = null, site = false, panels, onChange, pageHtmlOf, numberOf = () => null, folded = false }) {
-  // Studio: the box to make a panel starts as one button.
-  const [making, setMaking] = useState(!folded);
+export default function AiAnalysisPanels({ questions, rows, people = null, site = false, panels, onChange, pageHtmlOf, numberOf = () => null, folded = false, making: makingProp, onMakingChange = null }) {
+  // Folded: the box to make a panel starts as one button. With `making` and `onMakingChange`
+  // that button lives in the caller's row.
+  const [makingOwn, setMakingOwn] = useState(!folded);
+  const controlled = typeof onMakingChange === 'function';
+  const making = controlled ? Boolean(makingProp) : makingOwn;
+  const setMaking = controlled ? onMakingChange : setMakingOwn;
   const { language } = useRegion();
   const zh = isChineseLanguage(language);
   const [picked, setPicked] = useState([]);
@@ -200,13 +204,14 @@ export default function AiAnalysisPanels({ questions, rows, people = null, site 
   };
 
   return <Box data-testid="ai-panels" sx={{ mb: 3 }}>
-    {!making && <Button size="small" variant="outlined" startIcon={<AutoAwesome />} onClick={() => setMaking(true)} data-testid="ai-panel-open" sx={{ mb: 1.5, textTransform: 'none' }}>
+    {!making && !controlled && <Button size="small" variant="outlined" startIcon={<AutoAwesome />} onClick={() => setMaking(true)} data-testid="ai-panel-open" sx={{ mb: 1.5, textTransform: 'none' }}>
       {zh ? '选几道题一起分析' : 'Pick questions to analyse together'}
     </Button>}
     <Box sx={{ display: making ? 'block' : 'none', p: 1.5, mb: 1.5, border: '1px dashed', borderColor: 'primary.light', borderRadius: 1, bgcolor: 'background.paper' }}>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 0.5 }}>
         <AutoAwesome fontSize="small" color="primary" />
-        <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>{zh ? 'AI 分析面板' : 'AI analysis panels'}</Typography>
+        <Typography variant="subtitle2" sx={{ fontWeight: 700, flex: 1 }}>{zh ? 'AI 分析面板' : 'AI analysis panels'}</Typography>
+        {folded && <IconButton size="small" aria-label={zh ? '收起' : 'Fold'} disabled={busy} onClick={() => setMaking(false)} data-testid="ai-panel-fold"><ExpandLess /></IconButton>}
       </Box>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
         {zh

@@ -48,18 +48,40 @@ function revisionName(id, labels, t) {
  * name, onShow); test fills are one more button after the versions
  * (`testFills`: count, shown, name, hint, onShow). `hint` is the line under the buttons.
  */
-export function ResultsVersionSwitch({ t, tf, options = [], labels = {}, counts = {}, value, onChange, testFills = null, all = null, hint: versionHint = '', plain = false }) {
-  if (options.length < 2 && !testFills) return null;
+/** The look of every small button in the row under the tabs: versions, task progress, the AI panel. */
+export const resultsPillSx = { textTransform: 'none', borderRadius: 5, fontWeight: 600, minHeight: 32, px: 1.5, whiteSpace: 'nowrap' };
+const pillOff = { color: 'text.primary', borderColor: 'divider', '&:hover': { borderColor: 'text.secondary', bgcolor: 'action.hover' } };
+
+/**
+ * A button of that row which opens a section below it and, pressed again, folds it:
+ * tinted while open (a filled button is a version in view), with an arrow that turns.
+ */
+export function ResultsPillToggle({ open, onChange, icon = null, children, ...rest }) {
+  return (
+    <Button size="small" aria-expanded={Boolean(open)} variant="outlined" startIcon={icon}
+      endIcon={<ExpandMore sx={{ transform: open ? 'rotate(180deg)' : 'none', transition: 'transform 150ms' }} />}
+      onClick={() => onChange(!open)} sx={{ ...resultsPillSx, ...(open ? { bgcolor: 'rgba(25, 118, 210, 0.08)' } : pillOff) }} {...rest}>
+      {children}
+    </Button>
+  );
+}
+
+/** `extra`: more buttons of the same look, after the versions (the row is shown for them alone too). */
+export function ResultsVersionSwitch({ t, tf, options = [], labels = {}, counts = {}, value, onChange, testFills = null, all = null, hint: versionHint = '', plain = false, extra = null, extraHint = '' }) {
+  const versions = options.length >= 2 || Boolean(testFills);
+  if (!versions && !extra) return null;
   const total = options.reduce((sum, id) => sum + (counts[id] || 0), 0);
-  const pill = { textTransform: 'none', borderRadius: 5, fontWeight: 600, minHeight: 32 };
-  const hint = testFills?.shown
+  const pill = plain ? resultsPillSx : { textTransform: 'none', borderRadius: 5, fontWeight: 600, minHeight: 32 };
+  const off = plain ? pillOff : null;
+  const versionsHint = !versions ? '' : testFills?.shown
     ? testFills.hint
     : [versionHint, testFills ? testFills.hint : ''].filter(Boolean).join(/[。！？]$/.test(versionHint) ? '' : ' ');
+  const hint = [versionsHint, extraHint].filter(Boolean).join(/[。！？]$/.test(versionsHint) ? '' : ' ');
   return (
     <Box data-testid="results-version-switch" sx={plain ? { mb: 2 } : { border: 1, borderColor: 'primary.light', bgcolor: 'rgba(25, 118, 210, 0.04)', borderRadius: 1.5, p: 1.5, mb: 2 }}>
       <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ alignItems: 'center' }}>
-        <Typography variant={plain ? 'body2' : 'subtitle2'} color={plain ? 'text.secondary' : undefined} sx={{ mr: 0.5 }}>{t.resultsRevision}</Typography>
-        {all && (
+        {versions && <Typography variant={plain ? 'body2' : 'subtitle2'} color={plain ? 'text.secondary' : undefined} sx={{ mr: 0.5 }}>{t.resultsRevision}</Typography>}
+        {versions && all && (
           <Button
             size="small"
             data-testid="results-version-all"
@@ -67,12 +89,12 @@ export function ResultsVersionSwitch({ t, tf, options = [], labels = {}, counts 
             variant={all.shown ? 'contained' : 'outlined'}
             disableElevation
             onClick={() => { if (!all.shown) all.onShow(); }}
-            sx={pill}
+            sx={{ ...pill, ...(all.shown ? null : off) }}
           >
             {tf(t.resultsVersionCount, { name: all.name, n: total })}
           </Button>
         )}
-        {options.map((id) => {
+        {versions && options.map((id) => {
           const on = !testFills?.shown && !all?.shown && (Array.isArray(value) ? value.includes(id) : id === value);
           return (
             <Button
@@ -83,7 +105,7 @@ export function ResultsVersionSwitch({ t, tf, options = [], labels = {}, counts 
               variant={on ? 'contained' : 'outlined'}
               disableElevation
               onClick={() => { if (!on || (Array.isArray(value) && options.length > 1)) onChange(id); }}
-              sx={pill}
+              sx={{ ...pill, ...(on ? null : off) }}
             >
               {tf(t.resultsVersionCount, { name: revisionName(id, labels, t), n: counts[id] || 0 })}
             </Button>
@@ -95,18 +117,20 @@ export function ResultsVersionSwitch({ t, tf, options = [], labels = {}, counts 
             data-testid="results-version-test-fills"
             aria-pressed={Boolean(testFills.shown)}
             variant={testFills.shown ? 'contained' : 'outlined'}
-            color="warning"
+            color={plain && !testFills.shown ? 'primary' : 'warning'}
             disableElevation
             onClick={() => { if (!testFills.shown) testFills.onShow(); }}
-            sx={pill}
+            sx={{ ...pill, ...(testFills.shown ? null : off) }}
           >
             {tf(t.resultsVersionCount, { name: testFills.name, n: testFills.count })}
           </Button>
         )}
+        {versions && extra && <Box aria-hidden sx={{ width: '1px', height: 20, bgcolor: 'divider', mx: 0.5 }} />}
+        {extra}
       </Stack>
-      <Typography variant={plain ? 'caption' : 'body2'} color="text.secondary" sx={{ display: 'block', mt: plain ? 0.75 : 1 }} data-testid="results-version-hint">
+      {hint && <Typography variant={plain ? 'caption' : 'body2'} color="text.secondary" sx={{ display: 'block', mt: plain ? 0.75 : 1 }} data-testid="results-version-hint">
         {hint}
-      </Typography>
+      </Typography>}
     </Box>
   );
 }
@@ -280,8 +304,8 @@ export function ResultsToolbar({
   );
 }
 
-/** `studio`: no Overview (its numbers are in the bar above the tabs); the question charts come first. */
-export function ResultsViewTabs({ t, value, onChange, studio = false }) {
+/** The question charts come first; Overview is last, and left out with `overview={false}` (Studio). */
+export function ResultsViewTabs({ t, value, onChange, plain = false, overview = true }) {
   return (
     <Tabs
       value={value}
@@ -289,12 +313,12 @@ export function ResultsViewTabs({ t, value, onChange, studio = false }) {
       variant="scrollable"
       allowScrollButtonsMobile
       aria-label={t.resultsViews}
-      sx={studio ? { minHeight: 40, borderBottom: 1, borderColor: 'divider', '& .MuiTab-root': { minHeight: 40, textTransform: 'none', minWidth: 0, px: 1.5, mr: 1 } } : undefined}
+      sx={plain ? { minHeight: 40, borderBottom: 1, borderColor: 'divider', '& .MuiTab-root': { minHeight: 40, textTransform: 'none', minWidth: 0, px: 1.5, mr: 1 } } : undefined}
     >
-      {!studio && <Tab value="overview" label={t.resultsViewOverview} />}
       <Tab value="questions" label={t.resultsViewQuestions} />
       <Tab value="records" label={t.resultsResponseRecords} />
       <Tab value="quality" label={t.resultsDataQuality} />
+      {overview && <Tab value="overview" label={t.resultsViewOverview} />}
     </Tabs>
   );
 }

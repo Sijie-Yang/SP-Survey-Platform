@@ -32,7 +32,7 @@ run(`bench: ${N} responses`, async () => {
   const t0 = performance.now();
   render(<RegionProvider><ResultsAnalysis currentProject={{ id: 'proj_synthetic', name: 'Synthetic' }} surveyConfig={config} adminMode /></RegionProvider>);
   const firstPaint = performance.now();
-  await screen.findByText(new RegExp(`${N} / ${N} submissions in analysis`), {}, { timeout: 600000 });
+  await screen.findByText((_, el) => el?.getAttribute('data-testid') === 'results-count' && el.textContent.startsWith(String(N)), {}, { timeout: 600000 });
   log.overviewReady = performance.now() - t0;
   log.firstCommit = firstPaint - t0;
   log.pageCalls = pages.length;

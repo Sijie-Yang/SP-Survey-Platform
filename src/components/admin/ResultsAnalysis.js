@@ -10,10 +10,9 @@ import { linkSameScreenMedia } from '../../lib/sameScreenMedia';
 import { countOwnerResponses, createResponseLoadSession, fetchAdminResponsePage, fetchOwnerResponsePage } from '../../lib/adminResults';
 import React, { useState, useEffect, useMemo, useCallback, useContext, useRef } from 'react';
 import { Box, Typography, Paper, Card, CardContent, Button, IconButton, Chip, CircularProgress, Alert, Divider, Tooltip, Grid, Table, TableBody, TableCell, TableContainer, TablePagination, TableHead, TableRow, Collapse, TextField, InputAdornment, Switch, FormControlLabel, Dialog, DialogTitle, DialogContent, DialogContentText, DialogActions, Tabs, Tab } from '@mui/material';
-import { Refresh, Download, Assessment, ExpandMore, ExpandLess, Search, QuestionAnswer, Image as ImageIcon, TextFields, Star, CheckBox, RadioButtonChecked, LinearScale, TableChart, VerifiedUser, Description, DeleteOutline } from '@mui/icons-material';
+import { Refresh, Download, Assessment, ExpandMore, ExpandLess, Search, QuestionAnswer, Image as ImageIcon, TextFields, Star, CheckBox, RadioButtonChecked, LinearScale, TableChart, VerifiedUser, Description, DeleteOutline, InfoOutlined } from '@mui/icons-material';
 import { supabase as platformSupabase } from '../../lib/supabase';
 import AnnotationAnalysis from './AnnotationAnalysis';
-import ImagePerceptionPanel from './ImagePerceptionPanel';
 import { getPresetSkill } from '../../lib/presetSkills';
 import { ImageResolverContext } from './imageResolverContext';
 import { summarizeQuality, QUALITY_FLAG_LABELS, attentionCheckQuestionStats } from '../../lib/quality';
@@ -34,7 +33,7 @@ import DemographicFilterBar from './DemographicFilterBar';
 import GeographicEvaluativePanel, { AnalysisProgressBar, useGeographicEvaluativeMaps } from './GeographicEvaluativePanel';
 import { computeResultsOverview } from '../../lib/resultsWorkbench';
 import { createResultsReport, deleteResultsReport, readResultsReport, reportStaleness, writeResultsReport } from '../../lib/resultsReportStore';
-import { ResultsFilterForm, ResultsFilterShell, ResultsReportCard, ResultsScopeChips, ResultsToolbar, ResultsVersionSwitch, ResultsViewTabs } from './ResultsWorkbenchChrome';
+import { ResultsFilterForm, ResultsFilterShell, ResultsReportCard, ResultsScopeChips, ResultsToolbar, ResultsVersionSwitch, ResultsPillToggle, ResultsViewTabs } from './ResultsWorkbenchChrome';
 import useMediaQuery from '@mui/material/useMediaQuery';
 import { buildResponsesWideCsv, downloadResponsesWideCsv } from '../../lib/responsesWideExport';
 import { collectShownStimuli, downloadQuestionExportZip, downloadResultsExportZip, downloadSiteResultsZip, downloadDataQualityCsv } from '../../lib/questionSummaryExport';
@@ -2669,7 +2668,7 @@ export function QuestionCard({
           </Box>
         </Box>
 
-        {onExplain && !unanalysed && <Button size="small" variant="outlined" sx={{
+        {onExplain && !unanalysed && (!plain || expanded) && <Button size="small" variant="outlined" sx={{
         mr: 1,
         flexShrink: 0
       }} onClick={e => {
@@ -2764,8 +2763,11 @@ export default function ResultsAnalysis({
   initialDataSource = 'human',
   hideHeader = false,
   onProgressPeople = null,
-  // Studio's plain look: one bar (studioLead on the left, icons and the download on the right),
-  // no Overview tab, and only what differs from the default is named.
+  // The page has one plain look everywhere: one bar (the response count on the left, or
+  // studioLead; icons and the download on the right), question charts first, and only what
+  // differs from the default is named. Studio, the classic editor and the admin window show
+  // the same page; `studio` is kept for callers and changes nothing.
+  // eslint-disable-next-line no-unused-vars
   studio = false,
   studioLead = null
 }) {
@@ -2866,10 +2868,11 @@ export default function ResultsAnalysis({
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState(null);
-  const [view, setView] = useState(studio ? 'questions' : 'overview');
+  const [view, setView] = useState('questions');
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [progressOpen, setProgressOpen] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(false);
   const [selectedQuestionName, setSelectedQuestionName] = useState('');
-  const [perceptionOpen, setPerceptionOpen] = useState(false);
   const [siliconRunId, setSiliconRunId] = useState('');
   const [siliconAgreementFiles, setSiliconAgreementFiles] = useState([]);
   const [demographicFilters, setDemographicFilters] = useState([]);
@@ -2893,9 +2896,8 @@ export default function ResultsAnalysis({
     setRevisionFilter('');
     setSearchText('');
     setRecordPage(0);
-    setView(studio ? 'questions' : 'overview');
+    setView('questions');
     setSelectedQuestionName('');
-    setPerceptionOpen(false);
     setDataSource(initialDataSource === 'practice' ? 'practice' : 'human');
     setSiliconRunId('');
     setSavedReport(readResultsReport(currentProject?.id));
@@ -3592,33 +3594,50 @@ export default function ResultsAnalysis({
       downloadZip(`${folder}.zip`, files);
     })
   }, datasetItem];
+  // The row under the tabs: versions, then the two buttons that open task progress and the box to make an AI panel.
+  const canMakePanel = view === 'questions' && !loading && !analysisProgress && Boolean(readyQuestionCards) && Boolean(surveyConfig) && allQuestions.length > 0 && !siteConverted && answerableQuestions.length > 0;
+  const progressPeople = (studyProgress.people || []).filter(one => !one.is_test);
+  const progressCounts = savesProgress && studyProgress.data && !studyProgress.data.missing
+    ? { going: progressPeople.filter(one => one.status !== 'finished').length, done: progressPeople.filter(one => one.status === 'finished').length }
+    : null;
   return <ImageResolverContext.Provider value={imageNameToUrl}>
     <Box>
       {!hideHeader && <AdminPageHeader icon={<Assessment />} title={t.resultsTitle} description={t.resultsDescription} />}
       {currentProject?.ownResponseSupabase?.enabled && <Alert severity="info" sx={{ mb: 2 }}>{uiPair(language, 'Responses for this project are stored in your Supabase, not on SP-Survey. This page does not copy or analyze them.', '本项目的回答写入你的 Supabase，不在 SP-Survey 上。此页不会复制或分析这些回答。')}</Alert>}
-      <ResultsToolbar studio={studio} lead={studioLead} exportLabel={studio ? uiPair(language, 'Download data', '下载数据') : ''} citeAction={<CitePlatformButton language={language} getMethodsFacts={getMethodsFacts} iconOnly={studio} />} refreshAction={<Tooltip title={t.resultsRefresh} placement="top" disableInteractive>
+      <ResultsToolbar studio lead={studioLead || <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 0.75 }} data-testid="results-count">
+          <Typography component="span" sx={{ fontSize: 28, fontWeight: 800, lineHeight: 1 }}>{loading || error ? '–' : filteredResponses.length}</Typography>
+          <Typography component="span" color="text.secondary">{uiPair(language, filteredResponses.length === 1 ? 'response' : 'responses', '份回答')}</Typography>
+          <Tooltip enterTouchDelay={0} leaveTouchDelay={6000} title={uiPair(language, 'Every fill through the link counts as a response, your own too. Fills in the preview are not saved.', '用链接填的每一份都算回答，你自己填的也算。预览里填的不保存。')}>
+            <IconButton size="small" aria-label={uiPair(language, 'What counts as a response', '什么算一份回答')} sx={{ alignSelf: 'center', color: 'text.disabled', p: 0.25 }}>
+              <InfoOutlined sx={{ fontSize: 16 }} />
+            </IconButton>
+          </Tooltip>
+        </Box>} exportLabel={uiPair(language, 'Download data', '下载数据')} citeAction={<CitePlatformButton language={language} getMethodsFacts={getMethodsFacts} iconOnly />} refreshAction={<Tooltip title={t.resultsRefresh} placement="top" disableInteractive>
         <IconButton aria-label={t.resultsRefresh} onClick={fetchResponses} disabled={loading} size="small">
           <Refresh />
         </IconButton>
       </Tooltip>} t={t} onOpenFilters={() => setFiltersOpen(true)} onAnalyze={onAnalyzeCurrent ? handleAnalyze : undefined} analyzeDisabled={analysisBusy || loading || !filteredResponses.length} analyzeBusy={analysisBusy} exportItems={exportItems} exportHelp={siteConverted ? t.resultsExportSiteHelp : undefined} />
-      <Paper variant="outlined" sx={studio ? { border: 0, bgcolor: 'transparent', minWidth: 0 } : {
-        p: {
-          xs: 1.5,
-          sm: 2.5
-        },
-        borderRadius: 1.5,
-        minWidth: 0
-      }}>
+      <Paper variant="outlined" sx={{ border: 0, bgcolor: 'transparent', minWidth: 0 }}>
         <Box sx={{
           mb: 2
         }}>
           <Box sx={{
             mb: 1.5
           }}>
-            <ResultsViewTabs t={t} value={view} onChange={setView} studio={studio} />
+            <ResultsViewTabs t={t} value={view} onChange={setView} plain />
           </Box>
           <ResultsVersionSwitch
-            plain={studio}
+            plain
+            extra={(savesProgress || canMakePanel) ? <>
+              {savesProgress && <ResultsPillToggle open={progressOpen} onChange={setProgressOpen} data-testid="study-progress-open">
+                {uiPair(language, 'Task progress', '任务进度')}
+                {progressCounts && <Box component="span" sx={{ fontWeight: 400, ml: 0.75, opacity: 0.8 }}>{uiPair(language, `${progressCounts.going} in progress · ${progressCounts.done} finished`, `${progressCounts.going} 人进行中 · ${progressCounts.done} 人已完成`)}</Box>}
+              </ResultsPillToggle>}
+              {canMakePanel && <ResultsPillToggle open={panelOpen} onChange={setPanelOpen} data-testid="ai-panel-open">
+                {uiPair(language, 'Pick questions to analyse together', '选几道题一起分析')}
+              </ResultsPillToggle>}
+            </> : null}
+            extraHint={savesProgress && withInProgress && dataSource === 'human' && progressRows.length ? uiPair(language, `Charts also count what ${progressRows.length} not yet submitted ${progressRows.length === 1 ? 'has' : 'have'} answered.`, `图表也算上 ${progressRows.length} 位未提交者已填的答案。`) : ''}
             t={t}
             tf={tf}
             options={revisionOptions}
@@ -3642,7 +3661,7 @@ export default function ResultsAnalysis({
               onShow: () => setDataSource('practice'),
             } : null}
           />
-          <ResultsScopeChips quiet={studio} revisionLabels={revisionLabels} hideRevision={revisionOptions.length > 1} scope={analysisScope} counts={{
+          <ResultsScopeChips quiet revisionLabels={revisionLabels} hideRevision={revisionOptions.length > 1} scope={analysisScope} counts={{
             nIncluded: filteredResponses.length,
             // Test fills have their own button beside the versions; they are not responses left out by a filter.
             nLoaded: dataSource === 'human' ? responses.length - testFillCount : responses.length
@@ -3725,7 +3744,7 @@ export default function ResultsAnalysis({
 
       {/* People part-way through a task: on top, whatever the view, also before anyone has submitted. */}
       {savesProgress && <ParticipantFilesContext.Provider value={currentProject?.id || ''}>
-          <StudyProgressSection folded={studio} projectId={currentProject?.id} progress={studyProgress} zh={isChineseLanguage(language)}
+          <StudyProgressSection folded open={progressOpen} onOpenChange={setProgressOpen} projectId={currentProject?.id} progress={studyProgress} zh={isChineseLanguage(language)}
             inProgressAnswers={dataSource === 'human' && progressRows.length ? { count: progressRows.length, on: withInProgress, onChange: setWithInProgress } : null} />
         </ParticipantFilesContext.Provider>}
 
@@ -3736,7 +3755,7 @@ export default function ResultsAnalysis({
         </Alert>}
 
       {/* Studio: nothing to say while the page is SP-Scheme; a question in the page's own format says so on its card. */}
-      {siteMatch && !(studio && !siteConverted && siteMatch.level !== 'none') && <Alert severity={!siteConverted && siteMatch.level === 'full' ? 'info' : 'warning'} sx={{
+      {siteMatch && (siteConverted || siteMatch.level === 'none') && <Alert severity={!siteConverted && siteMatch.level === 'full' ? 'info' : 'warning'} sx={{
             mb: 2
           }} data-testid="results-site-match">
           {siteConverted && (isChineseLanguage(language)
@@ -4067,18 +4086,9 @@ export default function ResultsAnalysis({
       {/* Per-question analysis */}
       {view === 'questions' && !loading && analysisProgress && <AnalysisProgressBar label={tf(t.resultsAnalysisProgress, { loaded: analysisProgress.loaded, total: analysisProgress.total })} loaded={analysisProgress.loaded} total={analysisProgress.total} />}
       {view === 'questions' && !loading && !analysisProgress && readyQuestionCards && surveyConfig && allQuestions.length > 0 && <>
-          {/* Annotation x perception needs image annotations, which Studio's library does not make. */}
-          {!studio && <Box sx={{
-              mb: 2
-            }}>
-            <Button size="small" variant="outlined" onClick={() => setPerceptionOpen(open => !open)}>
-              {perceptionOpen ? t.resultsDeepPerception : t.resultsOpenPerception}
-            </Button>
-          </Box>}
-          {perceptionOpen && <ImagePerceptionPanel onOpenMedia={onOpenMedia} currentProject={currentProject} responses={filteredResponses} questions={allQuestions} />}
 
           {!siteConverted && answerableQuestions.length > 0 && <ParticipantFilesContext.Provider value={currentProject?.id || ''}>
-            <AiAnalysisPanels folded={studio} questions={answerableQuestions} rows={shownResponses} people={panelPeople} panels={savedPanels} onChange={handleChangePanels} pageHtmlOf={panelPageHtml} numberOf={panelNumberOf} />
+            <AiAnalysisPanels folded making={panelOpen} onMakingChange={setPanelOpen} questions={answerableQuestions} rows={shownResponses} people={panelPeople} panels={savedPanels} onChange={handleChangePanels} pageHtmlOf={panelPageHtml} numberOf={panelNumberOf} />
           </ParticipantFilesContext.Provider>}
 
           {compactLayout ? <TextField select size="small" label={t.resultsSelectQuestion} value={selectedQuestion?.name || ''} onChange={e => setSelectedQuestionName(e.target.value)} SelectProps={{
@@ -4090,7 +4100,7 @@ export default function ResultsAnalysis({
               {filteredQuestions.map(q => <option key={q.name} value={q.name}>
                   {(answerableNumberByName.get(q.name) ? `${answerableNumberByName.get(q.name)}. ` : '') + (q.title || q.name)}
                 </option>)}
-            </TextField> : studio && allQuestions.length <= 8 ? null : <TextField size="small" placeholder={t.resultsQuestionSearch} value={searchText} onChange={e => setSearchText(e.target.value)} InputProps={{
+            </TextField> : allQuestions.length <= 8 ? null : <TextField size="small" placeholder={t.resultsQuestionSearch} value={searchText} onChange={e => setSearchText(e.target.value)} InputProps={{
               startAdornment: <InputAdornment position="start"><Search fontSize="small" /></InputAdornment>
             }} sx={{
               mb: 2,
@@ -4115,7 +4125,7 @@ export default function ResultsAnalysis({
                 }}>
                   {page.title || page.name}
                 </Typography>}
-                {pageQuestions.map(question => <QuestionCard key={question.name} plain={studio} defaultExpanded={compactLayout || question.name === selectedQuestionName || (studio && !selectedQuestionName && question.name === filteredQuestions[0]?.name)} onExplain={onExplainQuestion ? handleExplainQuestion : undefined} aiAnalysis={savedAnalyses[question.name] || null} onSaveAiAnalysis={handleSaveAiAnalysis} onJoinVersions={handleJoinVersions} {...readyQuestionCards.get(question.name)} />)}
+                {pageQuestions.map(question => <QuestionCard key={question.name} plain defaultExpanded={compactLayout || question.name === selectedQuestionName || (!selectedQuestionName && question.name === filteredQuestions[0]?.name)} onExplain={onExplainQuestion ? handleExplainQuestion : undefined} aiAnalysis={savedAnalyses[question.name] || null} onSaveAiAnalysis={handleSaveAiAnalysis} onJoinVersions={handleJoinVersions} {...readyQuestionCards.get(question.name)} />)}
               </Box>;
             })}
         </>}
