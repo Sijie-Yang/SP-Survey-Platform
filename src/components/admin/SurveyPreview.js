@@ -27,6 +27,7 @@ import { applySurveyLocale } from '../../lib/surveyLocale';
 import { settleUnpickedMedia } from '../../lib/spSiteCore';
 import { SurveyTrialNavProvider } from '../../contexts/SurveyTrialNavContext';
 import SurveyProgressBridge, { isProgressEnabled } from '../SurveyProgressBridge';
+import { savePreviewFill } from '../../lib/previewFills';
 import { adaptSurveyForPreviewLibrary, resolvePreviewMediaContext, surveyUsesSampledMedia } from '../../lib/previewMediaLibrary';
 import { markGuideProgress } from '../../lib/adminGuide';
 import { applyRuntimeVariables, normalizeConditions } from '../../lib/surveyRuntimeContext';
@@ -189,6 +190,9 @@ export default function SurveyPreview({
   // Studio: everything in the one bar above an SP-Scheme page (SpSitePreview quiet / barEnd).
   siteQuiet = false,
   siteBarEnd = null,
+  // The researcher's own study: a finished preview is kept as a test fill (previewFills.js).
+  saveFills = false,
+  onFillSaved = null,
 }) {
   useEffect(() => { markGuideProgress(currentProject?.id, 'preview'); }, [currentProject?.id]);
   const previewRef = useRef(null);
@@ -593,6 +597,25 @@ export default function SurveyPreview({
 
   useEffect(() => { studioRef.current?.onPageChange?.(model?.currentPage?.name || null); }, [model]);
 
+  const fillProjectId = saveFills ? currentProject?.id || null : null;
+  const fillDraftAt = currentProject?.draftUpdatedAt || null;
+  const onFillSavedRef = useRef(onFillSaved);
+  onFillSavedRef.current = onFillSaved;
+  const fillSaver = useMemo(() => (fillProjectId
+    ? async ({ responses, skipped }) => {
+      const result = await savePreviewFill({ projectId: fillProjectId, config: configRef.current, resolvedConfig: processedConfig, responses, skipped, draftUpdatedAt: fillDraftAt });
+      if (result?.success) onFillSavedRef.current?.();
+      return result;
+    }
+    : null), [fillProjectId, fillDraftAt, processedConfig]);
+  // A question-by-question survey finished in the preview is kept the same way.
+  useEffect(() => {
+    if (!model || !fillSaver || canEdit) return undefined;
+    const onDone = (sender) => { fillSaver({ responses: { ...(sender.data || {}) }, skipped: false }); };
+    model.onComplete.add(onDone);
+    return () => model.onComplete.remove(onDone);
+  }, [model, fillSaver, canEdit]);
+
   useEffect(() => {
     if (model) model.applyTheme(config?.theme ? generateCustomTheme({ theme: config.theme }) : themeJson);
   }, [model, config?.theme]); // Theme edits keep the current sample and page.
@@ -784,6 +807,7 @@ export default function SurveyPreview({
         onPoint={onPointSite}
         quiet={siteQuiet}
         barEnd={siteBarEnd}
+        saveFill={fillSaver}
       />
     );
   }

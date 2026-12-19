@@ -1256,7 +1256,7 @@ export default function SurveyBuilder({ config, onChange, currentProject, onProj
         <Dialog open onClose={() => setLocalPreviewOpen(false)} maxWidth="lg" fullWidth>
           <DialogTitle>{t.previewSurvey}</DialogTitle>
           <DialogContent>
-            <SurveyPreview config={config} currentProject={currentProject} />
+            <SurveyPreview config={config} currentProject={currentProject} saveFills />
           </DialogContent>
           <DialogActions>
             <Button onClick={() => setLocalPreviewOpen(false)}>{t.resultsClose}</Button>

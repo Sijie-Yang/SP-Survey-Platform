@@ -157,7 +157,7 @@ test('a test fill stays out of the results even when practice is included; it is
     await loaded(1);
     expect(fills.getAttribute('aria-pressed')).toBe('true');
     expect(version.getAttribute('aria-pressed')).toBe('false');
-    expect(within(box).getByTestId('results-version-hint').textContent).toMatch(/^Shown now: 1 test fill\(s\), filled through the link on the platform's sample images.+not part of the results or of a download\.$/);
+    expect(within(box).getByTestId('results-version-hint').textContent).toMatch(/^Shown now: 1 test fill\(s\), filled in your preview or through the link on the platform's sample images.+not part of the results or of a download\.$/);
     fireEvent.click(version);
     await loaded(2);
     expect(version.getAttribute('aria-pressed')).toBe('true');

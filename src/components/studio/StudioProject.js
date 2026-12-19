@@ -624,7 +624,7 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
           )}
           {kind !== 'page' && (
             <Typography variant="body2" color="text.secondary" sx={{ mb: 1.25 }}>
-              {L('Try it yourself. Nothing you enter here is saved as a response.', '自己填一遍试试。在这里填的内容不会算作回答。')}
+              {L('Try it yourself. A finished fill is kept as a test fill, not part of the results.', '自己填一遍试试。填完会存为试填，不计入结果。')}
             </Typography>
           )}
           <Box sx={{ minWidth: 0 }}>
@@ -635,6 +635,8 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
               viewport={viewport}
               showMediaAssignment={false}
               hideSiteImportNotice
+              saveFills
+              onFillSaved={counts.reload}
               onPointSite={pointAi}
               siteQuiet
               siteBarEnd={kind === 'page' ? (
