@@ -180,7 +180,7 @@ function ContributionEditor({
   const currentHref = params.get('kind') ? `/contribute?kind=${form.kind}` : '/contribute';
   const communityPages = [...new Set(pages.filter((p) => p.page_key.startsWith('community-')).map((p) => p.page_key))].map((key) => pages.find((p) => p.page_key === key && p.language === language) || pages.find((p) => p.page_key === key));
   return <DocsLayout language={language} currentHref={currentHref} communityPages={communityPages}>
-    <Typography component="h1" variant="h3" fontWeight={800}>Doc / News Submission</Typography>
+    <Typography component="h1" variant="h3" fontWeight={800} sx={{ fontSize: { xs: '1.9rem', sm: '3rem' } }}>{uiPair(language, 'Doc / News Submission', 'Doc / News 投稿')}</Typography>
     <Typography sx={{
       my: 2,
       lineHeight: 1.8

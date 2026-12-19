@@ -14,7 +14,7 @@ import PublicHeader, { PublicFooter } from '../components/layout/PublicHeader';
 import { useRegion } from '../contexts/RegionContext';
 import { tf } from '../contexts/adminI18n';
 import HomeCiteButton from '../components/HomeCiteButton';
-import DownloadListButton from '../components/library/DownloadListButton';
+import DownloadListButton, { LIBRARY_ACTIONS_SX } from '../components/library/DownloadListButton';
 import { downloadCsv, templatesListCsv } from '../lib/libraryListCsv';
 import {
   matchesTemplateSearch, TemplatePreviewDialog, TemplateRow, templateDisplayName, useTemplateLibrary,
@@ -266,7 +266,7 @@ export default function TemplatesPage() {
               {t.landTemplatesSubtitle}
             </Typography>
           </Box>
-          <Stack direction="row" useFlexGap flexWrap="wrap" spacing={1}>
+          <Box sx={{ ...LIBRARY_ACTIONS_SX, mb: 0 }} data-testid="templates-actions">
             <Button variant="outlined" size="small" startIcon={<Article />} onClick={() => navigate('/add-template')}>
               {t.landRequestTemplate}
             </Button>
@@ -286,7 +286,7 @@ export default function TemplatesPage() {
               label={zh ? '引用本库' : 'Cite the library'}
               data-testid="templates-cite"
             />
-          </Stack>
+          </Box>
         </Stack>
 
         <TextField

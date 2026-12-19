@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import {
   Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle,
-  Fab, MenuItem, Stack, TextField, Typography,
+  Fab, MenuItem, Stack, TextField, Typography, useMediaQuery, useScrollTrigger,
 } from '@mui/material';
 import { RateReview } from '@mui/icons-material';
 import { useAuth } from '../contexts/AuthContext';
@@ -27,8 +27,13 @@ const CATEGORY_KEYS = {
 };
 
 /** Floating "Suggestions" button plus its dialog; anyone can send, sign-in optional. */
-export default function SiteFeedbackButton() {
+export default function SiteFeedbackButton({ hideAtTopOnPhones = false }) {
   const { t, language } = useRegion();
+  // Homepage on a phone: the button waits until the visitor has scrolled a
+  // little, so it does not sit on top of the first screen's buttons.
+  const phone = useMediaQuery('(max-width: 599.95px)');
+  const scrolled = useScrollTrigger({ disableHysteresis: true, threshold: 240 });
+  const tuckedAway = hideAtTopOnPhones && phone && !scrolled;
   const { user } = useAuth();
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
@@ -69,7 +74,11 @@ export default function SiteFeedbackButton() {
         color="primary"
         onClick={handleOpen}
         aria-label={t.feedbackButton}
+        tabIndex={tuckedAway ? -1 : 0}
         sx={{
+          opacity: tuckedAway ? 0 : 1,
+          pointerEvents: tuckedAway ? 'none' : 'auto',
+          transition: 'opacity 0.2s ease',
           position: 'fixed',
           right: { xs: 16, sm: 24 },
           bottom: { xs: 16, sm: 24 },

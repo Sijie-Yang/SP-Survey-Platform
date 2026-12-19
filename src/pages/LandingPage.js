@@ -35,28 +35,33 @@ const CLAMP = (lines) => ({
   overflow: 'hidden',
 });
 
-// Glass outline button on the hero photo. `order` places it in the phone grid
-// (start, the two libraries, then the paper and reading links).
+// Glass outline button on the hero photo. On phones the buttons sit in one
+// grid with three levels: start (solid, full width), the two libraries (half
+// width each), then six small links, three per row. `order` places a button
+// in that grid; `small` marks one of the six small links.
 const PHONE = '@media (max-width: 599.95px)';
 
-export function heroButtonSx(order) {
+export function heroButtonSx(order, small = false) {
   return {
     color: 'white',
     borderColor: 'rgba(255,255,255,0.55)',
     bgcolor: 'rgba(255,255,255,0.06)',
     backdropFilter: 'blur(8px)',
     '&:hover': { borderColor: 'white', bgcolor: 'rgba(255,255,255,0.14)' },
-    // Phones only: same size for every button in the grid.
     [PHONE]: {
       order,
+      gridColumn: small ? 'span 2' : 'span 3',
       width: '100%',
-      minHeight: 46,
-      px: 1.25,
+      minWidth: 0,
+      minHeight: small ? 38 : 46,
+      px: small ? 0.5 : 1.25,
       py: 0.75,
-      fontSize: '0.875rem',
+      fontSize: small ? '0.8rem' : '0.9rem',
+      fontWeight: small ? 500 : 700,
       lineHeight: 1.25,
       borderRadius: 2.5,
-      '& .MuiButton-startIcon': { mr: 0.75 },
+      ...(small ? { borderColor: 'rgba(255,255,255,0.35)' } : null),
+      '& .MuiButton-startIcon': small ? { display: 'none' } : { mr: 0.75 },
     },
   };
 }
@@ -271,8 +276,8 @@ export default function LandingPage() {
             data-testid="hero-buttons"
             sx={{
               display: { xs: 'grid', sm: 'block' },
-              gridTemplateColumns: '1fr 1fr',
-              gap: 1.25,
+              gridTemplateColumns: 'repeat(6, 1fr)',
+              gap: 1,
               maxWidth: { xs: 420, sm: 'none' },
               mx: { xs: 'auto', lg: -8 },
               '& .MuiButton-root': { whiteSpace: { xs: 'normal', sm: 'nowrap' } },
@@ -315,7 +320,7 @@ export default function LandingPage() {
                 size="large"
                 onClick={() => navigate('/docs')}
                 startIcon={<MenuBook />}
-                sx={heroButtonSx(3)}
+                sx={heroButtonSx(3, true)}
               >
                 {t.navDocs}
               </Button>
@@ -327,7 +332,7 @@ export default function LandingPage() {
                 rel="noopener noreferrer"
                 startIcon={<Article />}
                 data-testid="hero-read-paper"
-                sx={heroButtonSx(4)}
+                sx={heroButtonSx(4, true)}
               >
                 {t.landReadPaper}
               </Button>
@@ -339,7 +344,7 @@ export default function LandingPage() {
                 rel="noopener noreferrer"
                 startIcon={<OpenInNew />}
                 data-testid="hero-epb"
-                sx={heroButtonSx(5)}
+                sx={heroButtonSx(5, true)}
               >
                 {t.landEpbJournal}
               </Button>
@@ -351,11 +356,11 @@ export default function LandingPage() {
                 rel="noopener noreferrer"
                 startIcon={<Article />}
                 data-testid="hero-researchgate"
-                sx={heroButtonSx(6)}
+                sx={heroButtonSx(6, true)}
               >
                 ResearchGate
               </Button>
-              <HomeCiteButton language={language} sx={heroButtonSx(7)} />
+              <HomeCiteButton language={language} sx={heroButtonSx(7, true)} />
             </Stack>
 
             {/* One tap to the two libraries, right under the main buttons. */}
@@ -398,7 +403,7 @@ export default function LandingPage() {
                 target="_blank"
                 rel="noopener noreferrer"
                 startIcon={<GitHub />}
-                sx={heroButtonSx(8)}
+                sx={heroButtonSx(8, true)}
               >
                 {githubStars !== null ? `GitHub · ★ ${githubStars}` : 'GitHub'}
               </Button>
@@ -579,7 +584,7 @@ export default function LandingPage() {
       </Box>
 
       <PublicFooter />
-      <SiteFeedbackButton />
+      <SiteFeedbackButton hideAtTopOnPhones />
     </Box>
   );
 }
