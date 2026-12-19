@@ -13,7 +13,6 @@ import { Box, Typography, Paper, Card, CardContent, Button, IconButton, Chip, Ci
 import { Refresh, Download, Assessment, ExpandMore, ExpandLess, Search, QuestionAnswer, Image as ImageIcon, TextFields, Star, CheckBox, RadioButtonChecked, LinearScale, TableChart, VerifiedUser, Description, DeleteOutline } from '@mui/icons-material';
 import { supabase as platformSupabase } from '../../lib/supabase';
 import AnnotationAnalysis from './AnnotationAnalysis';
-import ImagePerceptionPanel from './ImagePerceptionPanel';
 import { getPresetSkill } from '../../lib/presetSkills';
 import { ImageResolverContext } from './imageResolverContext';
 import { summarizeQuality, QUALITY_FLAG_LABELS, attentionCheckQuestionStats } from '../../lib/quality';
@@ -2767,7 +2766,7 @@ export default function ResultsAnalysis({
   // The page has one plain look everywhere: one bar (the response count on the left, or
   // studioLead; icons and the download on the right), question charts first, and only what
   // differs from the default is named. `studio` also leaves out what Studio has no use for:
-  // the Overview tab (silicon samples, saved report) and annotation x perception.
+  // the Overview tab (silicon samples, saved report).
   studio = false,
   studioLead = null
 }) {
@@ -2871,7 +2870,6 @@ export default function ResultsAnalysis({
   const [view, setView] = useState('questions');
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [selectedQuestionName, setSelectedQuestionName] = useState('');
-  const [perceptionOpen, setPerceptionOpen] = useState(false);
   const [siliconRunId, setSiliconRunId] = useState('');
   const [siliconAgreementFiles, setSiliconAgreementFiles] = useState([]);
   const [demographicFilters, setDemographicFilters] = useState([]);
@@ -2897,7 +2895,6 @@ export default function ResultsAnalysis({
     setRecordPage(0);
     setView('questions');
     setSelectedQuestionName('');
-    setPerceptionOpen(false);
     setDataSource(initialDataSource === 'practice' ? 'practice' : 'human');
     setSiliconRunId('');
     setSavedReport(readResultsReport(currentProject?.id));
@@ -4065,15 +4062,6 @@ export default function ResultsAnalysis({
       {/* Per-question analysis */}
       {view === 'questions' && !loading && analysisProgress && <AnalysisProgressBar label={tf(t.resultsAnalysisProgress, { loaded: analysisProgress.loaded, total: analysisProgress.total })} loaded={analysisProgress.loaded} total={analysisProgress.total} />}
       {view === 'questions' && !loading && !analysisProgress && readyQuestionCards && surveyConfig && allQuestions.length > 0 && <>
-          {/* Annotation x perception needs image annotations, which Studio's library does not make. */}
-          {!studio && <Box sx={{
-              mb: 2
-            }}>
-            <Button size="small" variant="outlined" onClick={() => setPerceptionOpen(open => !open)}>
-              {perceptionOpen ? t.resultsDeepPerception : t.resultsOpenPerception}
-            </Button>
-          </Box>}
-          {perceptionOpen && <ImagePerceptionPanel onOpenMedia={onOpenMedia} currentProject={currentProject} responses={filteredResponses} questions={allQuestions} />}
 
           {!siteConverted && answerableQuestions.length > 0 && <ParticipantFilesContext.Provider value={currentProject?.id || ''}>
             <AiAnalysisPanels folded questions={answerableQuestions} rows={shownResponses} people={panelPeople} panels={savedPanels} onChange={handleChangePanels} pageHtmlOf={panelPageHtml} numberOf={panelNumberOf} />
