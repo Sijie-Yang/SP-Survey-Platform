@@ -122,6 +122,26 @@ export async function loadOwned(env, { accessToken, userId, projectId, serviceRo
   return row;
 }
 
+/**
+ * Whether the study's draft is one AI page (an SP-Scheme page). A small read: the page itself is not fetched.
+ */
+export async function studyIsOnePage(env, { accessToken, userId, projectId, serviceRole = false }) {
+  if (!isSafeProjectId(projectId)) return false;
+  let query = `?id=eq.${encodeURIComponent(projectId)}&select=site:survey_config_draft->spSite->>id,siteVersion:survey_config_draft->spSite->>version`;
+  if (serviceRole) {
+    if (!userId) return false;
+    query += `&user_id=eq.${encodeURIComponent(userId)}`;
+  }
+  const rows = await supabaseRest(env, {
+    path: '/rest/v1/projects',
+    accessToken,
+    serviceRole,
+    query,
+  });
+  const row = Array.isArray(rows) ? rows[0] : null;
+  return Boolean(row && (row.site || row.siteVersion));
+}
+
 function originFromRequest(request, env) {
   return env.APP_URL || request.headers.get('Origin') || new URL(request.url).origin;
 }

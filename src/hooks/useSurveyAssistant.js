@@ -41,6 +41,15 @@ export function defaultAssistantMode(surveyConfig, preferred = null) {
   if (preferred && ASSISTANT_MODES.has(preferred)) return preferred;
   return surveyConfig?.spSite?.html ? 'spscheme' : 'agent';
 }
+/**
+ * The mode the Assistant works in for this study. Classic changes a survey question by question, so it
+ * cannot work on a study that is one AI page (switching to Classic turns the page into questions first).
+ * When the study is a page again some other way (an earlier version was restored, a page was imported),
+ * the Assistant works in SP-Scheme mode.
+ */
+export function modeForStudy(mode, surveyConfig, platformMode = true) {
+  return platformMode && mode === 'agent' && surveyConfig?.spSite?.html ? 'spscheme' : mode;
+}
 export default function useSurveyAssistant({
   currentProject,
   surveyConfig,
@@ -68,7 +77,12 @@ export default function useSurveyAssistant({
   const [assistantDirectory, setAssistantDirectory] = useState([]);
   const [selectedRoute, setSelectedRoute] = useState('');
   const [selectedEffort, setSelectedEffort] = useState('');
-  const [assistantMode, setAssistantMode] = useState(() => normalizeAssistantMode(loadProjectString(projectId, 'assistantMode', ''), defaultAssistantMode(surveyConfig, defaultMode)));
+  // The mode the researcher picked (or the study opened in); the mode in use follows the study, see modeForStudy.
+  const [pickedMode, setAssistantMode] = useState(() => normalizeAssistantMode(loadProjectString(projectId, 'assistantMode', ''), defaultAssistantMode(surveyConfig, defaultMode)));
+  // Right after "switch to Classic" the page that was left can still be here for a moment (the host reads
+  // the study again): until the study arrives without it, the picked mode stands.
+  const [leavingPage, setLeavingPage] = useState(false);
+  const assistantMode = leavingPage ? pickedMode : modeForStudy(pickedMode, surveyConfig, platformMode);
   const [aiSessionId, setAiSessionId] = useState(() => readSessionId(typeof window !== 'undefined' ? window.sessionStorage : null, projectId));
   const [activeRunId, setActiveRunId] = useState(() => readPendingRun(typeof window !== 'undefined' ? window.sessionStorage : null, projectId)?.runId || '');
   const [pendingApproval, setPendingApproval] = useState(null);
@@ -133,6 +147,10 @@ export default function useSurveyAssistant({
   useEffect(() => {
     surveyConfigRef.current = surveyConfig;
   }, [surveyConfig]);
+  const studyHasPage = Boolean(surveyConfig?.spSite?.html);
+  useEffect(() => {
+    if (!studyHasPage) setLeavingPage(false);
+  }, [studyHasPage, projectId]);
   useEffect(() => {
     onChangeRef.current = onSurveyConfigChange;
   }, [onSurveyConfigChange]);
@@ -382,6 +400,7 @@ export default function useSurveyAssistant({
     const storedMode = loadProjectString(projectId, 'assistantMode', '');
     const openingMode = normalizeAssistantMode(storedMode, defaultAssistantMode(surveyConfigRef.current, defaultModeRef.current));
     setAssistantMode(openingMode);
+    setLeavingPage(false);
     // Remember the opening mode, so the other editor opens this study in the same mode.
     if (!storedMode && typeof window !== 'undefined') window.localStorage.setItem(`assistantMode_${projectId}`, openingMode);
     setReviewOptionsState(reviewOptionsFromSettings(reviewSettingsRef.current));
@@ -709,6 +728,7 @@ export default function useSurveyAssistant({
       onChangeRef.current?.(full, { persisted: true, draftUpdatedAt: result.draftUpdatedAt, source: 'assistant' });
     }
     setModeSwitch(null);
+    if (pending.to === 'agent') setLeavingPage(true);
     handleAssistantModeChange(pending.to);
     note(pending.to === 'agent'
       ? uiPair(language, 'Switched to Classic. The SP-Scheme page is saved as a backup; the study is now a classic survey and the AI builds it question by question.', '已切换到经典。SP-Scheme 页面已存为备份，研究改为经典问卷，AI 将按经典界面逐题做。')
@@ -808,6 +828,13 @@ export default function useSurveyAssistant({
       }
     }
     if (override.assistantMode) handleAssistantModeChange(sendMode);
+    else if (pickedMode !== sendMode) {
+      // The mode followed the study (it is an AI page again): keep it, and say so once.
+      handleAssistantModeChange(sendMode);
+      conversationHistoryRef.current?.addMessage('assistant', uiPair(language, 'This study is an AI page now, so the Assistant works in SP-Scheme mode. Classic changes a survey question by question; you can switch to it below.', '这个研究现在是 AI 页面，助手改用 SP-Scheme 模式。经典模式是逐题改问卷的，需要的话可以在下面切换。'), {
+        actionType: 'system'
+      });
+    }
     conversationHistoryRef.current?.addMessage('user', outgoing, {
       actionType: 'chat',
       timestamp: new Date().toISOString()
@@ -913,7 +940,7 @@ export default function useSurveyAssistant({
       // so read the whole saved survey (page included) before showing it. A Classic run that came
       // through the runner reports no survey at all: without this read Studio kept showing the study
       // as it was before the AI saved ("No survey yet" after a first version; seen on production, 2026-12-18).
-      if (result?.draftMutated && result?.persisted && request.projectId && (sendMode === 'spscheme' || !result.surveyConfig)) {
+      if (result?.draftMutated && result?.persisted && request.projectId && (sendMode === 'spscheme' || result.assistantMode === 'spscheme' || !result.surveyConfig)) {
         const full = await loadSurveyConfigForProject(request.projectId).catch(() => null);
         if (full) result.surveyConfig = full;
       }
@@ -1280,7 +1307,7 @@ export default function useSurveyAssistant({
       if (inbox?.success) setInboxItems(inbox.inbox || []);
     }
     return stillCurrent() ? completedResult : undefined;
-  }, [aiSessionId, apiKeyValid, applySurveyConfig, assistantMode, assistantDirectory, assistantModelOptions, contextEnabled, currentProject?.category, customPrompts, maxReviewRounds, multiAgentReviewEnabled, openaiApiKey, platformMode, refreshConversation, reviewMode, selectedEffort, selectedRoute, currentProject, editorSelection, editorSelectionSourceRef, handleAssistantModeChange, hasUnsavedChanges, language, lastSavedConfig, onPrepareWrite, reviewOptions, reviewSettings, userMessage]);
+  }, [aiSessionId, apiKeyValid, applySurveyConfig, assistantMode, pickedMode, assistantDirectory, assistantModelOptions, contextEnabled, currentProject?.category, customPrompts, maxReviewRounds, multiAgentReviewEnabled, openaiApiKey, platformMode, refreshConversation, reviewMode, selectedEffort, selectedRoute, currentProject, editorSelection, editorSelectionSourceRef, handleAssistantModeChange, hasUnsavedChanges, language, lastSavedConfig, onPrepareWrite, reviewOptions, reviewSettings, userMessage]);
   const handleApplyReview = useCallback(async (runId, rounds = []) => {
     if (!runId || reviewApplying) return;
     const request = {

@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { studyIsOnePage } from '../projectLifecycle.mjs';
 import {
   applyAssistantModeToTools,
   assistantModeFromEvents,
   getAssistantModePolicy,
   normalizeAssistantMode,
   requestsExplicitRedesign,
+  modeForStudy,
 } from './modes.mjs';
 
 function tools(execute = async (args) => args) {
@@ -103,5 +105,53 @@ describe('assistant mode policies', () => {
       { type: 'session.start', payload: { assistantMode: 'agent' } },
       { type: 'user.message', payload: { assistantMode: 'question' } },
     ]), 'question');
+  });
+});
+
+describe('the mode follows the kind of study', () => {
+  it('Classic on a study that is one AI page is worked on in SP-Scheme mode', () => {
+    assert.equal(modeForStudy('agent', { onePage: true }), 'spscheme');
+  });
+
+  it('Classic on a classic survey stays Classic; SP-Scheme stays SP-Scheme on either kind', () => {
+    assert.equal(modeForStudy('agent', { onePage: false }), 'agent');
+    assert.equal(modeForStudy('agent'), 'agent');
+    assert.equal(modeForStudy('spscheme', { onePage: false }), 'spscheme');
+    assert.equal(modeForStudy('spscheme', { onePage: true }), 'spscheme');
+  });
+
+  it('the other modes are left as asked', () => {
+    for (const mode of ['question', 'review', 'generate', 'adjust']) {
+      assert.equal(modeForStudy(mode, { onePage: true }), mode);
+    }
+  });
+
+  it('reading the kind of study fetches two short fields, never the page, and is bound to the owner in a queued run', async () => {
+    const originalFetch = globalThis.fetch;
+    const urls = [];
+    let rows = [{ site: 'site-1', siteVersion: '1.0' }];
+    globalThis.fetch = async (url) => {
+      urls.push(String(url));
+      return new Response(JSON.stringify(rows), { status: 200, headers: { 'content-type': 'application/json' } });
+    };
+    const env = { SUPABASE_URL: 'https://db.example', SUPABASE_ANON_KEY: 'anon', SUPABASE_SERVICE_ROLE_KEY: 'service' };
+    try {
+      assert.equal(await studyIsOnePage(env, { accessToken: 'token', userId: 'u1', projectId: 'proj_1_abc' }), true);
+      assert.match(urls[0], /select=site%3Asurvey_config_draft-%3EspSite-%3E%3Eid|select=site:survey_config_draft->spSite->>id/);
+      assert.doesNotMatch(urls[0], /select=\*/);
+      assert.doesNotMatch(urls[0], /user_id=eq/);
+      assert.equal(await studyIsOnePage(env, { serviceRole: true, userId: 'u1', projectId: 'proj_1_abc' }), true);
+      assert.match(urls[1], /user_id=eq\.u1/);
+      rows = [{ site: null, siteVersion: null }];
+      assert.equal(await studyIsOnePage(env, { accessToken: 'token', userId: 'u1', projectId: 'proj_1_abc' }), false);
+      rows = [];
+      assert.equal(await studyIsOnePage(env, { accessToken: 'token', userId: 'u1', projectId: 'proj_1_abc' }), false);
+      const before = urls.length;
+      assert.equal(await studyIsOnePage(env, { serviceRole: true, projectId: 'proj_1_abc' }), false, 'no owner, no read');
+      assert.equal(await studyIsOnePage(env, { accessToken: 'token', userId: 'u1', projectId: 'bad id' }), false);
+      assert.equal(urls.length, before);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 });
