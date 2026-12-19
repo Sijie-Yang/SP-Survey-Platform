@@ -977,7 +977,10 @@ function payloadsForQuestion(row, questionName) {
   return Array.isArray(parsed) ? parsed : [parsed];
 }
 
-function baseLongFields(row, question, flags, payload = null) {
+// mediaText false: the two JSON texts of the shown media are left empty. Only the files
+// people download need them; a summary never reads them, and one pair per round of a
+// large study is tens of MB.
+function baseLongFields(row, question, flags, payload = null, { mediaText = true } = {}) {
   const p = payload || (payloadsForQuestion(row, question.name)[0] || null);
   return {
     participant_id: row.participant_id || '',
@@ -992,8 +995,8 @@ function baseLongFields(row, question, flags, payload = null) {
     shown_images: joinPipe(p?.shownImages),
     shown_media_set: p?.shownMediaSet || p?.shownMediaGroup || '',
     shown_media_categories: Array.isArray(p?.shownMediaCategories) ? p.shownMediaCategories.join('|') : p?.shownMediaCategories || '',
-    shown_media_ids: JSON.stringify(p?.shownMediaIds || []),
-    shown_media_json: JSON.stringify(p?.shownMedia || []),
+    shown_media_ids: mediaText ? JSON.stringify(p?.shownMediaIds || []) : '',
+    shown_media_json: mediaText ? JSON.stringify(p?.shownMedia || []) : '',
     media_metadata_scope: p?.metadataScope || '',
     survey_revision: row.survey_metadata?.survey_revision || '',
     [ANSWER_UNIT]: p,
@@ -1074,7 +1077,7 @@ function pushStats(
 
 // ─── Long builders ────────────────────────────────────────────────────────────
 
-function buildLongObjects(question, responses, surveyConfig) {
+function buildLongObjects(question, responses, surveyConfig, options = {}) {
   const fam = exportFamilyForQuestion(question);
   const forcedChoice = isForcedChoiceSkill(question.skillId);
   const eligible = responsesEligibleForQuestion(question.name, responses);
@@ -1086,7 +1089,7 @@ function buildLongObjects(question, responses, surveyConfig) {
       : [];
     const payloads = payloadsForQuestion(row, question.name);
     for (const payload of payloads) {
-    const base = baseLongFields(row, question, flags, payload);
+    const base = baseLongFields(row, question, flags, payload, options);
 
     if (!payload) continue;
 
@@ -1695,7 +1698,7 @@ function buildSummaryObjects(question, responses) {
   const fam = exportFamilyForQuestion(question);
   const forcedChoice = isForcedChoiceSkill(question.skillId);
   const eligible = responsesEligibleForQuestion(question.name, responses);
-  const longObjs = buildLongObjects(question, responses, null);
+  const longObjs = buildLongObjects(question, responses, null, { mediaText: false });
   const nResponses = eligible.filter((row) => expandQuestionAnswerUnits(row, question.name).length > 0).length;
 
   const out = [];
