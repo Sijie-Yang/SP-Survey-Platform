@@ -8,8 +8,8 @@
  * which says so.
  */
 import React, { useEffect, useMemo, useState } from 'react';
-import { Accordion, AccordionDetails, AccordionSummary, Alert, Autocomplete, createFilterOptions, Box, Button, Chip, CircularProgress, Divider, TextField, Typography } from '@mui/material';
-import { AutoAwesome, ExpandMore } from '@mui/icons-material';
+import { Accordion, AccordionDetails, AccordionSummary, Alert, Autocomplete, createFilterOptions, Box, Button, Chip, CircularProgress, Divider, IconButton, TextField, Typography } from '@mui/material';
+import { AutoAwesome, ExpandLess, ExpandMore } from '@mui/icons-material';
 import { useRegion } from '../../contexts/RegionContext';
 import { isChineseLanguage } from '../../lib/uiLanguages';
 import { PANEL_ASK, PANEL_MAX_QUESTIONS, PANEL_MAX_SAVED, evaluatePanel, generatePanel, panelQuestions, questionTitle } from '../../lib/analysisPanels';
@@ -206,7 +206,8 @@ export default function AiAnalysisPanels({ questions, rows, people = null, site 
     <Box sx={{ display: making ? 'block' : 'none', p: 1.5, mb: 1.5, border: '1px dashed', borderColor: 'primary.light', borderRadius: 1, bgcolor: 'background.paper' }}>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 0.5 }}>
         <AutoAwesome fontSize="small" color="primary" />
-        <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>{zh ? 'AI 分析面板' : 'AI analysis panels'}</Typography>
+        <Typography variant="subtitle2" sx={{ fontWeight: 700, flex: 1 }}>{zh ? 'AI 分析面板' : 'AI analysis panels'}</Typography>
+        {folded && <IconButton size="small" aria-label={zh ? '收起' : 'Fold'} disabled={busy} onClick={() => setMaking(false)} data-testid="ai-panel-fold"><ExpandLess /></IconButton>}
       </Box>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
         {zh

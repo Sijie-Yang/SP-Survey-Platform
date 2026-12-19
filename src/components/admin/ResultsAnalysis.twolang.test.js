@@ -1,7 +1,16 @@
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import ResultsAnalysis from './ResultsAnalysis';
 import { RegionProvider } from '../../contexts/RegionContext';
+
+// The page has loaded n responses: the count at the left end of the bar.
+// Opens a question card (the first one is open from the start).
+const openCard = async (name) => {
+  const button = await screen.findByRole('button', { name: new RegExp(`^(Expand|Collapse) analysis: ${name}$`) });
+  if (button.getAttribute('aria-expanded') !== 'true') fireEvent.click(button);
+  return button;
+};
+const loaded = (n) => waitFor(() => expect(screen.getByTestId('results-count').textContent).toMatch(new RegExp(`^${n}\\D`)));
 import { fetchAdminResponsePage } from '../../lib/adminResults';
 
 jest.mock('../../lib/supabase', () => ({ supabase: null }));
@@ -34,12 +43,12 @@ const responses = [
 test('a study whose texts are written in two languages opens on every Results tab', async () => {
   fetchAdminResponsePage.mockResolvedValueOnce(responses).mockResolvedValue([]);
   render(<RegionProvider><ResultsAnalysis currentProject={{ id: 'p', name: 'Two languages' }} surveyConfig={config} adminMode /></RegionProvider>);
-  await screen.findByText(/2 \/ 2 submissions in analysis/);
+  await loaded(2);
   fireEvent.click(screen.getByRole('tab', { name: /^Questions$/i }));
   expect(await screen.findByTestId('ai-panels')).toBeTruthy();
   expect(screen.getAllByText(/I feel calm/).length).toBeGreaterThan(0);
   for (const name of ['calm', 'visits', 'consent', 'postcode', 'choice']) {
-    fireEvent.click(await screen.findByRole('button', { name: `Expand analysis: ${name}` }));
+    await openCard(name);
   }
   expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(expect.arrayContaining(['Overview', 'Questions']));
   const others = screen.getAllByRole('tab').filter((tab) => !/^(Overview|Questions)$/.test(tab.textContent));

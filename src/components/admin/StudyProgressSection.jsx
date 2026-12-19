@@ -143,6 +143,7 @@ export default function StudyProgressSection({ projectId, progress, zh, inProgre
         {zh ? `每 30 秒自动更新 · ${checkedAt.toLocaleTimeString('zh-CN', { hour12: false })}` : `Updates every 30 s · ${checkedAt.toLocaleTimeString()}`}
       </Typography>}
       <Button size="small" startIcon={<Refresh />} onClick={() => reload()} disabled={loading}>{zh ? '刷新' : 'Refresh'}</Button>
+      {folded && <IconButton size="small" aria-label={zh ? '收起任务进度' : 'Fold task progress'} onClick={() => setOpen(false)} data-testid="study-progress-fold"><ExpandLess /></IconButton>}
     </Box>
     {inProgressAnswers && <FormControlLabel sx={{ mb: 1, ml: 0 }} data-testid="study-progress-include"
       control={<Switch size="small" checked={inProgressAnswers.on} onChange={(e) => inProgressAnswers.onChange(e.target.checked)} />}

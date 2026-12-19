@@ -5,6 +5,15 @@ import { RegionProvider } from '../../contexts/RegionContext';
 import { createResultsReport, readResultsReport, reportStorageKey, writeResultsReport } from '../../lib/resultsReportStore';
 import { saveProjectFull } from '../../lib/projectManager';
 import { fetchAdminResponsePage } from '../../lib/adminResults';
+
+// The page has loaded n responses: the count at the left end of the bar.
+// Opens a question card (the first one is open from the start).
+const openCard = async (name) => {
+  const button = await screen.findByRole('button', { name: new RegExp(`^(Expand|Collapse) analysis: ${name}$`) });
+  if (button.getAttribute('aria-expanded') !== 'true') fireEvent.click(button);
+  return button;
+};
+const loaded = (n) => waitFor(() => expect(screen.getByTestId('results-count').textContent).toMatch(new RegExp(`^${n}\\D`)));
 import { getSkillById } from '../../lib/skillManager';
 
 jest.mock('../../lib/supabase', () => ({supabase: null}));
@@ -28,11 +37,11 @@ beforeEach(() => { localStorage.clear(); jest.clearAllMocks(); });
 test('platform admin reads the selected project through the admin API without delete controls', async () => {
   fetchAdminResponsePage.mockResolvedValueOnce(responses).mockResolvedValue([]);
   render(<RegionProvider><ResultsAnalysis currentProject={{ id: 'other-owner-project', name: 'Other project' }} surveyConfig={config} adminMode /></RegionProvider>);
-  await screen.findByText(/2 \/ 2 submissions in analysis/);
+  await loaded(2);
   // readAllResponsePages passes the in-flight AbortSignal so a newer load can cancel this page.
   expect(fetchAdminResponsePage).toHaveBeenCalledWith('other-owner-project', 0, null, expect.any(Object), expect.objectContaining({ signal: expect.any(AbortSignal) }));
   expect(screen.queryByRole('tab', { name: /^Data$/i })).toBeNull();
-  expect(screen.getByRole('tab', { name: /^Overview$/i }).getAttribute('aria-selected')).toBe('true');
+  expect(screen.getByRole('tab', { name: /^Questions$/i }).getAttribute('aria-selected')).toBe('true');
   fireEvent.click(screen.getByRole('tab', { name: /Response records/i }));
   expect(screen.getAllByRole('button', {name: 'View'})).toHaveLength(2);
   expect(screen.queryByRole('button', {name: 'Delete this response'})).toBeNull();
@@ -43,9 +52,9 @@ test('platform admin can generate an AI analysis for a custom question and sees 
   const customConfig = { pages: [{ name: 'p1', elements: [{ type: 'custom', name: 'q', title: 'Custom' }] }] };
   fetchAdminResponsePage.mockResolvedValueOnce(responses).mockResolvedValue([]);
   render(<RegionProvider><ResultsAnalysis currentProject={{ id: 'other-owner-project', metadata: { resultsAiAnalyses: {} } }} surveyConfig={customConfig} adminMode /></RegionProvider>);
-  await screen.findByText(/2 \/ 2 submissions in analysis/);
+  await loaded(2);
   fireEvent.click(screen.getByRole('tab', { name: /^Questions$/i }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Expand analysis: q' }));
+  await openCard('q');
   expect(await screen.findByTestId('ai-analysis-generate')).toBeTruthy();
 });
 
@@ -60,9 +69,9 @@ test('a custom task whose records rate several images on the same items gets a p
   getSkillById.mockResolvedValue({ sourceHtml: '<script>SPSkill.setAnswer({ scenes })</script>' });
   fetchAdminResponsePage.mockResolvedValueOnce(rows).mockResolvedValue([]);
   render(<RegionProvider><ResultsAnalysis currentProject={{ id: 'other-owner-project', metadata: { resultsAiAnalyses: {} } }} surveyConfig={taskConfig} adminMode /></RegionProvider>);
-  await screen.findByText(/2 \/ 2 submissions in analysis/);
+  await loaded(2);
   fireEvent.click(screen.getByRole('tab', { name: /^Questions$/i }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Expand analysis: task' }));
+  await openCard('task');
   const table = within(await screen.findByTestId('ai-analysis-platform'));
   expect(table.getByText('A1')).toBeTruthy();
   const p027 = table.getByRole('row', { name: /P027B__1a6d\.jpg/ });
@@ -79,7 +88,7 @@ test('unreadable admin rows are skipped so the rest of the project still loads',
     { id: 'bad', _unreadable: true, _unreadableReason: 'oversized_or_timeout', responses: {} },
   ]).mockResolvedValue([]);
   render(<RegionProvider><ResultsAnalysis currentProject={{ id: 'other-owner-project' }} surveyConfig={config} adminMode /></RegionProvider>);
-  await screen.findByText(/2 \/ 2 submissions in analysis/);
+  await loaded(2);
   expect(screen.getByText(/too large or unreadable/i)).toBeTruthy();
   expect(screen.queryByText(/Failed to load responses/)).toBeNull();
 });
@@ -93,10 +102,10 @@ test('admin permission errors are shown instead of falling back to local respons
   expect(await screen.findByText(/仅平台管理员可以查看此项目的答卷/)).toBeTruthy();
   expect(screen.getByText(/req-admin-forbidden/)).toBeTruthy();
   expect(screen.queryByText(/2 \/ 2 submissions in analysis/)).toBeNull();
-  expect(screen.getAllByRole('heading', { name: '–' }).length).toBeGreaterThan(0);
+  expect(screen.getByTestId('results-count').textContent).toMatch(/^–/);
   fetchAdminResponsePage.mockResolvedValueOnce(responses).mockResolvedValue([]);
   fireEvent.click(screen.getByRole('button', { name: /Retry/i }));
-  await screen.findByText(/2 \/ 2 submissions in analysis/);
+  await loaded(2);
 });
 
 test('collapsed question cards do not mount their analysis until expanded', async () => {
@@ -134,7 +143,7 @@ test('a test fill stays out of the results even when practice is included; it is
   global.fetch = jest.fn().mockResolvedValue({ok: true, json: async () => ({responses: [...responses, testFill]})});
   try {
     render(<RegionProvider><ResultsAnalysis currentProject={{id: 'project', name: 'Project'}} surveyConfig={{...config, includeResearcherPractice: true}} /></RegionProvider>);
-    await screen.findByText(/2 \/ 2 submissions in analysis/);
+    await loaded(2);
     const box = screen.getByTestId('results-version-switch');
     // The draft the fill was made on is not a version of its own.
     expect(within(box).queryByTestId('results-version-sha256:draft')).toBeNull();
@@ -145,12 +154,12 @@ test('a test fill stays out of the results even when practice is included; it is
     expect(fills.textContent).toBe('Test fills · 1');
     expect(within(box).getByTestId('results-version-hint').textContent).toBe('Test fills are not part of the results. Press it to look at them.');
     fireEvent.click(fills);
-    await screen.findByText(/1 \/ 3 submissions in analysis/);
+    await loaded(1);
     expect(fills.getAttribute('aria-pressed')).toBe('true');
     expect(version.getAttribute('aria-pressed')).toBe('false');
     expect(within(box).getByTestId('results-version-hint').textContent).toMatch(/^Shown now: 1 test fill\(s\), filled through the link on the platform's sample images.+not part of the results or of a download\.$/);
     fireEvent.click(version);
-    await screen.findByText(/2 \/ 2 submissions in analysis/);
+    await loaded(2);
     expect(version.getAttribute('aria-pressed')).toBe('true');
   } finally { global.fetch = previousFetch; }
 });
@@ -161,7 +170,7 @@ test('test fills made on different drafts are one entry, shown together', async 
   global.fetch = jest.fn().mockResolvedValue({ok: true, json: async () => ({responses: [fill('a', 'sha256:one', '2026-12-01T00:00:00Z'), fill('b', 'sha256:two', '2026-12-02T00:00:00Z'), fill('c', 'sha256:two', '2026-12-03T00:00:00Z')]})});
   try {
     render(<RegionProvider><ResultsAnalysis currentProject={{id: 'project', name: 'Project'}} surveyConfig={config} initialDataSource="practice" /></RegionProvider>);
-    await screen.findByText(/3 \/ 3 submissions in analysis/);
+    await loaded(3);
     const box = screen.getByTestId('results-version-switch');
     expect(within(box).getAllByRole('button')).toHaveLength(1);
     expect(within(box).getByTestId('results-version-test-fills').textContent).toBe('Test fills · 3');
@@ -174,7 +183,7 @@ test('filter preference does not save the survey and submission details are avai
   global.fetch = jest.fn().mockResolvedValue({ok: true, json: async () => ({responses})});
   try {
     render(<RegionProvider><ResultsAnalysis currentProject={{id: 'project', name: 'Project'}} surveyConfig={config} /></RegionProvider>);
-    await screen.findByText(/2 \/ 2 submissions in analysis/);
+    await loaded(2);
     fireEvent.click(screen.getByRole('button', { name: /Filters/i }));
     fireEvent.click(screen.getByRole('switch', {name: 'Include researcher practice'}));
     expect(saveProjectFull).not.toHaveBeenCalled();
@@ -182,7 +191,7 @@ test('filter preference does not save the survey and submission details are avai
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Filters' })).toBeNull());
     expect(screen.queryByRole('tab', { name: /^Data$/i })).toBeNull();
-  expect(screen.getByRole('tab', { name: /^Overview$/i }).getAttribute('aria-selected')).toBe('true');
+  expect(screen.getByRole('tab', { name: /^Questions$/i }).getAttribute('aria-selected')).toBe('true');
     fireEvent.click(screen.getByRole('tab', { name: /Response records/i }));
     fireEvent.click(screen.getAllByRole('button', {name: 'View'})[0]);
     expect(await screen.findByRole('dialog')).toBeTruthy();
@@ -196,8 +205,8 @@ test('filter preference does not save the survey and submission details are avai
 test('records and quality have direct tabs and do not require expanding a section', async () => {
   fetchAdminResponsePage.mockResolvedValueOnce(responses).mockResolvedValue([]);
   render(<RegionProvider><ResultsAnalysis currentProject={{ id: 'p' }} surveyConfig={config} adminMode /></RegionProvider>);
-  await screen.findByText(/2 \/ 2 submissions in analysis/);
-  expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Overview', 'Questions', 'Response records', 'Data Quality']);
+  await loaded(2);
+  expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Questions', 'Response records', 'Data Quality', 'Overview']);
   expect(screen.queryByRole('button', { name: 'View' })).toBeNull();
   fireEvent.click(screen.getByRole('tab', { name: 'Response records' }));
   expect(screen.getAllByRole('button', { name: 'View' })).toHaveLength(2);
@@ -212,7 +221,8 @@ test.each([['Complete report', 'completed', 'Latest analysis'], ['', 'completed'
     // Include the empty completed report produced by older versions.
     localStorage.setItem(reportStorageKey('p'), JSON.stringify(createResultsReport({ narrative, status })));
     render(<RegionProvider><ResultsAnalysis currentProject={{ id: 'p' }} surveyConfig={config} adminMode /></RegionProvider>);
-    await screen.findByText(/2 \/ 2 submissions in analysis/);
+    await loaded(2);
+    fireEvent.click(screen.getByRole('tab', { name: /^Overview$/i }));
     fireEvent.click(screen.getByRole('button', { name: 'View report' }));
     const dialog = await screen.findByRole('dialog', { name: title });
     expect(within(dialog).getByText(narrative || 'This analysis did not produce a complete report. Run the analysis again.')).toBeTruthy();
@@ -234,7 +244,7 @@ test('an empty or cancelled analysis cannot replace a saved report', async () =>
   let save;
   render(<RegionProvider><ResultsAnalysis currentProject={{ id: 'p' }} surveyConfig={config} adminMode
     onAnalyzeCurrent={({ onSaved }) => { save = onSaved; }} /></RegionProvider>);
-  await screen.findByText(/2 \/ 2 submissions in analysis/);
+  await loaded(2);
   fireEvent.click(within(screen.getByRole('group', { name: 'Results Analysis' })).getByRole('button', { name: 'Analyze current results' }));
   act(() => { save({ status: 'cancelled', narrative: 'Partial output' }); save({ narrative: '' }); });
   expect(readResultsReport('p').id).toBe(previous.id);
@@ -257,16 +267,16 @@ test('a page built to SP-Scheme keeps the platform analysis', () => {
 test('the export menu offers the answers table, the analysis pack, figures and the dataset package', async () => {
   fetchAdminResponsePage.mockResolvedValueOnce(responses).mockResolvedValue([]);
   render(<RegionProvider><ResultsAnalysis currentProject={{ id: 'p' }} surveyConfig={config} adminMode /></RegionProvider>);
-  await screen.findByText(/2 \/ 2 submissions in analysis/);
-  fireEvent.click(screen.getByRole('button', { name: /^Export/ }));
+  await loaded(2);
+  fireEvent.click(screen.getByRole('button', { name: /^Download data/ }));
   expect(screen.getAllByRole('menuitem').map((el) => el.textContent)).toEqual(['Answers table (CSV)', 'Full analysis pack (ZIP)', 'All figures (SVG + PNG, ZIP)', 'Citable dataset package (ZIP)…']);
 });
 
 test('a page imported as it is exports one ZIP of its answers, or a dataset package', async () => {
   fetchAdminResponsePage.mockResolvedValueOnce(responses).mockResolvedValue([]);
   render(<RegionProvider><ResultsAnalysis currentProject={{ id: 'p' }} surveyConfig={{ ...config, spSite: { html: '<html></html>', convertedFrom: 'survey.html' } }} adminMode /></RegionProvider>);
-  await screen.findByText(/2 \/ 2 submissions in analysis/);
-  fireEvent.click(screen.getByRole('button', { name: /^Export/ }));
+  await loaded(2);
+  fireEvent.click(screen.getByRole('button', { name: /^Download data/ }));
   expect(screen.getAllByRole('menuitem').map((el) => el.textContent)).toEqual(['All answers (ZIP)', 'Citable dataset package (ZIP)…']);
 });
 
@@ -297,10 +307,10 @@ test('an advanced custom task is greyed and marked analyse yourself, a built-in 
 test('without AI handlers (Studio) the analysis and explain buttons are not shown', async () => {
   fetchAdminResponsePage.mockResolvedValueOnce(responses).mockResolvedValue([]);
   render(<RegionProvider><ResultsAnalysis currentProject={{ id: 'p' }} surveyConfig={config} adminMode /></RegionProvider>);
-  await screen.findByText(/2 \/ 2 submissions in analysis/);
+  await loaded(2);
   expect(screen.queryByRole('button', { name: 'Analyze current results' })).toBeNull();
   fireEvent.click(screen.getByRole('tab', { name: /^Questions$/i }));
-  await screen.findByRole('button', { name: 'Expand analysis: q' });
+  await openCard('q');
   expect(screen.queryByRole('button', { name: 'Explain this question' })).toBeNull();
 });
 
@@ -309,10 +319,10 @@ test('with the AI handlers (classic editor) both buttons are there', async () =>
   const onExplainQuestion = jest.fn();
   render(<RegionProvider><ResultsAnalysis currentProject={{ id: 'p' }} surveyConfig={config} adminMode
     onAnalyzeCurrent={() => {}} onExplainQuestion={onExplainQuestion} /></RegionProvider>);
-  await screen.findByText(/2 \/ 2 submissions in analysis/);
+  await loaded(2);
   expect(screen.getByRole('button', { name: 'Analyze current results' })).toBeTruthy();
   fireEvent.click(screen.getByRole('tab', { name: /^Questions$/i }));
-  const expand = await screen.findByRole('button', { name: 'Expand analysis: q' });
+  const expand = await openCard('q');
   if (expand.getAttribute('aria-expanded') !== 'true') fireEvent.click(expand);
   fireEvent.click(await screen.findByRole('button', { name: 'Explain this question' }));
   expect(onExplainQuestion).toHaveBeenCalledTimes(1);
@@ -334,21 +344,21 @@ test('responses from several versions open together; the versions are buttons wi
   expect(all.getAttribute('aria-pressed')).toBe('true');
   expect(first.getAttribute('aria-pressed')).toBe('false');
   expect(within(box).getByTestId('results-version-hint').textContent).toMatch(/^Shown now: all 2 versions together\./);
-  await screen.findByText(/3 \/ 3 submissions in analysis/);
+  await loaded(3);
   fireEvent.click(first);
-  await screen.findByText(/1 \/ 3 submissions in analysis/);
+  await loaded(1);
   expect(first.getAttribute('aria-pressed')).toBe('true');
   expect(all.getAttribute('aria-pressed')).toBe('false');
   expect(within(box).getByTestId('results-version-hint').textContent).toMatch(/ alone\. Press another version to add it, or All for every version\.$/);
   // A press on the other version adds it: with every version lit, that is All again.
   fireEvent.click(second);
-  await screen.findByText(/3 \/ 3 submissions in analysis/);
+  await loaded(3);
   expect(all.getAttribute('aria-pressed')).toBe('true');
   // A press on the only lit version goes back to All too.
   fireEvent.click(second);
-  await screen.findByText(/2 \/ 3 submissions in analysis/);
+  await loaded(2);
   fireEvent.click(second);
-  await screen.findByText(/3 \/ 3 submissions in analysis/);
+  await loaded(3);
   expect(all.getAttribute('aria-pressed')).toBe('true');
   // The old line that sent people to the filter drawer is gone.
   expect(screen.queryByText(/Switch the version under Filter/)).toBeNull();
@@ -398,16 +408,16 @@ test('some versions together: a press adds a version or takes it away, and only 
   const box = await screen.findByTestId('results-version-switch');
   const pressed = () => ['all', 'sha256:three', 'sha256:two', 'sha256:one'].map((id) => within(box).getByTestId(`results-version-${id}`).getAttribute('aria-pressed') === 'true');
   const hint = () => within(box).getByTestId('results-version-hint').textContent;
-  await screen.findByText(/4 \/ 4 submissions in analysis/);
+  await loaded(4);
   expect(pressed()).toEqual([true, false, false, false]);
   // From All, a press shows that version alone.
   fireEvent.click(within(box).getByTestId('results-version-sha256:two'));
-  await screen.findByText(/1 \/ 4 submissions in analysis/);
+  await loaded(1);
   expect(pressed()).toEqual([false, false, true, false]);
   expect(hint()).toMatch(/^Shown now: v2 alone\./);
   // One more press adds a version: v3 and v2 have the same scale, so nothing is shown apart.
   fireEvent.click(within(box).getByTestId('results-version-sha256:three'));
-  await screen.findByText(/3 \/ 4 submissions in analysis/);
+  await loaded(3);
   expect(pressed()).toEqual([false, true, true, false]);
   expect(hint()).toBe('Shown now: v3, v2 together. A question whose answer format did not change is one question; the others show their versions.');
   expect(within(box).getByTestId('results-version-sha256:one').textContent).toBe('v1 · 1');
@@ -458,7 +468,7 @@ test('a choice question that gained an option is shown per version, and one pres
 test('responses from one version: no version buttons', async () => {
   fetchAdminResponsePage.mockResolvedValueOnce(responses).mockResolvedValue([]);
   render(<RegionProvider><ResultsAnalysis currentProject={{ id: 'p' }} surveyConfig={config} adminMode /></RegionProvider>);
-  await screen.findByText(/2 \/ 2 submissions in analysis/);
+  await loaded(2);
   expect(screen.queryByTestId('results-version-switch')).toBeNull();
 });
 
@@ -472,5 +482,9 @@ test('Studio look: one bar with the download, no Overview tab, question charts f
   expect(screen.getByRole('tab', { name: /^Questions$/i }).getAttribute('aria-selected')).toBe('true');
   // Nothing narrowed: no scope chips. The box to make an AI panel starts as one button.
   expect(screen.queryByTestId('results-scope')).toBeNull();
+  // ... and folds back into it.
+  fireEvent.click(screen.getByTestId('ai-panel-open'));
+  expect(screen.queryByTestId('ai-panel-open')).toBeNull();
+  fireEvent.click(screen.getByTestId('ai-panel-fold'));
   expect(screen.getByTestId('ai-panel-open')).toBeTruthy();
 });

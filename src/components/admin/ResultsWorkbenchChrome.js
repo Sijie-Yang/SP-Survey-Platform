@@ -280,8 +280,8 @@ export function ResultsToolbar({
   );
 }
 
-/** `studio`: no Overview (its numbers are in the bar above the tabs); the question charts come first. */
-export function ResultsViewTabs({ t, value, onChange, studio = false }) {
+/** The question charts come first; Overview is last, and left out with `overview={false}` (Studio). */
+export function ResultsViewTabs({ t, value, onChange, plain = false, overview = true }) {
   return (
     <Tabs
       value={value}
@@ -289,12 +289,12 @@ export function ResultsViewTabs({ t, value, onChange, studio = false }) {
       variant="scrollable"
       allowScrollButtonsMobile
       aria-label={t.resultsViews}
-      sx={studio ? { minHeight: 40, borderBottom: 1, borderColor: 'divider', '& .MuiTab-root': { minHeight: 40, textTransform: 'none', minWidth: 0, px: 1.5, mr: 1 } } : undefined}
+      sx={plain ? { minHeight: 40, borderBottom: 1, borderColor: 'divider', '& .MuiTab-root': { minHeight: 40, textTransform: 'none', minWidth: 0, px: 1.5, mr: 1 } } : undefined}
     >
-      {!studio && <Tab value="overview" label={t.resultsViewOverview} />}
       <Tab value="questions" label={t.resultsViewQuestions} />
       <Tab value="records" label={t.resultsResponseRecords} />
       <Tab value="quality" label={t.resultsDataQuality} />
+      {overview && <Tab value="overview" label={t.resultsViewOverview} />}
     </Tabs>
   );
 }
