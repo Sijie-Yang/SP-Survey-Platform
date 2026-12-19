@@ -2098,7 +2098,7 @@ export default function AdminApp() {
         <DialogContent>
           <Suspense fallback={<AdminLoadingState label="Loading preview…" />}>
             {surveyConfig ? (
-              <SurveyPreview config={surveyConfig} currentProject={currentProject} />
+              <SurveyPreview config={surveyConfig} currentProject={currentProject} saveFills />
             ) : (
               <Typography>No survey configuration available</Typography>
             )}

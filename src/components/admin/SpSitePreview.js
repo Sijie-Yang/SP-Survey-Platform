@@ -27,7 +27,7 @@ const VIEWPORT_WIDTH = { mobile: 390, tablet: 820 };
  * explains "next screen" moves into that button's tooltip and the sample-images
  * note takes its place; `barEnd` is put at the right end of the bar.
  */
-export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = [], previewLibrary = false, viewport = 'desktop', height = '78vh', hideImportNotice = false, onPoint = null, quiet = false, barEnd = null }) {
+export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = [], previewLibrary = false, viewport = 'desktop', height = '78vh', hideImportNotice = false, onPoint = null, quiet = false, barEnd = null, saveFill = null }) {
   const language = useContext(RegionContext)?.language || 'en';
   const L = (en, zh) => uiPair(language, en, zh);
   // Memoized so media are drawn once per preview run, not on every render.
@@ -91,7 +91,26 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
     return () => window.removeEventListener('keydown', onKey);
   }, [pointing]);
 
+  // A finished preview run is kept as a test fill (previewFills.js), once per run.
+  const [fillState, setFillState] = useState('');
+  const savedRunRef = useRef(-1);
+  const answersRef = useRef(answers);
+  answersRef.current = answers;
+  const usedSkipRef = useRef(usedSkip);
+  usedSkipRef.current = usedSkip;
+  useEffect(() => {
+    if (!completed || !saveFill || savedRunRef.current === run) return;
+    if (!Object.keys(answersRef.current).length) return;
+    savedRunRef.current = run;
+    const startedIn = run;
+    setFillState('saving');
+    Promise.resolve(saveFill({ responses: answersRef.current, skipped: usedSkipRef.current }))
+      .then((result) => { if (runRef.current === startedIn) setFillState(result?.success ? 'saved' : 'failed'); })
+      .catch(() => { if (runRef.current === startedIn) setFillState('failed'); });
+  }, [completed, saveFill, run]);
+
   const restart = () => {
+    setFillState('');
     setPointing(false);
     setAnswers({});
     setCompleted(false);
@@ -105,8 +124,18 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
   };
 
   const skipHelp = quiet
-    ? L('Preview only: skips this screen without answering or waiting. Nothing you enter here is saved as a response; the survey link runs as a real survey.', '仅预览：不用作答、不用等计时，直接跳到下一屏。在这里填的内容不会算作回答，调查链接仍按正式调查运行。')
+    ? (saveFill
+      ? L('Preview only: skips this screen without answering or waiting. A finished preview is kept as a test fill, never part of the results; the survey link runs as a real survey.', '仅预览：不用作答、不用等计时，直接跳到下一屏。预览填完会存为试填，不计入结果；调查链接仍按正式调查运行。')
+      : L('Preview only: skips this screen without answering or waiting. Nothing you enter here is saved as a response; the survey link runs as a real survey.', '仅预览：不用作答、不用等计时，直接跳到下一屏。在这里填的内容不会算作回答，调查链接仍按正式调查运行。'))
     : L('Preview only: skips this screen without answering or waiting. The survey link runs as a real survey.', '仅预览：不用作答、不用等计时，直接跳到下一屏。调查链接仍按正式调查运行。');
+  const previewSends = saveFill
+    ? { en: 'A finished preview is kept as a test fill, never part of the results.', zh: '预览填完会存为试填，不计入结果。' }
+    : { en: 'Nothing is submitted from the preview.', zh: '预览不会提交数据。' };
+  const fillNote = fillState ? <span data-testid="sp-site-fill-state">{{
+    saving: L('Saving this preview as a test fill…', '正在把这次预览存为试填…'),
+    saved: L('Saved as a test fill: see it under "Test fills" on Results. It is not part of the results.', '已存为试填：在结果页“试填”里能看，不计入结果。'),
+    failed: L('This preview could not be saved as a test fill.', '这次预览没能存为试填。'),
+  }[fillState]}</span> : '';
   const sampleNote = previewLibrary ? <span data-testid="sp-site-sample-images">{L('Shown with the platform\'s sample images. Upload your own.', '现在显示的是平台示例图片，请上传自己的图片。')}</span> : '';
 
   return (
@@ -118,12 +147,12 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
       )}
       {!hideImportNotice && <Alert severity={!converted && match.level === 'full' ? 'info' : 'warning'} sx={{ mb: 1.5 }} data-testid="sp-site-match">
         {converted && L(
-          'This page was imported as it is (it does not match SP-Scheme). Participants see exactly this page; what it saves and sends is recorded as it is and nothing is analysed, so export the records and analyse them yourself. Nothing is submitted from the preview.',
-          '这个页面是原样导入的（不符合 SP-Scheme）。参与者看到的就是这个页面；它保存和发出的数据原样记录，平台不做分析，请导出记录后自行分析。预览不会提交数据。',
+          'This page was imported as it is (it does not match SP-Scheme). Participants see exactly this page; what it saves and sends is recorded as it is and nothing is analysed, so export the records and analyse them yourself. ' + previewSends.en,
+          '这个页面是原样导入的（不符合 SP-Scheme）。参与者看到的就是这个页面；它保存和发出的数据原样记录，平台不做分析，请导出记录后自行分析。' + previewSends.zh,
         )}
         {!converted && match.level === 'full' && L(
-          `This page was imported with SP-Scheme. Participants see exactly this page; all ${match.total} questions use platform types and can be analysed on the Results page. Nothing is submitted from the preview.`,
-          `这个页面由 SP-Scheme 导入。参与者看到的就是这个页面；全部 ${match.total} 道题都是平台题型，可在结果页分析。预览不会提交数据。`,
+          `This page was imported with SP-Scheme. Participants see exactly this page; all ${match.total} questions use platform types and can be analysed on the Results page. ${previewSends.en}`,
+          `这个页面由 SP-Scheme 导入。参与者看到的就是这个页面；全部 ${match.total} 道题都是平台题型，可在结果页分析。${previewSends.zh}`,
         )}
         {!converted && match.level === 'partial' && L(
           `This page was imported with SP-Scheme. ${match.native} question(s) use platform types and can be analysed; ${match.custom} are recorded as the page sends them (type "custom") and must be analysed by you from the export.`,
@@ -176,7 +205,7 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
           </Tooltip>
         )}
         <Typography variant="caption" color={pointing ? 'error.main' : (skipNote ? 'warning.main' : 'text.secondary')} sx={{ flex: 1, minWidth: quiet ? 0 : 200, fontWeight: pointing ? 600 : 400, ...(quiet ? { flexBasis: { xs: '100%', sm: 0 }, order: { xs: 5, sm: 0 } } : {}) }} data-testid="sp-site-preview-skipnote">
-          {pointing ? L('Now click what you want changed on the page below. Esc cancels.', '现在点一下页面上想改的地方，按 Esc 取消。') : skipNote || (quiet ? sampleNote : skipHelp)}
+          {pointing ? L('Now click what you want changed on the page below. Esc cancels.', '现在点一下页面上想改的地方，按 Esc 取消。') : skipNote || fillNote || (quiet ? sampleNote : skipHelp)}
         </Typography>
         {barEnd}
       </Box>
@@ -202,8 +231,8 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
             )}
             <Typography variant="body2" color="text.secondary" sx={{ maxWidth: 440 }}>
               {L(
-                'The survey ends here and the answers are submitted. The platform shows this page in place of the survey page, so whatever the page itself says last ("Submitting…") is not seen. Nothing is submitted from the preview.',
-                '问卷到这里结束，答案提交成功。平台会用这一页换掉问卷页面，所以页面自己最后那句话（比如“正在提交…”）参与者看不到。预览不会提交数据。',
+                'The survey ends here and the answers are submitted. The platform shows this page in place of the survey page, so whatever the page itself says last ("Submitting…") is not seen. ' + previewSends.en,
+                '问卷到这里结束，答案提交成功。平台会用这一页换掉问卷页面，所以页面自己最后那句话（比如“正在提交…”）参与者看不到。' + previewSends.zh,
               )}
             </Typography>
             <Button size="small" variant="outlined" onClick={restart} data-testid="sp-site-preview-end-restart">

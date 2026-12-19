@@ -17,6 +17,7 @@ import { getPresetSkill } from '../../lib/presetSkills';
 import { ImageResolverContext } from './imageResolverContext';
 import { summarizeQuality, QUALITY_FLAG_LABELS, attentionCheckQuestionStats } from '../../lib/quality';
 import { isTestFill, rowCountsForQuestion, rowIsResult } from '../../lib/practiceRows';
+import { isPreviewFill } from '../../lib/previewFills';
 import { ALL_VERSIONS, mergeVersionRows } from '../../lib/mergedVersions';
 import { computeQuestionIrr } from '../../lib/reliability';
 import { expandQuestionAnswerUnits, normalizeBooleanAnswer } from '../../lib/responseAnswerUnits';
@@ -3619,7 +3620,7 @@ export default function ResultsAnalysis({
       <ResultsToolbar studio lead={studioLead || <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 0.75 }} data-testid="results-count">
           <Typography component="span" sx={{ fontSize: 28, fontWeight: 800, lineHeight: 1 }}>{loading || error ? '–' : filteredResponses.length}</Typography>
           <Typography component="span" color="text.secondary">{uiPair(language, filteredResponses.length === 1 ? 'response' : 'responses', '份回答')}</Typography>
-          <Tooltip enterTouchDelay={0} leaveTouchDelay={6000} title={uiPair(language, 'Every fill through the link counts as a response, your own too. Fills in the preview are not saved.', '用链接填的每一份都算回答，你自己填的也算。预览里填的不保存。')}>
+          <Tooltip enterTouchDelay={0} leaveTouchDelay={6000} title={uiPair(language, 'Every fill through the link counts as a response, your own too. A fill finished in the preview is kept as a test fill and does not count.', '用链接填的每一份都算回答，你自己填的也算。预览里填完的存为试填，不算回答。')}>
             <IconButton size="small" aria-label={uiPair(language, 'What counts as a response', '什么算一份回答')} sx={{ alignSelf: 'center', color: 'text.disabled', p: 0.25 }}>
               <InfoOutlined sx={{ fontSize: 16 }} />
             </IconButton>
@@ -3669,7 +3670,7 @@ export default function ResultsAnalysis({
               shown: showsTestFills,
               name: practiceCount > 0 ? uiPair(language, 'Practice and test fills', '练习和试填') : uiPair(language, 'Test fills', '试填'),
               hint: showsTestFills
-                ? uiPair(language, `Shown now: ${testFillCount} test fill(s), filled through the link on the platform's sample images before the study had images of its own${practiceCount > 0 ? `, and ${practiceCount} practice run(s)` : ''}. They are not part of the results or of a download.`, `现在看的是 ${testFillCount} 份试填${practiceCount > 0 ? `和 ${practiceCount} 份练习` : ''}：研究还没有自己的图片时，用链接在平台示例图片上填的。不计入结果，也不在下载的数据里。`)
+                ? uiPair(language, `Shown now: ${testFillCount} test fill(s), filled in your preview or through the link on the platform's sample images before the study had images of its own${practiceCount > 0 ? `, and ${practiceCount} practice run(s)` : ''}. They are not part of the results or of a download.`, `现在看的是 ${testFillCount} 份试填${practiceCount > 0 ? `和 ${practiceCount} 份练习` : ''}：在预览里填完的，或研究还没有自己的图片时用链接在平台示例图片上填的。不计入结果，也不在下载的数据里。`)
                 : uiPair(language, 'Test fills are not part of the results. Press it to look at them.', '试填不计入结果，点它可以查看。'),
               onShow: () => setDataSource('practice'),
             } : null}
@@ -3915,7 +3916,7 @@ export default function ResultsAnalysis({
                           fontSize: '0.8rem'
                         }}>
                           {row.participant_id || '—'}
-                          {row.survey_metadata?.practice_mode && <Chip size="small" label={isTestFill(row) ? uiPair(language, 'test fill (sample images)', '试填（示例图片）') : `practice: ${row.survey_metadata.practice_question}`} color="secondary" variant="outlined" sx={{
+                          {row.survey_metadata?.practice_mode && <Chip size="small" label={isTestFill(row) ? (isPreviewFill(row) ? uiPair(language, 'test fill (preview)', '试填（预览）') : uiPair(language, 'test fill (sample images)', '试填（示例图片）')) : `practice: ${row.survey_metadata.practice_question}`} color="secondary" variant="outlined" sx={{
                             ml: 1,
                             height: 20,
                             fontSize: '0.65rem'

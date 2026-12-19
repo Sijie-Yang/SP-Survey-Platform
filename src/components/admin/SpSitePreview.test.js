@@ -90,3 +90,22 @@ describe('when the page ends the survey in the preview', () => {
     expect(screen.getByText(/the page stays on screen/)).toBeInTheDocument();
   });
 });
+
+test('a finished preview is saved once as a test fill and the bar says so; a restart saves the next run', async () => {
+  const withQuestion = { pages: [{ name: 'p1', elements: [{ type: 'text', name: 'age' }] }], spSite: { html: '<p>page</p>', id: 's1' } };
+  const saveFill = jest.fn().mockResolvedValue({ success: true });
+  render(<SpSitePreview config={withQuestion} saveFill={saveFill} quiet />);
+  act(() => frameProps.onAnswer('age', '30'));
+  act(() => frameProps.onComplete());
+  await waitFor(() => expect(screen.getByTestId('sp-site-fill-state')).toHaveTextContent('Saved as a test fill'));
+  act(() => frameProps.onComplete());
+  expect(saveFill).toHaveBeenCalledTimes(1);
+  expect(saveFill).toHaveBeenCalledWith({ responses: { age: '30' }, skipped: false });
+});
+
+test('without answers or without saveFill nothing is saved', () => {
+  const saveFill = jest.fn();
+  render(<SpSitePreview config={config} saveFill={saveFill} quiet />);
+  act(() => frameProps.onComplete());
+  expect(saveFill).not.toHaveBeenCalled();
+});

@@ -104,8 +104,8 @@ export default function StudioResultsTab({ project, config, counts, published, o
         enterTouchDelay={0}
         leaveTouchDelay={6000}
         title={L(
-          'Every fill through the link counts as a response, your own too. Fills in the preview are not saved.',
-          '用链接填的每一份都算回答，你自己填的也算。预览里填的不保存。',
+          'Every fill through the link counts as a response, your own too. A fill finished in the preview is kept as a test fill and does not count.',
+          '用链接填的每一份都算回答，你自己填的也算。预览里填完的存为试填，不算回答。',
         )}
       >
         <IconButton size="small" aria-label={L('What counts as a response', '什么算一份回答')} data-testid="studio-what-counts" sx={{ alignSelf: 'center', color: 'text.disabled', p: 0.25 }}>
