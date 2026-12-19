@@ -1,6 +1,7 @@
 import { readAllResponsePages, responseCursorFilter } from '../../src/lib/responsePagination.js';
 import { loadSurveyResponsePage } from '../../src/lib/responsePageLoader.js';
 import { restoreResponseContracts } from '../../src/lib/slimResponses.js';
+import { createStringPool, shareStrings } from '../../src/lib/sharedStrings.js';
 import { recordedRevisionSelection, recordedSurveyConfig, revisionVersionLabels, rowInVersions, togetherVersions } from '../../src/lib/recordedSurvey.js';
 import { mergeVersionRows } from '../../src/lib/mergedVersions.js';
 /**
@@ -154,18 +155,26 @@ function hasAnswer(qData) {
   return true;
 }
 
+// One read of rows is sized to about this much text, so that what is being
+// parsed at any moment stays small next to a Worker's 128 MB.
+const READ_TARGET_CHARS = 4_000_000;
+const READ_FIRST_ROWS = 16;
+const READ_MAX_ROWS = 200;
+
 /**
  * Every response row of a project, newest first.
  * With `maxRows`, loading stops at maxRows + 1 rows (413 TOO_MANY_RESPONSES);
  * with `maxBytes`, it stops once the rows read so far exceed that many bytes of
  * JSON (413 PAYLOAD_TOO_LARGE). Nothing partial is ever returned.
  *
- * Without limits (analysis, lists, exports) the rows are read the way the
- * Results page reads them: the questions recorded with a response are the same
- * for every response of a version and are most of a row's size, so they are
- * read once per version and every row points to that one copy. Read as plain
- * rows, a study of a few hundred responses with a large image library is more
- * than a Worker's memory holds. The rows are the same as plain rows.
+ * Without limits (analysis, lists, exports) a study must fit in a Worker's
+ * memory whole, and a study with many rounds per response does not when it is
+ * read as one piece of JSON (measured on a real one: 511 responses, 230 KB
+ * each, 118 MB). So the rows are read a few megabytes at a time, one read
+ * after the other, and two things are kept once instead of once per
+ * occurrence: the questions recorded with a response (once per version, as the
+ * Results page reads them) and every long text, which is mostly the addresses
+ * of the images shown (sharedStrings.js). The rows are the same as plain rows.
  */
 export async function fetchAllResponses(env, projectId, { maxRows = 0, maxBytes = 0 } = {}) {
   if (!maxRows && !maxBytes) return fetchAllResponsesShared(env, projectId);
@@ -188,12 +197,21 @@ export async function fetchAllResponses(env, projectId, { maxRows = 0, maxBytes 
 
 async function fetchAllResponsesShared(env, projectId) {
   const contracts = {};
+  const pool = createStringPool();
   let mode = 'auto';
+  let rowsPerRead = READ_FIRST_ROWS;
   return readAllResponsePages(async (offset, after) => {
     const page = await loadSurveyResponsePage((opts) => supabaseRest(env, opts), projectId, {
       after: after ? { id: after.id, created_at: after.created_at } : null,
       mode,
       knownContracts: Object.keys(contracts),
+      // One read per page, sized from the rows read so far.
+      keyLimit: rowsPerRead,
+      legacyKeyLimit: rowsPerRead,
+      batchSize: rowsPerRead,
+      concurrency: 1,
+      maxBytes: Number.MAX_SAFE_INTEGER,
+      maxFetchBytes: Number.MAX_SAFE_INTEGER,
     });
     // A row that could not be read whole is never analysed as if it were complete.
     if (page.skipped.length) {
@@ -203,7 +221,17 @@ async function fetchAllResponsesShared(env, projectId) {
       });
     }
     mode = page.mode;
-    Object.assign(contracts, page.contracts);
+    for (const [key, contract] of Object.entries(page.contracts)) {
+      if (!(key in contracts)) {
+        shareStrings(contract, pool);
+        contracts[key] = contract;
+      }
+    }
+    const chars = shareStrings(page.responses, pool);
+    if (page.responses.length) {
+      const perRow = Math.max(chars / page.responses.length, 1);
+      rowsPerRead = Math.min(READ_MAX_ROWS, Math.max(READ_FIRST_ROWS / 2, Math.floor(READ_TARGET_CHARS / perRow)));
+    }
     return restoreResponseContracts(page.responses, contracts);
   });
 }
