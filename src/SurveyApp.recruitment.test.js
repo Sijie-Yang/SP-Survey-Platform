@@ -137,12 +137,14 @@ test('codes on without a fixed code: each participant gets a code of their own; 
   expect(await screen.findByText(saved.survey_metadata.completion_code)).toBeInTheDocument();
 });
 
-test('codes off (the default): the thank-you page shows no code and none is stored', async () => {
+test('codes off (the default): the thank-you page shows no code, but the response still carries one for the database', async () => {
   mockConfig = {};
   window.history.replaceState({}, '', '/survey?project=park');
   render(<SurveyApp />);
   const saved = await answerAndSubmit();
-  expect(saved.survey_metadata.completion_code).toBeNull();
+  // Still stored: the database needs a code to save the response and to recognise a retry.
+  expect(saved.survey_metadata.completion_code).toMatch(/^[0-9A-Z]{1,8}$/);
+  expect(saved.survey_metadata.completion_code_shown).toBe(false);
   await screen.findByTestId('survey-completed');
   expect(screen.queryByTestId('completion-code-card')).toBeNull();
 });
