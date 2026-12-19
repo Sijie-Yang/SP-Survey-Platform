@@ -219,7 +219,9 @@ export async function duplicateProject(env, ctx, projectId, body = {}, request) 
   };
 }
 
-const STUDY_COPY_BUDGET_MS = 40000;
+// Copies run at about 10 files a second (measured on the live site, 2026-12-19): the largest study one
+// copy may carry (COPY_STUDY_MAX_FILES, 500 files) takes about 50 s, so the time allowed is well above that.
+const STUDY_COPY_BUDGET_MS = 120000;
 
 /**
  * "Copy this study" for the Assistant (worker-lib/agent/studyCopy.mjs holds the rules): a new unpublished
@@ -241,6 +243,15 @@ export async function copyOwnStudy(env, ctx, projectId, args = {}, { zh = true }
       return copyObjects(env, pairs, { deadlineMs: Date.now() + STUDY_COPY_BUDGET_MS });
     },
     removeFiles: (keys) => (newPrefix ? deletePrefixMedia(env, newPrefix, keys) : null),
+    takenNames: async () => {
+      const rows = await supabaseRest(env, {
+        path: '/rest/v1/projects',
+        accessToken: ctx.accessToken,
+        serviceRole: ctx.serviceRole,
+        query: `?user_id=eq.${encodeURIComponent(ctx.userId)}&select=name&order=updated_at.desc&limit=2000`,
+      });
+      return (Array.isArray(rows) ? rows : []).map((item) => String(item?.name || ''));
+    },
     insert: (row) => supabaseRest(env, {
       path: '/rest/v1/projects',
       method: 'POST',
