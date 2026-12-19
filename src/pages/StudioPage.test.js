@@ -660,7 +660,7 @@ test('with test fills only, the results tab shows their analysis as a preview', 
   countStudioResponses.mockResolvedValue(0);
   countStudioTestFills.mockResolvedValue(2);
   openAt('/studio/p1?tab=results');
-  expect(await screen.findByTestId('studio-results-preview')).toHaveTextContent("A preview of your results. Below is the analysis of your 2 test fill(s), finished in the preview or filled through the link on the platform's sample images. They are not counted in the results and are not in a download.");
+  expect(await screen.findByTestId('studio-results-preview')).toHaveTextContent("A preview of your results. Below is the analysis of your test fills on the newest draft, finished in the preview or filled through the link on the platform's sample images. They are not counted in the results and are not in a download.");
   expect(await screen.findByTestId('results-analysis')).toHaveTextContent('practice');
   expect(screen.queryByTestId('studio-results-empty')).toBeNull();
   // Nothing to download.

@@ -3120,12 +3120,14 @@ export default function ResultsAnalysis({
     if (sessionFilter && row.survey_metadata?.session_id !== sessionFilter) return false;
     if (source === 'practice') {
       if (!row.survey_metadata?.practice_mode) return false;
+      // Test fills made on an earlier draft asked other questions: only the newest draft's are analysed.
+      if (isTestFill(row) && (row.survey_metadata?.survey_revision || 'historical_unknown') !== testFillRevision) return false;
     } else if (source === 'silicon') {
       if (row.source !== 'silicon' && !row.survey_metadata?.silicon_run_id) return false;
     } else if (!rowIsResult(row, includePractice)) return false;
     if (source !== 'silicon' && (row.source === 'silicon' || row.survey_metadata?.silicon_run_id)) return false;
     return true;
-  }), [analysisRows, currentProject?.id, dateFrom, dateTo, sessionFilter, includePractice]);
+  }), [analysisRows, currentProject?.id, dateFrom, dateTo, sessionFilter, includePractice, testFillRevision]);
   const scopeRows = useMemo(() => rowsOfSource(dataSource), [rowsOfSource, dataSource]);
   // The version buttons: each version's responses, and the practice and test fills as one more entry.
   const revisionCounts = useMemo(() => {
@@ -3258,7 +3260,9 @@ export default function ResultsAnalysis({
     return [...ids];
   }, [responses]);
   const practiceCount = useMemo(() => responses.filter(r => r.survey_metadata?.practice_mode && !isTestFill(r)).length, [responses]);
-  const testFillCount = useMemo(() => responses.filter(isTestFill).length, [responses]);
+  const testFillCount = useMemo(() => responses.filter(row => isTestFill(row) && (row.survey_metadata?.survey_revision || 'historical_unknown') === testFillRevision).length, [responses, testFillRevision]);
+  // Test fills on earlier drafts: counted in the hint, not analysed.
+  const olderFillCount = useMemo(() => responses.filter(isTestFill).length - testFillCount, [responses, testFillCount]);
 
   // Filter questions by search
   const filteredQuestions = useMemo(() => {
@@ -3670,7 +3674,7 @@ export default function ResultsAnalysis({
               shown: showsTestFills,
               name: practiceCount > 0 ? uiPair(language, 'Practice and test fills', '练习和试填') : uiPair(language, 'Test fills', '试填'),
               hint: showsTestFills
-                ? uiPair(language, `Shown now: ${testFillCount} test fill(s), filled in your preview or through the link on the platform's sample images before the study had images of its own${practiceCount > 0 ? `, and ${practiceCount} practice run(s)` : ''}. They are not part of the results or of a download.`, `现在看的是 ${testFillCount} 份试填${practiceCount > 0 ? `和 ${practiceCount} 份练习` : ''}：在预览里填完的，或研究还没有自己的图片时用链接在平台示例图片上填的。不计入结果，也不在下载的数据里。`)
+                ? uiPair(language, `Shown now: ${testFillCount} test fill(s) on the newest draft, filled in your preview or through the link on the platform's sample images before the study had images of its own${practiceCount > 0 ? `, and ${practiceCount} practice run(s)` : ''}. They are not part of the results or of a download.${olderFillCount > 0 ? ` ${olderFillCount} more ${olderFillCount === 1 ? 'was' : 'were'} filled on earlier drafts with other questions and ${olderFillCount === 1 ? 'is' : 'are'} not shown.` : ''}`, `现在看的是最新一版草稿上的 ${testFillCount} 份试填${practiceCount > 0 ? `和 ${practiceCount} 份练习` : ''}：在预览里填完的，或研究还没有自己的图片时用链接在平台示例图片上填的。不计入结果，也不在下载的数据里。${olderFillCount > 0 ? `另有 ${olderFillCount} 份是在更早的草稿上填的，题目不同，不显示。` : ''}`)
                 : uiPair(language, 'Test fills are not part of the results. Press it to look at them.', '试填不计入结果，点它可以查看。'),
               onShow: () => setDataSource('practice'),
             } : null}
