@@ -426,9 +426,16 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
   }
 
   const libraryCount = (project.preloadedImages || []).length;
+  // Which version the link gives and where a new fill counts, said in words (the preview always shows the draft).
+  const linkLine = localMode ? '' : {
+    live: L('Preview and link show the draft; responses count as "before publishing"', '预览和链接都是草稿，回答算“发布前”'),
+    published: L(`The link gives v${status.version}; new responses count as v${status.version}`, `链接给的是 v${status.version}，新回答算 v${status.version}`),
+    pending: L(`Preview shows the draft; the link still gives v${status.version} and new responses count as v${status.version}`, `预览是草稿；链接仍是 v${status.version}，新回答算 v${status.version}`),
+  }[status.state] || '';
   const meta = [
     { page: L('AI page', 'AI 页面'), classic: L('Question by question', '逐题问卷'), empty: L('No survey yet', '还没有问卷') }[kind],
     project.lastModified ? L(`changed ${timeAgo(project.lastModified, L)}`, `上次修改 ${timeAgo(project.lastModified, L)}`) : '',
+    linkLine,
   ].filter(Boolean).join(' · ');
 
   const upToDate = status.state === 'published' && !releaseUnknown;
@@ -718,9 +725,15 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
         <Box sx={{ flex: '1 1 240px', minWidth: 0 }}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
             <ProjectName name={project.name} disabled={busy} onRename={(name) => saveFields({ name })} />
-            {!localMode && <StatusChip status={status} long size="small" />}
+            {!localMode && <StatusChip
+              status={status}
+              long
+              size="small"
+              onClick={project.releaseManaged && status.version > 0 && !busy ? () => setDialog('versions') : null}
+              title={project.releaseManaged && status.version > 0 ? L('Versions', '历史版本') : ''}
+            />}
           </Box>
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>{meta}</Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }} data-testid="studio-meta">{meta}</Typography>
         </Box>
         <Box sx={{ display: 'flex', gap: 0.75, alignItems: 'center' }}>
           <Tooltip title={L('Settings', '设置')}>

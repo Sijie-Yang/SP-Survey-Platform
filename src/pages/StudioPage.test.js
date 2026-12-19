@@ -632,6 +632,7 @@ test('a published study shows its link; the clocks alone never make it look chan
   openAt('/studio/p1?tab=results');
   expect(await screen.findByRole('button', { name: 'Published' })).toBeDisabled();
   expect(screen.getByTestId('studio-status')).toHaveTextContent('Published v3');
+  expect(screen.getByTestId('studio-meta')).toHaveTextContent('The link gives v3; new responses count as v3');
   expect(screen.getByTestId('studio-share-url')).toHaveTextContent(`${window.location.origin}/s/campus`);
   await waitFor(() => expect(screen.getByTestId('studio-response-count')).toHaveTextContent('12'));
   expect(countStudioResponses).toHaveBeenCalledWith('p1', expect.anything());
@@ -826,7 +827,8 @@ test('a published study whose draft differs from the release offers a new versio
   loadStudioRelease.mockResolvedValue({ config: { pages: [], spSite: { html: '<p>older page</p>', id: 'site-0' } }, media: { preloadedImages: [], imageDatasetConfig: {} } });
   openAt('/studio/p1');
   expect(await screen.findByRole('button', { name: 'Publish new version' })).toBeEnabled();
-  expect(screen.getByTestId('studio-status')).toHaveTextContent('Changes not published yet');
+  expect(screen.getByTestId('studio-status')).toHaveTextContent('v3 · changes not published yet');
+  expect(screen.getByTestId('studio-meta')).toHaveTextContent('Preview shows the draft; the link still gives v3 and new responses count as v3');
   fireEvent.mouseOver(screen.getByRole('button', { name: 'Publish new version' }));
   expect(await screen.findByRole('tooltip')).toHaveTextContent('Participants now see v3. Your changes take effect after you publish.');
 });
