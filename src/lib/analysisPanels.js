@@ -345,7 +345,7 @@ export function panelAskRecords(picked, rows, { people = null } = {}) {
     if (Object.keys(answer).length || one) out.push({ participant_id: id, submitted_at: row?.created_at || row?.submitted_at || null, answer, ...(people ? personForAnalysis(one || { status: 'finished' }) : {}) });
   });
   (people || []).forEach((one) => {
-    if (seen.has(one.participant_id) || one.is_test) return;
+    if (seen.has(one.participant_id) || one.is_test || one.status === 'opened') return;
     const answer = {};
     (picked || []).forEach((q) => { const stored = one.answers?.[q.name]; if (stored != null) answer[q.name] = plainAnswer(stored); });
     out.push({ participant_id: one.participant_id, submitted_at: null, answer, ...personForAnalysis(one) });

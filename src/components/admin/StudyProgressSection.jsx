@@ -71,7 +71,8 @@ function PersonRow({ one, projectId, zh }) {
     <TableRow hover data-testid="progress-person">
       <TableCell sx={{ width: 36, p: 0.5 }}><IconButton size="small" onClick={() => setOpen((v) => !v)} aria-label={zh ? '展开' : 'Expand'}>{open ? <ExpandLess fontSize="small" /> : <ExpandMore fontSize="small" />}</IconButton></TableCell>
       <TableCell sx={{ fontFamily: 'monospace', fontSize: 12 }} title={one.participant_id}>{shortId(one.participant_id)}</TableCell>
-      <TableCell><Chip size="small" color={one.status === 'finished' ? 'success' : 'warning'} variant="outlined" label={one.status === 'finished' ? (zh ? '已完成' : 'Finished') : (zh ? '进行中' : 'In progress')} /></TableCell>
+      <TableCell><Chip size="small" color={one.status === 'finished' ? 'success' : one.status === 'opened' ? 'default' : 'warning'} variant="outlined"
+        label={one.status === 'finished' ? (zh ? '已完成' : 'Finished') : one.status === 'opened' ? (zh ? '只打开过' : 'Only opened') : (zh ? '进行中' : 'In progress')} /></TableCell>
       <TableCell>{when(one.started_at, zh)}</TableCell>
       <TableCell>{when(one.updated_at, zh)}</TableCell>
       <TableCell align="right">{listNames.reduce((n, k) => n + one.lists[k].length, 0)}</TableCell>
@@ -111,8 +112,14 @@ export default function StudyProgressSection({ projectId, progress, zh, inProgre
   const [freeError, setFreeError] = useState('');
   const people = allPeople.filter((p) => !p.is_test);
   const tests = allPeople.length - people.length;
-  const going = people.filter((p) => p.status !== 'finished').length;
-  const shown = showAll ? people : people.slice(0, 20);
+  const going = people.filter((p) => p.status === 'in_progress').length;
+  const finishedCount = people.filter((p) => p.status === 'finished').length;
+  // Opened the link and saved nothing: listed apart, behind one button, so the table holds people doing the task.
+  const opened = people.filter((p) => p.status === 'opened');
+  const [showOpened, setShowOpened] = useState(false);
+  const working = people.filter((p) => p.status !== 'opened');
+  const listed = showOpened ? people : working;
+  const shown = showAll ? listed : listed.slice(0, 20);
 
   const free = async () => {
     setBusy(true);
@@ -127,7 +134,7 @@ export default function StudyProgressSection({ projectId, progress, zh, inProgre
         sx={{ textTransform: 'none', px: 1.5, border: '1px solid', borderColor: 'divider', borderRadius: 5, maxWidth: '100%', textAlign: 'left' }}>
         <Box component="span" sx={{ fontWeight: 700, mr: 1 }}>{zh ? '任务进度' : 'Task progress'}</Box>
         {data && !data.missing && <Box component="span" sx={{ color: 'text.secondary' }}>
-          {zh ? `${going} 人进行中 · ${people.length - going} 人已完成` : `${going} in progress · ${people.length - going} finished`}
+          {zh ? `${going} 人进行中 · ${finishedCount} 人已完成` : `${going} in progress · ${finishedCount} finished`}
         </Box>}
       </Button>
       {inProgressAnswers?.on && <Typography variant="caption" color="text.secondary" sx={{ ml: 1.5 }} data-testid="study-progress-included">
@@ -141,7 +148,7 @@ export default function StudyProgressSection({ projectId, progress, zh, inProgre
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1, flexWrap: 'wrap' }}>
       <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>{zh ? '任务进度' : 'Task progress'}</Typography>
       {data && !data.missing && <Typography variant="caption" color="text.secondary">
-        {zh ? `${going} 人进行中 · ${people.length - going} 人已完成${tests ? ` · 另有 ${tests} 次试填没算` : ''}` : `${going} in progress · ${people.length - going} finished${tests ? ` · ${tests} test fills left out` : ''}`}
+        {zh ? `${going} 人进行中 · ${finishedCount} 人已完成${opened.length ? ` · ${opened.length} 人只打开过` : ''}${tests ? ` · 另有 ${tests} 次试填没算` : ''}` : `${going} in progress · ${finishedCount} finished${opened.length ? ` · ${opened.length} only opened the link` : ''}${tests ? ` · ${tests} test fills left out` : ''}`}
       </Typography>}
       <Box sx={{ flex: 1 }} />
       {checkedAt && <Typography variant="caption" color="text.secondary" data-testid="study-progress-checked">
@@ -158,7 +165,8 @@ export default function StudyProgressSection({ projectId, progress, zh, inProgre
     {error && <Alert severity="warning" sx={{ mb: 1 }}>{error}</Alert>}
     {data?.missing && <Alert severity="info">{zh ? '平台还没有开启中途保存（数据库还没更新）。' : 'Saving progress is not switched on for the platform yet (database not updated).'}</Alert>}
     {data && !data.missing && !people.length && <Typography variant="body2" color="text.secondary">{zh ? '还没有人开始。' : 'Nobody has started yet.'}</Typography>}
-    {people.length > 0 && <Box sx={{ overflowX: 'auto' }}>
+    {!working.length && opened.length > 0 && !showOpened && <Typography variant="body2" color="text.secondary">{zh ? '还没有人开始做，只有人打开过链接。' : 'Nobody has started yet; people have only opened the link.'}</Typography>}
+    {listed.length > 0 && <Box sx={{ overflowX: 'auto' }}>
       <Table size="small">
         <TableHead><TableRow>
           <TableCell />
@@ -172,8 +180,13 @@ export default function StudyProgressSection({ projectId, progress, zh, inProgre
         </TableRow></TableHead>
         <TableBody>{shown.map((one) => <PersonRow key={one.participant_id} one={one} projectId={projectId} zh={zh} />)}</TableBody>
       </Table>
-      {people.length > shown.length && <Button size="small" onClick={() => setShowAll(true)}>{zh ? `显示全部 ${people.length} 人` : `Show all ${people.length}`}</Button>}
+      {listed.length > shown.length && <Button size="small" onClick={() => setShowAll(true)}>{zh ? `显示全部 ${listed.length} 人` : `Show all ${listed.length}`}</Button>}
     </Box>}
+    {opened.length > 0 && <Button size="small" color="inherit" sx={{ mt: 0.5, color: 'text.secondary' }} onClick={() => setShowOpened((v) => !v)} data-testid="study-progress-opened">
+      {showOpened
+        ? (zh ? `不显示只打开过链接的 ${opened.length} 人` : `Hide the ${opened.length} who only opened the link`)
+        : (zh ? `还有 ${opened.length} 人只打开过链接，什么都没填（点开看）` : `${opened.length} more only opened the link and saved nothing (show)`)}
+    </Button>}
     {tables.map((t) => <Box key={t.table} sx={{ mt: 2 }} data-testid="shared-table">
       <Typography variant="body2" sx={{ fontWeight: 700, mb: 0.5 }}>{zh ? `共享表「${t.table}」现在被占用的位置` : `Shared table "${t.table}": places held now`}</Typography>
       <Table size="small">
