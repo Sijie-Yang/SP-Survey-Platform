@@ -181,6 +181,9 @@ test('deleting files from the image library is named and reported in the researc
   expect(toolSummaryText('Deleted 1 file from the image library', 'zh')).toBe('已从图片库删除 1 个文件');
   expect(toolSummaryText('Nothing deleted: no file matches', 'zh')).toBe('没有删除：没有符合的文件');
   expect(toolSummaryText('Nothing deleted: 1 name is not in the library', 'zh')).toBe('没有删除：有文件名对不上');
+  expect(toolSummaryText('Nothing deleted: not in the library: salou_06.jpg', 'zh')).toBe('没有删除：图片库里没有 salou_06.jpg');
+  expect(toolSummaryText('Nothing deleted: not in the library: a.jpg, b.jpg, c.jpg and 2 more', 'zh')).toBe('没有删除：图片库里没有 a.jpg, b.jpg, c.jpg 等文件');
+  expect(toolSummaryText('Nothing deleted: not in the library: a.jpg; 1 name is in more than one folder', 'zh')).toBe('没有删除：有文件名对不上');
   expect(toolSummaryText('Nothing deleted: the library changed after the researcher confirmed', 'zh')).toBe('没有删除：确认之后图片库变了');
   expect(toolSummaryText('Nothing deleted: the researcher has not confirmed', 'zh')).toBe('没有删除：还没有确认');
   expect(toolSummaryText('Deleted 12 files from the image library', 'en')).toBe('Deleted 12 files from the image library');
@@ -216,6 +219,7 @@ test('tidying the image library is named and reported in the researcher\'s words
   expect(toolSummaryText('Moved 1 file out of folders', 'zh')).toBe('已把 1 个文件移出文件夹');
   expect(toolSummaryText('Nothing moved: no file matches', 'zh')).toBe('没有移动：没有符合的文件');
   expect(toolSummaryText('Nothing moved: 2 names are not in the library', 'zh')).toBe('没有移动：有文件名对不上');
+  expect(toolSummaryText('Nothing moved: not in the library: x.jpg', 'zh')).toBe('没有移动：图片库里没有 x.jpg');
   expect(toolSummaryText('Nothing to move: the files already are in folder "night"', 'zh')).toBe('文件本来就在那里，没有改动');
   expect(toolSummaryText('Image library read', 'zh')).toBe('看过了图片库');
   expect(toolSummaryText('Moved 12 files to folder "night"', 'en')).toBe('Moved 12 files to folder "night"');

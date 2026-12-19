@@ -12,7 +12,7 @@ import {
   STUDY_ACTION_TOOLS,
   STUDY_SETTINGS_TOOL,
 } from '../studyActions.mjs';
-import { MEDIA_ORGANIZE_NOT_DONE_NOTE, MEDIA_ORGANIZE_RULE, MEDIA_ORGANIZE_TOOL } from '../mediaOrganize.mjs';
+import { MEDIA_ORGANIZE_NOT_DONE_NOTE, MEDIA_ORGANIZE_RULE, MEDIA_ORGANIZE_TOOL, nameMismatchNote } from '../mediaOrganize.mjs';
 import { MEDIA_DELETE_RULE, MEDIA_DELETE_TOOL } from '../mediaDelete.mjs';
 import { RESTORE_NOT_DONE_NOTE, RESTORE_VERSION_RULE, RESTORE_VERSION_TOOL } from '../versionRestore.mjs';
 import { COPY_NOT_DONE_NOTE, COPY_STUDY_RULE, COPY_STUDY_TOOL } from '../studyCopy.mjs';
@@ -286,6 +286,16 @@ export function draftChangeRequired({ policyRequires = false, spSchemeMode = fal
  * model answered without it (it would otherwise say "published" or "renamed" with nothing done).
  * Returns null when nothing of the kind was asked.
  */
+/**
+ * The reply, ended with the platform's own sentence when the last try to delete or move library files
+ * stopped at a name that is not in the library (`lastTry` is that tool result, or null).
+ */
+export function libraryReplyFacts(content, lastTry) {
+  const note = nameMismatchNote(lastTry, content);
+  if (!note || String(content || '').includes(note)) return content;
+  return `${content}\n\n${note}`;
+}
+
 export function notDoneReminder({ intent = {}, hasAnalysisTools = false, hasStudyTools = false, held = () => false } = {}) {
   const wantsAnalysis = Boolean(intent.resultsAnalysis && hasAnalysisTools);
   const wantsPublish = Boolean(intent.publishNow && hasStudyTools);
@@ -678,7 +688,20 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
     : modeTools;
   // Whether the last change to the survey in this message was saved (survey_publish asks before it publishes).
   const SURVEY_WRITE_TOOLS = [SP_SCHEME_WRITE_TOOL, 'survey_apply_operations', 'survey_submit_generated_draft'];
-  const watchedTools = heldTools.map((tool) => (SURVEY_WRITE_TOOLS.includes(tool.name)
+  // What the last try to delete or move library files said. When it stopped at a name that is not in the
+  // library, the platform ends the reply with the facts itself (libraryReplyFacts): which names are
+  // missing, and that nothing was deleted or moved.
+  let lastLibraryTry = null;
+  const watchedTools = heldTools.map((tool) => (tool.name === MEDIA_DELETE_TOOL || tool.name === MEDIA_ORGANIZE_TOOL
+    ? {
+      ...tool,
+      async execute(args, toolCtx) {
+        const out = await tool.execute(args, toolCtx);
+        if (out && typeof out === 'object' && out.held !== true) lastLibraryTry = out;
+        return out;
+      },
+    }
+    : tool)).map((tool) => (SURVEY_WRITE_TOOLS.includes(tool.name)
     ? {
       ...tool,
       async execute(args, toolCtx) {
@@ -951,7 +974,7 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
           : content)
         : null,
       // A Prolific link copied with a brace too many sends no participant ID: the reply carries the exact one.
-      finalReply: repairPlatformLinks,
+      finalReply: (content) => libraryReplyFacts(repairPlatformLinks(content), lastLibraryTry),
       // Asked for an analysis, to publish, or for a setting, and answered without a single call: told once what was not done.
       beforeFinalReply: notDoneReminder({
         intent,

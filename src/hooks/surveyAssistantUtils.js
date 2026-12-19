@@ -669,6 +669,11 @@ export function processHeadline(tools = [], {
     if (last.libraryChanged === true) return L('Nothing deleted: the image library changed after you confirmed', '没有删除：确认之后图片库变了');
     if (last.noMatch === true) return L('Nothing deleted: no file matches', '没有删除：没有符合的文件');
     if (last.notFound === true && last.folder) return L('Nothing deleted: there is no such folder', '没有删除：没有这个文件夹');
+    if (last.nothingDeleted === true && Array.isArray(last.notFound) && last.notFound.length) {
+      const names = last.notFound.slice(0, 3);
+      const more = (Number(last.notFoundCount) || last.notFound.length) > names.length;
+      return L(`Nothing deleted: not in the image library: ${names.join(', ')}${more ? ' …' : ''}`, `没有删除：图片库里没有 ${names.join('、')}${more ? ' 等文件' : ''}`);
+    }
     if (last.nothingDeleted === true) return L('Nothing deleted: a file name does not match', '没有删除：有文件名对不上');
   }
   // The image library tidied by the AI: folders and where files are listed. The page is not changed.
@@ -699,6 +704,11 @@ export function processHeadline(tools = [], {
     const last = tidied[tidied.length - 1];
     if (last.notEmpty === true) return L('Folder not removed: it still holds files', '没有删除文件夹：里面还有文件');
     if (last.noMatch === true) return L('No file moved: none matches', '没有移动文件：没有符合的文件');
+    if (last.nothingMoved === true && Array.isArray(last.notFound) && last.notFound.length) {
+      const names = last.notFound.slice(0, 3);
+      const more = (Number(last.notFoundCount) || last.notFound.length) > names.length;
+      return L(`No file moved: not in the image library: ${names.join(', ')}${more ? ' …' : ''}`, `没有移动文件：图片库里没有 ${names.join('、')}${more ? ' 等文件' : ''}`);
+    }
     if (last.nothingMoved === true) return L('No file moved: a file name does not match', '没有移动文件：有文件名对不上');
     if (last.notFound === true) return L('Nothing changed: there is no such folder', '没有改动：没有这个文件夹');
     if (last.settingUnchanged === true) return L('The image library already was this way', '图片库本来就是这样，没有改动');
