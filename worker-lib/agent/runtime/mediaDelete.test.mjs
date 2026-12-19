@@ -12,7 +12,7 @@ import { createDesignerTools } from './designerTools.mjs';
 import { createToolRegistry } from './tools.mjs';
 import { redactSecrets } from './events.mjs';
 import { applyAssistantModeToTools, getAssistantModePolicy } from './modes.mjs';
-import { DESIGNER_SYSTEM, SP_SCHEME_DESIGNER_SYSTEM, libraryReplyFacts, notDoneReminder } from './designerChat.mjs';
+import { DESIGNER_SYSTEM, SP_SCHEME_DESIGNER_SYSTEM, libraryReplyFacts, withoutOwnPlatformCheck, notDoneReminder } from './designerChat.mjs';
 import { nameMismatchNote } from '../mediaOrganize.mjs';
 import { classifyUserIntent } from './taskIntent.mjs';
 import { classifyUserIntent as classifyInBrowser } from '../../../src/hooks/taskIntent.js';
@@ -397,5 +397,25 @@ describe('a reply after a name that is not in the library', () => {
   it('a move that stopped the same way is told the same way', () => {
     const moved = nameMismatchNote({ nothingMoved: true, notFound: ['a.jpg', 'b.jpg'], notFoundCount: 5, namesLeftAsTheyAre: ['c.jpg', 'd.jpg'] }, '好');
     assert.match(moved, /这次没有移动任何文件。图片库里没有：a\.jpg、b\.jpg 等 5 个。c\.jpg、d\.jpg 在图片库里，还没有动；要只移这些/);
+  });
+});
+
+describe('a "platform check" line the model wrote itself', () => {
+  it('is taken out: only the platform writes that line', () => {
+    const reply = 'night 文件夹里没有 salou_77.jpg，所以无法移动。\n\n（平台核对：图片库中 night 文件夹为空，没有 salou_77.jpg。）';
+    assert.equal(withoutOwnPlatformCheck(reply), 'night 文件夹里没有 salou_77.jpg，所以无法移动。');
+    assert.equal(libraryReplyFacts(reply, null), 'night 文件夹里没有 salou_77.jpg，所以无法移动。');
+    assert.equal(withoutOwnPlatformCheck('Done.\n\n(Platform check: all files moved.)\n\nAnything else?'), 'Done.\n\nAnything else?');
+  });
+  it('leaves a reply without such a line as it is, and a reply that is only that line too', () => {
+    assert.equal(withoutOwnPlatformCheck('已删除 salou_05.jpg。'), '已删除 salou_05.jpg。');
+    assert.equal(withoutOwnPlatformCheck('（平台核对：没有删除。）'), '（平台核对：没有删除。）');
+  });
+  it('the platform\'s own line is written once, after the model\'s copy is removed', () => {
+    const report = { nothingDeleted: true, nameMismatch: true, notFound: ['salou_06.jpg'], namesLeftAsTheyAre: ['salou_05.jpg'] };
+    const out = libraryReplyFacts('没有删除。\n\n（平台核对：只删了 salou_05.jpg。）', report);
+    assert.equal(out.match(/平台核对/g).length, 1);
+    assert.ok(out.includes('这次没有删除任何文件'));
+    assert.ok(!out.includes('只删了'));
   });
 });
