@@ -9,7 +9,6 @@
  * help with. Nothing here knows what a study is about.
  */
 
-import { enrichSurveyResponses } from './enrichSurveyResponses';
 
 const PAGE = 1000;
 const MAX_RECORDS = 50000;
@@ -165,7 +164,9 @@ export function inProgressRows(people, surveyConfig = null) {
       id: `in-progress:${one.participant_id}`,
       participant_id: one.participant_id,
       created_at: one.updated_at || one.started_at || null,
-      responses: enrichSurveyResponses({ responses: one.answers, questionTypeMap: types }).enrichedResponses,
+      responses: Object.fromEntries(Object.entries(one.answers).map(([name, answer]) => [name, {
+        type: types[name] || null, answer, shown_images: [], shown_media_ids: [], shown_media_set: null, shown_media_group: null, shown_media_categories: null, shown_media: [],
+      }])),
       survey_metadata: { in_progress: true },
       _spInProgress: true,
     }));
