@@ -19,6 +19,8 @@ import { questionsWithRepeatedRounds } from './roundSnapshots.js';
 import { SP_SITE_PREVIEW_TOOLS_SOURCE } from './spSitePreviewTools';
 import { defaultMediaCount, isRandomMediaQuestion } from './surveyMediaInjection';
 import { mediaLibraryFiles } from './spSchemeMediaBrief';
+import { createMemoryServices } from './participantServices';
+import { answerServiceRequest } from './spSiteServicesHost';
 
 const STAND_IN_FILES = 40;
 const COLOURS = ['8fb3d9', 'd9a38f', '9fd98f', 'd98fc4', 'd9cf8f', '8fd9d2', 'b39fd9', 'd98f8f'];
@@ -269,10 +271,14 @@ export function walkSite(html, {
     const seenPics = new Set();
     const sdkRefused = new Map();
     const post = (message) => frame.contentWindow?.postMessage({ source: 'sp-site-host', ...message }, '*');
+    // Position, files, records and the shared table answer from memory; the position is a made-up
+    // point, so the walk never asks the researcher's browser for theirs.
+    const services = createMemoryServices({ fakeLocation: true });
     const onMessage = (event) => {
       const data = event.data;
       if (event.source !== frame.contentWindow || !data || data.source !== 'sp-site') return;
       heard = true;
+      if (answerServiceRequest(data, { services, reply: (message) => post(JSON.parse(JSON.stringify(message))) })) return;
       if (data.type === 'preview-started') {
         started = true;
       } else if (data.type === 'hello') {
@@ -350,6 +356,7 @@ export function walkSite(html, {
       if (closed) return;
       closed = true;
       window.removeEventListener('message', onMessage);
+      services.dispose();
       frame.remove();
       resolve({ problems, ...result });
     };

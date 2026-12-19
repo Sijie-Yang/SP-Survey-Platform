@@ -1296,6 +1296,18 @@ export const SP_SITE_SDK_SOURCE = `
     return { shown: out, screen: spots.map(function (s) { return s.at; }) };
   }
 
+  // What the page's sandbox cannot do itself (the phone's position, keeping the screen on, keeping a
+  // file or a growing list on the platform, a table shared by every participant): the platform does it
+  // (src/lib/participantServices.js). Every call answers, at the latest after a while with
+  // { ok: false, error: 'timeout' }, so a page never waits for ever.
+  var watchers = {}, watchSeq = 0;
+  function svc(op, args, ms) {
+    var timer;
+    return Promise.race([
+      call('svc', { op: op, args: args || {} }),
+      new Promise(function (resolve) { timer = laterTimer(function () { resolve({ ok: false, error: 'timeout' }); }, ms || 30000); })
+    ]).then(function (r) { dropTimer(timer); return r || { ok: false, error: 'no_answer' }; });
+  }
   function detail() { return { questions: questions, survey: survey, answers: answers }; }
   function fire() {
     var d = detail();
@@ -1319,11 +1331,13 @@ export const SP_SITE_SDK_SOURCE = `
       indexMedia();
       ready = true;
       whenDom(fire);
+    } else if (d.type === 'location-point' && watchers[d.id]) {
+      try { watchers[d.id](d.point); } catch (err) { console.error(err); }
     } else if (d.type === 'result' && pending[d.requestId]) {
       var resolve = pending[d.requestId];
       delete pending[d.requestId];
       if (d.result && d.result.ok && d.name) answers[d.name] = d.stored;
-      if (d.result && !d.result.ok) console.warn('[SPSite]', d.result.error || d.result.missing);
+      if (d.result && !d.result.ok) console.warn('[SPSite]', d.result.error || d.result.reason || d.result.missing);
       resolve(d.result);
     }
   });
@@ -1408,6 +1422,45 @@ export const SP_SITE_SDK_SOURCE = `
     // complete({ screenedOut: true }) ends the survey early for a participant
     // who does not qualify: later required questions are not asked for.
     complete: function (options) { return call('complete', { screenedOut: !!(options && options.screenedOut), page: pageLanguage() }); },
+    // The phone's position now: { ok, lat, lng, accuracy, at } or { ok: false, error: 'denied' | 'unavailable' | 'timeout' | 'unsupported' }.
+    location: function (o) {
+      o = o || {};
+      return svc('location', { timeout: o.timeout, highAccuracy: o.highAccuracy, maxAge: o.maxAge }, (Number(o.timeout) || 20000) + 5000);
+    },
+    // Each new position as it comes (the same shape as location()); stop() ends it. Only while the page is open.
+    watchLocation: function (cb, o) {
+      o = o || {};
+      watchSeq += 1;
+      var id = watchSeq;
+      watchers[id] = cb;
+      post({ type: 'svc', op: 'watch', args: { id: id, highAccuracy: o.highAccuracy } });
+      return { stop: function () { delete watchers[id]; post({ type: 'svc', op: 'unwatch', args: { id: id } }); } };
+    },
+    keepScreenOn: function (on) { return svc('awake', { on: on !== false }); },
+    // Keep a photo or another file (a File or Blob, e.g. from <input type="file" accept="image/*" capture="environment">)
+    // on the platform: { ok, file: { id, name, type, size, label } }. Record file.id in an answer.
+    saveFile: function (file, o) {
+      o = o || {};
+      return svc('file', { file: file, name: o.name || (file && file.name) || '', label: o.label || '' }, 180000);
+    },
+    // A list that only grows, kept on the platform (a GPS track, a log). Kept on the phone first, so no signal loses nothing.
+    addRecord: function (list, item) { return svc('record', { list: String(list || ''), item: item, at: new Date().toISOString() }); },
+    // This participant's rows of one list, oldest first: [{ item, at }].
+    getRecords: function (list) {
+      return svc('records', { list: String(list || '') }, 60000).then(function (r) { return r && Array.isArray(r.items) ? r.items : []; });
+    },
+    // A table every participant's page can read. A cell (any name: a time slot, a group) holds at most
+    // "capacity" people (default 1), decided on the server. Answers { ok, reason, cells: { name: count }, mine: [names] }.
+    shared: {
+      list: function (table) { return svc('shared', { op: 'list', table: String(table || '') }); },
+      claim: function (table, cell, o) {
+        o = o || {};
+        return svc('shared', { op: 'claim', table: String(table || ''), cell: cell == null ? null : String(cell), capacity: o.capacity, maxPerPerson: o.maxPerPerson, note: o.note == null ? null : o.note, from: o.from == null ? null : String(o.from) });
+      },
+      release: function (table, cell) { return svc('shared', { op: 'release', table: String(table || ''), cell: cell == null ? null : String(cell) }); }
+    },
+    // This participant's own link to go on later, on any phone ('' in a preview).
+    getContinueLink: function () { return String(survey.continueLink || ''); },
     onRequest: function (fn) { requestHandlers.push(fn); },
     onSubmit: function (fn) {
       submitHandlers.push(fn);

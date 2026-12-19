@@ -16,6 +16,7 @@ import { ImageResolverContext } from './imageResolverContext';
 import { withoutStoredId } from '../../lib/mediaIdentity';
 import { DensityHistogramChart, DescriptiveStatsLine, WordFrequencyChart } from './analysisCharts';
 import { RANKING_EXTRA_COLUMNS, TrueSkillBoardStack, TrueSkillMuChart, TrueSkillTable } from './trueSkillAnalysisUi';
+import { GalleryBlockView, MapBlockView } from './ProgressBlocks';
 
 const COLORS = ['#1976d2', '#2196f3', '#0288d1', '#0097a7', '#00838f', '#388e3c', '#689f38', '#f57c00', '#e64a19', '#7b1fa2'];
 const fmt = (v, d = 2) => (v == null || !Number.isFinite(Number(v)) ? '–' : Number(v).toFixed(d));
@@ -276,6 +277,8 @@ function BlockView({ block, zh }) {
   if (block.type === 'points') return <PointsView block={block} zh={zh} head={head} />;
   if (block.type === 'bar') return <Box sx={{ mb: 3 }}>{head}<Bars items={block.items} unit={block.unit} showCount={false} /></Box>;
   if (block.type === 'table') return <Box sx={{ mb: 3 }}>{head}<SimpleTable columns={block.columns} rows={block.rows} /></Box>;
+  if (block.type === 'map') return <MapBlockView block={block} zh={zh} head={head} />;
+  if (block.type === 'gallery') return <GalleryBlockView block={block} zh={zh} head={head} />;
   if (block.type === 'note') return <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>{block.text}</Typography>;
   return null;
 }

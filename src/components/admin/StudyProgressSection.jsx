@@ -1,0 +1,144 @@
+/**
+ * "任务进度" on the Results page, for studies whose page saves progress: who is
+ * part-way and who has finished, what each person sent along the way (photos,
+ * lists), and who holds which place in the study's shared tables, with a button
+ * to free a place. The same data goes to the AI analysis panels, where the
+ * researcher asks for any other view (a map of routes, photos by step…).
+ */
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Alert, Box, Button, Chip, Collapse, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material';
+import { ExpandLess, ExpandMore, Refresh } from '@mui/icons-material';
+import { supabase } from '../../lib/supabase';
+import { loadStudyProgress, progressPeople, releaseSharedCell, sharedTables } from '../../lib/studyProgress';
+import { PhotoRow } from './ProgressBlocks';
+
+/** Loads the progress data of a study (when `enabled`), and reloads on demand. */
+export function useStudyProgress(projectId, enabled, rows) {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+  const reload = useCallback(async () => {
+    if (!enabled || !projectId || !supabase) return;
+    setLoading(true);
+    setError('');
+    try { setData(await loadStudyProgress(supabase, projectId)); } catch (err) { setError(err?.message || String(err)); } finally { setLoading(false); }
+  }, [enabled, projectId]);
+  useEffect(() => { setData(null); reload(); }, [reload]);
+  const people = useMemo(() => (data ? progressPeople(data, rows) : []), [data, rows]);
+  const tables = useMemo(() => (data ? sharedTables(data.cells) : []), [data]);
+  return { data, people, tables, error, loading, reload };
+}
+
+const when = (iso, zh) => {
+  if (!iso) return '–';
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '–' : d.toLocaleString(zh ? 'zh-CN' : undefined, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+};
+const shortId = (id) => (String(id).length > 14 ? `${String(id).slice(0, 6)}…${String(id).slice(-4)}` : String(id));
+const noteText = (note) => (note == null ? '' : typeof note === 'object' && !Array.isArray(note) ? Object.entries(note).map(([k, v]) => `${k}: ${typeof v === 'object' ? JSON.stringify(v) : v}`).join(' · ') : typeof note === 'object' ? JSON.stringify(note) : String(note));
+
+function PersonRow({ one, projectId, zh }) {
+  const [open, setOpen] = useState(false);
+  const listNames = Object.keys(one.lists);
+  return <>
+    <TableRow hover data-testid="progress-person">
+      <TableCell sx={{ width: 36, p: 0.5 }}><IconButton size="small" onClick={() => setOpen((v) => !v)} aria-label={zh ? '展开' : 'Expand'}>{open ? <ExpandLess fontSize="small" /> : <ExpandMore fontSize="small" />}</IconButton></TableCell>
+      <TableCell sx={{ fontFamily: 'monospace', fontSize: 12 }} title={one.participant_id}>{shortId(one.participant_id)}</TableCell>
+      <TableCell><Chip size="small" color={one.status === 'finished' ? 'success' : 'warning'} variant="outlined" label={one.status === 'finished' ? (zh ? '已完成' : 'Finished') : (zh ? '进行中' : 'In progress')} /></TableCell>
+      <TableCell>{when(one.started_at, zh)}</TableCell>
+      <TableCell>{when(one.updated_at, zh)}</TableCell>
+      <TableCell align="right">{listNames.reduce((n, k) => n + one.lists[k].length, 0)}</TableCell>
+      <TableCell align="right">{one.files.length}</TableCell>
+      <TableCell>{one.shared.map((s) => `${s.table} · ${s.cell}`).join('，') || '–'}</TableCell>
+    </TableRow>
+    <TableRow>
+      <TableCell colSpan={8} sx={{ py: 0, borderBottom: open ? undefined : 'none' }}>
+        <Collapse in={open} unmountOnExit>
+          <Box sx={{ py: 1.5 }}>
+            {listNames.length > 0 && <Typography variant="body2" sx={{ mb: 1 }}>
+              {zh ? '记录：' : 'Lists: '}{listNames.map((k) => `${k} ${one.lists[k].length} ${zh ? '条' : ''}`).join('，')}
+            </Typography>}
+            {one.history.length > 0 && <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+              {zh ? `改过 ${one.history.length} 次答案（每次改之前的值都留着，在导出里）。` : `${one.history.length} answer changes (each earlier value is kept, see the export).`}
+            </Typography>}
+            {one.files.length > 0 && <PhotoRow projectId={projectId} size={110} items={one.files.map((f) => ({ file: f.id, label: [f.label, when(f.at, zh)].filter(Boolean).join(' · ') }))} />}
+            {!listNames.length && !one.files.length && !one.history.length && <Typography variant="body2" color="text.secondary">{zh ? '只有答案，没有别的记录。' : 'Answers only, nothing else recorded.'}</Typography>}
+          </Box>
+        </Collapse>
+      </TableCell>
+    </TableRow>
+  </>;
+}
+
+export default function StudyProgressSection({ projectId, progress, zh }) {
+  const { people: allPeople, tables, error, loading, reload, data } = progress;
+  const [showAll, setShowAll] = useState(false);
+  const [freeing, setFreeing] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [freeError, setFreeError] = useState('');
+  const people = allPeople.filter((p) => !p.is_test);
+  const tests = allPeople.length - people.length;
+  const going = people.filter((p) => p.status !== 'finished').length;
+  const shown = showAll ? people : people.slice(0, 20);
+
+  const free = async () => {
+    setBusy(true);
+    setFreeError('');
+    try { await releaseSharedCell(supabase, projectId, freeing); setFreeing(null); await reload(); } catch (err) { setFreeError(err?.message || String(err)); } finally { setBusy(false); }
+  };
+
+  return <Box data-testid="study-progress" sx={{ mb: 3, p: 1.5, border: '1px solid', borderColor: 'divider', borderRadius: 1 }}>
+    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1, flexWrap: 'wrap' }}>
+      <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>{zh ? '任务进度' : 'Task progress'}</Typography>
+      {data && !data.missing && <Typography variant="caption" color="text.secondary">
+        {zh ? `${going} 人进行中 · ${people.length - going} 人已完成${tests ? ` · 另有 ${tests} 次试填没算` : ''}` : `${going} in progress · ${people.length - going} finished${tests ? ` · ${tests} test fills left out` : ''}`}
+      </Typography>}
+      <Box sx={{ flex: 1 }} />
+      <Button size="small" startIcon={<Refresh />} onClick={reload} disabled={loading}>{zh ? '刷新' : 'Refresh'}</Button>
+    </Box>
+    {error && <Alert severity="warning" sx={{ mb: 1 }}>{error}</Alert>}
+    {data?.missing && <Alert severity="info">{zh ? '平台还没有开启中途保存（数据库还没更新）。' : 'Saving progress is not switched on for the platform yet (database not updated).'}</Alert>}
+    {data && !data.missing && !people.length && <Typography variant="body2" color="text.secondary">{zh ? '还没有人开始。' : 'Nobody has started yet.'}</Typography>}
+    {people.length > 0 && <Box sx={{ overflowX: 'auto' }}>
+      <Table size="small">
+        <TableHead><TableRow>
+          <TableCell />
+          <TableCell>{zh ? '参与者' : 'Participant'}</TableCell>
+          <TableCell>{zh ? '状态' : 'Status'}</TableCell>
+          <TableCell>{zh ? '开始' : 'Started'}</TableCell>
+          <TableCell>{zh ? '最后保存' : 'Last saved'}</TableCell>
+          <TableCell align="right">{zh ? '记录' : 'Records'}</TableCell>
+          <TableCell align="right">{zh ? '照片/文件' : 'Files'}</TableCell>
+          <TableCell>{zh ? '占用的位置' : 'Places held'}</TableCell>
+        </TableRow></TableHead>
+        <TableBody>{shown.map((one) => <PersonRow key={one.participant_id} one={one} projectId={projectId} zh={zh} />)}</TableBody>
+      </Table>
+      {people.length > shown.length && <Button size="small" onClick={() => setShowAll(true)}>{zh ? `显示全部 ${people.length} 人` : `Show all ${people.length}`}</Button>}
+    </Box>}
+    {tables.map((t) => <Box key={t.table} sx={{ mt: 2 }} data-testid="shared-table">
+      <Typography variant="body2" sx={{ fontWeight: 700, mb: 0.5 }}>{zh ? `共享表「${t.table}」现在被占用的位置` : `Shared table "${t.table}": places held now`}</Typography>
+      <Table size="small">
+        <TableBody>{t.cells.flatMap((c) => c.holders.map((h) => <TableRow key={`${c.cell}|${h.participant_id}`}>
+          <TableCell sx={{ fontWeight: 600 }}>{c.cell}</TableCell>
+          <TableCell sx={{ fontFamily: 'monospace', fontSize: 12 }} title={h.participant_id}>{shortId(h.participant_id)}</TableCell>
+          <TableCell sx={{ maxWidth: 320, overflowWrap: 'anywhere' }}>{noteText(h.note)}</TableCell>
+          <TableCell>{when(h.at, zh)}</TableCell>
+          <TableCell align="right"><Button size="small" color="warning" data-testid="shared-free" onClick={() => setFreeing({ tbl: t.table, cell: c.cell, participant_id: h.participant_id })}>{zh ? '释放' : 'Free'}</Button></TableCell>
+        </TableRow>))}</TableBody>
+      </Table>
+    </Box>)}
+    <Dialog open={Boolean(freeing)} onClose={() => !busy && setFreeing(null)}>
+      <DialogTitle>{zh ? '释放这个位置？' : 'Free this place?'}</DialogTitle>
+      <DialogContent>
+        <Typography variant="body2">{freeing && (zh
+          ? `「${freeing.tbl}」里的「${freeing.cell}」会空出来，别人可以选。这位参与者的页面下次打开时会看到它已不在自己名下。`
+          : `"${freeing.cell}" in "${freeing.tbl}" becomes free for others. This participant's page will see it is no longer theirs the next time it looks.`)}</Typography>
+        {freeError && <Alert severity="error" sx={{ mt: 1 }}>{freeError}</Alert>}
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={() => setFreeing(null)} disabled={busy}>{zh ? '取消' : 'Cancel'}</Button>
+        <Button color="warning" variant="contained" onClick={free} disabled={busy} data-testid="shared-free-confirm">{zh ? '释放' : 'Free'}</Button>
+      </DialogActions>
+    </Dialog>
+  </Box>;
+}

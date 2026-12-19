@@ -160,3 +160,15 @@ describe('recorded approval', () => {
     expect(renderJournalMethods(methodsFacts({ surveyConfig: config }), 'epb').markdown).not.toContain('was approved by');
   });
 });
+
+test('a page that asks for the position, photos or keeps progress says so under what is recorded', () => {
+  const html = '<script>SPSite.watchLocation(function(){}); SPSite.saveFile(f); SPSite.answer("step", 1);</script>';
+  const pack = buildEthicsPack({ config: { title: 'Ride', spSite: { html }, pages: [] }, lang: 'en' });
+  const text = JSON.stringify(pack);
+  expect(text).toContain('Phone location (GPS), including a route while the page is open');
+  expect(text).toContain('Photos or files the participant takes and sends');
+  expect(text).toContain('saved while the participant works');
+  const plain = JSON.stringify(buildEthicsPack({ config: { title: 'Plain', spSite: { html: '<script>SPSite.answer("q", 1)</script>' }, pages: [] }, lang: 'en' }));
+  expect(plain).not.toContain('Phone location');
+  expect(plain).not.toContain('saved while the participant works');
+});
