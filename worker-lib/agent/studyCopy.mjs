@@ -45,10 +45,18 @@ function cleanName(value) {
   return String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, 160);
 }
 
-/** The name a copy gets when the researcher gave none. */
-export function copyNameFor(name, { zh = true } = {}) {
-  const base = cleanName(name) || (zh ? '未命名研究' : 'Untitled study');
-  return (zh ? `${base}（副本）` : `${base} (copy)`).slice(0, 160);
+/**
+ * The name a copy gets when the researcher gave none: "X（副本）", and "X（副本 2）", "X（副本 3）"… when
+ * the researcher already has a study of that name (`taken`), so two copies can be told apart in the list.
+ */
+export function copyNameFor(name, { zh = true, taken = [] } = {}) {
+  const base = (cleanName(name) || (zh ? '未命名研究' : 'Untitled study')).slice(0, 140);
+  const used = new Set((Array.isArray(taken) ? taken : []).map(cleanName));
+  const numbered = (n) => (zh ? `${base}（副本${n > 1 ? ` ${n}` : ''}）` : `${base} (copy${n > 1 ? ` ${n}` : ''})`);
+  for (let n = 1; n < 1000; n += 1) {
+    if (!used.has(numbered(n))) return numbered(n);
+  }
+  return numbered(1);
 }
 
 function invalid(message, path) {
@@ -65,6 +73,7 @@ function invalid(message, path) {
  *   copyFiles: (pairs: {from: string, to: string}[]) => Promise<{copied: string[], remaining: number, error: string|null}>,
  *   removeFiles: (keys: string[]) => Promise<unknown>,
  *   insert: (row: object) => Promise<unknown>,
+ *   takenNames?: () => Promise<string[]>,           names of the researcher's studies (to number a second copy)
  *   zh?: boolean,
  * }} io
  */
@@ -129,7 +138,9 @@ export async function copyStudy(args = {}, io) {
   const metadata = { ...(row.metadata && typeof row.metadata === 'object' ? row.metadata : {}) };
   DROPPED_METADATA_KEYS.forEach((key) => { delete metadata[key]; });
   metadata.copiedFrom = { projectId: row.id, projectName: row.name || '', ownerId: row.user_id, by: io.userId, at: now };
-  const name = cleanName(args.name) || copyNameFor(row.name, { zh: io.zh !== false });
+  // A list that cannot be read only means that a second copy may get the first one's name.
+  const taken = cleanName(args.name) || !io.takenNames ? [] : await Promise.resolve(io.takenNames()).catch(() => []);
+  const name = cleanName(args.name) || copyNameFor(row.name, { zh: io.zh !== false, taken });
   const images = rewrite(parts.preloadedImages);
   const newRow = {
     id,

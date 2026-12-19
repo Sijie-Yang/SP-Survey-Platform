@@ -43,7 +43,7 @@ const sourceRow = (extra = {}) => ({
   ...extra,
 });
 
-function setup({ row = sourceRow(), copy = null, insert = null, userId = OWNER, zh = true } = {}) {
+function setup({ row = sourceRow(), copy = null, insert = null, userId = OWNER, zh = true, takenNames = null } = {}) {
   const calls = { copies: [], removed: [], inserted: [] };
   const io = {
     userId,
@@ -56,6 +56,7 @@ function setup({ row = sourceRow(), copy = null, insert = null, userId = OWNER, 
       return copy ? copy(pairs) : { copied: pairs.map((pair) => pair.to), remaining: 0, error: null };
     },
     removeFiles: async (keys) => { calls.removed.push(keys); },
+    ...(takenNames ? { takenNames } : {}),
     insert: async (newRow) => {
       if (insert) await insert(newRow);
       calls.inserted.push(newRow);
@@ -120,7 +121,25 @@ describe('copy this study: what the copy holds', () => {
     const english = setup({ zh: false, row: sourceRow({ name: 'Night walk' }) });
     assert.equal((await copyStudy({}, english.io)).copy.name, 'Night walk (copy)');
     assert.equal(copyNameFor('', { zh: true }), '未命名研究（副本）');
-    assert.equal(copyNameFor('x'.repeat(200), { zh: false }).length, 160);
+    assert.equal(copyNameFor('x'.repeat(200), { zh: false }), `${'x'.repeat(140)} (copy)`);
+  });
+
+  it('a second copy is numbered, so two copies can be told apart in the list', async () => {
+    const second = setup({ takenNames: async () => ['夜间散步', '夜间散步（副本）', '别的研究'] });
+    assert.equal((await copyStudy({}, second.io)).copy.name, '夜间散步（副本 2）');
+    const fourth = setup({ takenNames: async () => ['夜间散步（副本）', ' 夜间散步（副本 2） ', '夜间散步（副本 3）'] });
+    assert.equal((await copyStudy({}, fourth.io)).copy.name, '夜间散步（副本 4）');
+    const english = setup({ zh: false, row: sourceRow({ name: 'Night walk' }), takenNames: async () => ['Night walk (copy)'] });
+    assert.equal((await copyStudy({}, english.io)).copy.name, 'Night walk (copy 2)');
+    // A name the researcher gave is taken as it is, and the list is not read for it.
+    let read = 0;
+    const named = setup({ takenNames: async () => { read += 1; return ['夜间散步 B']; } });
+    assert.equal((await copyStudy({ name: '夜间散步 B' }, named.io)).copy.name, '夜间散步 B');
+    assert.equal(read, 0);
+    // The list cannot be read: the copy is still made.
+    const unread = setup({ takenNames: async () => { throw new Error('list refused'); } });
+    assert.equal((await copyStudy({}, unread.io)).copy.name, '夜间散步（副本）');
+    assert.equal(copyNameFor('x'.repeat(200), { zh: true, taken: [] }).length <= 160, true);
   });
 
   it('without the images: no file is copied, the list keeps only shared files, the folders stay', async () => {
