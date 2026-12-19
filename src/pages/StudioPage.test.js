@@ -16,7 +16,7 @@ jest.mock('../contexts/AuthContext', () => {
 });
 jest.mock('../components/layout/PublicHeader', () => ({ __esModule: true, default: () => null, PublicFooter: () => null }));
 jest.mock('../components/StreetscapeAtmosphere', () => ({ __esModule: true, default: () => null }));
-jest.mock('../components/admin/SurveyPreview', () => ({ __esModule: true, default: ({ viewport }) => <div data-testid="survey-preview">preview {viewport}</div> }));
+jest.mock('../components/admin/SurveyPreview', () => ({ __esModule: true, default: ({ viewport, siteBarEnd }) => <div data-testid="survey-preview">preview {viewport}{siteBarEnd}</div> }));
 jest.mock('../lib/projectManager', () => ({ setActiveProject: jest.fn(), setProjectPublicSlug: jest.fn() }));
 jest.mock('../lib/r2', () => ({
   uploadImageToR2: jest.fn(),

@@ -186,6 +186,9 @@ export default function SurveyPreview({
   hideSiteImportNotice = false,
   // Studio: adds "point it out to the AI" to an SP-Scheme page's preview (SpSitePreview onPoint).
   onPointSite = null,
+  // Studio: everything in the one bar above an SP-Scheme page (SpSitePreview quiet / barEnd).
+  siteQuiet = false,
+  siteBarEnd = null,
 }) {
   useEffect(() => { markGuideProgress(currentProject?.id, 'preview'); }, [currentProject?.id]);
   const previewRef = useRef(null);
@@ -779,6 +782,8 @@ export default function SurveyPreview({
         viewport={interactive ? viewport : 'desktop'}
         hideImportNotice={hideSiteImportNotice}
         onPoint={onPointSite}
+        quiet={siteQuiet}
+        barEnd={siteBarEnd}
       />
     );
   }

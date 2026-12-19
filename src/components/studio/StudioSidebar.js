@@ -1,6 +1,6 @@
-import React from 'react';
-import { Box, Button, CircularProgress, Divider, IconButton, List, ListItemButton, ListItemIcon, ListItemText, Tooltip, Typography } from '@mui/material';
-import { Add, ViewListOutlined, ViewSidebarOutlined } from '@mui/icons-material';
+import React, { useMemo, useState } from 'react';
+import { Box, Button, CircularProgress, Divider, IconButton, InputAdornment, List, ListItemButton, ListItemIcon, ListItemText, TextField, Tooltip, Typography } from '@mui/material';
+import { Add, Close, Search, ViewListOutlined, ViewSidebarOutlined } from '@mui/icons-material';
 import { Link as RouterLink } from 'react-router-dom';
 import { projectKind, projectStatus } from '../../lib/studioProject';
 import { adminProjectPath, studioPathForProject } from '../../lib/adminDeepLink';
@@ -8,6 +8,8 @@ import { setActiveProject } from '../../lib/projectManager';
 import { KindIcon, StatusChip, useL } from './studioUi';
 
 export const STUDIO_SIDEBAR_WIDTH = 264;
+// A short list is read at a glance; the search box appears once it no longer is.
+const SEARCH_FROM = 9;
 
 // The list tells drafts, live studies and published studies apart; waiting changes show on the study's page.
 function listStatus(project) {
@@ -18,6 +20,16 @@ function listStatus(project) {
 /** New study, the researcher's studies (newest first), and the classic editor. */
 export default function StudioSidebar({ projects, selectedId = null, localMode = false, onNavigate = () => {}, onCollapse = null }) {
   const L = useL();
+  const [query, setQuery] = useState('');
+  const canSearch = (projects?.length || 0) >= SEARCH_FROM;
+  const shown = useMemo(() => {
+    const words = canSearch ? query.trim().toLowerCase().split(/\s+/).filter(Boolean) : [];
+    if (!projects || !words.length) return projects;
+    return projects.filter((project) => {
+      const name = String(project.name || '').toLowerCase();
+      return words.every((word) => name.includes(word));
+    });
+  }, [projects, query, canSearch]);
   return (
     <Box
       component="nav"
@@ -54,9 +66,28 @@ export default function StudioSidebar({ projects, selectedId = null, localMode =
       )}
       </Box>
 
-      <Typography variant="caption" color="text.secondary" sx={{ px: 1.25, pb: 0.5 }}>
-        {L('My studies', '我的研究')}
-      </Typography>
+      {canSearch ? (
+        <TextField
+          size="small"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder={L(`Search ${projects.length} studies`, `搜索 ${projects.length} 个研究`)}
+          inputProps={{ 'aria-label': L('Search my studies', '搜索我的研究'), 'data-testid': 'studio-project-search' }}
+          InputProps={{
+            startAdornment: <InputAdornment position="start"><Search fontSize="small" /></InputAdornment>,
+            endAdornment: query ? (
+              <InputAdornment position="end">
+                <IconButton size="small" edge="end" aria-label={L('Clear the search', '清空搜索')} onClick={() => setQuery('')}><Close fontSize="small" /></IconButton>
+              </InputAdornment>
+            ) : null,
+          }}
+          sx={{ mb: 1, '& .MuiOutlinedInput-root': { borderRadius: '10px', bgcolor: 'background.paper', fontSize: 14 } }}
+        />
+      ) : (
+        <Typography variant="caption" color="text.secondary" sx={{ px: 1.25, pb: 0.5 }}>
+          {L('My studies', '我的研究')}
+        </Typography>
+      )}
 
       <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto', mx: -0.5, px: 0.5 }}>
         {projects === null ? (
@@ -65,9 +96,13 @@ export default function StudioSidebar({ projects, selectedId = null, localMode =
           <Typography variant="body2" color="text.secondary" sx={{ px: 1.25, py: 1 }}>
             {L('No studies yet.', '还没有研究。')}
           </Typography>
+        ) : shown.length === 0 ? (
+          <Typography variant="body2" color="text.secondary" sx={{ px: 1.25, py: 1 }} data-testid="studio-project-none">
+            {L('No study with this name.', '没有这个名字的研究。')}
+          </Typography>
         ) : (
           <List dense disablePadding data-testid="studio-project-list">
-            {projects.map((project) => {
+            {shown.map((project) => {
               const selected = project.id === selectedId;
               return (
                 <ListItemButton
