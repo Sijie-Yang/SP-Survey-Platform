@@ -8,13 +8,15 @@ import {
   DialogContent,
   DialogTitle,
   Divider,
+  FormControlLabel,
+  Switch,
   TextField,
   Typography,
 } from '@mui/material';
 import { DeleteOutline } from '@mui/icons-material';
 import ConfirmDialog from '../layout/ConfirmDialog';
 import { useL } from './studioUi';
-import { isUsableCompletionCode, studyCompletionCode } from '../../lib/completionCode';
+import { completionCodeOn, isUsableCompletionCode, studyCompletionCode } from '../../lib/completionCode';
 
 function quotaValue(raw) {
   const text = String(raw ?? '').trim();
@@ -24,7 +26,7 @@ function quotaValue(raw) {
 }
 
 /**
- * Name, description, response limit, completion code, delete. Each field saves when you leave
+ * Name, description, response limit, completion code (switch + optional fixed code), delete. Each field saves when you leave
  * it. `onSaveProject(fields)` and `onSaveConfig(patch)` resolve to
  * `{ success, error }` with the error already worded for the researcher.
  */
@@ -33,6 +35,7 @@ export default function StudioSettingsDialog({ open, project, config, onClose, o
   const [name, setName] = useState(project.name || '');
   const [description, setDescription] = useState(project.description || '');
   const [quota, setQuota] = useState(config?.responseQuota ?? '');
+  const [codeOn, setCodeOn] = useState(completionCodeOn(config));
   const [code, setCode] = useState(studyCompletionCode(config));
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -45,6 +48,7 @@ export default function StudioSettingsDialog({ open, project, config, onClose, o
     setName(project.name || '');
     setDescription(project.description || '');
     setQuota(config?.responseQuota ?? '');
+    setCodeOn(completionCodeOn(config));
     setCode(studyCompletionCode(config));
     setError('');
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -69,13 +73,22 @@ export default function StudioSettingsDialog({ open, project, config, onClose, o
     if (next !== (config?.responseQuota ?? null)) run(() => onSaveConfig({ responseQuota: next }));
   };
 
-  // One code for everyone who finishes; empty = a code of each participant's own.
+  // Off (default): no code on the thank-you page. On: a code of each participant's
+  // own, or the one fixed code typed below. Turning it off also drops the fixed code.
+  const toggleCode = (on) => {
+    setCodeOn(on);
+    if (on) run(() => onSaveConfig({ completionCodeOn: true }));
+    else {
+      setCode('');
+      run(() => onSaveConfig({ completionCodeOn: undefined, completionCode: undefined }));
+    }
+  };
   const badCode = !isUsableCompletionCode(code);
   const saveCode = () => {
     if (badCode) return;
     const next = code.trim();
     setCode(next);
-    if (next !== studyCompletionCode(config)) run(() => onSaveConfig({ completionCode: next || undefined }));
+    if (next !== studyCompletionCode(config)) run(() => onSaveConfig({ completionCodeOn: true, completionCode: next || undefined }));
   };
 
   const remove = async () => {
@@ -114,19 +127,32 @@ export default function StudioSettingsDialog({ open, project, config, onClose, o
             helperText={L('Leave empty for no limit. The survey closes when the limit is reached.', '留空表示不限。达到上限后问卷自动关闭。')}
             fullWidth
           />
-          <TextField
-            label={L('Completion code (optional)', '完成码（可选）')}
-            value={code}
-            onChange={(e) => setCode(e.target.value)}
-            onBlur={saveCode}
-            error={badCode}
-            inputProps={{ maxLength: 64, 'data-testid': 'studio-completion-code' }}
-            helperText={badCode
-              ? L('Letters, digits, - and _ only.', '只能包含字母、数字、- 和 _。')
-              : L('Fill this in when everyone who finishes should get the same code (a panel\'s code): the thank-you page shows it after the answers are saved. Leave empty and each participant gets a code of their own.',
-                '需要所有完成的人拿到同一个码时填（比如招募平台给的码）：答卷保存后，感谢页显示这个码。留空则每位参与者各有一个平台生成的码。')}
-            fullWidth
-          />
+          <Box>
+            <FormControlLabel
+              control={<Switch checked={codeOn} onChange={(e) => toggleCode(e.target.checked)} slotProps={{ input: { 'data-testid': 'studio-completion-code-switch' } }} />}
+              label={L('Show a completion code', '显示完成码')}
+            />
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: -0.25 }}>
+              {codeOn
+                ? L('The thank-you page shows a code after the answers are saved.', '答卷保存后，感谢页显示一个完成码。')
+                : L('Off: the thank-you page shows no code. Turn it on when participants must hand in a code (for payment, a panel or a course).', '关闭：感谢页不显示完成码。参与者需要交码（领报酬、招募平台、课程）时再打开。')}
+            </Typography>
+          </Box>
+          {codeOn && (
+            <TextField
+              label={L('Fixed code (optional)', '固定完成码（可选）')}
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              onBlur={saveCode}
+              error={badCode}
+              inputProps={{ maxLength: 64, 'data-testid': 'studio-completion-code' }}
+              helperText={badCode
+                ? L('Letters, digits, - and _ only.', '只能包含字母、数字、- 和 _。')
+                : L('Leave empty and each participant gets a random code of their own. Fill it in when everyone should get the same code (a panel\'s code).',
+                  '留空：每位参与者各拿到一个随机码。填了：所有人拿到同一个码（比如招募平台给的码）。')}
+              fullWidth
+            />
+          )}
           {error && <Alert severity="error">{error}</Alert>}
           <Divider />
           <Box>

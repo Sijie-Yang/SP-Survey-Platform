@@ -510,8 +510,12 @@ describe('surveyAssistantUtils', () => {
     expect(processHeadline([set, readBack])).toBe('完成码已设为 HX2026，保存已核对 · 页面没有改动');
     expect(processHeadline([set, readBack], { language: 'en' })).toBe('Completion code set to HX2026, saved and checked · page not changed');
     expect(processHeadline([set])).toBe('完成码已设为 HX2026，已保存 · 页面没有改动');
-    expect(processHeadline([{ ...set, result: { saved: true, completionCode: null, pageChanged: false } }, readBack]))
-      .toBe('已取消固定完成码，保存已核对 · 页面没有改动');
+    expect(processHeadline([{ ...set, result: { saved: true, completionCode: null, previousCompletionCode: 'HX2026', completionCodeOn: true, pageChanged: false } }, readBack]))
+      .toBe('已取消固定完成码，每人一个随机码，保存已核对 · 页面没有改动');
+    expect(processHeadline([{ ...set, result: { saved: true, completionCode: null, completionCodeOn: true, pageChanged: false } }, readBack]))
+      .toBe('已开启完成码，每人一个随机码，保存已核对 · 页面没有改动');
+    expect(processHeadline([{ ...set, result: { saved: true, completionCode: null, completionCodeOn: false, pageChanged: false } }, readBack]))
+      .toBe('已关闭完成码，保存已核对 · 页面没有改动');
     expect(processHeadline([{ ...set, result: { saved: true, settingUnchanged: true, completionCode: 'HX2026' } }, readBack]))
       .toBe('完成码本来就是这样，没有改动');
     // A page written in the same run keeps its own headline.

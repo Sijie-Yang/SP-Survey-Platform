@@ -1095,12 +1095,14 @@ describe('survey_set_completion_code', () => {
     const draft = db.tables.projects[0].survey_config_draft;
     assert.equal(draft.completionCode, 'HX-2026');
     assert.equal(draft.spSite.html, before.spSite.html, 'the page is exactly as it was');
-    assert.deepEqual({ ...draft, completionCode: undefined }, { ...before, completionCode: undefined });
+    assert.equal(draft.completionCodeOn, true, 'a fixed code turns codes on');
+    assert.deepEqual({ ...draft, completionCode: undefined, completionCodeOn: undefined }, { ...before, completionCode: undefined, completionCodeOn: undefined });
 
     // Writing the page again (an AI changing something else) does not lose or change the code.
     const again = await callTool(env, 'sp_scheme_import', { projectId, html: buildExampleSite(), expectedDraftUpdatedAt: db.tables.projects[0].draft_updated_at });
     assert.equal(again.isError, false, JSON.stringify(again.body));
     assert.equal(db.tables.projects[0].survey_config_draft.completionCode, 'HX-2026');
+    assert.equal(db.tables.projects[0].survey_config_draft.completionCodeOn, true);
 
     const bad = await callTool(env, 'survey_set_completion_code', { projectId, code: 'two words' });
     assert.equal(bad.isError, true);
@@ -1109,6 +1111,11 @@ describe('survey_set_completion_code', () => {
     const removed = await callTool(env, 'survey_set_completion_code', { projectId, code: '' });
     assert.equal(removed.isError, false, JSON.stringify(removed.body));
     assert.equal('completionCode' in db.tables.projects[0].survey_config_draft, false);
+    assert.equal(db.tables.projects[0].survey_config_draft.completionCodeOn, true, 'random codes stay on');
+
+    const off = await callTool(env, 'survey_set_completion_code', { projectId, on: false });
+    assert.equal(off.isError, false, JSON.stringify(off.body));
+    assert.equal('completionCodeOn' in db.tables.projects[0].survey_config_draft, false);
   });
 
   it('needs the write scope', async () => {

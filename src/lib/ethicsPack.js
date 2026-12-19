@@ -19,6 +19,7 @@ import { flatElements } from './spSiteCore.js';
 import { imageDrawPlan } from './imageDrawPlan.js';
 import { normalizeMediaEntry } from './mediaUtils.js';
 import { PLATFORM_URL, PLATFORM_VERSION, platformCitations } from './platformCitation.js';
+import { completionCodeOn } from './completionCode.js';
 
 export const ETHICS_PACK_VERSION = '1';
 export const PRIVACY_URL = `${PLATFORM_URL}/privacy`;
@@ -377,6 +378,8 @@ export function buildEthicsPack({ project = {}, config = {}, lang = 'en', invest
   const totalImages = folders.reduce((s, f) => s + f.count, 0);
   const samples = sampleStimuli(project.preloadedImages || []);
   const consent = consentQuestions(config);
+  // Completion codes are off unless the researcher turned them on (completionCode.js).
+  const codeOn = completionCodeOn(config);
   const recruitment = config.recruitment?.platform ? (RECRUITMENT_NAMES[config.recruitment.platform] || L('an online participant panel', '在线样本平台')) : '';
   const urlParams = listOf(config.captureUrlParams).filter(Boolean);
   const conditions = listOf(config.conditions).map((c) => (typeof c === 'string' ? c : c?.label || c?.id)).filter(Boolean);
@@ -447,7 +450,9 @@ export function buildEthicsPack({ project = {}, config = {}, lang = 'en', invest
   plan.page.folders.forEach(({ folder }) => steps.push(L(`Images come from the study's folder "${folder}"; which ones a participant sees, and in what order, is decided by the survey page for each participant.`, `图片来自本研究的“${folder}”文件夹；每位参与者看到哪些、按什么顺序，由问卷页面为每个人决定。`)));
   steps.push(recruitment
     ? L(`When they finish, the answers are submitted and participants are returned to ${recruitment}. Nothing is submitted if a participant closes the page before the end.`, `完成后提交答案，参与者自动返回 ${recruitment}。中途关闭页面不会提交任何内容。`)
-    : L('When they finish, the answers are submitted and a thank-you screen with a completion code is shown. Nothing is submitted if a participant closes the page before the end.', '完成后提交答案，并显示感谢页和完成码。中途关闭页面不会提交任何内容。'));
+    : codeOn
+      ? L('When they finish, the answers are submitted and a thank-you screen with a completion code is shown. Nothing is submitted if a participant closes the page before the end.', '完成后提交答案，并显示感谢页和完成码。中途关闭页面不会提交任何内容。')
+      : L('When they finish, the answers are submitted and a thank-you screen is shown. Nothing is submitted if a participant closes the page before the end.', '完成后提交答案，并显示感谢页。中途关闭页面不会提交任何内容。'));
   sections.push({ id: 'procedure', heading: L('2. Procedure', '2. 研究流程'), blocks: [{ t: 'olist', items: steps }] });
 
   // 3. Instrument
@@ -501,7 +506,7 @@ export function buildEthicsPack({ project = {}, config = {}, lang = 'en', invest
       { t: 'h3', text: L('What will I do?', '我需要做什么') },
       { t: 'p', text: L(`You will answer ${answered.length} questions online${imagesShown ? ', several of them about images of environments' : ''}. It takes ${minutes}. You can use a computer or a phone.`, `你将在线回答 ${answered.length} 道题${imagesShown ? '，其中一些是关于环境图片的判断' : ''}，用时${minutes}，电脑或手机均可。`) },
       { t: 'h3', text: L('Do I have to take part?', '必须参加吗') },
-      { t: 'p', text: L(`No. Taking part is voluntary. You can stop at any time by closing the page; nothing is submitted until you reach the end. After you submit, you can ask for your answers to be deleted by sending ${recruitment ? `your ${recruitment} ID` : 'the completion code shown at the end'} to the contact below.`, `不必须。参加完全自愿。你可以随时关闭页面退出，在完成之前不会提交任何内容。提交之后，如需删除你的答卷，可把${recruitment ? `你的 ${recruitment} 编号` : '结束页显示的完成码'}发给下面的联系人。`) },
+      { t: 'p', text: L(`No. Taking part is voluntary. You can stop at any time by closing the page; nothing is submitted until you reach the end. After you submit, you can ask for your answers to be deleted by sending ${recruitment ? `your ${recruitment} ID` : codeOn ? 'the completion code shown at the end' : 'the participant ID shown at the end'} to the contact below.`, `不必须。参加完全自愿。你可以随时关闭页面退出，在完成之前不会提交任何内容。提交之后，如需删除你的答卷，可把${recruitment ? `你的 ${recruitment} 编号` : codeOn ? '结束页显示的完成码' : '结束页显示的参与者编号'}发给下面的联系人。`) },
       { t: 'h3', text: L('Are there any risks or benefits?', '有什么风险和好处') },
       { t: 'p', text: `${L('We do not expect any risks beyond those of everyday life. There is no direct benefit to you', '预计不会带来超出日常生活的风险。参加本研究对你没有直接好处')}${L('; ', '；')}${ph('state any payment', '如有报酬请注明')}${L('.', '。')}` },
       { t: 'h3', text: L('What information is collected?', '收集哪些信息') },
@@ -530,7 +535,9 @@ export function buildEthicsPack({ project = {}, config = {}, lang = 'en', invest
     [L('Time spent on each screen; start and finish time', '每屏用时；开始和完成时间'), L('Always', '始终'), L('Quality checks (too-fast answers)', '质量检查（作答过快）')],
     [L('Browser type and screen size', '浏览器类型和屏幕尺寸'), L('Always', '始终'), L('Quality checks; how images were displayed', '质量检查；图片显示条件')],
     [L('Random browser code', '浏览器随机编号'), L('Always', '始终'), L('Detect repeated participation; not linked to identity', '发现重复作答；与身份无关')],
-    [L('Completion code', '完成码'), L('Always', '始终'), L('Identifies one response, e.g. for a deletion request', '用于定位某一份答卷，例如申请删除时')],
+    codeOn
+      ? [L('Completion code', '完成码'), L('Always', '始终'), L('Identifies one response, e.g. for a deletion request', '用于定位某一份答卷，例如申请删除时')]
+      : [L('Participant ID', '参与者编号'), L('Always', '始终'), L('Identifies one response, e.g. for a deletion request', '用于定位某一份答卷，例如申请删除时')],
     ...(recruitment ? [[L(`${recruitment} participant ID`, `${recruitment} 参与者编号`), L('When arriving from the platform', '从该平台进入时'), L('Confirm participation and pay; one submission per ID', '确认参与与发放报酬；每个编号只能提交一次')]] : []),
     ...(urlParams.length ? [[L(`Link parameters: ${urlParams.join(', ')}`, `链接参数：${urlParams.join('、')}`), L('When present in the link', '链接里带有时'), ph('Purpose', '用途')]] : []),
     ...(conditions.length > 1 ? [[L('Assigned group', '所分组别'), L('Always', '始终'), L('Compare the versions', '比较不同版本')]] : []),

@@ -221,7 +221,7 @@ documented in [`docs/agent-runtime.md`](agent-runtime.md).
 - `survey_capabilities` — `spSchemeWorkflow` first, then question types + `mediaAssignment` for classic per-question editing
 - `survey_get_draft`, `survey_validate`
 - `survey_apply_operations`, `survey_replace_draft` (keeps or removes an imported page; only `sp_scheme_import` changes it)
-- `survey_set_completion_code` — one fixed completion code for everyone who finishes (empty removes it; without one each participant gets their own). A setting of the study, never written into the page
+- `survey_set_completion_code` — turn the completion code on or off (`on`), and set or remove one fixed code for everyone (`code`; a code turns codes on). Off by default: no code on the thank-you page. On without a fixed code: each participant gets a random code of their own. A setting of the study, never written into the page
 - `survey_acquire_lease`, `survey_release_lease`
 - `survey_preview_urls` — `participant` (slug-aware), `studio`, `admin`, `liveSurvey`
 - `survey_publish` / `survey_list_versions` / `survey_rollback` — release drafts, inspect history, or restore as a new release; publish and rollback require `expectedDraftUpdatedAt` from the reviewed draft

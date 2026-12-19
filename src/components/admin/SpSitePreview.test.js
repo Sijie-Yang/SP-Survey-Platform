@@ -61,11 +61,17 @@ describe('when the page ends the survey in the preview', () => {
     expect(screen.getByTestId('sp-site-preview-end')).not.toHaveTextContent('one per participant');
   });
 
-  test('without a fixed code the end page says each participant gets one', () => {
-    render(<SpSitePreview config={withQuestion} />);
+  test('codes on without a fixed code: the end page says each participant gets one', () => {
+    render(<SpSitePreview config={{ ...withQuestion, completionCodeOn: true }} />);
     act(() => frameProps.onComplete());
     expect(screen.queryByTestId('sp-site-preview-end-code')).toBeNull();
     expect(screen.getByTestId('sp-site-preview-end')).toHaveTextContent('one per participant');
+  });
+
+  test('codes off (the default): the end page shows no code', () => {
+    render(<SpSitePreview config={withQuestion} />);
+    act(() => frameProps.onComplete());
+    expect(screen.getByTestId('sp-site-preview-end')).not.toHaveTextContent(/completion code/i);
   });
 
   test('a page recorded as it is stays on screen, as on the survey link', () => {

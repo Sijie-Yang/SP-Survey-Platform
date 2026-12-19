@@ -128,11 +128,21 @@ test('a study with one fixed completion code shows it to everyone who finishes a
   expect(screen.getByText('HX-2026')).toBeInTheDocument();
 });
 
-test('without a fixed code each participant gets a code of their own; an unusable setting is ignored', async () => {
-  mockConfig = { completionCode: 'not a code!' };
+test('codes on without a fixed code: each participant gets a code of their own; an unusable setting is ignored', async () => {
+  mockConfig = { completionCodeOn: true, completionCode: 'not a code!' };
   window.history.replaceState({}, '', '/survey?project=park');
   render(<SurveyApp />);
   const saved = await answerAndSubmit();
   expect(saved.survey_metadata.completion_code).toMatch(/^[0-9A-Z]{1,8}$/);
   expect(await screen.findByText(saved.survey_metadata.completion_code)).toBeInTheDocument();
+});
+
+test('codes off (the default): the thank-you page shows no code and none is stored', async () => {
+  mockConfig = {};
+  window.history.replaceState({}, '', '/survey?project=park');
+  render(<SurveyApp />);
+  const saved = await answerAndSubmit();
+  expect(saved.survey_metadata.completion_code).toBeNull();
+  await screen.findByTestId('survey-completed');
+  expect(screen.queryByTestId('completion-code-card')).toBeNull();
 });

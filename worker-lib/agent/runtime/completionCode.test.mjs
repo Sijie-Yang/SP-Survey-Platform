@@ -46,7 +46,7 @@ describe('the study\'s fixed completion code', () => {
     assert.equal(result.needsPublish, undefined);
     assert.equal(state.saves.length, 1);
     assert.equal(state.saves[0].writer.tool, SET_COMPLETION_CODE_TOOL);
-    assert.deepEqual(state.config, { ...before, completionCode: 'HX-2026_a' });
+    assert.deepEqual(state.config, { ...before, completionCodeOn: true, completionCode: 'HX-2026_a' });
     assert.equal(state.config.spSite.html, PAGE, 'the page is exactly as it was');
     assert.equal(result.draftUpdatedAt, 't2');
     assert.ok(result.surveyConfig, 'the run counts it as a saved change');
@@ -60,7 +60,33 @@ describe('the study\'s fixed completion code', () => {
     const removed = await setCompletionCode('', io);
     assert.equal(removed.completionCode, null);
     assert.equal('completionCode' in state.config, false);
-    assert.match(removed.note, /each participant gets a code of their own/);
+    assert.equal(state.config.completionCodeOn, true);
+    assert.match(removed.note, /random code of their own/);
+  });
+
+  it('turns codes on and off (off is the default, and off also drops the fixed code)', async () => {
+    const { state, io } = study();
+    const on = await setCompletionCode({ on: true }, io);
+    assert.equal(on.completionCodeOn, true);
+    assert.equal(on.completionCode, null);
+    assert.equal(state.config.completionCodeOn, true);
+    assert.equal(on.summary, 'Random completion codes turned on');
+    await setCompletionCode({ code: 'P1' }, io);
+    const off = await setCompletionCode({ on: false }, io);
+    assert.equal(off.completionCodeOn, false);
+    assert.equal('completionCodeOn' in state.config, false);
+    assert.equal('completionCode' in state.config, false);
+    assert.match(off.note, /shows no code/);
+    const again = await setCompletionCode({ on: false }, io);
+    assert.equal(again.settingUnchanged, true);
+    await assert.rejects(() => setCompletionCode({ on: false, code: 'X1' }, io), (error) => error.code === 'INVALID_COMPLETION_CODE');
+  });
+
+  it('an old study with a fixed code and no switch counts as on', async () => {
+    const { state, io } = study({ completionCode: 'OLD1' });
+    const result = await setCompletionCode({ on: true }, io);
+    assert.equal(result.settingUnchanged, true);
+    assert.equal(state.saves.length, 0);
   });
 
   it('says so when a published study needs publishing again', async () => {
@@ -164,7 +190,8 @@ describe('the assistant and the completion code', () => {
   it('the study state says whether a fixed code is set', () => {
     const row = (config) => ({ id: 'p1', user_id: 'u1', name: 'Streets', survey_config_draft: { pages: [], ...config } });
     assert.match(studyStateText(row({ completionCode: 'HX2026' })), /one fixed code for everyone who finishes, HX2026\./);
-    assert.match(studyStateText(row({})), /no fixed code is set, so each participant gets a code of their own/);
+    assert.match(studyStateText(row({})), /Completion code: off, so the thank-you page shows no code/);
+    assert.match(studyStateText(row({ completionCodeOn: true })), /on, no fixed code, so each participant gets a random code/);
     assert.match(studyStateText(row({})), /puts its own thank-you page in place of the survey page/);
   });
 });
@@ -188,6 +215,11 @@ describe('a page never carries the study\'s completion code', () => {
     const report = validateSpSchemePackage(pkg, { siteHtml: html() });
     assert.equal(report.ok, true, JSON.stringify(report.errors));
     assert.equal(applySpSchemePackage(report, { baseConfig: { completionCode: 'HX2026', responseQuota: 5 } }).completionCode, 'HX2026');
+    assert.equal(applySpSchemePackage(report, { baseConfig: { completionCodeOn: true } }).completionCodeOn, true);
+    const withSwitch = embedded();
+    withSwitch.survey.completionCodeOn = true;
+    const fromPage = validateSpSchemePackage(withSwitch, { siteHtml: html() });
+    assert.equal('completionCodeOn' in applySpSchemePackage(fromPage, { baseConfig: {} }), false, 'a page cannot turn codes on');
     assert.equal('completionCode' in applySpSchemePackage(report, { baseConfig: { responseQuota: 5 } }), false);
   });
 });

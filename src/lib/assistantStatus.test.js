@@ -55,6 +55,9 @@ test('steps are named by what they do, and their results are translated', () => 
   expect(toolSummaryText('Fixed completion code removed', 'zh')).toBe('已取消固定完成码');
   expect(toolSummaryText('The completion code already was HX-1', 'zh')).toBe('完成码本来就是 HX-1');
   expect(toolSummaryText('The study had no fixed completion code', 'zh')).toBe('本来就没有固定完成码');
+  expect(toolSummaryText('Completion codes turned off', 'zh')).toBe('已关闭完成码');
+  expect(toolSummaryText('Random completion codes turned on', 'zh')).toBe('已开启完成码，每人一个随机码');
+  expect(toolSummaryText('Fixed completion code removed; random codes stay on', 'zh')).toBe('已取消固定完成码，仍然每人一个随机码');
   expect(toolSummaryText('Completion code set to HX2026', 'en')).toBe('Completion code set to HX2026');
   expect(toolSummaryText('Question q3 loaded', 'zh')).toBe('看了题目 q3');
   expect(toolSummaryText('Draft catalog loaded', 'en')).toBe('Draft catalog loaded');

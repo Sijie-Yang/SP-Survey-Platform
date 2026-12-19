@@ -532,9 +532,13 @@ export function processHeadline(tools = [], {
   if (codeSteps.length && !wrotePage) {
     const last = codeSteps[codeSteps.length - 1].result;
     if (codeSteps.every(tool => tool.result.settingUnchanged === true)) return L('Completion code was already as asked', '完成码本来就是这样，没有改动');
-    const what = last.completionCode
-      ? L(`Completion code set to ${last.completionCode}`, `完成码已设为 ${last.completionCode}`)
-      : L('Fixed completion code removed', '已取消固定完成码');
+    const what = last.completionCodeOn === false
+      ? L('Completion code turned off', '已关闭完成码')
+      : last.completionCode
+        ? L(`Completion code set to ${last.completionCode}`, `完成码已设为 ${last.completionCode}`)
+        : last.previousCompletionCode
+          ? L('Fixed completion code removed, a random code per participant', '已取消固定完成码，每人一个随机码')
+          : L('Completion code on, a random code per participant', '已开启完成码，每人一个随机码');
     return what + (verified ? L(', saved and checked', '，保存已核对') : L(', saved', '，已保存')) + L(' · page not changed', ' · 页面没有改动');
   }
   // The study's own buttons pressed by the AI: Publish, and the Settings window. Neither changes the page.
