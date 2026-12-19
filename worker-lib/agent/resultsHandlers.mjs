@@ -1,4 +1,6 @@
 import { readAllResponsePages, responseCursorFilter } from '../../src/lib/responsePagination.js';
+import { loadSurveyResponsePage } from '../../src/lib/responsePageLoader.js';
+import { restoreResponseContracts } from '../../src/lib/slimResponses.js';
 import { recordedRevisionSelection, recordedSurveyConfig, revisionVersionLabels, rowInVersions, togetherVersions } from '../../src/lib/recordedSurvey.js';
 import { mergeVersionRows } from '../../src/lib/mergedVersions.js';
 /**
@@ -157,8 +159,16 @@ function hasAnswer(qData) {
  * With `maxRows`, loading stops at maxRows + 1 rows (413 TOO_MANY_RESPONSES);
  * with `maxBytes`, it stops once the rows read so far exceed that many bytes of
  * JSON (413 PAYLOAD_TOO_LARGE). Nothing partial is ever returned.
+ *
+ * Without limits (analysis, lists, exports) the rows are read the way the
+ * Results page reads them: the questions recorded with a response are the same
+ * for every response of a version and are most of a row's size, so they are
+ * read once per version and every row points to that one copy. Read as plain
+ * rows, a study of a few hundred responses with a large image library is more
+ * than a Worker's memory holds. The rows are the same as plain rows.
  */
 export async function fetchAllResponses(env, projectId, { maxRows = 0, maxBytes = 0 } = {}) {
+  if (!maxRows && !maxBytes) return fetchAllResponsesShared(env, projectId);
   let bytesRead = 0;
   return readAllResponsePages(async (offset, after) => {
     const pageSize = maxRows ? Math.min(1000, maxRows + 1 - offset) : 1000;
@@ -174,6 +184,28 @@ export async function fetchAllResponses(env, projectId, { maxRows = 0, maxBytes 
     }
     return page;
   }, maxRows ? { maxRows } : undefined);
+}
+
+async function fetchAllResponsesShared(env, projectId) {
+  const contracts = {};
+  let mode = 'auto';
+  return readAllResponsePages(async (offset, after) => {
+    const page = await loadSurveyResponsePage((opts) => supabaseRest(env, opts), projectId, {
+      after: after ? { id: after.id, created_at: after.created_at } : null,
+      mode,
+      knownContracts: Object.keys(contracts),
+    });
+    // A row that could not be read whole is never analysed as if it were complete.
+    if (page.skipped.length) {
+      throw Object.assign(new Error(`${page.skipped.length} response(s) could not be read (${page.skipped[0].reason}). No partial results were used.`), {
+        status: 500,
+        code: 'RESPONSES_UNREADABLE',
+      });
+    }
+    mode = page.mode;
+    Object.assign(contracts, page.contracts);
+    return restoreResponseContracts(page.responses, contracts);
+  });
 }
 
 async function fetchSiliconResponses(env, projectId, runId) {
