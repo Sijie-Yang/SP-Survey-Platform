@@ -1,0 +1,45 @@
+import React from 'react';
+import { act, render, screen } from '@testing-library/react';
+import { useStudyProgress } from './StudyProgressSection';
+import { loadStudyProgress } from '../../lib/studyProgress';
+
+jest.mock('../../lib/supabase', () => ({ supabase: {} }));
+jest.mock('../../lib/studyProgress', () => {
+  const actual = jest.requireActual('../../lib/studyProgress');
+  return { ...actual, loadStudyProgress: jest.fn() };
+});
+
+const row = (id, status) => ({ participant_id: id, created_at: '2026-12-19T08:00:00Z', updated_at: '2026-12-19T08:01:00Z', completed_at: status === 'finished' ? '2026-12-19T08:05:00Z' : null, is_test: false, draft: {} });
+const seen = [];
+const NO_ROWS = [];
+function Probe({ everyMs }) {
+  const progress = useStudyProgress('proj_x', true, NO_ROWS, { everyMs });
+  seen.push(progress.people);
+  return <div data-testid="n">{progress.people.length}:{progress.people.filter((p) => p.status === 'finished').length}</div>;
+}
+
+beforeEach(() => { jest.useFakeTimers(); seen.length = 0; loadStudyProgress.mockReset(); });
+afterEach(() => { jest.useRealTimers(); });
+
+test('reads the progress again on its own while the page is open', async () => {
+  loadStudyProgress.mockResolvedValueOnce({ progress: [row('p1', 'in_progress')], records: [], cells: [] })
+    .mockResolvedValueOnce({ progress: [row('p1', 'in_progress'), row('p2', 'in_progress')], records: [], cells: [] })
+    .mockResolvedValue({ progress: [row('p1', 'finished'), row('p2', 'in_progress')], records: [], cells: [] });
+  render(<Probe everyMs={1000} />);
+  await act(async () => {});
+  expect(screen.getByTestId('n').textContent).toBe('1:0');
+  await act(async () => { jest.advanceTimersByTime(1000); });
+  expect(screen.getByTestId('n').textContent).toBe('2:0');
+  await act(async () => { jest.advanceTimersByTime(1000); });
+  expect(screen.getByTestId('n').textContent).toBe('2:1');
+});
+
+test('a read that finds nothing new keeps the same list (panels are not drawn again)', async () => {
+  loadStudyProgress.mockResolvedValue({ progress: [row('p1', 'in_progress')], records: [], cells: [] });
+  render(<Probe everyMs={1000} />);
+  await act(async () => {});
+  const first = seen[seen.length - 1];
+  await act(async () => { jest.advanceTimersByTime(3000); });
+  expect(loadStudyProgress.mock.calls.length).toBeGreaterThanOrEqual(3);
+  expect(seen[seen.length - 1]).toBe(first);
+});

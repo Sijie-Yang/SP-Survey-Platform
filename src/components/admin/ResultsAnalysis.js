@@ -2755,7 +2755,8 @@ export default function ResultsAnalysis({
   onProjectUpdated,
   analysisBusy = false,
   initialDataSource = 'human',
-  hideHeader = false
+  hideHeader = false,
+  onProgressPeople = null
 }) {
   const {
     t,
@@ -3424,7 +3425,17 @@ export default function ResultsAnalysis({
   // Studies whose page saves progress: who is part-way, what they sent, shared places (platform data only).
   const savesProgress = Boolean(!adminMode && dataSource !== 'silicon' && (studySavesProgress(currentSurveyConfig) || studySavesProgress(surveyConfig)));
   const studyProgress = useStudyProgress(currentProject?.id, savesProgress, responses);
-  const panelPeople = savesProgress && studyProgress.data && !studyProgress.data.missing ? studyProgress.people.filter(p => !p.is_test) : null;
+  // Kept as one object until the progress really changes: the panels draw again when it does.
+  const panelPeople = useMemo(() => (savesProgress && studyProgress.data && !studyProgress.data.missing ? studyProgress.people.filter(p => !p.is_test) : null), [savesProgress, studyProgress.data, studyProgress.people]);
+  // Someone finished since the responses were read: read them again, so their answers show up too.
+  const finishedSeen = useRef(null);
+  const finishedNow = panelPeople ? panelPeople.filter(p => p.status === 'finished').length : null;
+  useEffect(() => {
+    if (finishedNow == null) { finishedSeen.current = null; return; }
+    if (finishedSeen.current != null && finishedNow > finishedSeen.current && !loading) fetchResponses();
+    finishedSeen.current = finishedNow;
+    onProgressPeople?.(panelPeople);
+  }, [finishedNow, panelPeople]); // eslint-disable-line react-hooks/exhaustive-deps
   const panelNumberOf = useCallback((name) => answerableNumberByName.get(name) || null, [answerableNumberByName]);
   const buildAiAnalysisFiles = async () => {
     const files = [];
@@ -3691,6 +3702,11 @@ export default function ResultsAnalysis({
           }}>
           {isChineseLanguage(language) ? `有 ${loadSkipped.length} 份答卷过大或无法解析，已跳过。其余答卷仍可分析。` : `${loadSkipped.length} response(s) were too large or unreadable and were skipped. The remaining responses are still available.`}
         </Alert>}
+
+      {/* People part-way through a task: on top, whatever the view, also before anyone has submitted. */}
+      {savesProgress && <ParticipantFilesContext.Provider value={currentProject?.id || ''}>
+          <StudyProgressSection projectId={currentProject?.id} progress={studyProgress} zh={isChineseLanguage(language)} />
+        </ParticipantFilesContext.Provider>}
 
       {sessionStats.length > 0 && view === 'overview' && <Alert severity="info" sx={{
             mb: 2
@@ -4038,7 +4054,6 @@ export default function ResultsAnalysis({
           </Box>
           {perceptionOpen && <ImagePerceptionPanel onOpenMedia={onOpenMedia} currentProject={currentProject} responses={filteredResponses} questions={allQuestions} />}
 
-          {savesProgress && <StudyProgressSection projectId={currentProject?.id} progress={studyProgress} zh={isChineseLanguage(language)} />}
           {!siteConverted && answerableQuestions.length > 0 && <ParticipantFilesContext.Provider value={currentProject?.id || ''}>
             <AiAnalysisPanels questions={answerableQuestions} rows={filteredResponses} people={panelPeople} panels={savedPanels} onChange={handleChangePanels} pageHtmlOf={panelPageHtml} numberOf={panelNumberOf} />
           </ParticipantFilesContext.Provider>}

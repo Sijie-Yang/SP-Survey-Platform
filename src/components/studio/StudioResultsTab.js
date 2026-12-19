@@ -10,6 +10,7 @@ import { DownloadOutlined, InsertChartOutlined } from '@mui/icons-material';
 import { countStudioResponses, countStudioTestFills } from '../../lib/studioData';
 import { downloadStudioResults } from '../../lib/studioResults';
 import { recordUserStep } from '../../lib/userSteps';
+import { studySavesProgress } from '../../lib/participantServices';
 import { StudioCard, useL } from './studioUi';
 
 const ResultsAnalysis = lazy(() => import('../admin/ResultsAnalysis'));
@@ -70,6 +71,18 @@ export default function StudioResultsTab({ project, config, counts, published, o
   const source = onlyTests ? 'practice' : 'human';
   // The preview: test fills shown in place of results that do not exist yet.
   const preview = onlyTests;
+  // A page that saves progress (a task over several steps or visits): people part-way through
+  // are shown in the analysis below even before anyone has submitted, and named in the count line.
+  const savesProgress = studySavesProgress(config);
+  const [going, setGoing] = useState(0);
+  const [finished, setFinished] = useState(null);
+  const onProgressPeople = useCallback((people) => {
+    const list = Array.isArray(people) ? people : [];
+    setGoing(list.filter((p) => p.status !== 'finished').length);
+    setFinished(list.filter((p) => p.status === 'finished').length);
+  }, []);
+  // Someone finished while the page was open: count the responses again.
+  useEffect(() => { if (finished != null && reload) reload(); }, [finished]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Nothing yet: count again when the researcher comes back from filling the link in another tab.
   useEffect(() => {
@@ -97,7 +110,7 @@ export default function StudioResultsTab({ project, config, counts, published, o
   };
 
   const loading = count === undefined;
-  const none = count === 0 && source === 'human';
+  const none = count === 0 && source === 'human' && !savesProgress;
 
   return (
     <Box data-testid="studio-results" sx={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
@@ -125,12 +138,20 @@ export default function StudioResultsTab({ project, config, counts, published, o
               '用链接填的每一份都算回答，你自己填的也算。预览里填的不保存。',
             )}
           </Typography>
-          {!none && !loading && (
+          {!none && !loading && count > 0 && (
             <Button variant="contained" disableElevation startIcon={<DownloadOutlined />} onClick={download} disabled={downloading} sx={{ whiteSpace: 'nowrap' }}>
               {downloading ? L('Preparing…', '正在准备…') : L('Download data', '下载数据')}
             </Button>
           )}
         </Box>
+        {savesProgress && going > 0 && (
+          <Typography variant="body2" sx={{ mt: 1, fontWeight: 600 }} data-testid="studio-in-progress-count">
+            {L(
+              `${going} more ${going === 1 ? 'person is' : 'people are'} part-way through the task: see Task progress below (updates every 30 s).`,
+              `另有 ${going} 人正在做，还没提交：见下面的「任务进度」（每 30 秒自动更新）。`,
+            )}
+          </Typography>
+        )}
         {Number.isFinite(latest) && Number.isFinite(count) && latest < count && (
           <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }} data-testid="studio-version-count">
             {L(
@@ -186,6 +207,7 @@ export default function StudioResultsTab({ project, config, counts, published, o
               onProjectUpdated={onProjectUpdated}
               initialDataSource={source}
               hideHeader
+              onProgressPeople={savesProgress ? onProgressPeople : null}
             />
           </Suspense>
         </Box>
