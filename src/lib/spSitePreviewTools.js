@@ -323,8 +323,28 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
       setValue(el, v);
       changed = true;
     });
+    // A photo or file to give (often a hidden box behind a "take photo" button): a tiny picture made
+    // here, so a screen that waits for a photo can be passed. Nothing is sent anywhere in a preview.
+    Array.prototype.slice.call(document.querySelectorAll('input[type=file]')).forEach(function (el) {
+      if (el.disabled || (el.files && el.files.length) || el.dataset.spPreviewFilled) return;
+      if (typeof DataTransfer !== 'function' || typeof File !== 'function') return;
+      try {
+        var raw = atob(PREVIEW_PNG), bytes = new Uint8Array(raw.length);
+        for (var i = 0; i < raw.length; i += 1) bytes[i] = raw.charCodeAt(i);
+        var audio = /audio/i.test(el.accept || ''), video = /video/i.test(el.accept || '');
+        var file = new File([bytes], audio ? 'preview.webm' : video ? 'preview.mp4' : 'preview.png', { type: audio ? 'audio/webm' : video ? 'video/mp4' : 'image/png' });
+        var dt = new DataTransfer();
+        dt.items.add(file);
+        el.files = dt.files;
+        el.dataset.spPreviewFilled = '1';
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+        changed = true;
+      } catch (e) { /* this browser cannot set a file box */ }
+    });
     return changed;
   }
+  var PREVIEW_PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
   // Sliders or number boxes that must add up to a total (100 points over five items): the page keeps its
   // forward button off until they do. The whole total goes to the first one, the rest to their lowest value.

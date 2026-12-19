@@ -11,11 +11,14 @@ import { Model } from "survey-core";
 import { Survey } from "survey-react-ui";
 import "survey-core/defaultV2.min.css";
 import { Box, Alert, CircularProgress, Button, Dialog, DialogTitle, DialogContent, DialogActions, Typography } from '@mui/material';
-import { isSupabaseConfigured } from './lib/supabase';
+import { isSupabaseConfigured, supabase } from './lib/supabase';
+import {
+  CONTINUE_PARAM, continueLinkFor, createOnlineServices, createProgressSaver, loadProgressByToken, newProgressToken, studySavesProgress,
+} from './lib/participantServices';
 import {
   findDraftForProject, saveDraft, clearDraft, clearDraftByKey, clearAllDraftsForProject,
   findPendingSubmission, clearPendingSubmission, clearPendingByKey,
-  restoreDraftSurveyJson,
+  restoreDraftSurveyJson, readDraft,
 } from './lib/surveyDraft';
 import { surveyJson, displayedImages } from './config/questions';
 import { surveyConfig } from './config/surveyConfig';
@@ -132,6 +135,12 @@ export default function SurveyApp() {
   const repeatParticipantRef = useRef(null);
   const repeatAttemptRef = useRef(1);
   const participantIdRef = useRef(null);
+  // A study whose page keeps progress on the platform (participantServices.js): this participant's
+  // secret, the saver that sends their draft, and what the page may ask the platform for.
+  const progressTokenRef = useRef(null);
+  const progressSaverRef = useRef(null);
+  const [siteServices, setSiteServices] = useState(null);
+  const siteServicesRef = useRef(null);
   const draftSaveTimerRef = useRef(null);
   const draftSavingEnabledRef = useRef(true);
   const resumeChoiceRef = useRef(null);
@@ -219,16 +228,7 @@ export default function SurveyApp() {
       if (!finalSurveyJsonRef.current) return;
       cancelPendingDraftSave();
       try {
-        saveDraft(projectIdRef.current, participantIdRef.current, {
-          surveyData: collectSurveyDataWithTrials(surveyModel),
-          currentPageNo: surveyModel.currentPageNo,
-          displayedImages: { ...(displayedImagesRef.current || {}) },
-          displayedMediaGroups: { ...(displayedMediaGroupsRef.current || {}) },
-          displayedMediaCategories: { ...(displayedMediaCategoriesRef.current || {}) },
-          finalSurveyJson: JSON.parse(JSON.stringify(finalSurveyJsonRef.current)),
-          answerLanguage: answerLanguageRef.current,
-          questionAnswerLanguages: { ...questionLanguageRef.current },
-        });
+        keepDraft(draftPayload(surveyModel, finalSurveyJsonRef.current), { now: true });
       } catch (err) {
         console.warn('flushDraftNow failed:', err?.message || err);
       }
@@ -301,6 +301,12 @@ export default function SurveyApp() {
     setRecoverySaved(result.recoverySaved);
     if (result.success) {
       setSubmitError('');
+      if (progressSaverRef.current && progressTokenRef.current) {
+        progressSaverRef.current.stop();
+        // The platform's own response row says so in the database too; a response kept in the
+        // researcher's own database does not, so the browser says it.
+        progressRpc('finish_participant_progress', { p_project_id: projectIdRef.current, p_participant_id: completeData.participant_id, p_token: progressTokenRef.current }).then(() => {}, () => {});
+      }
       // Only clear drafts AFTER a successful save (including idempotent dedupe).
       discardDraftForProject(projectIdRef.current, completeData.participant_id);
       clearPendingSubmission(projectIdRef.current, completeData.participant_id);
@@ -345,6 +351,57 @@ export default function SurveyApp() {
     setSurveyPhase('submit-error');
   };
 
+  const progressRpc = (name, args) => supabase.rpc(name, args);
+  const progressIdentity = () => ({ projectId: projectIdRef.current, participantId: participantIdRef.current, token: progressTokenRef.current });
+
+  /** The draft as kept on this phone (and, for a study that saves progress, on the platform). */
+  const draftPayload = (model, finalSurveyJson) => ({
+    surveyData: collectSurveyDataWithTrials(model),
+    currentPageNo: model.currentPageNo,
+    displayedImages: { ...(displayedImagesRef.current || {}) },
+    displayedMediaGroups: { ...(displayedMediaGroupsRef.current || {}) },
+    displayedMediaCategories: { ...(displayedMediaCategoriesRef.current || {}) },
+    finalSurveyJson: JSON.parse(JSON.stringify(finalSurveyJson)),
+    answerLanguage: answerLanguageRef.current,
+    questionAnswerLanguages: { ...questionLanguageRef.current },
+    ...(progressTokenRef.current ? { progressToken: progressTokenRef.current } : {}),
+  });
+  const keepDraft = (payload, { now = false } = {}) => {
+    saveDraft(projectIdRef.current, participantIdRef.current, payload);
+    const saver = progressSaverRef.current;
+    if (saver && !saver.stopped) {
+      saver.queue({ ...payload, participantId: participantIdRef.current });
+      if (now) saver.flush();
+    }
+  };
+
+  /** Start (or stop) keeping this participant's progress on the platform, for the study now loaded. */
+  const setUpProgress = (finalSurveyJson, { token = null, isTest = false } = {}) => {
+    progressSaverRef.current?.stop();
+    progressSaverRef.current = null;
+    siteServicesRef.current?.dispose();
+    siteServicesRef.current = null;
+    setSiteServices(null);
+    if (!isSupabaseConfigured() || !studySavesProgress(finalSurveyJson)) {
+      progressTokenRef.current = null;
+      return;
+    }
+    progressTokenRef.current = token || newProgressToken();
+    progressSaverRef.current = createProgressSaver({ rpc: progressRpc, identity: progressIdentity, isTest });
+    const services = createOnlineServices({ rpc: progressRpc, identity: progressIdentity });
+    siteServicesRef.current = services;
+    setSiteServices(services);
+  };
+
+  /** Before the response is sent: records still on the phone go first (at most a few seconds). */
+  const settleProgress = async () => {
+    const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    await Promise.race([
+      Promise.all([siteServicesRef.current?.flush?.(), progressSaverRef.current?.flush?.()]).catch(() => {}),
+      pause(6000),
+    ]);
+  };
+
   const cancelPendingDraftSave = () => {
     if (draftSaveTimerRef.current) {
       clearTimeout(draftSaveTimerRef.current);
@@ -363,16 +420,7 @@ export default function SurveyApp() {
     cancelPendingDraftSave();
     draftSaveTimerRef.current = setTimeout(() => {
       if (!draftSavingEnabledRef.current) return;
-      saveDraft(projectIdRef.current, participantIdRef.current, {
-        surveyData: collectSurveyDataWithTrials(model),
-        currentPageNo: model.currentPageNo,
-        displayedImages: { ...imageTracker },
-        displayedMediaGroups: { ...(displayedMediaGroupsRef.current || {}) },
-        displayedMediaCategories: { ...(displayedMediaCategoriesRef.current || {}) },
-        finalSurveyJson: JSON.parse(JSON.stringify(finalSurveyJson)),
-        answerLanguage: answerLanguageRef.current,
-        questionAnswerLanguages: { ...questionLanguageRef.current },
-      });
+      keepDraft({ ...draftPayload(model, finalSurveyJson), displayedImages: { ...imageTracker } });
     }, 800);
   };
 
@@ -466,6 +514,26 @@ export default function SurveyApp() {
         participantIdRef.current = 'p_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
       }
       
+      // A participant's own continue link (?continue=…): their saved draft, on any device.
+      const continueToken = !options.resumeDraft && isSupabaseConfigured() ? urlParams.get(CONTINUE_PARAM) : null;
+      if (continueToken) {
+        const saved = await loadProgressByToken(progressRpc, projectId, continueToken);
+        if (saved?.completed) {
+          setCompletionInfo({ participantId: saved.participantId, completionCode: '', storage: 'platform' });
+          setSurveyPhase('completed');
+          setLoading(false);
+          return;
+        }
+        if (saved?.draft?.finalSurveyJson) {
+          // This phone may hold a newer copy of the same participant's draft (saved here a moment
+          // before the platform got it): the newer one goes on.
+          const here = readDraft(projectId, saved.participantId);
+          const newerHere = here?.finalSurveyJson && Date.parse(here.savedAt || '') > Date.parse(saved.updatedAt || '');
+          options = { ...options, resumeDraft: { ...(newerHere ? here : saved.draft), participantId: saved.participantId, progressToken: continueToken }, skipDraftCheck: true };
+          participantIdRef.current = saved.participantId;
+        }
+      }
+
       // Failed submission recovery (refresh after submit-error)
       const pendingFound = !options.skipDraftCheck ? findPendingSubmission(projectId) : null;
       if (pendingFound?.pending?.completeData && !options.resumeDraft) {
@@ -1216,6 +1284,7 @@ export default function SurveyApp() {
         cancelPendingDraftSave();
         // Keep draft until save succeeds — see submitSurveyResponse.
         setSurveyPhase('submitting');
+        await settleProgress();
 
         console.log("=== SURVEY COMPLETION STARTED ===");
         const responses = collectSurveyDataWithTrials(survey);
@@ -1292,7 +1361,7 @@ export default function SurveyApp() {
             survey_revision: revision.id,
             survey_response_contract: revision.contract,
             published_version: finalSurveyJson._spPublishedVersion || null,
-            ...(finalSurveyJson.spSite ? { sp_site: { id: finalSurveyJson.spSite.id || null, version: finalSurveyJson.spSite.version || null, allowed_hosts: finalSurveyJson.spSite.allowedHosts || [], match: siteMatchLevel(finalSurveyJson).level, captured_requests: Array.isArray(responses?.[SP_SITE_REQUESTS_KEY]) ? responses[SP_SITE_REQUESTS_KEY].length : 0, preview_media_library: sitePreviewLibraryRef.current, ...(siteEnded ? { ended: siteEnded } : {}), ...(sitePageLanguageRef.current ? { page_language: sitePageLanguageRef.current } : {}) } } : {}),
+            ...(finalSurveyJson.spSite ? { sp_site: { id: finalSurveyJson.spSite.id || null, version: finalSurveyJson.spSite.version || null, allowed_hosts: finalSurveyJson.spSite.allowedHosts || [], match: siteMatchLevel(finalSurveyJson).level, captured_requests: Array.isArray(responses?.[SP_SITE_REQUESTS_KEY]) ? responses[SP_SITE_REQUESTS_KEY].length : 0, preview_media_library: sitePreviewLibraryRef.current, ...(progressTokenRef.current ? { progress_saved: true } : {}), ...(siteEnded ? { ended: siteEnded } : {}), ...(sitePageLanguageRef.current ? { page_language: sitePageLanguageRef.current } : {}) } } : {}),
             // Answers given on the platform's sample images are not study data: a test
             // fill, which the response count, Results and every export leave out (practiceRows.js).
             ...(sitePreviewLibraryRef.current || previewLibraryRef.current
@@ -1421,6 +1490,14 @@ export default function SurveyApp() {
         applyChosenLanguage(chooseAnswerLanguage(draftToApply.answerLanguage || urlParams.get('lang')));
       }
       resumeChoiceRef.current = null;
+
+      // A study whose page keeps progress on the platform: this participant's secret (kept from their
+      // draft or continue link, else new), and a first save so the researcher sees they started.
+      setUpProgress(finalSurveyJson, {
+        token: draftToApply?.progressToken || null,
+        isTest: sitePreviewLibraryRef.current || previewLibraryRef.current,
+      });
+      if (progressSaverRef.current) progressSaverRef.current.queue({ ...draftPayload(model, finalSurveyJson), displayedImages: { ...imageTracker }, participantId: participantIdRef.current });
 
       // Save displayed images mapping (both state and ref)
       setDisplayedImagesMap(imageTracker);
@@ -1652,6 +1729,8 @@ export default function SurveyApp() {
           randomSeed={participantIdRef.current ? hashSeed(projectIdRef.current, participantIdRef.current) : null}
           pageLanguage={pageLanguage}
           onPageLanguage={onSitePageLanguage}
+          services={siteServices}
+          continueLink={siteServices && progressTokenRef.current ? continueLinkFor(window.location.href, progressTokenRef.current) : ''}
         />
       )}
 
@@ -1700,6 +1779,8 @@ export default function SurveyApp() {
               }
               participantIdRef.current = 'p_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
               const { model, imageTracker, finalSurveyJson } = resumeDialog;
+              // A new participant: a new secret (the earlier draft's stays with that draft).
+              setUpProgress(finalSurveyJson, { isTest: sitePreviewLibraryRef.current || previewLibraryRef.current });
               setResumeDialog(null);
               resumeChoiceRef.current = 'fresh';
               draftSavingEnabledRef.current = true;

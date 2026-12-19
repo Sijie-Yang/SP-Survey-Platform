@@ -28,18 +28,19 @@ function SectionTitle({ children }) {
 }
 
 /** One saved panel: computed when it is opened, and again when the responses change. */
-function PanelView({ panel, questions, rows, site, pageHtmlOf, zh, busy, onRegenerate, onRemove, onReverse, expanded, onToggle }) {
+function PanelView({ panel, questions, rows, people, site, pageHtmlOf, zh, busy, onRegenerate, onRemove, onReverse, expanded, onToggle }) {
   const [state, setState] = useState({ status: 'idle', result: null, error: '' });
   const picked = useMemo(() => panelQuestions(panel, questions, rows), [panel, questions, rows]);
   useEffect(() => {
     if (!expanded) return undefined;
     let cancelled = false;
     setState((prev) => ({ ...prev, status: 'running' }));
-    evaluatePanel(panel, { questions, rows, site, pageHtmlOf, runner: runAnalysisInSandbox, zh })
+    evaluatePanel(panel, { questions, rows, site, pageHtmlOf, runner: runAnalysisInSandbox, zh, people })
       .then((result) => { if (!cancelled) setState({ status: 'done', result, error: '' }); })
       .catch((err) => { if (!cancelled) setState({ status: 'error', result: null, error: err?.message || String(err) }); });
     return () => { cancelled = true; };
-  }, [expanded, panel, questions, rows, site, pageHtmlOf, zh]);
+  }, [expanded, panel, questions, rows, people, site, pageHtmlOf, zh]);
+  const [redo, setRedo] = useState(null);
 
   const title = picked.picked.length ? picked.picked.map(questionTitle).join(' + ') : (zh ? '题目已不在问卷里' : 'Questions no longer in the survey');
   const result = state.result;
@@ -60,9 +61,16 @@ function PanelView({ panel, questions, rows, site, pageHtmlOf, zh, busy, onRegen
             : (zh ? '数字都由平台算出，同样的回答每次结果一样。' : 'Every number is computed by the platform: the same responses give the same result.')}
           {panel.model ? ` · ${zh ? '字段含义由模型读出' : 'fields read by'} ${panel.model}` : ''}
         </Typography>
-        <Button size="small" onClick={onRegenerate} disabled={busy} data-testid="ai-panel-regenerate">{zh ? '重新生成' : 'Regenerate'}</Button>
+        <Button size="small" onClick={() => onRegenerate(panel.ask || '')} disabled={busy} data-testid="ai-panel-regenerate">{zh ? '重新生成' : 'Regenerate'}</Button>
+        <Button size="small" onClick={() => setRedo(panel.ask || '')} disabled={busy} data-testid="ai-panel-redo">{zh ? '改要求重做' : 'Change the request'}</Button>
         <Button size="small" color="error" onClick={onRemove} disabled={busy} data-testid="ai-panel-remove">{zh ? '删除' : 'Remove'}</Button>
       </Box>
+      {redo !== null && <Box sx={{ display: 'flex', gap: 1, alignItems: 'flex-start', mb: 1.5 }} data-testid="ai-panel-redo-box">
+        <TextField size="small" fullWidth multiline minRows={1} maxRows={4} value={redo} onChange={(e) => setRedo(e.target.value)} autoFocus
+          placeholder={zh ? '想换个看法就写在这里，例如：把每个人骑的路线画在地图上' : 'Say what to show instead, e.g. draw each person\'s route on a map'} inputProps={{ 'data-testid': 'ai-panel-redo-ask' }} />
+        <Button size="small" variant="contained" disabled={busy} onClick={() => { onRegenerate(redo.trim()); setRedo(null); }} data-testid="ai-panel-redo-go">{zh ? '重做' : 'Redo'}</Button>
+        <Button size="small" onClick={() => setRedo(null)}>{zh ? '取消' : 'Cancel'}</Button>
+      </Box>}
       {state.status === 'running' && <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
         <CircularProgress size={18} />
         <Typography variant="body2" color="text.secondary">{zh ? '正在计算…' : 'Computing…'}</Typography>
@@ -139,7 +147,7 @@ function PanelView({ panel, questions, rows, site, pageHtmlOf, zh, busy, onRegen
  * questions: the survey's answerable questions. rows: the responses in view.
  * panels: saved list. onChange(change) persists `change(list)`.
  */
-export default function AiAnalysisPanels({ questions, rows, site = false, panels, onChange, pageHtmlOf, numberOf = () => null }) {
+export default function AiAnalysisPanels({ questions, rows, people = null, site = false, panels, onChange, pageHtmlOf, numberOf = () => null }) {
   const { language } = useRegion();
   const zh = isChineseLanguage(language);
   const [picked, setPicked] = useState([]);
@@ -160,7 +168,7 @@ export default function AiAnalysisPanels({ questions, rows, site = false, panels
     setError('');
     try {
       const made = await generatePanel({
-        questions, picked: names, rows, site, ask: text, pageHtmlOf, reverse, zh,
+        questions, picked: names, rows, site, ask: text, pageHtmlOf, reverse, zh, people,
         request: (body) => writeQuestionAnalysis(body),
         runner: runAnalysisInSandbox,
         onProgress: ({ index, total, question }) => setProgress(zh ? `第 ${index + 1}/${total} 题：${questionTitle(question)}` : `Question ${index + 1} of ${total}: ${questionTitle(question)}`),
@@ -217,7 +225,7 @@ export default function AiAnalysisPanels({ questions, rows, site = false, panels
         placeholder={zh ? '想知道什么（可选，AI 会为这句话补一段分析），例如：年龄越大，舒适度评分是不是越低' : 'What do you want to know (optional; the AI adds a section for it), e.g. do older people rate comfort lower'}
         inputProps={{ 'data-testid': 'ai-panel-ask' }} sx={{ mb: 1 }} />
       <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1.5 }}>
-        <Button size="small" variant="contained" startIcon={<AutoAwesome />} disabled={busy || !picked.length || full || !rows.length} data-testid="ai-panel-generate"
+        <Button size="small" variant="contained" startIcon={<AutoAwesome />} disabled={busy || !picked.length || full || !(rows.length || people?.length)} data-testid="ai-panel-generate"
           onClick={() => run(picked.map((q) => q.name), ask.trim())}>
           {zh ? '生成分析面板' : 'Generate panel'}
         </Button>
@@ -229,9 +237,9 @@ export default function AiAnalysisPanels({ questions, rows, site = false, panels
       </Box>
       {error && <Alert severity="warning" sx={{ mt: 1.5 }} data-testid="ai-panel-error">{error}</Alert>}
     </Box>
-    {panels.map((panel) => <PanelView key={`${panel.id}-${panel.createdAt}`} panel={panel} questions={questions} rows={rows} site={site} pageHtmlOf={pageHtmlOf} zh={zh} busy={busy}
+    {panels.map((panel) => <PanelView key={`${panel.id}-${panel.createdAt}`} panel={panel} questions={questions} rows={rows} people={people} site={site} pageHtmlOf={pageHtmlOf} zh={zh} busy={busy}
       expanded={open.has(panel.id)} onToggle={(on) => setOpen((prev) => { const next = new Set(prev); if (on) next.add(panel.id); else next.delete(panel.id); return next; })}
-      onRegenerate={() => run(panel.questions, panel.ask || '', panel.id, panel.reverse || null)} onRemove={() => remove(panel.id)}
+      onRegenerate={(text) => run(panel.questions, text, panel.id, panel.reverse || null)} onRemove={() => remove(panel.id)}
       onReverse={(name, on) => Promise.resolve(onChange((list) => list.map((p) => (p.id === panel.id ? { ...p, reverse: { ...(p.reverse || {}), [name]: on } } : p)))).catch((err) => setError(err?.message || String(err)))} />)}
   </Box>;
 }

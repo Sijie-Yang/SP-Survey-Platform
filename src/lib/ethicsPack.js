@@ -20,6 +20,7 @@ import { imageDrawPlan } from './imageDrawPlan.js';
 import { normalizeMediaEntry } from './mediaUtils.js';
 import { PLATFORM_URL, PLATFORM_VERSION, platformCitations } from './platformCitation.js';
 import { completionCodeOn } from './completionCode.js';
+import { studySavesProgress } from './participantServices.js';
 
 export const ETHICS_PACK_VERSION = '1';
 export const PRIVACY_URL = `${PLATFORM_URL}/privacy`;
@@ -397,6 +398,12 @@ export function buildEthicsPack({ project = {}, config = {}, lang = 'en', invest
   const minutes = L(`about ${duration.low}–${duration.high} minutes`, `约 ${duration.low}–${duration.high} 分钟`);
   const qList = (list) => list.map((q) => `${q.no}. ${q.wording.split('\n')[0].slice(0, 90)}`).join(zh ? '；' : '; ');
   const imagesShown = plan.usesImages || items.some((q) => isImageTask(q));
+  // What the page asks the platform for (participantServices.js): read from the page itself.
+  const pageCode = String(config.spSite?.html || '');
+  const usesPosition = /SPSite\s*\.\s*(location|watchLocation)\s*\(/.test(pageCode);
+  const usesRoute = /SPSite\s*\.\s*watchLocation\s*\(/.test(pageCode);
+  const usesFiles = /SPSite\s*\.\s*saveFile\s*\(/.test(pageCode);
+  const savesProgress = studySavesProgress(config);
 
   const sections = [];
 
@@ -541,6 +548,9 @@ export function buildEthicsPack({ project = {}, config = {}, lang = 'en', invest
     ...(recruitment ? [[L(`${recruitment} participant ID`, `${recruitment} 参与者编号`), L('When arriving from the platform', '从该平台进入时'), L('Confirm participation and pay; one submission per ID', '确认参与与发放报酬；每个编号只能提交一次')]] : []),
     ...(urlParams.length ? [[L(`Link parameters: ${urlParams.join(', ')}`, `链接参数：${urlParams.join('、')}`), L('When present in the link', '链接里带有时'), ph('Purpose', '用途')]] : []),
     ...(conditions.length > 1 ? [[L('Assigned group', '所分组别'), L('Always', '始终'), L('Compare the versions', '比较不同版本')]] : []),
+    ...(usesPosition ? [[usesRoute ? L('Phone location (GPS), including a route while the page is open', '手机位置（GPS），包括页面打开期间的行进路线') : L('Phone location (GPS) at the moments the page asks for it', '页面需要时的手机位置（GPS）'), L('Only after the participant allows it in the browser', '仅在参与者于浏览器中允许后'), ph('Purpose (e.g. confirm the participant was at the assigned place)', '用途（例如确认参与者到达指定地点）')]] : []),
+    ...(usesFiles ? [[L('Photos or files the participant takes and sends', '参与者拍摄并提交的照片或文件'), L('When the participant sends one', '参与者提交时'), ph('Purpose; whether people or number plates may appear, and how they are handled', '用途；照片里是否可能出现人脸或车牌，如何处理')]] : []),
+    ...(savesProgress ? [[L('Answers given so far, saved while the participant works (also when they stop before the end)', '作答过程中随时保存的已答内容（中途停止的也会保存）'), L('Always', '始终'), L('Lets the participant continue later on any device; shows the researcher how far each participant got', '参与者可在任何设备上继续；研究者能看到每人进行到哪一步')]] : []),
     [L('Name, email or IP address', '姓名、邮箱或 IP 地址'), L('Not stored with the answers', '不随答卷保存'), identifying.length ? L(`Except where ${itemsEn(identifying)} ask${identifying.length === 1 ? 's' : ''} for it`, `第 ${identifying.map((q) => q.no).join('、')} 项询问的除外`) : '—'],
   ];
   sections.push({
