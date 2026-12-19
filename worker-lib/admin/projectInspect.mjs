@@ -466,7 +466,7 @@ async function assistantPart(env, row, args) {
  * One part of one project. Responses go through the owner's own read handlers
  * (the results the owner sees), loaded for the owner's id after the admin check.
  */
-export async function inspectProject(env, args = {}, { summarize, list, compactSummary } = {}) {
+export async function inspectProject(env, args = {}, { summarize, list, compactSummary, serverPlace = null } = {}) {
   const part = args.part || 'overview';
   const light = part === 'assistant' || part === 'responses';
   const row = await loadProject(env, args.projectId, !light);
@@ -476,17 +476,21 @@ export async function inspectProject(env, args = {}, { summarize, list, compactS
   if (part === 'media') return mediaPart(row, args);
   if (part === 'assistant') return assistantPart(env, row, args);
   if (part === 'responses') {
-    const ownerCtx = { userId: row.user_id, serviceRole: true };
+    // How long the read of the responses waited for the database, for the admin only.
+    const readTiming = {};
+    const startedAt = Date.now();
+    const ownerCtx = { userId: row.user_id, serviceRole: true, readTiming };
+    const timed = (out) => ({ ...out, readTiming: { ...readTiming, wholeCallMs: Date.now() - startedAt, serverPlace } });
     if (args.list) {
       const out = await list(env, ownerCtx, row.id, {
         limit: int(args.limit, 5, 1, 50),
         offset: int(args.offset, 0, 0, 100000),
         includeAnswers: args.includeAnswers === true,
       });
-      return out;
+      return timed(out);
     }
     const filters = args.questionName ? { questionName: String(args.questionName), view: 'question' } : {};
-    return compactSummary(await summarize(env, ownerCtx, row.id, filters), {});
+    return timed(compactSummary(await summarize(env, ownerCtx, row.id, filters), {}));
   }
   throw fail('part must be overview, content, page, media, responses or assistant.');
 }

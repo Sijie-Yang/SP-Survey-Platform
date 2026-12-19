@@ -1268,6 +1268,7 @@ async function callTool(env, auth, request, name, args = {}) {
         summarize: summarizeResponses,
         list: listResponses,
         compactSummary: compactResultsSummary,
+        serverPlace: request?.cf?.colo || null,
       }));
     }
     case 'model_bench_routes':
