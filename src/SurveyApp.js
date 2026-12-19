@@ -327,7 +327,8 @@ export default function SurveyApp() {
       setSurveyPhase('completed');
       setCompletionInfo({
         participantId: completeData.participant_id,
-        completionCode: completeData.survey_metadata?.completion_code,
+        // Shown only when the researcher turned codes on (older saves carry no flag: shown).
+        completionCode: completeData.survey_metadata?.completion_code_shown === false ? '' : completeData.survey_metadata?.completion_code,
         storage: result.storage,
         isRepeatMode,
         repeatTotal,
@@ -1261,7 +1262,10 @@ export default function SurveyApp() {
         }
         // No code unless the researcher turned codes on: then their one code for everyone,
         // else a code of this participant's own (completionCode.js).
-        const completionCode = participantCompletionCode(finalSurveyJson, participantId, generateCompletionCode) || null;
+        // Every response carries a code: the database needs it to save the response and to
+        // recognise a retried submission. Participants see it only when codes are on.
+        const shownCompletionCode = participantCompletionCode(finalSurveyJson, participantId, generateCompletionCode);
+        const completionCode = shownCompletionCode || generateCompletionCode(participantId);
         const now = Date.now();
         const totalSeconds = surveyStartedAtRef.current
           ? Math.round((now - surveyStartedAtRef.current) / 1000)
@@ -1278,6 +1282,7 @@ export default function SurveyApp() {
           survey_metadata: {
             completion_time: new Date().toISOString(),
             completion_code: completionCode,
+            completion_code_shown: Boolean(shownCompletionCode),
             browser_id: getBrowserId(),
             map_task_order: finalSurveyJson.spMapTaskOrder?.order || null,
             user_agent: navigator.userAgent,
