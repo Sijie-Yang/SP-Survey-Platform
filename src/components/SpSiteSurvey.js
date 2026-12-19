@@ -104,7 +104,7 @@ export function completesOn(url, pattern) {
  * repeat for the same participant, so a page that draws its own images draws
  * the same ones after a refresh and can continue where the answers stop.
  */
-export default function SpSiteSurvey({ model, surveyJson, language, mediaPool = [], previewLibrary = false, status = 'active', completionCode = '', randomSeed = null, pageLanguage: knownPageLanguage = '', onPageLanguage }) {
+export default function SpSiteSurvey({ model, surveyJson, language, mediaPool = [], previewLibrary = false, status = 'active', completionCode = '', randomSeed = null, pageLanguage: knownPageLanguage = '', onPageLanguage, services = null, continueLink = '' }) {
   const questions = useMemo(() => buildSiteQuestions(surveyJson, { language }), [surveyJson, language]);
   const media = useMemo(() => (previewLibrary ? sitePreviewMediaFolders(mediaPool, surveyJson) : siteMediaFolders(mediaPool, surveyJson)), [mediaPool, previewLibrary, surveyJson]);
   const match = useMemo(() => siteMatchLevel(surveyJson), [surveyJson]);
@@ -237,7 +237,9 @@ export default function SpSiteSurvey({ model, surveyJson, language, mediaPool = 
             title: model.title || surveyJson.title || '',
             description: model.description || '',
             language: language || surveyJson.locale || 'en',
+            ...(continueLink ? { continueLink } : {}),
           }}
+          services={services}
           initialAnswers={initialAnswers}
           initialState={initialState}
           onAnswer={onAnswer}

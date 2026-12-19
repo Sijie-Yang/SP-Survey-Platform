@@ -132,6 +132,9 @@ export const SP_SITE_PREVIEW_SHIM = `${SITE_SHIM_START}
     return box;
   }
   function done(result) { return Promise.resolve(result); }
+  var previewFiles = 0, previewRecords = {}, previewShared = {};
+  // Only this preview's own places (nobody else is here): each counts 1.
+  function sharedState(table) { var t = previewShared[table] || {}, cells = {}, mine = []; Object.keys(t).forEach(function (k) { if (t[k]) { cells[k] = 1; mine.push(k); } }); return { ok: true, cells: cells, mine: mine, preview: true }; }
   window.SPSite = {
     version: 'preview',
     platform: false,
@@ -157,6 +160,37 @@ export const SP_SITE_PREVIEW_SHIM = `${SITE_SHIM_START}
     draw: function () { return []; },
     onSubmit: function () { /* the platform hands intercepted result posts here */ },
     onRequest: function () { /* the platform lets the page answer its own requests here */ },
+    // On the platform these go to the phone and to the study's storage; in this preview they stay in this tab.
+    location: function () {
+      return new Promise(function (resolve) {
+        if (!navigator.geolocation) { resolve({ ok: false, error: 'unsupported' }); return; }
+        navigator.geolocation.getCurrentPosition(function (p) { resolve({ ok: true, lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy, at: new Date(p.timestamp).toISOString() }); },
+          function (e) { resolve({ ok: false, error: ({ 1: 'denied', 2: 'unavailable', 3: 'timeout' })[e.code] || 'unavailable' }); }, { enableHighAccuracy: true, timeout: 20000 });
+      });
+    },
+    watchLocation: function (cb) {
+      var id = navigator.geolocation ? navigator.geolocation.watchPosition(function (p) { cb({ ok: true, lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy, at: new Date(p.timestamp).toISOString() }); }, function () {}) : null;
+      return { stop: function () { if (id != null) navigator.geolocation.clearWatch(id); } };
+    },
+    keepScreenOn: function () { return done({ ok: true, preview: true }); },
+    saveFile: function (file, o) { previewFiles += 1; return done({ ok: true, file: { id: 'preview-file-' + previewFiles, name: (o && o.name) || (file && file.name) || 'file', size: file ? file.size : 0, label: (o && o.label) || '' } }); },
+    addRecord: function (list, item) { (previewRecords[list] = previewRecords[list] || []).push({ item: item, at: new Date().toISOString() }); return done({ ok: true }); },
+    getRecords: function (list) { return done((previewRecords[list] || []).slice()); },
+    shared: {
+      list: function (table) { return done(sharedState(table)); },
+      claim: function (table, cell, o) {
+        o = o || {}; var t = previewShared[table] = previewShared[table] || {};
+        if (t[cell]) return done(sharedState(table));
+        if (o.from != null && !t[o.from]) return done(Object.assign(sharedState(table), { ok: false, reason: 'not_held' }));
+        var mine = Object.keys(t).filter(function (k) { return t[k] && k !== o.from; }).length;
+        if (Number(o.maxPerPerson) > 0 && mine >= Number(o.maxPerPerson)) return done(Object.assign(sharedState(table), { ok: false, reason: 'limit' }));
+        if (o.from != null) delete t[o.from];
+        t[cell] = true;
+        return done(sharedState(table));
+      },
+      release: function (table, cell) { if (previewShared[table]) delete previewShared[table][cell]; return done(sharedState(table)); }
+    },
+    getContinueLink: function () { return ''; },
     answer: function (name, value, options) {
       var q = find(name);
       if (!q) { console.warn('[SPSite preview] unknown question', name); return done({ ok: false, error: 'Unknown question "' + name + '"' }); }
@@ -544,6 +578,18 @@ SPSite.shuffle(list);                          // a new list in random order; us
 SPSite.answer('task_a', 2, { key: 'IMG0279', shown: ['IMG0279.jpg'] });  // page-drawn media: one record per item
 SPSite.complete();                             // Promise of { ok, missing, error }
 SPSite.complete({ screenedOut: true });        // end early for a participant who does not qualify (see below)
+// Only for tasks over several steps or visits (see "Tasks over several steps or visits" below):
+SPSite.location();                             // Promise of { ok, lat, lng, accuracy, at } or { ok: false, error }
+SPSite.watchLocation(function (p) { … });       // every new position while the page is open; returns { stop() }
+SPSite.keepScreenOn(true);                     // keep the phone's screen on (false: let it sleep again)
+SPSite.saveFile(file, { label: 'pickup' });    // keep a photo or file on the platform: Promise of { ok, file: { id, name, size } }
+SPSite.addRecord('track', point);              // add one row to a list that only grows (kept on the platform)
+SPSite.getRecords('track');                    // Promise of this participant's rows: [{ item, at }]
+SPSite.shared.list('slots');                   // a table every participant shares: { ok, cells: { name: count }, mine: [names] }
+SPSite.shared.claim('slots', 'sat-0900', { capacity: 1, maxPerPerson: 1 });  // take a place: { ok, reason: 'full' | 'limit', cells, mine }
+SPSite.shared.claim('slots', 'sun-1400', { from: 'sat-0900' });  // move to another cell in one step (both or neither)
+SPSite.shared.release('slots', 'sat-0900');    // give a place back
+SPSite.getContinueLink();                      // this participant's own link to go on later, on any phone ('' in a preview)
 \`\`\`
 
 A question object: \`{ name, type, kind, answerShape, title, description, required, trialCount, media: [{ url, name, type }], choices: [{ value, text, imageUrl? }], trials: [{ media, choices }] /* when trialCount > 1 */ }\` plus, by kind, \`min/max\`, \`rateMin/rateMax/rateValues/minLabel/maxLabel\`, \`labelTrue/labelFalse\`, \`dimensions: [{ id, label, left, right, min, max, step }]\`, \`rows/columns\`, \`budget\`, \`tools/labels/minShapes/maxShapes\`. \`media[].type\` is \`image\`, \`video\` or \`audio\`.
@@ -557,13 +603,19 @@ A question object: \`{ name, type, kind, answerShape, title, description, requir
 - **One record per round.** In a task that repeats, every \`SPSite.answer\` call carries that round only (its own choice, rating and time), never the list of all rounds so far: the platform keeps one record per call, so a growing list is stored again in every record and every count comes out too high.
 - **Decide once.** Decide which files and which rounds a participant gets once (at start, or when a round is first shown) and keep that. Drawing a screen again (a language switch, a back button, a refresh) must show the same files in the same places, not a new draw.
 - **What the data should hold is an answer.** Whatever the researcher wants to see in the data is recorded through a declared question: the group a participant was put in (its own question, answered once, as soon as the group is decided), the language they used, an attention check. A property of a question itself (a reverse-worded statement) is part of that question's declaration (for example a \`name\` ending in \`_r\`), not only of the page code. Never tell the researcher that something is recorded or marked unless the page does it.
+- **Tasks over several steps or visits** (a field task, a booking, a diary over several days). Only for such tasks; an ordinary survey uses none of this.
+  - **Progress is kept on the platform.** A page that uses \`saveFile\`, \`addRecord\`, \`getRecords\`, \`shared\` or \`getContinueLink\` has each participant's progress saved on the platform while they work: what is recorded with \`SPSite.answer\` and what the page keeps in \`localStorage\`. Keep the participant's current step in \`localStorage\` (for example \`{ "step": "picked_up" }\`) and start at that step when the page opens again. On the first screen and at the end of every step, show the link from \`SPSite.getContinueLink()\` with a "copy link" button and tell the participant to keep it: they open it to go on later, also on another phone or browser (a QR code opened in WeChat and later in Safari is another browser).
+  - **Every step is an answer.** Record each step's result with \`SPSite.answer\` as soon as it is done (a \`text\` question for a chosen place or time, a \`custom\` question for an object such as \`{ fileId, lat, lng, at }\`), so the researcher sees how far each participant got. Never wait for the end to record. A participant may go back and change an earlier step: answer again; the platform keeps every earlier value too.
+  - **Photos.** A file box with \`capture="environment"\`; on its \`change\` event pass \`input.files[0]\` to \`SPSite.saveFile(file, { label })\`, show "Uploading…", and record \`result.file.id\` in the step's answer. On \`ok: false\` say it did not upload and offer to try again. Show the photo from the participant's own file (\`URL.createObjectURL(file)\`), never by a link.
+  - **Position.** \`SPSite.location()\` for one position (for example with a photo); compare it with a known place by distance in metres (haversine) and say plainly when it is too far, with a "try again" button. On \`error: 'denied'\` explain how to allow location for this site in the phone's settings. For a route, \`SPSite.watchLocation\` with \`SPSite.keepScreenOn(true)\`, and \`SPSite.addRecord('track', point)\` for each point; tell the participant to keep the page open and the phone unlocked (a web page cannot record while it is closed), and show the time and number of points recorded. After a break, \`SPSite.getRecords('track')\` gives back what was recorded, and recording goes on in the same list. Times come with every point, so gaps show.
+  - **Shared places** (one device lent to one person at a time, a slot per group, a limited number of places). \`SPSite.shared\` decides who gets a place on the server: two people cannot take the last place together. List the cells your page offers (from the researcher's request), read \`SPSite.shared.list(table)\` to grey out the full ones (\`cells[name] >= capacity\`), and take one with \`claim\`. On \`reason: 'full'\` say it was just taken and show the list again. To change a choice use \`claim(table, newCell, { from: oldCell })\`: the old place is given back only if the new one is free. Record the chosen cell with \`SPSite.answer\` too.
 - **A place on an image is a share of the image.** When the participant clicks or marks a spot on a picture, record \`{ x, y }\` as the share of the image's width and height as it is shown (0 to 1 from its top left corner: \`(event.clientX - rect.left) / rect.width\`), with the file's \`name\` in \`shown\`. Pixels mean nothing on another screen; with shares the platform can draw every participant's spot on the picture in Results.
 
 Runtime limits on the platform (the page runs full-screen in a sandboxed frame):
 - No network: \`fetch\`, XHR, WebSocket and form posts are blocked; nothing leaves the page except through SPSite. A researcher can allow named domains in the Builder (\`SPSite.allowedHosts\`) for pages that must load something at run time. Posts to any other host are not sent: they resolve as a success and their payload is passed to \`SPSite.onSubmit(function (item) { /* item.kind, item.url, item.method, item.data */ })\`, so an older page's "send results" call can be mapped onto \`SPSite.answer\`. For a page that expects its own server, \`SPSite.onRequest(function (req) { if (req.url === '/api/state') return { json: { … } }; })\` answers any request that would otherwise be blocked (\`req.url\` is the path for same-page URLs; \`req.method\`, \`req.data\`); returning nothing leaves it blocked.
 - Scripts must be inline or loaded from ${SP_SITE_SCRIPT_HOSTS.join(', ')}; styles may also use Google Fonts. Prefer inline code and system fonts anyway: Google Fonts and these CDNs are slow or blocked in mainland China (including inside WeChat), so a page that needs them may not load there. Images and media load over https only (the platform's), or data: URLs for your own decoration.
 - \`localStorage\` and \`sessionStorage\` are kept in memory; what your page saves there is given back when a participant refreshes and continues, so a page may keep its own draw or progress there. Answers still go through \`SPSite.answer\`: only those are results.
-- No navigation to other pages, no new windows for survey content, no iframes, no camera or microphone.
+- No navigation to other pages, no new windows for survey content, no iframes, no live camera stream or microphone. A photo is taken with a file box (\`<input type="file" accept="image/*" capture="environment">\`, which opens the phone's camera) and kept with \`SPSite.saveFile\`; the position comes from \`SPSite.location\` (the page itself has no access to it).
 - Make it work on a phone (≥360px wide) and by keyboard; give images alt text; keep the file under 3 MB.
 
 ## 5. Preview shim
