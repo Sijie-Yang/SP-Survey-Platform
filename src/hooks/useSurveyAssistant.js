@@ -427,8 +427,9 @@ export default function useSurveyAssistant({
   }, [enabled, maxReviewRounds, projectId]);
   useEffect(() => {
     if (!enabled || !projectId || isLoadingProjectSettings.current) return;
-    window.localStorage.setItem(`assistantMode_${projectId}`, assistantMode);
-  }, [assistantMode, enabled, projectId]);
+    // The researcher's own pick is what is remembered; the mode in use is worked out from it and the study (modeForStudy).
+    window.localStorage.setItem(`assistantMode_${projectId}`, pickedMode);
+  }, [pickedMode, enabled, projectId]);
   useEffect(() => {
     if (!enabled || !projectId) {
       conversationHistoryRef.current = null;
@@ -560,6 +561,21 @@ export default function useSurveyAssistant({
       setConversationMessages(conversationHistoryRef.current.getAllMessages());
     }
   }, []);
+  // The study became an AI page while Classic was the pick for it (an earlier version was restored, a page
+  // was imported): the mode follows the study (modeForStudy). Say so once, when it happens, and keep
+  // SP-Scheme as the pick. (A line added with the next message is never seen: the run's own transcript
+  // takes its place at once. Seen on production, 2026-12-19.)
+  const followedStudy = Boolean(enabled && projectId && pickedMode === 'agent' && assistantMode === 'spscheme');
+  useEffect(() => {
+    if (!followedStudy) return;
+    // Classic must be this study's own pick: a study that was just opened can still hold the pick of the one before it.
+    if (loadProjectString(projectId, 'assistantMode', '') !== 'agent') return;
+    handleAssistantModeChange('spscheme');
+    conversationHistoryRef.current?.addMessage('assistant', uiPair(language, 'This study is an AI page now, so the Assistant works in SP-Scheme mode. Classic changes a survey question by question; you can switch to it below.', '这个研究现在是 AI 页面，助手改用 SP-Scheme 模式。经典模式是逐题改问卷的，需要的话可以在下面切换。'), {
+      actionType: 'system'
+    });
+    refreshConversation();
+  }, [followedStudy, handleAssistantModeChange, language, projectId, refreshConversation]);
   const handleValidateApiKey = useCallback(async () => {
     setIsLoading(true);
     const result = await validateChatApiKey(openaiApiKey);
@@ -828,13 +844,6 @@ export default function useSurveyAssistant({
       }
     }
     if (override.assistantMode) handleAssistantModeChange(sendMode);
-    else if (pickedMode !== sendMode) {
-      // The mode followed the study (it is an AI page again): keep it, and say so once.
-      handleAssistantModeChange(sendMode);
-      conversationHistoryRef.current?.addMessage('assistant', uiPair(language, 'This study is an AI page now, so the Assistant works in SP-Scheme mode. Classic changes a survey question by question; you can switch to it below.', '这个研究现在是 AI 页面，助手改用 SP-Scheme 模式。经典模式是逐题改问卷的，需要的话可以在下面切换。'), {
-        actionType: 'system'
-      });
-    }
     conversationHistoryRef.current?.addMessage('user', outgoing, {
       actionType: 'chat',
       timestamp: new Date().toISOString()
@@ -1307,7 +1316,7 @@ export default function useSurveyAssistant({
       if (inbox?.success) setInboxItems(inbox.inbox || []);
     }
     return stillCurrent() ? completedResult : undefined;
-  }, [aiSessionId, apiKeyValid, applySurveyConfig, assistantMode, pickedMode, assistantDirectory, assistantModelOptions, contextEnabled, currentProject?.category, customPrompts, maxReviewRounds, multiAgentReviewEnabled, openaiApiKey, platformMode, refreshConversation, reviewMode, selectedEffort, selectedRoute, currentProject, editorSelection, editorSelectionSourceRef, handleAssistantModeChange, hasUnsavedChanges, language, lastSavedConfig, onPrepareWrite, reviewOptions, reviewSettings, userMessage]);
+  }, [aiSessionId, apiKeyValid, applySurveyConfig, assistantMode, assistantDirectory, assistantModelOptions, contextEnabled, currentProject?.category, customPrompts, maxReviewRounds, multiAgentReviewEnabled, openaiApiKey, platformMode, refreshConversation, reviewMode, selectedEffort, selectedRoute, currentProject, editorSelection, editorSelectionSourceRef, handleAssistantModeChange, hasUnsavedChanges, language, lastSavedConfig, onPrepareWrite, reviewOptions, reviewSettings, userMessage]);
   const handleApplyReview = useCallback(async (runId, rounds = []) => {
     if (!runId || reviewApplying) return;
     const request = {
