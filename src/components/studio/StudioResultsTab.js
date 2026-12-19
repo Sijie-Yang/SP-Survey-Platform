@@ -121,8 +121,8 @@ export default function StudioResultsTab({ project, config, counts, published, o
         <Alert severity="info" data-testid="studio-results-preview">
           <strong>{L('A preview of your results. ', '结果预览。')}</strong>
           {L(
-            `Below is the analysis of your ${tests} test fill(s) on the platform's sample images. They are not counted in the results and are not in a download. Once you have uploaded your own images, the responses you collect show up here.`,
-            `下面是你 ${tests} 份试填的分析，用的是平台示例图片，不计入正式结果，也不在下载的数据里。上传自己的图片后，收到的回答会显示在这里。`,
+            `Below is the analysis of your ${tests} test fill(s), finished in the preview or filled through the link on the platform's sample images. They are not counted in the results and are not in a download. Responses people give through the link show up here.`,
+            `下面是你 ${tests} 份试填的分析（在预览里填完的，或用链接在平台示例图片上填的），不计入正式结果，也不在下载的数据里。别人用链接填的回答会显示在这里。`,
           )}
         </Alert>
       )}
