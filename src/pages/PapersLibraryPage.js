@@ -19,7 +19,7 @@ import { useRegion } from '../contexts/RegionContext';
 import HomeCiteButton from '../components/HomeCiteButton';
 import PaperCiteButton from '../components/library/PaperCiteButton';
 import AddPaperButton from '../components/papers/AddPaperButton';
-import DownloadListButton from '../components/library/DownloadListButton';
+import DownloadListButton, { LIBRARY_ACTIONS_SX, libraryActionSx } from '../components/library/DownloadListButton';
 import { downloadCsv, papersListCsv } from '../lib/libraryListCsv';
 import { tf } from '../contexts/adminI18n';
 import { paperTemplateDoc } from './paperTemplateDocs';
@@ -353,9 +353,6 @@ export default function PapersLibraryPage() {
         let liveError = '';
         try {
           rows = await listPublicResearchPapers();
-          if (rows.length) {
-            note = `From platform library (${rows.length} approved)`;
-          }
         } catch (err) {
           liveError = err.message || String(err);
           rows = [];
@@ -454,7 +451,7 @@ export default function PapersLibraryPage() {
 
       <Container maxWidth="lg" sx={{ py: 4, flex: 1 }}>
         <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" sx={{ mb: 1 }}>
-          <Typography variant="h4" fontWeight={800}>
+          <Typography variant="h4" fontWeight={800} sx={{ width: { xs: '100%', sm: 'auto' } }}>
             {t.papersTitle}
           </Typography>
           <Chip size="small" component={RouterLink} to="/publications" clickable variant="outlined"
@@ -465,22 +462,24 @@ export default function PapersLibraryPage() {
         </Stack>
         <Typography variant="body1" color="text.secondary" sx={{ mb: 2, maxWidth: 720 }}>
           {t.papersBody}
-          {sourceNote ? ` (${sourceNote})` : ''}
+          {/* Only the fallback list is worth a note; the normal library needs none. */}
+          {sourceNote.startsWith('From published') ? ` (${sourceNote})` : ''}
         </Typography>
-        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ mb: 2 }}>
-          <AddPaperButton language={language} sx={{ fontWeight: 700 }} />
+        {/* Phones: add-a-paper across the top, the other four as two equal pairs. */}
+        <Box sx={LIBRARY_ACTIONS_SX} data-testid="papers-actions">
+          <AddPaperButton language={language} sx={{ fontWeight: 700, gridColumn: '1 / -1' }} />
           <DownloadListButton
             zh={zh}
             count={papers.length}
             disabled={loading || papers.length === 0}
-            sx={{ fontWeight: 700, width: { xs: '100%', sm: 'auto' } }}
+            sx={{ fontWeight: 700 }}
             data-testid="papers-download-list"
             onDownload={() => downloadCsv(papersListCsv(papers, { zh, origin: window.location.origin }), 'sp-survey-papers')}
           />
           <Button
             variant="outlined"
             size="small"
-            sx={{ fontWeight: 700 }}
+            sx={libraryActionSx(t.landRequestTemplate, { fontWeight: 700 })}
             onClick={() => navigate('/add-template')}
           >
             {t.landRequestTemplate}
@@ -489,7 +488,7 @@ export default function PapersLibraryPage() {
             variant="outlined"
             color="secondary"
             size="small"
-            sx={{ fontWeight: 700 }}
+            sx={libraryActionSx(t.landRequestDesign, { fontWeight: 700 })}
             onClick={() => navigate('/request-survey-design')}
           >
             {t.landRequestDesign}
@@ -501,7 +500,7 @@ export default function PapersLibraryPage() {
             sx={{ fontWeight: 700 }}
             data-testid="papers-cite"
           />
-        </Stack>
+        </Box>
 
         <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" sx={{ mb: 2 }}>
           <TextField
@@ -510,7 +509,7 @@ export default function PapersLibraryPage() {
             inputRef={searchRef}
             defaultValue=""
             onKeyDown={(e) => { if (e.key === 'Enter') runSearch(); }}
-            sx={{ width: 320 }}
+            sx={{ width: { xs: '100%', sm: 320 } }}
             inputProps={{ autoComplete: 'off' }}
           />
           <Button size="small" variant="contained" startIcon={<Search />} onClick={runSearch}>

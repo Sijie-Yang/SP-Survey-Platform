@@ -27,6 +27,7 @@ import {
 } from '../components/templates/TemplateLibrary';
 import { fairDefaultOrder } from '../lib/fairOrder';
 import { templateSource } from '../lib/templateFacets';
+import { labelWidthUnits } from '../components/library/DownloadListButton';
 
 const CLAMP = (lines) => ({
   display: '-webkit-box',
@@ -34,6 +35,40 @@ const CLAMP = (lines) => ({
   WebkitBoxOrient: 'vertical',
   overflow: 'hidden',
 });
+
+// Glass outline button on the hero photo. On phones the buttons sit in one
+// grid with three levels: start (solid, full width), the two libraries (half
+// width each), then six small links, three per row. `order` places a button
+// in that grid; `small` marks one of the six small links.
+const PHONE = '@media (max-width: 599.95px)';
+
+export function heroButtonSx(order, small = false) {
+  return {
+    color: 'white',
+    borderColor: 'rgba(255,255,255,0.55)',
+    bgcolor: 'rgba(255,255,255,0.06)',
+    backdropFilter: 'blur(8px)',
+    '&:hover': { borderColor: 'white', bgcolor: 'rgba(255,255,255,0.14)' },
+    [PHONE]: {
+      order,
+      gridColumn: small ? 'span 2' : 'span 3',
+      width: '100%',
+      minWidth: 0,
+      minHeight: small ? 38 : 46,
+      px: small ? 0.5 : 1.25,
+      py: 0.75,
+      fontSize: small ? '0.8rem' : '0.9rem',
+      fontWeight: small ? 500 : 700,
+      lineHeight: 1.25,
+      borderRadius: 2.5,
+      ...(small ? { borderColor: 'rgba(255,255,255,0.35)' } : null),
+      '& .MuiButton-startIcon': small ? { display: 'none' } : { mr: 0.75 },
+    },
+  };
+}
+
+// Section headings: smaller on phones so a title is not three lines tall.
+const SECTION_TITLE_SIZE = { xs: '1.6rem', sm: '1.9rem', md: '2.125rem' };
 
 // How many templates / SP-Scheme examples the homepage shows; the rest are on /templates.
 export const HOME_TEMPLATE_COUNT = 6;
@@ -131,6 +166,12 @@ export default function LandingPage() {
   );
   const homeTemplates = libraryTemplates.filter((tpl) => tpl.show_on_landing !== false).slice(0, HOME_TEMPLATE_COUNT);
   const homeSchemes = homeSchemeExamples(schemeExamples);
+
+  const heroLibraries = [
+    ['/templates', <Collections key="i" />, String(language || '').startsWith('en') ? 'Template library' : t.navTemplates],
+    ['/papers', <LibraryBooks key="i" />, String(language || '').startsWith('en') ? 'Paper library' : t.navPaperLibrary],
+  ];
+  const wideLibraries = heroLibraries.some(([, , label]) => labelWidthUnits(label) > 16);
 
   const features = [
     { icon: <CloudUpload color="primary" />, title: t.landFeatUploadTitle, desc: t.landFeatUploadDesc },
@@ -235,166 +276,145 @@ export default function LandingPage() {
 
           <HomePromptBox language={language} signedIn={signedIn} />
 
-          <Stack
+          {/* Hero buttons. Wide screens: two centred rows. Phones: one grid of
+              equal buttons, the main one across the top (Peter 2026-12-18). */}
+          <Box
             className="sp-landing-hero-cta"
-            direction={{ xs: 'column', sm: 'row' }}
-            spacing={1.75}
-            useFlexGap
-            flexWrap="wrap"
-            justifyContent="center"
-            alignItems="center"
-            // Six buttons: on wide screens let this row reach past the text column so they stay on one line.
-            sx={{ mx: { lg: -8 }, '& .MuiButton-root': { whiteSpace: 'nowrap' } }}
+            data-testid="hero-buttons"
+            sx={{
+              display: { xs: 'grid', sm: 'block' },
+              gridTemplateColumns: 'repeat(6, 1fr)',
+              gap: 1,
+              maxWidth: { xs: 420, sm: 'none' },
+              mx: { xs: 'auto', lg: -8 },
+              '& .MuiButton-root': { whiteSpace: 'nowrap' },
+            }}
           >
-            <Button
-              variant="outlined"
-              size="large"
-              onClick={() => navigate(workspacePath)}
-              sx={{
-                color: 'white',
-                fontWeight: 700,
-                borderColor: 'rgba(255,255,255,0.55)',
-                bgcolor: 'rgba(255,255,255,0.06)',
-                backdropFilter: 'blur(8px)',
-                '&:hover': { borderColor: 'white', bgcolor: 'rgba(255,255,255,0.14)' },
-              }}
+            <Stack
+              direction="row"
+              spacing={1.75}
+              useFlexGap
+              flexWrap="wrap"
+              justifyContent="center"
+              alignItems="center"
+              sx={{ display: { xs: 'contents', sm: 'flex' } }}
             >
-              {workspacePath === WORKSPACE_PATH ? t.navOpenWorkspace : t.landStartFree}
-            </Button>
-            <Button
-              variant="outlined"
-              size="large"
-              onClick={() => navigate('/docs')}
-              startIcon={<MenuBook />}
-              sx={{
-                color: 'white',
-                borderColor: 'rgba(255,255,255,0.55)',
-                bgcolor: 'rgba(255,255,255,0.06)',
-                backdropFilter: 'blur(8px)',
-                '&:hover': { borderColor: 'white', bgcolor: 'rgba(255,255,255,0.14)' },
-              }}
-            >
-              {t.navDocs}
-            </Button>
-            <Button
-              variant="outlined"
-              size="large"
-              href={PLATFORM_PAPER.pdf}
-              target="_blank"
-              rel="noopener noreferrer"
-              startIcon={<Article />}
-              data-testid="hero-read-paper"
-              sx={{
-                color: 'white',
-                borderColor: 'rgba(255,255,255,0.55)',
-                bgcolor: 'rgba(255,255,255,0.06)',
-                backdropFilter: 'blur(8px)',
-                '&:hover': { borderColor: 'white', bgcolor: 'rgba(255,255,255,0.14)' },
-              }}
-            >
-              {t.landReadPaper}
-            </Button>
-            <Button
-              variant="outlined"
-              size="large"
-              href={`https://doi.org/${PLATFORM_PAPER.doi}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              startIcon={<OpenInNew />}
-              data-testid="hero-epb"
-              sx={{
-                color: 'white',
-                borderColor: 'rgba(255,255,255,0.55)',
-                bgcolor: 'rgba(255,255,255,0.06)',
-                backdropFilter: 'blur(8px)',
-                '&:hover': { borderColor: 'white', bgcolor: 'rgba(255,255,255,0.14)' },
-              }}
-            >
-              {t.landEpbJournal}
-            </Button>
-            <Button
-              variant="outlined"
-              size="large"
-              href={PLATFORM_PAPER.researchGate}
-              target="_blank"
-              rel="noopener noreferrer"
-              startIcon={<Article />}
-              data-testid="hero-researchgate"
-              sx={{
-                color: 'white',
-                borderColor: 'rgba(255,255,255,0.55)',
-                bgcolor: 'rgba(255,255,255,0.06)',
-                backdropFilter: 'blur(8px)',
-                '&:hover': { borderColor: 'white', bgcolor: 'rgba(255,255,255,0.14)' },
-              }}
-            >
-              ResearchGate
-            </Button>
-            <HomeCiteButton
-              language={language}
-              sx={{
-                color: 'white',
-                borderColor: 'rgba(255,255,255,0.55)',
-                bgcolor: 'rgba(255,255,255,0.06)',
-                backdropFilter: 'blur(8px)',
-                '&:hover': { borderColor: 'white', bgcolor: 'rgba(255,255,255,0.14)' },
-              }}
-            />
-          </Stack>
-
-          {/* One tap to the two libraries, right under the main buttons. */}
-          <Stack
-            className="sp-landing-hero-cta sp-landing-hero-libraries"
-            direction="row"
-            spacing={1.75}
-            useFlexGap
-            flexWrap="wrap"
-            justifyContent="center"
-            sx={{ mt: 1.75 }}
-          >
-            {[
-              ['/templates', <Collections key="i" />, String(language || '').startsWith('en') ? 'Template library' : t.navTemplates],
-              ['/papers', <LibraryBooks key="i" />, String(language || '').startsWith('en') ? 'Paper library' : t.navPaperLibrary],
-            ].map(([to, icon, label]) => (
               <Button
-                key={to}
                 variant="outlined"
                 size="large"
-                href={to}
-                onClick={(e) => { e.preventDefault(); navigate(to); }}
-                startIcon={icon}
-                data-testid={`hero-link-${to.slice(1)}`}
+                onClick={() => navigate(workspacePath)}
+                data-testid="hero-start"
                 sx={{
-                  color: 'white',
+                  ...heroButtonSx(0),
                   fontWeight: 700,
-                  borderColor: 'rgba(255,255,255,0.75)',
-                  bgcolor: 'rgba(255,255,255,0.12)',
-                  backdropFilter: 'blur(8px)',
-                  whiteSpace: 'nowrap',
-                  '&:hover': { borderColor: 'white', bgcolor: 'rgba(255,255,255,0.2)' },
+                  // Phones: the one solid button across the top, so it is clear where to start.
+                  [PHONE]: {
+                    ...heroButtonSx(0)[PHONE],
+                    gridColumn: '1 / -1',
+                    minHeight: 50,
+                    fontSize: '1rem',
+                    bgcolor: 'white',
+                    color: 'primary.main',
+                    borderColor: 'white',
+                    '&:hover': { bgcolor: 'grey.100', borderColor: 'white' },
+                  },
                 }}
               >
-                {label}
+                {workspacePath === WORKSPACE_PATH ? t.navOpenWorkspace : t.landStartFree}
               </Button>
-            ))}
-            <Button
-              variant="outlined"
-              size="large"
-              href={GITHUB_REPO_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              startIcon={<GitHub />}
-              sx={{
-                color: 'white',
-                borderColor: 'rgba(255,255,255,0.55)',
-                bgcolor: 'rgba(255,255,255,0.06)',
-                backdropFilter: 'blur(8px)',
-                '&:hover': { borderColor: 'white', bgcolor: 'rgba(255,255,255,0.14)' },
-              }}
+              <Button
+                variant="outlined"
+                size="large"
+                onClick={() => navigate('/docs')}
+                startIcon={<MenuBook />}
+                sx={heroButtonSx(3, true)}
+              >
+                {t.navDocs}
+              </Button>
+              <Button
+                variant="outlined"
+                size="large"
+                href={PLATFORM_PAPER.pdf}
+                target="_blank"
+                rel="noopener noreferrer"
+                startIcon={<Article />}
+                data-testid="hero-read-paper"
+                sx={heroButtonSx(4, true)}
+              >
+                {t.landReadPaper}
+              </Button>
+              <Button
+                variant="outlined"
+                size="large"
+                href={`https://doi.org/${PLATFORM_PAPER.doi}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                startIcon={<OpenInNew />}
+                data-testid="hero-epb"
+                sx={heroButtonSx(5, true)}
+              >
+                {t.landEpbJournal}
+              </Button>
+              <Button
+                variant="outlined"
+                size="large"
+                href={PLATFORM_PAPER.researchGate}
+                target="_blank"
+                rel="noopener noreferrer"
+                startIcon={<Article />}
+                data-testid="hero-researchgate"
+                sx={heroButtonSx(6, true)}
+              >
+                ResearchGate
+              </Button>
+              <HomeCiteButton language={language} sx={heroButtonSx(7, true)} />
+            </Stack>
+
+            {/* One tap to the two libraries, right under the main buttons. */}
+            <Stack
+              className="sp-landing-hero-libraries"
+              direction="row"
+              spacing={1.75}
+              useFlexGap
+              flexWrap="wrap"
+              justifyContent="center"
+              sx={{ display: { xs: 'contents', sm: 'flex' }, mt: { sm: 1.75 } }}
             >
-              {githubStars !== null ? `GitHub · ★ ${githubStars}` : 'GitHub'}
-            </Button>
-          </Stack>
+              {heroLibraries.map(([to, icon, label], i) => (
+                <Button
+                  key={to}
+                  variant="outlined"
+                  size="large"
+                  href={to}
+                  onClick={(e) => { e.preventDefault(); navigate(to); }}
+                  startIcon={icon}
+                  data-testid={`hero-link-${to.slice(1)}`}
+                  sx={{
+                    ...heroButtonSx(1 + i),
+                    // A long name (some languages) would break in half a row: each library gets its own row.
+                    [PHONE]: { ...heroButtonSx(1 + i)[PHONE], ...(wideLibraries ? { gridColumn: '1 / -1' } : null) },
+                    fontWeight: 700,
+                    borderColor: 'rgba(255,255,255,0.75)',
+                    bgcolor: 'rgba(255,255,255,0.12)',
+                    '&:hover': { borderColor: 'white', bgcolor: 'rgba(255,255,255,0.2)' },
+                  }}
+                >
+                  {label}
+                </Button>
+              ))}
+              <Button
+                variant="outlined"
+                size="large"
+                href={GITHUB_REPO_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                startIcon={<GitHub />}
+                sx={heroButtonSx(8, true)}
+              >
+                {githubStars !== null ? `GitHub · ★ ${githubStars}` : 'GitHub'}
+              </Button>
+            </Stack>
+          </Box>
         </Container>
       </Box>
 
@@ -442,26 +462,41 @@ export default function LandingPage() {
         </Box>
       )}
 
-      <Container maxWidth="lg" sx={{ py: 8 }}>
-        <Typography ref={revealRef} variant="h4" fontWeight={700} textAlign="center" sx={{ mb: 5 }}>
+      <Container maxWidth="lg" sx={{ py: { xs: 5, md: 8 } }}>
+        <Typography ref={revealRef} variant="h4" fontWeight={700} textAlign="center" sx={{ mb: { xs: 2.5, md: 5 }, fontSize: SECTION_TITLE_SIZE, textWrap: 'balance' }}>
           {t.landFeaturesTitle}
         </Typography>
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr', md: 'repeat(4, 1fr)' }, gap: 3 }}>
+        {/* Phones: four slim rows (icon left, text right) instead of four tall cards. */}
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr', md: 'repeat(4, 1fr)' }, gap: { xs: 1.25, sm: 3 } }}>
           {features.map((f, i) => (
             <Card
               key={i}
               ref={revealRef}
               style={{ '--sp-i': i }}
+              data-testid="home-feature"
               sx={{
-                height: 220,
+                height: { xs: 'auto', sm: 220 },
                 borderRadius: 2,
                 boxShadow: '0 2px 12px rgba(0,0,0,0.06)',
               }}
             >
-              <CardContent sx={{ p: 3, height: '100%', boxSizing: 'border-box', display: 'flex', flexDirection: 'column' }}>
-                <Avatar sx={{ bgcolor: 'grey.100', width: 40, height: 40, mb: 1.5, flexShrink: 0 }}>{f.icon}</Avatar>
-                <Typography variant="subtitle1" fontWeight={700} sx={{ mb: 0.5, flexShrink: 0 }}>{f.title}</Typography>
-                <Typography variant="body2" color="text.secondary" sx={{ ...CLAMP(3) }}>{f.desc}</Typography>
+              <CardContent
+                sx={{
+                  p: { xs: 2, sm: 3 },
+                  '&:last-child': { pb: { xs: 2, sm: 3 } },
+                  height: '100%',
+                  boxSizing: 'border-box',
+                  display: 'flex',
+                  flexDirection: { xs: 'row', sm: 'column' },
+                  alignItems: { xs: 'flex-start', sm: 'stretch' },
+                  gap: { xs: 1.75, sm: 0 },
+                }}
+              >
+                <Avatar sx={{ bgcolor: 'grey.100', width: 40, height: 40, mb: { xs: 0, sm: 1.5 }, flexShrink: 0 }}>{f.icon}</Avatar>
+                <Box sx={{ minWidth: 0 }}>
+                  <Typography variant="subtitle1" fontWeight={700} sx={{ mb: 0.5, lineHeight: 1.35 }}>{f.title}</Typography>
+                  <Typography variant="body2" color="text.secondary" sx={{ ...CLAMP(3) }}>{f.desc}</Typography>
+                </Box>
               </CardContent>
             </Card>
           ))}
@@ -472,10 +507,10 @@ export default function LandingPage() {
 
       {!loadingTemplates && schemeExamples.length > 0 && (
         <Box sx={{ bgcolor: 'grey.50', borderBottom: '1px solid', borderColor: 'divider' }} data-testid="sp-scheme-gallery">
-          <Container maxWidth="lg" sx={{ py: 8 }}>
-            <Box ref={revealRef} sx={{ textAlign: 'center', mb: 4 }}>
+          <Container maxWidth="lg" sx={{ py: { xs: 5, md: 8 } }}>
+            <Box ref={revealRef} sx={{ textAlign: 'center', mb: { xs: 3, md: 4 } }}>
               <Chip icon={<AutoAwesome />} label="SP-Scheme" color="secondary" variant="outlined" sx={{ mb: 1.5, fontWeight: 700 }} />
-              <Typography variant="h4" fontWeight={700} sx={{ mb: 1 }}>
+              <Typography variant="h4" fontWeight={700} sx={{ mb: 1, fontSize: SECTION_TITLE_SIZE, textWrap: 'balance' }}>
                 {t.landSchemeTitle || 'Surveys designed by AI with SP-Scheme'}
               </Typography>
               <Typography variant="body1" color="text.secondary" sx={{ maxWidth: 680, mx: 'auto' }}>
@@ -502,9 +537,9 @@ export default function LandingPage() {
         </Box>
       )}
 
-      <Container maxWidth="lg" sx={{ py: 8 }} data-testid="home-template-library">
-        <Box ref={revealRef} sx={{ textAlign: 'center', mb: 5 }}>
-          <Typography variant="h4" fontWeight={700} sx={{ mb: 1 }}>
+      <Container maxWidth="lg" sx={{ py: { xs: 5, md: 8 } }} data-testid="home-template-library">
+        <Box ref={revealRef} sx={{ textAlign: 'center', mb: { xs: 3, md: 5 } }}>
+          <Typography variant="h4" fontWeight={700} sx={{ mb: 1, fontSize: SECTION_TITLE_SIZE, textWrap: 'balance' }}>
             {t.landTemplatesTitle}
           </Typography>
           <Typography variant="body1" color="text.secondary">
@@ -535,9 +570,9 @@ export default function LandingPage() {
         </Box>
       </Container>
 
-      <Box sx={{ bgcolor: 'primary.main', color: 'white', py: 8, textAlign: 'center' }}>
+      <Box sx={{ bgcolor: 'primary.main', color: 'white', py: { xs: 6, md: 8 }, textAlign: 'center' }}>
         <Container ref={revealRef} maxWidth="sm">
-          <Typography variant="h4" fontWeight={700} sx={{ mb: 2 }}>
+          <Typography variant="h4" fontWeight={700} sx={{ mb: 2, fontSize: SECTION_TITLE_SIZE, textWrap: 'balance' }}>
             {t.landCtaTitle}
           </Typography>
           <Typography sx={{ mb: 4, opacity: 0.88 }}>
@@ -555,7 +590,7 @@ export default function LandingPage() {
       </Box>
 
       <PublicFooter />
-      <SiteFeedbackButton />
+      <SiteFeedbackButton hideAtTopOnPhones />
     </Box>
   );
 }
