@@ -114,3 +114,20 @@ test('map view fits every position inside the picture', () => {
   expect(view.tiles[0].url).toMatch(/^https:\/\/tile\.openstreetmap\.org\/\d+\/\d+\/\d+\.png$/);
   expect(mapView([])).toBeNull();
 });
+
+describe('inProgressRows', () => {
+  const { inProgressRows } = require('./studyProgress');
+  const config = { pages: [{ elements: [{ name: 'street', type: 'radiogroup' }, { name: 'gps_track', type: 'custom' }] }] };
+  test('answers saved so far become rows shaped like submitted responses', () => {
+    const rows = inProgressRows([
+      { participant_id: 'p1', status: 'in_progress', is_test: false, updated_at: '2026-12-19T08:00:00Z', answers: { street: 'dover_road', gps_track: { pointCount: 14 } } },
+      { participant_id: 'p2', status: 'finished', is_test: false, answers: { street: 'a' } },
+      { participant_id: 'p3', status: 'in_progress', is_test: true, answers: { street: 'a' } },
+      { participant_id: 'p4', status: 'in_progress', is_test: false, answers: {} },
+    ], config);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ participant_id: 'p1', _spInProgress: true, survey_metadata: { in_progress: true }, created_at: '2026-12-19T08:00:00Z' });
+    expect(rows[0].responses.street).toMatchObject({ type: 'radiogroup', answer: 'dover_road' });
+    expect(rows[0].responses.gps_track.answer).toEqual({ pointCount: 14 });
+  });
+});

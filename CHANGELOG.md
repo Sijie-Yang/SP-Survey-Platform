@@ -4,6 +4,9 @@ Notable changes for researchers using SP-Survey. Versions follow [docs/RELEASING
 
 ## Unreleased
 
+### Changed results
+- **Results of a task over several steps count people still doing it.** For a study whose page saves progress, the question charts and the AI analysis panels now also use what people who have not submitted yet have answered so far (the answers they saved, stored the same way as a submitted response). A switch under **任务进度 / Task progress**, on by default, turns this off. Before, only submitted responses were counted, so during a field task the charts and panels showed the one person who had finished. The response count, the version counts, the overview figures and every download still count submitted responses only; what people part-way saved is in the download's `progress/` folder as before. A draft records no shown images, so an image question gets no image for such a person.
+
 ### Fixed
 - **AI assistant: the "(平台核对：…)" line under a reply is only ever written by the platform.** After seeing that line once in a conversation, a weaker model started to end its own replies with a "平台核对" sentence of its own. What it wrote was true in the cases seen, but that line is the platform's word, not the model's: a copy written by the model is now taken out of the reply before the platform adds its own (or none, when there is nothing to correct).
 - **AI assistant: when you ask it to delete or move a file whose name is not in the image library, you are told exactly what happened, whatever the model says.** Nothing is deleted or moved in that case, but a weaker model sometimes answered "only salou_05.jpg was deleted" or named the wrong file as missing. Now the steps line names the missing file ("没有删除：图片库里没有 salou_06.jpg"), the tool tells the model which typed names do exist and that none of them was touched, and the platform adds one sentence of its own to the reply with the same facts. Nothing changes for a request whose names all exist.

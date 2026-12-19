@@ -57,7 +57,7 @@ import AiAnalysisPanels from './AiAnalysisPanels';
 import StudyProgressSection, { useStudyProgress } from './StudyProgressSection';
 import { ParticipantFilesContext } from './ProgressBlocks';
 import { studySavesProgress } from '../../lib/participantServices';
-import { progressExportFiles } from '../../lib/studyProgress';
+import { inProgressRows, progressExportFiles } from '../../lib/studyProgress';
 import { plainSurveyTexts } from '../../lib/surveyTexts';
 import PerImageAnswers from './PerImageAnswers';
 import { aiAnalysisExportFiles, buildAnalysisRecords, evaluateAnalysis, readSavedAnalyses } from '../../lib/aiQuestionAnalysis';
@@ -3193,6 +3193,17 @@ export default function ResultsAnalysis({
       return rowMatchesDemographicFilters(row, demographicFilters);
     });
   }, [dateFilteredResponses, excludeFlagged, surveyConfig, qualitySummary, demographicFilters]);
+  // Studies whose page saves progress: who is part-way, what they sent, shared places (platform data only).
+  const savesProgress = Boolean(!adminMode && dataSource !== 'silicon' && (studySavesProgress(currentSurveyConfig) || studySavesProgress(surveyConfig)));
+  const studyProgress = useStudyProgress(currentProject?.id, savesProgress, responses);
+  // People still doing the task: what they have saved so far goes into the question charts and the
+  // AI panels too (a switch, on by default), never into the downloads or the response count.
+  const [withInProgress, setWithInProgress] = useState(true);
+  const progressRows = useMemo(() => (savesProgress && dataSource === 'human' && studyProgress.data && !studyProgress.data.missing
+    ? inProgressRows(studyProgress.people, surveyConfig) : []), [savesProgress, dataSource, studyProgress.data, studyProgress.people, surveyConfig]);
+  const shownResponses = useMemo(() => (withInProgress && progressRows.length
+    ? [...filteredResponses, ...progressRows.filter(row => rowMatchesDemographicFilters(row, demographicFilters))]
+    : filteredResponses), [withInProgress, progressRows, filteredResponses, demographicFilters]);
   const mapSpec = useMemo(() => {
     const rec = (surveyConfig?.spAnalysisRecommendation?.items || []).find(item => item.method === 'geographic_evaluative_map') || {};
     const pair = resolveEvaluativeMapPair(allQuestions, rec);
@@ -3373,14 +3384,14 @@ export default function ResultsAnalysis({
     const map = new Map();
     if (view !== 'questions' || loading || heavyQuestionPrep) return map;
     for (const question of allQuestions) {
-      map.set(question.name, buildQuestionCardProps(question, filteredResponses, {
+      map.set(question.name, buildQuestionCardProps(question, shownResponses, {
         questionNumber: answerableNumberByName.get(question.name) ?? null,
         surveyConfig,
         exportResponses: filteredResponses
       }));
     }
     return map;
-  }, [view, loading, heavyQuestionPrep, allQuestions, filteredResponses, answerableNumberByName, surveyConfig]);
+  }, [view, loading, heavyQuestionPrep, allQuestions, shownResponses, filteredResponses, answerableNumberByName, surveyConfig]);
   useEffect(() => {
     if (!heavyQuestionPrep) {
       setPreparedCards(null);
@@ -3396,7 +3407,7 @@ export default function ResultsAnalysis({
       const started = performance.now();
       while (index < total && performance.now() - started < 24) {
         const question = allQuestions[index];
-        map.set(question.name, buildQuestionCardProps(question, filteredResponses, {
+        map.set(question.name, buildQuestionCardProps(question, shownResponses, {
           questionNumber: answerableNumberByName.get(question.name) ?? null,
           surveyConfig,
           exportResponses: filteredResponses
@@ -3418,13 +3429,10 @@ export default function ResultsAnalysis({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [heavyQuestionPrep, allQuestions, filteredResponses, answerableNumberByName, surveyConfig]);
+  }, [heavyQuestionPrep, allQuestions, shownResponses, filteredResponses, answerableNumberByName, surveyConfig]);
   const readyQuestionCards = heavyQuestionPrep ? preparedCards : questionCardProps;
   const exportBlocked = exporting || loading || !filteredResponses.length;
   const panelPageHtml = useCallback((question) => analysisPageHtml(question, surveyConfig), [surveyConfig]);
-  // Studies whose page saves progress: who is part-way, what they sent, shared places (platform data only).
-  const savesProgress = Boolean(!adminMode && dataSource !== 'silicon' && (studySavesProgress(currentSurveyConfig) || studySavesProgress(surveyConfig)));
-  const studyProgress = useStudyProgress(currentProject?.id, savesProgress, responses);
   // Kept as one object until the progress really changes: the panels draw again when it does.
   const panelPeople = useMemo(() => (savesProgress && studyProgress.data && !studyProgress.data.missing ? studyProgress.people.filter(p => !p.is_test) : null), [savesProgress, studyProgress.data, studyProgress.people]);
   // Someone finished since the responses were read: read them again, so their answers show up too.
@@ -3449,7 +3457,7 @@ export default function ResultsAnalysis({
       if (run.ok) files.push(...aiAnalysisExportFiles(question, saved, run.error ? run.platformBlocks : run.blocks));
     }
     for (let i = 0; i < savedPanels.length; i += 1) {
-      const evaluated = await evaluatePanel(savedPanels[i], { questions: answerableQuestions, rows: filteredResponses, site: siteConverted, pageHtmlOf: panelPageHtml, runner: runAnalysisInSandbox, people: panelPeople });
+      const evaluated = await evaluatePanel(savedPanels[i], { questions: answerableQuestions, rows: shownResponses, site: siteConverted, pageHtmlOf: panelPageHtml, runner: runAnalysisInSandbox, people: panelPeople });
       files.push(...panelExportFiles(savedPanels[i], evaluated, i));
     }
     // What participants saved along the way: progress, lists, files sent, answer changes, shared places.
@@ -3705,7 +3713,8 @@ export default function ResultsAnalysis({
 
       {/* People part-way through a task: on top, whatever the view, also before anyone has submitted. */}
       {savesProgress && <ParticipantFilesContext.Provider value={currentProject?.id || ''}>
-          <StudyProgressSection projectId={currentProject?.id} progress={studyProgress} zh={isChineseLanguage(language)} />
+          <StudyProgressSection projectId={currentProject?.id} progress={studyProgress} zh={isChineseLanguage(language)}
+            inProgressAnswers={dataSource === 'human' && progressRows.length ? { count: progressRows.length, on: withInProgress, onChange: setWithInProgress } : null} />
         </ParticipantFilesContext.Provider>}
 
       {sessionStats.length > 0 && view === 'overview' && <Alert severity="info" sx={{
@@ -4055,7 +4064,7 @@ export default function ResultsAnalysis({
           {perceptionOpen && <ImagePerceptionPanel onOpenMedia={onOpenMedia} currentProject={currentProject} responses={filteredResponses} questions={allQuestions} />}
 
           {!siteConverted && answerableQuestions.length > 0 && <ParticipantFilesContext.Provider value={currentProject?.id || ''}>
-            <AiAnalysisPanels questions={answerableQuestions} rows={filteredResponses} people={panelPeople} panels={savedPanels} onChange={handleChangePanels} pageHtmlOf={panelPageHtml} numberOf={panelNumberOf} />
+            <AiAnalysisPanels questions={answerableQuestions} rows={shownResponses} people={panelPeople} panels={savedPanels} onChange={handleChangePanels} pageHtmlOf={panelPageHtml} numberOf={panelNumberOf} />
           </ParticipantFilesContext.Provider>}
 
           {compactLayout ? <TextField select size="small" label={t.resultsSelectQuestion} value={selectedQuestion?.name || ''} onChange={e => setSelectedQuestionName(e.target.value)} SelectProps={{

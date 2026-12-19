@@ -6,7 +6,7 @@
  * researcher asks for any other view (a map of routes, photos by step…).
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Box, Button, Chip, Collapse, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material';
+import { Alert, Box, Button, Chip, Collapse, FormControlLabel, Switch, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material';
 import { ExpandLess, ExpandMore, Refresh } from '@mui/icons-material';
 import { supabase } from '../../lib/supabase';
 import { loadStudyProgress, progressPeople, releaseSharedCell, sharedTables } from '../../lib/studyProgress';
@@ -97,7 +97,7 @@ function PersonRow({ one, projectId, zh }) {
   </>;
 }
 
-export default function StudyProgressSection({ projectId, progress, zh }) {
+export default function StudyProgressSection({ projectId, progress, zh, inProgressAnswers = null }) {
   const { people: allPeople, tables, error, loading, reload, data, checkedAt } = progress;
   const [showAll, setShowAll] = useState(false);
   const [freeing, setFreeing] = useState(null);
@@ -126,6 +126,11 @@ export default function StudyProgressSection({ projectId, progress, zh }) {
       </Typography>}
       <Button size="small" startIcon={<Refresh />} onClick={() => reload()} disabled={loading}>{zh ? '刷新' : 'Refresh'}</Button>
     </Box>
+    {inProgressAnswers && <FormControlLabel sx={{ mb: 1, ml: 0 }} data-testid="study-progress-include"
+      control={<Switch size="small" checked={inProgressAnswers.on} onChange={(e) => inProgressAnswers.onChange(e.target.checked)} />}
+      label={<Typography variant="body2">{zh
+        ? `下面的题目图表和 AI 面板也算上 ${inProgressAnswers.count} 位还没提交的人已经填的答案（下载的数据和回答数只算已提交的）`
+        : `Count what ${inProgressAnswers.count} ${inProgressAnswers.count === 1 ? 'person' : 'people'} not yet submitted have answered so far in the question charts and AI panels below (downloads and the response count are submitted responses only)`}</Typography>} />}
     {error && <Alert severity="warning" sx={{ mb: 1 }}>{error}</Alert>}
     {data?.missing && <Alert severity="info">{zh ? '平台还没有开启中途保存（数据库还没更新）。' : 'Saving progress is not switched on for the platform yet (database not updated).'}</Alert>}
     {data && !data.missing && !people.length && <Typography variant="body2" color="text.secondary">{zh ? '还没有人开始。' : 'Nobody has started yet.'}</Typography>}
