@@ -31,7 +31,7 @@ function makeRows(n) {
 /** The database as the Worker sees it: key pages by cursor, rows by id, and the slim-rows function. */
 function stubDb(rows, { rpc = true, breakId = null } = {}) {
   const original = globalThis.fetch;
-  const calls = { rpc: 0, contractsSent: 0, plain: 0 };
+  const calls = { rpc: 0, contractsSent: 0, plain: 0, reads: [] };
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
   const sorted = [...rows].sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
   globalThis.fetch = async (url, init = {}) => {
@@ -40,6 +40,7 @@ function stubDb(rows, { rpc = true, breakId = null } = {}) {
       if (!rpc) return json({ code: 'PGRST202', message: 'no such function' }, 404);
       calls.rpc += 1;
       const { p_ids: ids, p_known_contracts: known } = JSON.parse(init.body);
+      calls.reads.push(ids.length);
       const picked = sorted.filter((r) => ids.includes(r.id));
       const contracts = {};
       const refs = [];
@@ -90,6 +91,29 @@ describe('reading every response of a study on the server', () => {
       assert.equal(db.calls.plain, 0);
     } finally {
       db.restore();
+    }
+  });
+
+  it('sizes each read from the rows read so far: small rows in large reads, large rows in small ones', async () => {
+    const small = stubDb(makeRows(511));
+    try {
+      await fetchAllResponses(env, PROJECT_ID);
+      assert.equal(small.calls.reads[0], 16);
+      assert.equal(small.calls.reads[1], 200);
+      assert.equal(small.calls.reads.reduce((a, b) => a + b, 0), 511);
+    } finally {
+      small.restore();
+    }
+    // 250 KB of answers per response, as in a study with 80 rounds of image pairs.
+    const big = makeRows(60).map((row) => ({ ...row, responses: { pick: Array.from({ length: 2500 }, (_, i) => `https://media.sp-survey.org/u/p/folder/image_${String(i % 900).padStart(4, '0')}__0123456789abcdef0123456789abcdef.jpg`) } }));
+    const large = stubDb(big);
+    try {
+      const got = await fetchAllResponses(env, PROJECT_ID);
+      assert.equal(got.length, 60);
+      assert.ok(large.calls.reads.slice(1).every((n) => n <= 20), `reads: ${large.calls.reads.join(',')}`);
+      assert.ok(got.every((row) => JSON.stringify(row) === JSON.stringify(big.find((b) => b.id === row.id))), 'rows unchanged');
+    } finally {
+      large.restore();
     }
   });
 
