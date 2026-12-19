@@ -12,13 +12,16 @@ jest.mock('../../lib/projectManager', () => ({
 
 const project = { id: 'proj_1', name: 'Campus', publicSlug: '', publishedVersion: 0 };
 
-function renderShare(language = 'en') {
+// Renders the share tab; `openCustom` presses 自定义链接 / Custom link, which starts folded.
+function renderShare(language = 'en', openCustom = true) {
   localStorage.setItem('sp-survey-language', language);
-  return render(
+  const view = render(
     <RegionProvider>
       <WebsiteSetup currentProject={project} surveyConfig={{ pages: [{ elements: [{ type: 'text', name: 'q1' }] }] }} />
     </RegionProvider>,
   );
+  if (openCustom) fireEvent.click(screen.getByTestId('share-custom-open'));
+  return view;
 }
 
 afterEach(() => {
@@ -61,4 +64,23 @@ test('a taken slug shows the server error and a saved slug becomes the share lin
   expect(await screen.findByText('http://localhost/s/campus-study')).toBeInTheDocument();
   expect(screen.getByText(/http:\/\/localhost\/survey\?project=proj_1/)).toBeInTheDocument();
   await waitFor(() => expect(setProjectPublicSlug).toHaveBeenLastCalledWith('proj_1', 'campus-study'));
+});
+
+test('the link is one bar with copy and open; the custom link and the QR code start folded', () => {
+  renderShare('en', false);
+  expect(screen.getByTestId('share-link')).toHaveTextContent('http://localhost/survey?project=proj_1');
+  expect(screen.getByRole('button', { name: adminI18n.en.shareCopyLink })).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: adminI18n.en.shareOpenSurvey })).toHaveAttribute('href', 'http://localhost/survey?project=proj_1');
+  const custom = screen.getByTestId('share-custom-open');
+  const qr = screen.getByTestId('share-qr-open');
+  expect(custom).toHaveAttribute('aria-expanded', 'false');
+  expect(qr).toHaveAttribute('aria-expanded', 'false');
+  fireEvent.click(custom);
+  expect(custom).toHaveAttribute('aria-expanded', 'true');
+  // Opening the other one folds the first: one section at a time.
+  fireEvent.click(qr);
+  expect(custom).toHaveAttribute('aria-expanded', 'false');
+  expect(qr).toHaveAttribute('aria-expanded', 'true');
+  fireEvent.click(qr);
+  expect(qr).toHaveAttribute('aria-expanded', 'false');
 });

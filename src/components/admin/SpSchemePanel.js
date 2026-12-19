@@ -95,7 +95,7 @@ export default function SpSchemePanel({ config, onChange, currentProject = null,
   const fileRef = useRef(null);
   const [notice, setNotice] = useState(null);
   const [open, setOpen] = useState(false);
-  // In a survey built question by question the panel starts as one line; a survey that runs on an uploaded page always shows it in full.
+  // The panel starts as one line where the caller asks for it (the classic design tab); the steps, the upload buttons and the folder links open with one press.
   const [expanded, setExpanded] = useState(!startCollapsed);
   const [pasted, setPasted] = useState('');
   const [report, setReport] = useState(null);
@@ -275,7 +275,8 @@ export default function SpSchemePanel({ config, onChange, currentProject = null,
 
   const hasQuestions = (config?.pages || []).some((p) => (p.elements || []).length);
   const activeSite = config?.spSite?.html ? config.spSite : null;
-  const showBody = expanded || Boolean(activeSite) || dragging;
+  // Folded, the panel is its title line (and, for a survey that runs on an uploaded page, the line that says so).
+  const showBody = expanded || dragging;
   const removeSite = () => {
     const { spSite: _site, ...rest } = config;
     onChange(rest);
@@ -313,12 +314,17 @@ export default function SpSchemePanel({ config, onChange, currentProject = null,
         <AutoAwesome color="primary" />
         <Typography variant="h6" sx={{ fontWeight: 700 }}>SP-Scheme</Typography>
         <Chip size="small" label={`v${SP_SCHEME_VERSION}`} variant="outlined" color="primary" />
-        <Typography variant="body2" color="text.secondary" sx={{ flexBasis: { xs: '100%', md: 'auto' } }}>
+        {!(activeSite && !showBody) && <Typography variant="body2" color="text.secondary" sx={{ flexBasis: { xs: '100%', md: 'auto' } }}>
           {L('Design any survey interface with an external LLM, within the platform contract.', '用外部大模型设计任意问卷界面，同时保持平台的数据规范。')}
-        </Typography>
+        </Typography>}
         {!showBody && (
           <Button size="small" onClick={() => setExpanded(true)} sx={{ ml: 'auto' }} data-testid="sp-scheme-expand">
-            {L('Show', '展开')}
+            {activeSite ? L('Replace the page, link folders', '换页面、链接文件夹') : L('Show', '展开')}
+          </Button>
+        )}
+        {showBody && startCollapsed && (
+          <Button size="small" onClick={() => setExpanded(false)} sx={{ ml: 'auto' }} data-testid="sp-scheme-fold">
+            {L('Fold', '收起')}
           </Button>
         )}
       </Box>
@@ -370,7 +376,7 @@ export default function SpSchemePanel({ config, onChange, currentProject = null,
         </Alert>
       ) : null}
 
-      {activeSite ? (
+      {activeSite && showBody ? (
         <Box sx={{ mt: 1.5 }} data-testid="sp-site-media">
           <Autocomplete
             multiple

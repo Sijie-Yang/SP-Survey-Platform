@@ -203,8 +203,15 @@ test('starts as one line in a question-by-question survey and opens on request',
   expect(screen.queryByTestId('sp-scheme-expand')).toBeNull();
 });
 
-test('a survey that runs on an uploaded page always shows the panel in full', () => {
+test('a survey that runs on an uploaded page says so in one line; the buttons and folder links open and fold', async () => {
   renderPanel({ startCollapsed: true, config: { pages: [], spSite: { html: buildExampleSite(), id: 's1' } } });
-  expect(screen.getByRole('button', { name: /Copy SP-Scheme|复制 SP-Scheme/ })).toBeInTheDocument();
+  expect(screen.getByTestId('sp-site-active')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Copy SP-Scheme|复制 SP-Scheme/ })).toBeNull();
+  expect(screen.queryByTestId('sp-site-media')).toBeNull();
+  fireEvent.click(screen.getByTestId('sp-scheme-expand'));
+  expect(await screen.findByRole('button', { name: /Copy SP-Scheme|复制 SP-Scheme/ })).toBeInTheDocument();
+  expect(screen.getByTestId('sp-site-media')).toBeInTheDocument();
+  fireEvent.click(screen.getByTestId('sp-scheme-fold'));
+  expect(screen.queryByTestId('sp-site-media')).toBeNull();
   expect(screen.getByTestId('sp-site-active')).toBeInTheDocument();
 });
