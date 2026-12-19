@@ -5,18 +5,24 @@ import { syntheticResponses, syntheticSurveyConfig } from '../../src/lib/__fixtu
 
 const PROJECT_ID = '11111111-2222-4333-8444-555555555555';
 
+// A small stand-in for the database: no slim-rows function (404, so the loader
+// reads plain rows), key pages by cursor, rows by id.
 function stubFetch({ project, responses }) {
   const original = globalThis.fetch;
-  let served = false;
+  const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
   globalThis.fetch = async (url) => {
-    const u = String(url);
-    let body = [];
-    if (u.includes('/rest/v1/projects')) body = [project];
-    else if (u.includes('/rest/v1/survey_responses') || u.includes('/rest/v1/responses')) {
-      body = served ? [] : responses;
-      served = true;
+    const u = new URL(String(url));
+    if (u.pathname.includes('/rest/v1/rpc/')) return json({ code: 'PGRST202', message: 'no such function' }, 404);
+    if (u.pathname.endsWith('/rest/v1/projects')) return json([project]);
+    if (u.pathname.endsWith('/rest/v1/survey_responses')) {
+      const ids = u.searchParams.get('id');
+      if (ids) return json(responses.filter((r) => ids.includes(JSON.stringify(r.id))));
+      const sorted = [...responses].sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
+      const after = /created_at\.lt\."([^"]+)"/.exec(u.searchParams.get('or') || '')?.[1];
+      const rest = after ? sorted.filter((r) => r.created_at < after) : sorted;
+      return json(rest.slice(0, Number(u.searchParams.get('limit')) || rest.length).map(({ id, created_at, project_id }) => ({ id, created_at, project_id })));
     }
-    return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+    return json([]);
   };
   return () => { globalThis.fetch = original; };
 }
