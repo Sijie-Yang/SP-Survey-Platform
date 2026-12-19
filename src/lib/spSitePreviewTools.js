@@ -205,8 +205,13 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
     if (!DECLINE_RE.test(t)) return false;
     return !FORWARD_RE.test(t.replace(DECLINE_RE, ' '));
   }
+  // A button that keeps the progress and leaves for now ("保存并稍后继续", "Save and continue later") on a
+  // task over several visits: not the way forward, unless it also finishes ("提交并离开").
+  var LATER_RE = /稍后|以后再|先离开|暂时离开|保存并离开|下次再|\b(later|save and (exit|leave|quit)|leave for now|come back)\b/i;
+  var FINISH_RE = /提交|完成|\b(submit|finish)\b/i;
+  function leavesForNow(t) { return LATER_RE.test(t) && !FINISH_RE.test(t); }
   function forwardButton() {
-    var buttons = clickables().filter(function (b) { var t = label(b); return t && !BACK_RE.test(t) && (langOk || !languageSwitch(b)) && (window.__SP_WALK_ALT__ || !declines(t)); });
+    var buttons = clickables().filter(function (b) { var t = label(b); return t && !BACK_RE.test(t) && !leavesForNow(t) && (langOk || !languageSwitch(b)) && (window.__SP_WALK_ALT__ || !declines(t)); });
     var forward = buttons.filter(function (b) { return FORWARD_RE.test(label(b)); });
     if (forward.length) return forward[forward.length - 1];
     // The only button on screen is the way forward, unless it is a picture to choose
@@ -221,7 +226,7 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
   function lockedForwardButton() {
     return all('button,input[type=submit],input[type=button],[role=button]').filter(function (el) {
       var t = label(el);
-      return isOff(el) && FORWARD_RE.test(t) && !BACK_RE.test(t);
+      return isOff(el) && FORWARD_RE.test(t) && !BACK_RE.test(t) && !leavesForNow(t);
     })[0] || null;
   }
   function lockedForward() { return !!lockedForwardButton(); }
@@ -413,7 +418,7 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
     var forward = forwardButton();
     var areas = dragTargets().filter(drawingArea);
     var cands = all('button,[role=button],[role=radio],[role=option],[role=slider],[data-v],[data-value],img,figure,.opt,.option,.choice,.card,div,span,li,td').filter(function (el) {
-      if (el === forward || el.disabled || BACK_RE.test(label(el))) return false;
+      if (el === forward || el.disabled || BACK_RE.test(label(el)) || leavesForNow(label(el))) return false;
       if (!langOk && languageSwitch(el)) return false;
       if (el.querySelector('input,select,textarea') || el.closest('label')) return false;
       if (el.closest('a[href]:not([href="#"])')) return false;
@@ -713,9 +718,37 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
 
   // ---- One skip ----------------------------------------------------------------
   var busy = false;
+  // Two elements of one screen with the same id, where the page's own code looks that id up: getElementById
+  // finds only the first (a button and the box beside it named alike), so what the page reads is the wrong
+  // element and the participant cannot go on. Said once per id, as a script problem of the page.
+  var toldIds = {};
+  function pageScriptText() {
+    return Array.prototype.slice.call(document.querySelectorAll('script:not([src])')).map(function (el) { return el.textContent || ''; }).join('\n');
+  }
+  function sharedIds() {
+    var seen = {};
+    Array.prototype.slice.call(document.querySelectorAll('body [id]')).forEach(function (el) {
+      if (el.closest('svg')) return;
+      (seen[el.id] = seen[el.id] || []).push(el);
+    });
+    var code = null;
+    Object.keys(seen).forEach(function (id) {
+      if (seen[id].length < 2 || toldIds[id]) return;
+      if (code === null) code = pageScriptText();
+      var q = id.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&');
+      var qt = '[\'"\\x60]';
+      if (!new RegExp('getElementById\\(\\s*' + qt + q + qt + '|' + qt + '#' + q + '(' + qt + '|[\\s.:\\[])').test(code)) return;
+      toldIds[id] = true;
+      var kinds = seen[id].slice(0, 3).map(function (el) { return el.tagName.toLowerCase() + (el.type ? '[type=' + el.type + ']' : ''); }).join(' and ');
+      var heads = all('h1,h2,h3,h4,legend');
+      var where = heads.length ? ' on the screen "' + label(heads[0]).slice(0, 60) + '"' : '';
+      window.parent.postMessage({ source: 'sp-site', type: 'problem', kind: 'script', message: 'Two elements' + where + ' have the same id "' + id + '" (' + kinds + '), and the page\'s code looks that id up: document.getElementById finds only the first, so the page reads or changes the wrong element. Give each element its own id.' }, '*');
+    });
+  }
   async function skip() {
     if (busy) return { moved: false, busy: true };
     busy = true;
+    try { sharedIds(); } catch (e) { /* a check of the page, never a reason to stop the walk */ }
     var alert0 = window.alert, confirm0 = window.confirm;
     window.alert = function (m) { console.info('[preview] alert:', m); };
     window.confirm = function () { return true; };

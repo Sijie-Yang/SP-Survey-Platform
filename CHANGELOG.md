@@ -5,6 +5,7 @@ Notable changes for researchers using SP-Survey. Versions follow [docs/RELEASING
 ## Unreleased
 
 ### Fixed
+- **The walk-through and the preview's "下一页" now handle pages of tasks over several visits.** A button that keeps the progress and leaves for now ("保存并离开", "稍后继续", "Save and continue later") is no longer taken for the way forward; it used to be pressed whenever the real forward button was still switched off (a time slot to pick first), so the walk-through went to the page's "saved, you can leave" screen and stopped there. And when two elements of one screen share an id that the page's code looks up (a "start" button and a time box both named `gps-start`), the walk-through reports it as a script problem of the page, so the AI is told exactly what to fix: such a page reads the wrong element and the participant cannot go on (seen in a real model's field-task page).
 - **AI assistant: it no longer tells researchers that a page cannot take photos or record GPS.** Its platform facts still said participants "cannot upload files", so asked for a field task it had the page writer replace the photo and GPS steps with checkboxes. It now knows what such pages can do (photos, position and route, saved progress with a continue link, a shared table) and what Results shows, and passes those steps on as they are.
 
 ### Added
