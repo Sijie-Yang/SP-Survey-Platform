@@ -13,8 +13,9 @@ test('shows people, tries and kept for each period and the days', async () => {
     data: {
       today: '2026-12-18',
       since: '2026-12-14',
-      days: [{ day: '2026-12-18', visitors: 3, tries: 7 }, { day: '2026-12-15', visitors: 9, tries: 20 }],
-      totals: { d1: { visitors: 3, tries: 7 }, d7: { visitors: 12, tries: 27 }, d30: { visitors: 12, tries: 27 }, all: { visitors: 12, tries: 27 } },
+      outcome_since: '2026-12-18',
+      days: [{ day: '2026-12-18', visitors: 3, tries: 7, ok: 5, failed: 1, seconds: 180, save_clicks: 2 }, { day: '2026-12-15', visitors: 9, tries: 20, ok: 0, failed: 0, seconds: 0, save_clicks: 0 }],
+      totals: Object.fromEntries(['d1', 'd7', 'd30', 'all'].map((k) => [k, { visitors: k === 'd1' ? 3 : 12, tries: k === 'd1' ? 7 : 27, ok: 5, failed: 1, seconds: 180, save_clicks: 2 }])),
       kept: { d7: 2, d30: 2, all: 2 },
     },
   });
@@ -23,8 +24,15 @@ test('shows people, tries and kept for each period and the days', async () => {
   expect(supabase.rpc).toHaveBeenCalledWith('get_guest_ai_stats');
   expect(within(days.closest('tbody') || days).getByText('2026-12-15')).toBeInTheDocument();
   expect(screen.getByText('用了 7 次')).toBeInTheDocument();
-  expect(screen.getAllByText('用了 27 次，2 人注册后带走')).toHaveLength(3);
-  expect(screen.getByText(/从 2026-12-14 开始有记录/)).toBeInTheDocument();
+  expect(screen.getAllByText('用了 27 次')).toHaveLength(3);
+  expect(screen.getAllByText('成功 5 次，失败 1 次，平均等 30 秒')).toHaveLength(4);
+  expect(screen.getByText('2 人点了保存')).toBeInTheDocument();
+  expect(screen.getAllByText('2 人点了保存，2 人注册后带走')).toHaveLength(3);
+  expect(screen.getByText(/人数和次数从 2026-12-14 开始有记录/)).toBeInTheDocument();
+  // The day before outcomes were counted shows "—", not 0.
+  const old = within(days).getByText('2026-12-15').closest('tr');
+  expect(within(old).getAllByText('—')).toHaveLength(4);
+  expect(within(within(days).getByText('2026-12-18').closest('tr')).getByText('30 秒')).toBeInTheDocument();
 });
 
 test('asks for the SQL file when the function is missing', async () => {

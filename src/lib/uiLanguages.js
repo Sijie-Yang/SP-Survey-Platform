@@ -39,6 +39,18 @@ export function normalizeUiLanguage(raw) {
   return found ? found.id : 'en';
 }
 
+/**
+ * The interface language for a first visit, before the visitor has picked one:
+ * Chinese when the browser's first language is Chinese (Traditional for Taiwan,
+ * Hong Kong and Macao), English for everyone else. A picked language is stored
+ * and always wins over this.
+ */
+export function browserUiLanguage(nav = typeof navigator !== 'undefined' ? navigator : null) {
+  const first = String((Array.isArray(nav?.languages) && nav.languages[0]) || nav?.language || '').toLowerCase().replace(/_/g, '-');
+  if (!isChineseLanguage(first)) return 'en';
+  return /-(tw|hk|mo|hant)\b/.test(first) ? 'zh-TW' : 'zh';
+}
+
 export function uiLanguageById(id) {
   const code = normalizeUiLanguage(id);
   return UI_LANGUAGES.find((item) => item.id === code) || UI_LANGUAGES[0];

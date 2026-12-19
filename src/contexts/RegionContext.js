@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { adminI18n } from './adminI18n';
-import { interfaceDictionary, normalizeUiLanguage } from '../lib/uiLanguages';
+import { browserUiLanguage, interfaceDictionary, normalizeUiLanguage } from '../lib/uiLanguages';
 import { onLocaleBundleLoaded } from './localeBundles';
 import { setAdminLanguage } from '../lib/adminLang';
 
@@ -23,7 +23,8 @@ export function RegionProvider({ children }) {
     () => localStorage.getItem('sp-survey-region') || REGIONS.GLOBAL
   );
   const [language, setLanguageState] = useState(
-    () => normalizeUiLanguage(localStorage.getItem('sp-survey-language') || LANGUAGES.EN)
+    // Nothing picked yet: Chinese for a Chinese browser, English otherwise.
+    () => normalizeUiLanguage(localStorage.getItem('sp-survey-language') || browserUiLanguage())
   );
 
   const setRegion = (r) => {

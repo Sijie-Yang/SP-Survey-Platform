@@ -7,7 +7,7 @@ import SurveyPreview from '../components/admin/SurveyPreview';
 import StudioWalkCheck from '../components/studio/StudioWalkCheck';
 import { useL } from '../components/studio/studioUi';
 import { useAuth } from '../contexts/AuthContext';
-import { guestGenerateSpScheme } from '../lib/agentApi';
+import { guestGenerateSpScheme, noteGuestSaveClick } from '../lib/agentApi';
 import { GUEST_SIGNUP_PATH, peekGuestStudy, saveGuestStudy } from '../lib/guestStudy';
 import { CHAT_GAP, chatBubbleSx, chatComposerRowSx, chatComposerSx, chatHeaderSx, chatInputSx, chatListSx } from '../lib/chatLook';
 import { prepareGuestPage } from '../lib/guestStudyImport';
@@ -109,8 +109,8 @@ export default function GuestTryPage() {
   }
   if (!firstPrompt) return <Navigate to="/" replace />;
 
-  const signUp = () => navigate(GUEST_SIGNUP_PATH);
-  const signIn = () => navigate(`/login?next=${encodeURIComponent('/studio')}`);
+  const signUp = () => { noteGuestSaveClick(); navigate(GUEST_SIGNUP_PATH); };
+  const signIn = () => { noteGuestSaveClick(); navigate(`/login?next=${encodeURIComponent('/studio')}`); };
   const canSend = !running && triesLeft !== 0 && Boolean(draft.trim());
 
   const chat = (

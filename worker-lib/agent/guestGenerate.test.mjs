@@ -8,6 +8,8 @@ import {
   GUEST_MAX_REQUEST_CHARS,
   visitorAddress,
   visitorHash,
+  handleGuestEvent,
+  noteGuestOutcome,
 } from './guestGenerate.mjs';
 import { usageRow } from './usageLog.mjs';
 
@@ -16,7 +18,7 @@ const ROUTE = { apiKey: 'sk', provider: 'deepseek', baseUrl: 'https://x', model:
 const req = (ip = '1.2.3.4') => new Request('https://sp-survey.org/api/agent/sp-scheme/guest-generate', { method: 'POST', headers: { 'cf-connecting-ip': ip } });
 
 function deps({ answers = [`Done.\n\`\`\`html\n${GOOD}\n\`\`\``, 'OK'], used = 1, claimError = null } = {}) {
-  const calls = { chat: 0, claim: [] };
+  const calls = { chat: 0, claim: [], notes: [] };
   return {
     calls,
     deps: {
@@ -28,6 +30,7 @@ function deps({ answers = [`Done.\n\`\`\`html\n${GOOD}\n\`\`\``, 'OK'], used = 1
       },
       chat: async () => ({ content: answers[Math.min(calls.chat++, answers.length - 1)] }),
       loadSampleLibrary: async () => [],
+      note: async (_env, field, seconds) => { calls.notes.push([field, typeof seconds]); },
     },
   };
 }
@@ -72,6 +75,30 @@ describe('guest generate', () => {
   it('returns no page when the AI never writes one that passes', async () => {
     const { deps: d } = deps({ answers: ['no page here'] });
     await assert.rejects(handleGuestGenerate({}, req(), { request: 'a study' }, d), { status: 422, code: 'GUEST_PAGE_FAILED' });
+  });
+
+  it('notes how each try ended, and nothing for a try that never started', async () => {
+    const good = deps();
+    await handleGuestGenerate({}, req(), { request: 'a study' }, good.deps);
+    assert.deepEqual(good.calls.notes, [['ok', 'number']]);
+    const bad = deps({ answers: ['no page here'] });
+    await assert.rejects(handleGuestGenerate({}, req(), { request: 'a study' }, bad.deps), { status: 422 });
+    assert.deepEqual(bad.calls.notes, [['failed', 'number']]);
+    const limit = deps({ claimError: Object.assign(new Error('used up'), { status: 429 }) });
+    await assert.rejects(handleGuestGenerate({}, req(), { request: 'a study' }, limit.deps), { status: 429 });
+    assert.deepEqual(limit.calls.notes, []);
+  });
+
+  it('the outcome counter never throws, and only a save click is counted as an event', async () => {
+    await noteGuestOutcome({}, 'ok', 12, { rest: async () => { throw new Error('PGRST202'); } });
+    const sent = [];
+    await noteGuestOutcome({}, 'ok', 31.4, { rest: async (_env, call) => { sent.push(call.body); } });
+    assert.deepEqual(sent, [{ p_field: 'ok', p_seconds: 31 }]);
+    const noted = [];
+    const note = async (_env, field) => { noted.push(field); };
+    assert.deepEqual(await handleGuestEvent({}, { event: 'save_click' }, { note }), { success: true });
+    assert.deepEqual(await handleGuestEvent({}, { event: 'ok' }, { note }), { success: true });
+    assert.deepEqual(noted, ['save_click']);
   });
 
   it('the counter: refuses when the database says so, and fails closed without it', async () => {

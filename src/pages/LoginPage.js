@@ -171,7 +171,9 @@ export default function LoginPage() {
               {t.loginBrand}
             </Typography>
             <Typography variant="body2" color="text.secondary" textAlign="center">
-              {t.loginSubtitle}
+              {tab === 1 && mode === 'form' && !settingNewPassword
+                ? uiPair(language, 'Create a free account. No e-mail check: you are in right away.', '免费注册，不用验证邮箱，注册完直接进入。')
+                : t.loginSubtitle}
             </Typography>
           </Box>
 
@@ -274,9 +276,12 @@ export default function LoginPage() {
                   onClick={() => { setMode('forgot'); setError(''); setInfo(''); }}>
                   {t.loginForgot}
                 </Link>
-                <Link component="button" type="button" variant="body2" onClick={handleResend} disabled={loading}>
-                  {t.loginResend}
-                </Link>
+                {/* Only for older accounts that still wait for a confirmation e-mail: not shown while signing up. */}
+                {tab === 0 && (
+                  <Link component="button" type="button" variant="body2" onClick={handleResend} disabled={loading}>
+                    {t.loginResend}
+                  </Link>
+                )}
               </Box>
             </>
           )}
