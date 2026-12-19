@@ -9,6 +9,8 @@
  * help with. Nothing here knows what a study is about.
  */
 
+import { enrichSurveyResponses } from './enrichSurveyResponses';
+
 const PAGE = 1000;
 const MAX_RECORDS = 50000;
 
@@ -139,6 +141,34 @@ export function personForAnalysis(one, { maxPerList = 2000 } = {}) {
     files: (one.files || []).map((f) => ({ id: f.id, name: f.name, type: f.type, size: f.size, label: f.label || '', at: f.at })),
     shared: one.shared || [],
   };
+}
+
+/**
+ * People still doing the task, as rows the Results page can analyse next to the submitted responses:
+ * the answers they have saved so far, marked `_spInProgress` (never written anywhere, never exported).
+ * Test fills and people with no answer yet are left out.
+ */
+export function inProgressRows(people, surveyConfig = null) {
+  // Stored the way a submitted response stores its answers ({ type, answer, … } per question), so the
+  // charts read both alike. No image was recorded with a draft: an image question gets none.
+  const types = {};
+  const walk = (elements) => (elements || []).forEach((el) => {
+    if (!el || typeof el !== 'object') return;
+    if (el.name && el.type && el.type !== 'panel') types[el.name] = el.type;
+    walk(el.elements);
+    walk(el.templateElements);
+  });
+  (surveyConfig?.pages || []).forEach((page) => walk(page?.elements));
+  return (people || [])
+    .filter((one) => !one.is_test && one.status !== 'finished' && Object.keys(one.answers || {}).length)
+    .map((one) => ({
+      id: `in-progress:${one.participant_id}`,
+      participant_id: one.participant_id,
+      created_at: one.updated_at || one.started_at || null,
+      responses: enrichSurveyResponses({ responses: one.answers, questionTypeMap: types }).enrichedResponses,
+      survey_metadata: { in_progress: true },
+      _spInProgress: true,
+    }));
 }
 
 /** Rows for the progress export: one per participant, one per list item, one per file, one per shared cell. */
