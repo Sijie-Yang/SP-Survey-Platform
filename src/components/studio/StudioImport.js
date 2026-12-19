@@ -7,9 +7,11 @@ import {
   Checkbox,
   Collapse,
   FormControlLabel,
+  IconButton,
   LinearProgress,
   Link,
   TextField,
+  Tooltip,
   Typography,
 } from '@mui/material';
 import { alpha } from '@mui/material/styles';
@@ -32,7 +34,7 @@ const ACCEPT = '.html,.htm,.zip,text/html,application/zip';
  * Copy SP-Scheme for an AI; download it when the clipboard is unavailable.
  * `text` (a string, or a function building it on click) replaces the plain spec.
  */
-export function CopySpecButton({ text = null, label, filename = `sp-scheme-${SP_SCHEME_VERSION}.md`, variant = 'outlined', size = 'medium', sx = {} }) {
+export function CopySpecButton({ text = null, label, filename = `sp-scheme-${SP_SCHEME_VERSION}.md`, variant = 'outlined', size = 'medium', sx = {}, iconOnly = false }) {
   const L = useL();
   const [done, setDone] = useState('');
   const timer = useRef(null);
@@ -44,6 +46,16 @@ export function CopySpecButton({ text = null, label, filename = `sp-scheme-${SP_
     clearTimeout(timer.current);
     timer.current = setTimeout(() => setDone(''), 3000);
   };
+  const shown = done === 'copied' ? L('Copied', '已复制') : done === 'downloaded' ? L('Downloaded as a file', '已下载为文件') : label;
+  if (iconOnly) {
+    return (
+      <Tooltip title={shown}>
+        <IconButton size="small" aria-label={label} onClick={copy} sx={sx}>
+          {done ? <Check fontSize="small" color="success" /> : <ContentCopy fontSize="small" />}
+        </IconButton>
+      </Tooltip>
+    );
+  }
   return (
     <Button variant={variant} size={size} startIcon={done ? <Check /> : <ContentCopy />} onClick={copy} sx={sx}>
       {done === 'copied' ? L('Copied', '已复制') : done === 'downloaded' ? L('Downloaded as a file', '已下载为文件') : label}

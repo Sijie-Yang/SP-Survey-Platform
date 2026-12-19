@@ -24,6 +24,15 @@ test('Studio drops that notice and says in one line when sample images are shown
   expect(screen.queryByTestId('sp-site-match')).toBeNull();
 });
 
+test('quiet (Studio): one bar, the sample-images note sits in it and the extra buttons at its end', () => {
+  render(<SpSitePreview config={config} previewLibrary hideImportNotice quiet barEnd={<button type="button">Phone</button>} />);
+  const bar = screen.getByTestId('sp-site-preview-skipbar');
+  expect(bar).toContainElement(screen.getByTestId('sp-site-sample-images'));
+  expect(bar).toContainElement(screen.getByRole('button', { name: 'Phone' }));
+  expect(screen.getByTestId('sp-site-preview-skipnote')).not.toHaveTextContent('Preview only');
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
 test('the preview has a "next screen" button that asks the page to skip one screen', async () => {
   render(<SpSitePreview config={config} />);
   expect(frameProps.previewScript).toContain('__SP_PREVIEW_TOOLS__');

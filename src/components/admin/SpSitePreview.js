@@ -23,8 +23,11 @@ const VIEWPORT_WIDTH = { mobile: 390, tablet: 820 };
  * preview shows the platform's sample images.
  * `onPoint` (Studio) adds the "point it out to the AI" button: press it, click
  * something on the page, and `onPoint` gets what was clicked.
+ * `quiet` (Studio) keeps everything in the one bar above the page: the line that
+ * explains "next screen" moves into that button's tooltip and the sample-images
+ * note takes its place; `barEnd` is put at the right end of the bar.
  */
-export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = [], previewLibrary = false, viewport = 'desktop', height = '78vh', hideImportNotice = false, onPoint = null }) {
+export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = [], previewLibrary = false, viewport = 'desktop', height = '78vh', hideImportNotice = false, onPoint = null, quiet = false, barEnd = null }) {
   const language = useContext(RegionContext)?.language || 'en';
   const L = (en, zh) => uiPair(language, en, zh);
   // Memoized so media are drawn once per preview run, not on every render.
@@ -101,9 +104,14 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
     setRun((n) => n + 1);
   };
 
+  const skipHelp = quiet
+    ? L('Preview only: skips this screen without answering or waiting. Nothing you enter here is saved as a response; the survey link runs as a real survey.', '仅预览：不用作答、不用等计时，直接跳到下一屏。在这里填的内容不会算作回答，调查链接仍按正式调查运行。')
+    : L('Preview only: skips this screen without answering or waiting. The survey link runs as a real survey.', '仅预览：不用作答、不用等计时，直接跳到下一屏。调查链接仍按正式调查运行。');
+  const sampleNote = previewLibrary ? <span data-testid="sp-site-sample-images">{L('Shown with the platform\'s sample images. Upload your own.', '现在显示的是平台示例图片，请上传自己的图片。')}</span> : '';
+
   return (
     <Box data-testid="sp-site-preview">
-      {hideImportNotice && previewLibrary && (
+      {hideImportNotice && previewLibrary && !quiet && (
         <Alert severity="info" sx={{ mb: 1.5 }} data-testid="sp-site-sample-images">
           {L("The preview uses the platform's sample images. Upload your own images.", '预览用的是平台示例图片，请上传自己的图片。')}
         </Alert>
@@ -144,9 +152,13 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
         </Alert>
       )}
       <Box sx={{ width, maxWidth: '100%', mx: 'auto', mb: 1, display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }} data-testid="sp-site-preview-skipbar">
-        <Button size="small" variant="contained" startIcon={<SkipNext />} onClick={skip} disabled={skipping || pointing} data-testid="sp-site-preview-skip">
-          {L('Next screen', '下一页')}
-        </Button>
+        <Tooltip title={quiet ? skipHelp : ''}>
+          <span>
+            <Button size="small" variant="contained" startIcon={<SkipNext />} onClick={skip} disabled={skipping || pointing} data-testid="sp-site-preview-skip">
+              {L('Next screen', '下一页')}
+            </Button>
+          </span>
+        </Tooltip>
         <Button size="small" onClick={restart}>{L('Restart', '重新开始')}</Button>
         {onPoint && (
           <Tooltip title={pointing ? '' : L('Click what you want changed on the page, then tell the AI how', '点一下页面上想改的地方，再告诉 AI 怎么改')}>
@@ -163,9 +175,10 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
             </Button>
           </Tooltip>
         )}
-        <Typography variant="caption" color={pointing ? 'error.main' : (skipNote ? 'warning.main' : 'text.secondary')} sx={{ flex: 1, minWidth: 200, fontWeight: pointing ? 600 : 400 }} data-testid="sp-site-preview-skipnote">
-          {pointing ? L('Now click what you want changed on the page below. Esc cancels.', '现在点一下页面上想改的地方，按 Esc 取消。') : skipNote || L('Preview only: skips this screen without answering or waiting. The survey link runs as a real survey.', '仅预览：不用作答、不用等计时，直接跳到下一屏。调查链接仍按正式调查运行。')}
+        <Typography variant="caption" color={pointing ? 'error.main' : (skipNote ? 'warning.main' : 'text.secondary')} sx={{ flex: 1, minWidth: quiet ? 0 : 200, fontWeight: pointing ? 600 : 400, ...(quiet ? { flexBasis: { xs: '100%', sm: 0 }, order: { xs: 5, sm: 0 } } : {}) }} data-testid="sp-site-preview-skipnote">
+          {pointing ? L('Now click what you want changed on the page below. Esc cancels.', '现在点一下页面上想改的地方，按 Esc 取消。') : skipNote || (quiet ? sampleNote : skipHelp)}
         </Typography>
+        {barEnd}
       </Box>
       <Box sx={{ position: 'relative', width, maxWidth: '100%', height, mx: 'auto', border: '1px solid', borderColor: 'divider', borderRadius: 1, overflow: 'hidden' }}>
         {completed && !pageStays && (

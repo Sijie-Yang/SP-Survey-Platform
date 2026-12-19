@@ -538,6 +538,26 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
     </Tabs>
   );
 
+  const sizeToggle = (
+    <ToggleButtonGroup
+      size="small"
+      exclusive
+      value={viewport}
+      onChange={(_, value) => value && setViewport(value)}
+      aria-label={L('Preview size', '预览尺寸')}
+    >
+      <Tooltip title={L('Computer', '电脑')}>
+        <ToggleButton value="desktop" aria-label={L('Computer', '电脑')} sx={{ px: 1, py: 0.5 }}>
+          <DesktopWindowsOutlined sx={{ fontSize: 16 }} />
+        </ToggleButton>
+      </Tooltip>
+      <Tooltip title={L('Phone', '手机')}>
+        <ToggleButton value="mobile" aria-label={L('Phone', '手机')} sx={{ px: 1, py: 0.5 }}>
+          <PhoneIphone sx={{ fontSize: 16 }} />
+        </ToggleButton>
+      </Tooltip>
+    </ToggleButtonGroup>
+  );
   const previewPane = (
     <StudioCard data-testid="studio-preview" sx={{ p: { xs: 1.5, sm: 2 } }}>
       {kind === 'empty' ? (
@@ -583,46 +603,23 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
         </Box>
       ) : (
         <>
-          <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center', mb: 1.25 }}>
-            {kind === 'page' ? (
-              <>
-                <Button variant="outlined" size="small" startIcon={<SwapHoriz />} onClick={() => setDialog('replace')} disabled={busy}>
-                  {L('Use another page', '换一个页面')}
-                </Button>
-                <CopySpecButton
-                  size="small"
-                  text={() => pageForAiText(buildSpSchemeText(), pageHtmlForAi(config.spSite))}
-                  filename="sp-scheme-and-page.md"
-                  label={L('Copy for your AI to edit', '复制给 AI 修改')}
-                />
-              </>
-            ) : (
+          {kind !== 'page' && (
+            <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center', mb: 1.25 }}>
               <Button variant="outlined" size="small" startIcon={<ViewListOutlined />} onClick={() => openClassic('builder')}>
                 {L('Edit in the classic editor', '在经典编辑器里编辑')}
               </Button>
-            )}
-            <Box sx={{ flex: 1 }} />
-            <ToggleButtonGroup
-              size="small"
-              exclusive
-              value={viewport}
-              onChange={(_, value) => value && setViewport(value)}
-              aria-label={L('Preview size', '预览尺寸')}
-            >
-              <ToggleButton value="desktop" sx={{ px: 1.25, py: 0.25, gap: 0.5 }}>
-                <DesktopWindowsOutlined sx={{ fontSize: 16 }} />{L('Computer', '电脑')}
-              </ToggleButton>
-              <ToggleButton value="mobile" sx={{ px: 1.25, py: 0.25, gap: 0.5 }}>
-                <PhoneIphone sx={{ fontSize: 16 }} />{L('Phone', '手机')}
-              </ToggleButton>
-            </ToggleButtonGroup>
-          </Box>
+              <Box sx={{ flex: 1 }} />
+              {sizeToggle}
+            </Box>
+          )}
           {kind === 'page' && (
             <StudioWalkCheck project={project} config={config} onAskAi={askAi} />
           )}
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 1.25 }}>
-            {L('Try it yourself. Nothing you enter here is saved as a response.', '自己填一遍试试。在这里填的内容不会算作回答。')}
-          </Typography>
+          {kind !== 'page' && (
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 1.25 }}>
+              {L('Try it yourself. Nothing you enter here is saved as a response.', '自己填一遍试试。在这里填的内容不会算作回答。')}
+            </Typography>
+          )}
           <Box sx={{ minWidth: 0 }}>
             <SurveyPreview
               config={config}
@@ -632,6 +629,25 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
               showMediaAssignment={false}
               hideSiteImportNotice
               onPointSite={pointAi}
+              siteQuiet
+              siteBarEnd={kind === 'page' ? (
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, ml: 'auto' }} data-testid="studio-preview-tools">
+                  <Tooltip title={L('Use another page', '换一个页面')}>
+                    <span>
+                      <IconButton size="small" aria-label={L('Use another page', '换一个页面')} onClick={() => setDialog('replace')} disabled={busy}>
+                        <SwapHoriz fontSize="small" />
+                      </IconButton>
+                    </span>
+                  </Tooltip>
+                  <CopySpecButton
+                    iconOnly
+                    text={() => pageForAiText(buildSpSchemeText(), pageHtmlForAi(config.spSite))}
+                    filename="sp-scheme-and-page.md"
+                    label={L('Copy for your AI to edit', '复制给 AI 修改')}
+                  />
+                  {sizeToggle}
+                </Box>
+              ) : null}
             />
           </Box>
         </>
