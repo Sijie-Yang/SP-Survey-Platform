@@ -5,28 +5,55 @@
  * to free a place. The same data goes to the AI analysis panels, where the
  * researcher asks for any other view (a map of routes, photos by step…).
  */
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Box, Button, Chip, Collapse, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material';
 import { ExpandLess, ExpandMore, Refresh } from '@mui/icons-material';
 import { supabase } from '../../lib/supabase';
 import { loadStudyProgress, progressPeople, releaseSharedCell, sharedTables } from '../../lib/studyProgress';
 import { PhotoRow } from './ProgressBlocks';
 
-/** Loads the progress data of a study (when `enabled`), and reloads on demand. */
-export function useStudyProgress(projectId, enabled, rows) {
+/** How often the open Results page reads the progress again (ms). */
+export const PROGRESS_REFRESH_MS = 30000;
+
+/**
+ * Loads the progress data of a study (when `enabled`), reloads on demand, and reads it again
+ * every PROGRESS_REFRESH_MS while the page is open and on screen, so a task under way shows up
+ * without pressing anything. A reload that finds nothing new keeps the same object, so panels
+ * drawn from it are not redrawn.
+ */
+export function useStudyProgress(projectId, enabled, rows, { everyMs = PROGRESS_REFRESH_MS } = {}) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const reload = useCallback(async () => {
+  const [checkedAt, setCheckedAt] = useState(null);
+  const last = useRef('');
+  const reload = useCallback(async ({ quiet = false } = {}) => {
     if (!enabled || !projectId || !supabase) return;
-    setLoading(true);
-    setError('');
-    try { setData(await loadStudyProgress(supabase, projectId)); } catch (err) { setError(err?.message || String(err)); } finally { setLoading(false); }
+    if (!quiet) setLoading(true);
+    try {
+      const next = await loadStudyProgress(supabase, projectId);
+      const key = JSON.stringify(next);
+      if (key !== last.current) { last.current = key; setData(next); }
+      setError('');
+      setCheckedAt(new Date());
+    } catch (err) {
+      if (!quiet) setError(err?.message || String(err));
+    } finally {
+      if (!quiet) setLoading(false);
+    }
   }, [enabled, projectId]);
-  useEffect(() => { setData(null); reload(); }, [reload]);
+  useEffect(() => { last.current = ''; setData(null); setCheckedAt(null); reload(); }, [reload]);
+  useEffect(() => {
+    if (!enabled || !projectId || !everyMs) return undefined;
+    const tick = () => { if (typeof document === 'undefined' || document.visibilityState !== 'hidden') reload({ quiet: true }); };
+    const timer = setInterval(tick, everyMs);
+    const onShow = () => { if (document.visibilityState === 'visible') reload({ quiet: true }); };
+    document.addEventListener('visibilitychange', onShow);
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', onShow); };
+  }, [enabled, projectId, everyMs, reload]);
   const people = useMemo(() => (data ? progressPeople(data, rows) : []), [data, rows]);
   const tables = useMemo(() => (data ? sharedTables(data.cells) : []), [data]);
-  return { data, people, tables, error, loading, reload };
+  return { data, people, tables, error, loading, reload, checkedAt };
 }
 
 const when = (iso, zh) => {
@@ -71,7 +98,7 @@ function PersonRow({ one, projectId, zh }) {
 }
 
 export default function StudyProgressSection({ projectId, progress, zh }) {
-  const { people: allPeople, tables, error, loading, reload, data } = progress;
+  const { people: allPeople, tables, error, loading, reload, data, checkedAt } = progress;
   const [showAll, setShowAll] = useState(false);
   const [freeing, setFreeing] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -84,7 +111,7 @@ export default function StudyProgressSection({ projectId, progress, zh }) {
   const free = async () => {
     setBusy(true);
     setFreeError('');
-    try { await releaseSharedCell(supabase, projectId, freeing); setFreeing(null); await reload(); } catch (err) { setFreeError(err?.message || String(err)); } finally { setBusy(false); }
+    try { await releaseSharedCell(supabase, projectId, freeing); setFreeing(null); await reload({ quiet: true }); } catch (err) { setFreeError(err?.message || String(err)); } finally { setBusy(false); }
   };
 
   return <Box data-testid="study-progress" sx={{ mb: 3, p: 1.5, border: '1px solid', borderColor: 'divider', borderRadius: 1 }}>
@@ -94,7 +121,10 @@ export default function StudyProgressSection({ projectId, progress, zh }) {
         {zh ? `${going} 人进行中 · ${people.length - going} 人已完成${tests ? ` · 另有 ${tests} 次试填没算` : ''}` : `${going} in progress · ${people.length - going} finished${tests ? ` · ${tests} test fills left out` : ''}`}
       </Typography>}
       <Box sx={{ flex: 1 }} />
-      <Button size="small" startIcon={<Refresh />} onClick={reload} disabled={loading}>{zh ? '刷新' : 'Refresh'}</Button>
+      {checkedAt && <Typography variant="caption" color="text.secondary" data-testid="study-progress-checked">
+        {zh ? `每 30 秒自动更新 · ${checkedAt.toLocaleTimeString('zh-CN', { hour12: false })}` : `Updates every 30 s · ${checkedAt.toLocaleTimeString()}`}
+      </Typography>}
+      <Button size="small" startIcon={<Refresh />} onClick={() => reload()} disabled={loading}>{zh ? '刷新' : 'Refresh'}</Button>
     </Box>
     {error && <Alert severity="warning" sx={{ mb: 1 }}>{error}</Alert>}
     {data?.missing && <Alert severity="info">{zh ? '平台还没有开启中途保存（数据库还没更新）。' : 'Saving progress is not switched on for the platform yet (database not updated).'}</Alert>}
