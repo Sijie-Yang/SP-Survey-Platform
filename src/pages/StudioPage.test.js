@@ -26,7 +26,7 @@ jest.mock('../lib/r2', () => ({
 }));
 jest.mock('../lib/templateRequest', () => ({ compressImage: jest.fn() }));
 jest.mock('../lib/templateManager', () => ({ getTemplateById: jest.fn(), checkIsAdmin: jest.fn(async () => false) }));
-jest.mock('../components/admin/ResultsAnalysis', () => ({ __esModule: true, default: ({ initialDataSource, hideHeader }) => <div data-testid="results-analysis">{initialDataSource} {hideHeader ? 'no header' : 'header'}</div> }));
+jest.mock('../components/admin/ResultsAnalysis', () => ({ __esModule: true, default: ({ initialDataSource, hideHeader, studioLead }) => <div><div data-testid="results-analysis">{initialDataSource} {hideHeader ? 'no header' : 'header'}</div>{studioLead}</div> }));
 jest.mock('../components/admin/ChatAssistant', () => ({ __esModule: true, default: (props) => <div data-testid="chat-assistant">mode {props.assistantMode}{props.settingsOpen ? ' settings open' : ''}</div> }));
 jest.mock('../hooks/useSurveyAssistant', () => {
   const calls = [];
@@ -635,7 +635,6 @@ test('a published study shows its link; the clocks alone never make it look chan
   expect(screen.getByTestId('studio-share-url')).toHaveTextContent(`${window.location.origin}/s/campus`);
   await waitFor(() => expect(screen.getByTestId('studio-response-count')).toHaveTextContent('12'));
   expect(countStudioResponses).toHaveBeenCalledWith('p1', expect.anything());
-  expect(screen.getByRole('button', { name: 'Download data' })).toBeInTheDocument();
   expect(await screen.findByTestId('results-analysis')).toHaveTextContent('human no header');
   expect(screen.getByTestId('studio-tab-results')).toHaveTextContent('Results12');
   expect(screen.queryByText(/After you publish/)).toBeNull();
@@ -651,7 +650,7 @@ test('with real responses the results tab opens on them; test fills are not in t
   // The analysis itself has the test fills as a button beside the versions.
   expect(await screen.findByTestId('results-analysis')).toHaveTextContent('human');
   expect(screen.queryByTestId('studio-results-preview')).toBeNull();
-  expect(screen.getByTestId('studio-what-counts')).toHaveTextContent('Every fill through the link counts as a response, your own too. Fills in the preview are not saved.');
+  expect(screen.getByTestId('studio-what-counts')).toHaveAttribute('aria-label', 'What counts as a response');
   expect(countStudioTestFills).toHaveBeenCalledWith('p1');
 });
 

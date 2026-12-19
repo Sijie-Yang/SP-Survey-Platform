@@ -7,12 +7,10 @@ jest.mock('./studioUi', () => {
   return { ...actual, useL: () => (en, zh) => zh };
 });
 jest.mock('../../lib/studioData', () => ({ countStudioResponses: jest.fn(), countStudioTestFills: jest.fn() }));
-jest.mock('../../lib/studioResults', () => ({ downloadStudioResults: jest.fn() }));
-jest.mock('../../lib/userSteps', () => ({ recordUserStep: jest.fn() }));
 let reportPeople = null;
 jest.mock('../admin/ResultsAnalysis', () => ({
   __esModule: true,
-  default: ({ onProgressPeople }) => { reportPeople = onProgressPeople; return <div data-testid="analysis" />; },
+  default: ({ onProgressPeople, studio, studioLead }) => { reportPeople = onProgressPeople; return <div data-testid="analysis" data-studio={String(studio)}>{studioLead}</div>; },
 }));
 
 const taskPage = { spSite: { html: '<script>SPSite.watchLocation(() => {}); SPSite.getContinueLink();</script>' } };
@@ -25,8 +23,14 @@ test('a task page with nobody submitted yet still opens the analysis, which show
   render(<StudioResultsTab project={{ id: 'p' }} config={taskPage} counts={counts(0)} published />);
   expect(await screen.findByTestId('analysis')).toBeTruthy();
   expect(screen.queryByTestId('studio-results-empty')).toBeNull();
-  await act(async () => { reportPeople([{ status: 'in_progress' }, { status: 'in_progress' }, { status: 'finished' }]); });
-  expect(screen.getByTestId('studio-in-progress-count').textContent).toContain('另有 2 人正在做');
+  expect(screen.getByTestId('analysis').getAttribute('data-studio')).toBe('true');
+});
+
+test('the response count sits in the analysis bar, with no lines of text around it', async () => {
+  render(<StudioResultsTab project={{ id: 'p' }} config={plainPage} counts={{ ...counts(7), latest: 3, version: 2 }} published />);
+  await screen.findByTestId('analysis');
+  expect(screen.getByTestId('studio-response-count').textContent).toBe('7');
+  expect(screen.getByTestId('studio-results').textContent).toBe('7份回答');
 });
 
 test('someone finishing while the page is open counts the responses again', async () => {

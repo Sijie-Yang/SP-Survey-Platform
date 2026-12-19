@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
-  Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Link, MenuItem, Tab, Tabs, TextField, Typography,
+  Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, Link, MenuItem, Tab, Tabs, TextField, Tooltip, Typography,
 } from '@mui/material';
 import { FormatQuote } from '@mui/icons-material';
 import { uiPair } from '../../lib/uiLanguages';
@@ -23,7 +23,7 @@ async function copyText(text) {
  * With `getMethodsFacts` (a function, called when the tab opens) it also drafts a full Methods
  * section in a journal's house style.
  */
-export default function CitePlatformButton({ language, getMethodsFacts = null }) {
+export default function CitePlatformButton({ language, getMethodsFacts = null, iconOnly = false }) {
   const L = (en, zh) => uiPair(language, en, zh);
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState('bibtex');
@@ -54,9 +54,15 @@ export default function CitePlatformButton({ language, getMethodsFacts = null })
 
   return (
     <>
-      <AdminActionButton startIcon={<FormatQuote />} onClick={() => { setOpen(true); setCopied(''); }}>
-        {L('Cite', '引用')}
-      </AdminActionButton>
+      {iconOnly ? (
+        <Tooltip title={L('Cite', '引用')} placement="top" disableInteractive>
+          <IconButton size="small" aria-label={L('Cite', '引用')} onClick={() => { setOpen(true); setCopied(''); }}><FormatQuote /></IconButton>
+        </Tooltip>
+      ) : (
+        <AdminActionButton startIcon={<FormatQuote />} onClick={() => { setOpen(true); setCopied(''); }}>
+          {L('Cite', '引用')}
+        </AdminActionButton>
+      )}
       <Dialog open={open} onClose={() => setOpen(false)} maxWidth={tab === 'journal' ? 'md' : 'sm'} fullWidth>
         <DialogTitle>{L('Cite SP-Survey', '引用 SP-Survey')}</DialogTitle>
         <DialogContent dividers>

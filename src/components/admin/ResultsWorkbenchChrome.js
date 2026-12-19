@@ -16,6 +16,7 @@ import {
   DialogTitle,
   Drawer,
   FormControlLabel,
+  IconButton,
   Menu,
   MenuItem,
   Paper,
@@ -24,6 +25,7 @@ import {
   Tab,
   Tabs,
   TextField,
+  Tooltip,
   Typography,
   useMediaQuery,
 } from '@mui/material';
@@ -46,7 +48,7 @@ function revisionName(id, labels, t) {
  * name, onShow); test fills are one more button after the versions
  * (`testFills`: count, shown, name, hint, onShow). `hint` is the line under the buttons.
  */
-export function ResultsVersionSwitch({ t, tf, options = [], labels = {}, counts = {}, value, onChange, testFills = null, all = null, hint: versionHint = '' }) {
+export function ResultsVersionSwitch({ t, tf, options = [], labels = {}, counts = {}, value, onChange, testFills = null, all = null, hint: versionHint = '', plain = false }) {
   if (options.length < 2 && !testFills) return null;
   const total = options.reduce((sum, id) => sum + (counts[id] || 0), 0);
   const pill = { textTransform: 'none', borderRadius: 5, fontWeight: 600, minHeight: 32 };
@@ -54,9 +56,9 @@ export function ResultsVersionSwitch({ t, tf, options = [], labels = {}, counts 
     ? testFills.hint
     : [versionHint, testFills ? testFills.hint : ''].filter(Boolean).join(/[。！？]$/.test(versionHint) ? '' : ' ');
   return (
-    <Box data-testid="results-version-switch" sx={{ border: 1, borderColor: 'primary.light', bgcolor: 'rgba(25, 118, 210, 0.04)', borderRadius: 1.5, p: 1.5, mb: 2 }}>
+    <Box data-testid="results-version-switch" sx={plain ? { mb: 2 } : { border: 1, borderColor: 'primary.light', bgcolor: 'rgba(25, 118, 210, 0.04)', borderRadius: 1.5, p: 1.5, mb: 2 }}>
       <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ alignItems: 'center' }}>
-        <Typography variant="subtitle2" sx={{ mr: 0.5 }}>{t.resultsRevision}</Typography>
+        <Typography variant={plain ? 'body2' : 'subtitle2'} color={plain ? 'text.secondary' : undefined} sx={{ mr: 0.5 }}>{t.resultsRevision}</Typography>
         {all && (
           <Button
             size="small"
@@ -102,22 +104,30 @@ export function ResultsVersionSwitch({ t, tf, options = [], labels = {}, counts 
           </Button>
         )}
       </Stack>
-      <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }} data-testid="results-version-hint">
+      <Typography variant={plain ? 'caption' : 'body2'} color="text.secondary" sx={{ display: 'block', mt: plain ? 0.75 : 1 }} data-testid="results-version-hint">
         {hint}
       </Typography>
     </Box>
   );
 }
 
-export function ResultsScopeChips({ scope, counts, t, tf, revisionLabels = {}, hideRevision = false }) {
+/**
+ * `quiet` (Studio): nothing while the page shows every response as it is; only
+ * what has been narrowed (dates, practice runs, flagged left out) is named.
+ */
+export function ResultsScopeChips({ scope, counts, t, tf, revisionLabels = {}, hideRevision = false, quiet = false }) {
   const sourceLabel = scope.dataSource === 'silicon'
     ? t.resultsSourceSilicon
     : scope.dataSource === 'practice'
       ? t.resultsSourcePractice
       : t.resultsSourceHuman;
+  const shown = counts?.nIncluded ?? counts?.nResponses ?? 0;
+  const narrowed = Boolean(scope.dateFrom || scope.dateTo || scope.excludeFlagged || (scope.includePractice && scope.dataSource !== 'practice')
+    || scope.dataSource === 'silicon' || (counts && shown !== (counts.nLoaded ?? 0)));
+  if (quiet && !narrowed) return null;
   return (
-    <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ alignItems: 'center' }}>
-      <Chip size="small" label={`${t.resultsScopeNow}: ${sourceLabel}`} />
+    <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ alignItems: 'center' }} data-testid="results-scope">
+      {!(quiet && scope.dataSource !== 'silicon') && <Chip size="small" label={`${t.resultsScopeNow}: ${sourceLabel}`} />}
       {scope.surveyRevision && !hideRevision && <Chip size="small" variant="outlined" label={`${t.resultsRevision}: ${revisionName(scope.surveyRevision, revisionLabels, t)}`} />}
       {(scope.dateFrom || scope.dateTo) && (
         <Chip size="small" variant="outlined" label={`${scope.dateFrom || '…'} – ${scope.dateTo || '…'}`} />
@@ -215,11 +225,33 @@ export function ResultsToolbar({
   exportHelp,
   refreshAction,
   citeAction = null,
+  studio = false,
+  lead = null,
+  exportLabel = '',
 }) {
   const [anchor, setAnchor] = React.useState(null);
   return (
     <>
-      <AdminActionBar
+      {studio ? (
+        <Box role="group" aria-label={t.resultsTitle} data-testid="results-studio-bar" sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', mb: 2, minHeight: 40 }}>
+          <Box sx={{ flex: '1 1 auto', minWidth: 0 }}>{lead}</Box>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.25, color: 'text.secondary' }}>
+            <Tooltip title={t.resultsFilters} placement="top" disableInteractive>
+              <IconButton size="small" aria-label={t.resultsFilters} onClick={onOpenFilters} data-testid="results-filter-button"><FilterList /></IconButton>
+            </Tooltip>
+            {citeAction}
+            {refreshAction}
+          </Box>
+          {onAnalyze && (
+            <Button size="small" variant="outlined" startIcon={<AutoAwesome />} disabled={analyzeDisabled} onClick={onAnalyze}>
+              {analyzeBusy ? t.resultsPreparingExport : t.resultsAnalyze}
+            </Button>
+          )}
+          <Button id="results-export-button" variant="contained" disableElevation startIcon={<Download />} endIcon={<ExpandMore />}
+            aria-haspopup="menu" aria-expanded={Boolean(anchor)} aria-controls={anchor ? 'results-export-menu' : undefined}
+            onClick={(e) => setAnchor(e.currentTarget)} sx={{ whiteSpace: 'nowrap', px: { xs: 1.25, sm: 2 }, '& .MuiButton-endIcon': { ml: { xs: 0, sm: 1 } } }}>{exportLabel || t.resultsExportMenu}</Button>
+        </Box>
+      ) : <AdminActionBar
         label={t.resultsTitle}
         primaryAction={onAnalyze ? (
           <Button size="small" variant="contained" startIcon={<AutoAwesome />} disabled={analyzeDisabled} onClick={onAnalyze}>
@@ -233,7 +265,7 @@ export function ResultsToolbar({
           onClick={(e) => setAnchor(e.currentTarget)}>{t.resultsExportMenu}</AdminActionButton>
         {citeAction}
         {refreshAction}
-      </AdminActionBar>
+      </AdminActionBar>}
       <Menu id="results-export-menu" anchorEl={anchor} open={Boolean(anchor)} onClose={() => setAnchor(null)} MenuListProps={{ 'aria-labelledby': 'results-export-button' }}>
         <Box component="li" role="presentation" sx={{ px: 2, py: 1, maxWidth: 300 }}>
           <Typography variant="caption" color="text.secondary">{exportHelp || t.resultsExportHelp}</Typography>
@@ -248,7 +280,8 @@ export function ResultsToolbar({
   );
 }
 
-export function ResultsViewTabs({ t, value, onChange }) {
+/** `studio`: no Overview (its numbers are in the bar above the tabs); the question charts come first. */
+export function ResultsViewTabs({ t, value, onChange, studio = false }) {
   return (
     <Tabs
       value={value}
@@ -256,8 +289,9 @@ export function ResultsViewTabs({ t, value, onChange }) {
       variant="scrollable"
       allowScrollButtonsMobile
       aria-label={t.resultsViews}
+      sx={studio ? { minHeight: 40, borderBottom: 1, borderColor: 'divider', '& .MuiTab-root': { minHeight: 40, textTransform: 'none', minWidth: 0, px: 1.5, mr: 1 } } : undefined}
     >
-      <Tab value="overview" label={t.resultsViewOverview} />
+      {!studio && <Tab value="overview" label={t.resultsViewOverview} />}
       <Tab value="questions" label={t.resultsViewQuestions} />
       <Tab value="records" label={t.resultsResponseRecords} />
       <Tab value="quality" label={t.resultsDataQuality} />

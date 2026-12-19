@@ -4,12 +4,12 @@ import {
   Box,
   Button,
   CircularProgress,
+  IconButton,
+  Tooltip,
   Typography,
 } from '@mui/material';
-import { DownloadOutlined, InsertChartOutlined } from '@mui/icons-material';
+import { InfoOutlined, InsertChartOutlined } from '@mui/icons-material';
 import { countStudioResponses, countStudioTestFills } from '../../lib/studioData';
-import { downloadStudioResults } from '../../lib/studioResults';
-import { recordUserStep } from '../../lib/userSteps';
 import { studySavesProgress } from '../../lib/participantServices';
 import { StudioCard, useL } from './studioUi';
 
@@ -54,16 +54,15 @@ export function useStudioResponseCounts(project, config) {
 }
 
 /**
- * Results as a tab of the study: one line on what counts, the download, then
- * the same analysis as the classic editor's Results page. It is there before
+ * Results as a tab of the study: the classic editor's analysis in its plain
+ * Studio look. One bar holds the response count, filter, cite, refresh and the
+ * download; the question charts come first. It is there before
  * the first publish too, with a short note on how responses come in.
  * `onProjectUpdated(patch)` receives what the analysis saved on the project.
  */
 export default function StudioResultsTab({ project, config, counts, published, onProjectUpdated, onOpenShare, onTryFill = null }) {
   const L = useL();
-  const { count, tests, latest, version, reload } = counts;
-  const [downloading, setDownloading] = useState(false);
-  const [error, setError] = useState('');
+  const { count, tests, reload } = counts;
   // The analysis opens on the results, or on the test fills while they are all
   // there is, so a study without images of its own still shows what its analysis
   // looks like. Its version buttons switch between the two from there.
@@ -74,11 +73,9 @@ export default function StudioResultsTab({ project, config, counts, published, o
   // A page that saves progress (a task over several steps or visits): people part-way through
   // are shown in the analysis below even before anyone has submitted, and named in the count line.
   const savesProgress = studySavesProgress(config);
-  const [going, setGoing] = useState(0);
   const [finished, setFinished] = useState(null);
   const onProgressPeople = useCallback((people) => {
     const list = Array.isArray(people) ? people : [];
-    setGoing(list.filter((p) => p.status !== 'finished').length);
     setFinished(list.filter((p) => p.status === 'finished').length);
   }, []);
   // Someone finished while the page was open: count the responses again.
@@ -96,21 +93,27 @@ export default function StudioResultsTab({ project, config, counts, published, o
     };
   }, [count, reload]);
 
-  const download = async () => {
-    setDownloading(true);
-    setError('');
-    try {
-      await downloadStudioResults({ project, config });
-      recordUserStep('export');
-    } catch (err) {
-      setError(L(`The data could not be downloaded: ${err?.message || err}`, `下载数据失败：${err?.message || err}`));
-    } finally {
-      setDownloading(false);
-    }
-  };
-
   const loading = count === undefined;
   const none = count === 0 && source === 'human' && !savesProgress;
+  // The left end of the analysis's bar: how many responses, with what counts on the (i).
+  const lead = preview ? null : (
+    <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 0.75 }}>
+      <Typography component="span" sx={{ fontSize: 28, fontWeight: 800, lineHeight: 1 }} data-testid="studio-response-count">{count ?? '–'}</Typography>
+      <Typography component="span" color="text.secondary">{L(count === 1 ? 'response' : 'responses', '份回答')}</Typography>
+      <Tooltip
+        enterTouchDelay={0}
+        leaveTouchDelay={6000}
+        title={L(
+          'Every fill through the link counts as a response, your own too. Fills in the preview are not saved.',
+          '用链接填的每一份都算回答，你自己填的也算。预览里填的不保存。',
+        )}
+      >
+        <IconButton size="small" aria-label={L('What counts as a response', '什么算一份回答')} data-testid="studio-what-counts" sx={{ alignSelf: 'center', color: 'text.disabled', p: 0.25 }}>
+          <InfoOutlined sx={{ fontSize: 16 }} />
+        </IconButton>
+      </Tooltip>
+    </Box>
+  );
 
   return (
     <Box data-testid="studio-results" sx={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
@@ -123,47 +126,6 @@ export default function StudioResultsTab({ project, config, counts, published, o
           )}
         </Alert>
       )}
-      {!preview && !none && (
-      <Box sx={{ px: 0.5 }}>
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: 1.5, sm: 2.5 }, flexWrap: 'wrap' }}>
-          <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 0.75 }}>
-            <Typography component="span" sx={{ fontSize: 32, fontWeight: 800, lineHeight: 1 }} data-testid="studio-response-count">
-              {loading ? <CircularProgress size={20} aria-label={L('Loading', '加载中')} /> : (count ?? '–')}
-            </Typography>
-            <Typography component="span" color="text.secondary">{L('responses', '份回答')}</Typography>
-          </Box>
-          <Typography variant="body2" color="text.secondary" sx={{ flex: '1 1 260px', minWidth: 0 }} data-testid="studio-what-counts">
-            {L(
-              'Every fill through the link counts as a response, your own too. Fills in the preview are not saved.',
-              '用链接填的每一份都算回答，你自己填的也算。预览里填的不保存。',
-            )}
-          </Typography>
-          {!none && !loading && count > 0 && (
-            <Button variant="contained" disableElevation startIcon={<DownloadOutlined />} onClick={download} disabled={downloading} sx={{ whiteSpace: 'nowrap' }}>
-              {downloading ? L('Preparing…', '正在准备…') : L('Download data', '下载数据')}
-            </Button>
-          )}
-        </Box>
-        {savesProgress && going > 0 && (
-          <Typography variant="body2" sx={{ mt: 1, fontWeight: 600 }} data-testid="studio-in-progress-count">
-            {L(
-              `${going} more ${going === 1 ? 'person is' : 'people are'} part-way through the task: see Task progress below (updates every 30 s).`,
-              `另有 ${going} 人正在做，还没提交：见下面的「任务进度」（每 30 秒自动更新）。`,
-            )}
-          </Typography>
-        )}
-        {Number.isFinite(latest) && Number.isFinite(count) && latest < count && (
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }} data-testid="studio-version-count">
-            {L(
-              `${latest} of them answered the current version (v${version}); ${count - latest} answered an earlier one. The analysis below shows all versions together; its version buttons show one alone.`,
-              `其中 ${latest} 份答的是当前版本（v${version}），${count - latest} 份答的是更早的版本。下面的分析把各版本合在一起，也可以用版本按钮只看某一个。`,
-            )}
-          </Typography>
-        )}
-        {error && <Alert severity="error" sx={{ mt: 1.5 }}>{error}</Alert>}
-      </Box>
-      )}
-
       {none ? (
         <StudioCard data-testid="studio-results-empty">
           <Box sx={{ textAlign: 'center', py: { xs: 4, sm: 6 }, px: 2, maxWidth: 520, mx: 'auto' }}>
@@ -207,6 +169,8 @@ export default function StudioResultsTab({ project, config, counts, published, o
               onProjectUpdated={onProjectUpdated}
               initialDataSource={source}
               hideHeader
+              studio
+              studioLead={lead}
               onProgressPeople={savesProgress ? onProgressPeople : null}
             />
           </Suspense>

@@ -97,7 +97,9 @@ function PersonRow({ one, projectId, zh }) {
   </>;
 }
 
-export default function StudyProgressSection({ projectId, progress, zh, inProgressAnswers = null }) {
+export default function StudyProgressSection({ projectId, progress, zh, inProgressAnswers = null, folded = false }) {
+  // Studio: one line (who is part-way, who finished) that opens the table.
+  const [open, setOpen] = useState(!folded);
   const { people: allPeople, tables, error, loading, reload, data, checkedAt } = progress;
   const [showAll, setShowAll] = useState(false);
   const [freeing, setFreeing] = useState(null);
@@ -113,6 +115,22 @@ export default function StudyProgressSection({ projectId, progress, zh, inProgre
     setFreeError('');
     try { await releaseSharedCell(supabase, projectId, freeing); setFreeing(null); await reload({ quiet: true }); } catch (err) { setFreeError(err?.message || String(err)); } finally { setBusy(false); }
   };
+
+  if (!open) {
+    return <Box data-testid="study-progress" sx={{ mb: 2 }}>
+      <Button size="small" color="inherit" onClick={() => setOpen(true)} endIcon={<ExpandMore />} data-testid="study-progress-open"
+        sx={{ textTransform: 'none', px: 1.5, border: '1px solid', borderColor: 'divider', borderRadius: 5, maxWidth: '100%', textAlign: 'left' }}>
+        <Box component="span" sx={{ fontWeight: 700, mr: 1 }}>{zh ? '任务进度' : 'Task progress'}</Box>
+        {data && !data.missing && <Box component="span" sx={{ color: 'text.secondary' }}>
+          {zh ? `${going} 人进行中 · ${people.length - going} 人已完成` : `${going} in progress · ${people.length - going} finished`}
+        </Box>}
+      </Button>
+      {inProgressAnswers?.on && <Typography variant="caption" color="text.secondary" sx={{ ml: 1.5 }} data-testid="study-progress-included">
+        {zh ? `图表也算上 ${inProgressAnswers.count} 位未提交者已填的答案` : `Charts also count what ${inProgressAnswers.count} not yet submitted ${inProgressAnswers.count === 1 ? 'has' : 'have'} answered`}
+      </Typography>}
+      {error && <Alert severity="warning" sx={{ mt: 1 }}>{error}</Alert>}
+    </Box>;
+  }
 
   return <Box data-testid="study-progress" sx={{ mb: 3, p: 1.5, border: '1px solid', borderColor: 'divider', borderRadius: 1 }}>
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1, flexWrap: 'wrap' }}>
