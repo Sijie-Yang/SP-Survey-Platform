@@ -1,6 +1,5 @@
 /* global globalThis */
 import { responseCursorFilter } from './responsePagination.js';
-import { withCurrentMediaUrls } from './mediaHost.js';
 import { isMissingRpc, rowsFromSlimResult, splitResponseContracts } from './slimResponses.js';
 
 export const RESPONSE_KEY_PAGE = 40;
@@ -269,11 +268,10 @@ export async function loadSurveyResponsePage(rest, projectId, {
     if (!slim && fetchedBytes >= maxFetchBytes) break;
   }
 
-  // Responses recorded with the platform's first media address are read with the current one.
   return {
-    responses: withCurrentMediaUrls(responses),
+    responses,
     skipped: skipped.filter((item) => responses.some((row) => String(row.id) === String(item.id))),
-    contracts: withCurrentMediaUrls(sentContracts),
+    contracts: sentContracts,
     mode: slim ? 'slim' : 'legacy',
   };
 }

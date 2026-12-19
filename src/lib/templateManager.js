@@ -29,6 +29,7 @@ import { normalizeMediaEntry, sanitizeMediaFolderConfig } from './mediaUtils';
 import { stripOwnResponseSupabase } from './ownResponseSupabase';
 import { downloadZip } from './zipDownload';
 import { collectImageUrls, COVER_PROBE_COLUMNS, coverProbeEntries } from './templateCover';
+import { withCurrentMediaUrls } from './mediaHost';
 import {
   buildBuiltinImportSnapshot,
   buildOnlineImportSnapshot,
@@ -605,7 +606,9 @@ export async function deleteTemplate(id) {
   return { success: true };
 }
 
-function rowToAdminProject(row) {
+function rowToAdminProject(storedRow) {
+  // Same reading as the owner's own view (projectManager.rowToProject).
+  const row = withCurrentMediaUrls(storedRow);
   return {
     id:              row.id,
     name:            row.name            || '',
