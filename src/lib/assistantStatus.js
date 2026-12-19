@@ -226,6 +226,11 @@ export function toolSummaryText(summary, language = 'zh') {
     // survey_set_completion_code (worker-lib/agent/completionCodeSetting.mjs).
     [/^Completion code set to (\S+)$/i, '完成码已设为 $1'],
     [/^Fixed completion code removed$/i, '已取消固定完成码'],
+    [/^Fixed completion code removed; random codes stay on$/i, '已取消固定完成码，仍然每人一个随机码'],
+    [/^Completion codes turned off$/i, '已关闭完成码'],
+    [/^Random completion codes turned on$/i, '已开启完成码，每人一个随机码'],
+    [/^Completion codes were already off$/i, '完成码本来就是关闭的'],
+    [/^Random completion codes were already on$/i, '本来就是每人一个随机完成码'],
     [/^The completion code already was (\S+)$/i, '完成码本来就是 $1'],
     [/^The study had no fixed completion code$/i, '本来就没有固定完成码'],
     // survey_publish / survey_update_settings (worker-lib/agent/studyActions.mjs).

@@ -54,7 +54,7 @@ import {
 } from './lib/trialNavigation';
 import { SurveyTrialNavProvider } from './contexts/SurveyTrialNavContext';
 import EthicsApprovalNote from './components/EthicsApprovalNote';
-import { studyCompletionCode } from './lib/completionCode';
+import { participantCompletionCode } from './lib/completionCode';
 import SpSiteSurvey, { SP_SITE_END_KEY, SP_SITE_REQUESTS_KEY, SP_SITE_STATE_TEXT_KEY } from './components/SpSiteSurvey';
 import { siteMatchLevel } from './lib/spSite';
 import { settleUnpickedMedia } from './lib/spSiteCore';
@@ -1259,8 +1259,9 @@ export default function SurveyApp() {
           pageTimingRef.current[lastPageNameRef.current] =
             (pageTimingRef.current[lastPageNameRef.current] || 0) + elapsed;
         }
-        // The researcher's one code for everyone who finishes, else a code of this participant's own.
-        const completionCode = studyCompletionCode(finalSurveyJson) || generateCompletionCode(participantId);
+        // No code unless the researcher turned codes on: then their one code for everyone,
+        // else a code of this participant's own (completionCode.js).
+        const completionCode = participantCompletionCode(finalSurveyJson, participantId, generateCompletionCode) || null;
         const now = Date.now();
         const totalSeconds = surveyStartedAtRef.current
           ? Math.round((now - surveyStartedAtRef.current) / 1000)

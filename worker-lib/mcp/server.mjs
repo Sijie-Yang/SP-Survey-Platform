@@ -961,9 +961,10 @@ const TOOLS = [
       type: 'object',
       properties: {
         projectId: { type: 'string' },
+        on: SET_COMPLETION_CODE_PARAMETERS.properties.on,
         code: SET_COMPLETION_CODE_PARAMETERS.properties.code,
       },
-      required: ['projectId', 'code'],
+      required: ['projectId'],
     },
   },
   {
@@ -1500,7 +1501,7 @@ async function callTool(env, auth, request, name, args = {}) {
     case SET_COMPLETION_CODE_TOOL: {
       requireScope(auth, 'surveys:write');
       // One setting of the draft; the page is kept as stored (both save paths keep it).
-      return toolResult(trimResultSiteHtml(await setCompletionCode(args.code, {
+      return toolResult(trimResultSiteHtml(await setCompletionCode({ on: args.on, code: args.code }, {
         read: () => (useService
           ? getDraftViaService(env, auth.userId, args.projectId, request)
           : getDraft(env, auth.accessToken, args.projectId, request)),

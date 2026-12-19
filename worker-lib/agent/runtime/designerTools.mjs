@@ -578,7 +578,7 @@ export function createDesignerTools({
         const scopedId = currentProjectId();
         if (!scopedId) throw new Error('projectId is required');
         try {
-          return await setCompletionCode(args?.code, {
+          return await setCompletionCode({ on: args?.on, code: args?.code }, {
             read: () => getDraft(env, accessToken, scopedId, request, ownerUserId),
             save: (body) => saveDraft(env, accessToken, scopedId, body, writerSource, ownerUserId),
           });

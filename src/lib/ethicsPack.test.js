@@ -62,7 +62,9 @@ describe('ethics pack', () => {
     // Prolific participants are redirected at once: they quote their Prolific ID, not a completion code.
     expect(text(buildEthicsPack({ project, config, now }))).toContain('by sending your Prolific ID');
     const plain = { ...config, recruitment: undefined };
-    expect(text(buildEthicsPack({ project, config: plain, now }))).toContain('by sending the completion code shown at the end');
+    // Codes are off by default: the thank-you page still shows the participant ID.
+    expect(text(buildEthicsPack({ project, config: plain, now }))).toContain('by sending the participant ID shown at the end');
+    expect(text(buildEthicsPack({ project, config: { ...plain, completionCodeOn: true }, now }))).toContain('by sending the completion code shown at the end');
     // Researcher's own database.
     const own = { ...project, ownResponseSupabase: { enabled: true, url: 'https://abc.supabase.co' } };
     const ownText = text(buildEthicsPack({ project: own, config, now }));
