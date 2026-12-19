@@ -3,6 +3,15 @@
   "name": "sp-survey",
   "main": "./worker.js",
   "compatibility_date": "2026-05-18",
+  // The database is in Singapore. Without this the Worker runs next to whoever calls it, and a
+  // call from far away (an AI connected over MCP, mostly from the US) pays the distance on every
+  // database request: measured 2026-12-19 from US east, 52 row requests at about 1 s each for a
+  // study whose rows the database sends in 0.03 s. Smart Placement lets Cloudflare run the Worker
+  // where its database requests are fastest. Files of the built site are served without the
+  // Worker and stay at the visitor's nearest location.
+  "placement": {
+    "mode": "smart"
+  },
   "observability": {
     "enabled": true
   },
