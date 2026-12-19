@@ -15,6 +15,7 @@ import {
 } from '../designProtocol.mjs';
 import { normalizeProjectMetadata, metadataFromRow, projectCardFromRow } from './projectMeta.mjs';
 import { hydrateSkillContracts } from './skillContracts.mjs';
+import { copyStudy } from './studyCopy.mjs';
 import {
   copyObjects,
   copyPrefixMedia,
@@ -216,6 +217,39 @@ export async function duplicateProject(env, ctx, projectId, body = {}, request) 
     mediaCopy,
     urls: buildProjectUrls(id, originFromRequest(request, env)),
   };
+}
+
+const STUDY_COPY_BUDGET_MS = 40000;
+
+/**
+ * "Copy this study" for the Assistant (worker-lib/agent/studyCopy.mjs holds the rules): a new unpublished
+ * study of the same owner with its own copies of the image files. `ctx.userId` is who asks.
+ */
+export async function copyOwnStudy(env, ctx, projectId, args = {}, { zh = true } = {}) {
+  let newPrefix = '';
+  return copyStudy(args, {
+    userId: ctx.userId,
+    zh,
+    read: () => loadOwned(env, { ...ctx, projectId }),
+    newId: () => {
+      const id = generateProjectId();
+      newPrefix = projectMediaPrefix(ctx.userId, id);
+      return id;
+    },
+    copyFiles: async (pairs) => {
+      if (!isR2Ready(env)) return { configured: false, copied: [], remaining: pairs.length, error: 'storage is not configured' };
+      return copyObjects(env, pairs, { deadlineMs: Date.now() + STUDY_COPY_BUDGET_MS });
+    },
+    removeFiles: (keys) => (newPrefix ? deletePrefixMedia(env, newPrefix, keys) : null),
+    insert: (row) => supabaseRest(env, {
+      path: '/rest/v1/projects',
+      method: 'POST',
+      accessToken: ctx.accessToken,
+      serviceRole: ctx.serviceRole,
+      body: row,
+      prefer: 'return=minimal',
+    }),
+  });
 }
 
 export async function exportProject(env, ctx, projectId) {

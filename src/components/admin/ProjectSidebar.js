@@ -238,6 +238,10 @@ export default function ProjectSidebar({
     loadProjects();
     loadTemplates();
     setActiveProjectId(getActiveProjectId());
+    // The Assistant made a copy of a project: the list has one more.
+    const studiesChanged = () => loadProjects();
+    window.addEventListener('sp-studies-changed', studiesChanged);
+    return () => window.removeEventListener('sp-studies-changed', studiesChanged);
   }, []);
 
   const loadProjects = async () => {

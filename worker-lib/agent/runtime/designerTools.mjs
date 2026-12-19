@@ -9,7 +9,8 @@ import {
   setProjectPublicSlug,
   updateProjectMeta,
 } from '../projectHandlers.mjs';
-import { loadOwned, mediaEntryKey, readMediaLibrary, saveMediaLibrary } from '../projectLifecycle.mjs';
+import { copyOwnStudy, loadOwned, mediaEntryKey, readMediaLibrary, saveMediaLibrary } from '../projectLifecycle.mjs';
+import { COPY_STUDY_DESCRIPTION, COPY_STUDY_PARAMETERS, COPY_STUDY_TOOL } from '../studyCopy.mjs';
 import { deletePrefixMedia } from '../r2AgentMedia.mjs';
 import { normalizeOperationsArg, validateSurveyConfig } from '../../designProtocol.mjs';
 import {
@@ -331,6 +332,9 @@ export function createDesignerTools({
   // survey_publish: `risk()` says whether the researcher is asked to confirm with a button first;
   // `changeFailed()` is true when a change asked for in the same message was not saved.
   publishGate = null,
+  // survey_copy_study: who asks (the copy is theirs) and the language its default name is written in.
+  userId = null,
+  language = '',
 } = {}) {
   const currentProjectId = () => getProjectId?.() || projectId;
   const applyContract = applyToolContract({ mode: assistantMode === 'generate' ? 'agent' : assistantMode || 'agent' });
@@ -800,6 +804,36 @@ export function createDesignerTools({
             message: error.message,
             retryAction: 'repair_args',
             repairHint: 'Say which files: files (names as the library lists them), fromFolder, or nameContains. Ask the researcher when it is not clear which files they mean.',
+          });
+        }
+      },
+    });
+  }
+  // A copy of the study as a new study of the same researcher. This study is not written to.
+  if ((assistantMode === 'spscheme' || assistantMode === 'agent') && userId) {
+    tools.push({
+      name: COPY_STUDY_TOOL,
+      description: COPY_STUDY_DESCRIPTION,
+      minPermission: 'edit_draft',
+      domain: 'project',
+      executionMode: 'exclusive',
+      parameters: COPY_STUDY_PARAMETERS,
+      async execute(args) {
+        const scopedId = currentProjectId();
+        if (!scopedId) throw new Error('projectId is required');
+        const ctx = ownerUserId
+          ? { userId, serviceRole: true }
+          : { accessToken, userId };
+        try {
+          return await copyOwnStudy(env, ctx, scopedId, args, { zh: !/^en/i.test(String(language || '')) });
+        } catch (error) {
+          if (error?.code !== 'INVALID_COPY_STUDY') throw error;
+          throw modeToolError({
+            code: 'INVALID_TOOL_ARGUMENTS',
+            path: error.path || '',
+            message: error.message,
+            retryAction: 'repair_args',
+            repairHint: 'name is the copy\'s name as text (leave it out when the researcher gave none); withImages is true or false.',
           });
         }
       },

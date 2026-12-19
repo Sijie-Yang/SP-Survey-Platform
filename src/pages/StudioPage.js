@@ -96,6 +96,11 @@ export default function StudioPage() {
   }, []);
 
   useEffect(() => { reloadProjects(); }, [reloadProjects]);
+  // The Assistant made a copy of a study: the list has one more.
+  useEffect(() => {
+    window.addEventListener('sp-studies-changed', reloadProjects);
+    return () => window.removeEventListener('sp-studies-changed', reloadProjects);
+  }, [reloadProjects]);
   useEffect(() => { setDrawerOpen(false); }, [projectId, desktop]);
 
   const sidebar = (
