@@ -152,7 +152,7 @@ test('a test fill stays out of the results even when practice is included; it is
     expect(version.textContent).toMatch(/· 2$/);
     expect(version.getAttribute('aria-pressed')).toBe('true');
     expect(fills.textContent).toBe('Test fills · 1');
-    expect(within(box).getByTestId('results-version-hint').textContent).toBe('Test fills are not part of the results. Press it to look at them.');
+    expect(within(box).getByTestId('results-version-hint').textContent).toContain('Test fills are not part of the results. Press it to look at them.');
     fireEvent.click(fills);
     await loaded(1);
     expect(fills.getAttribute('aria-pressed')).toBe('true');
@@ -481,6 +481,17 @@ test('responses from one version: no version buttons', async () => {
   // The row holds only the button that opens the box to make an AI panel.
   const row = await screen.findByTestId('results-version-switch');
   expect(within(row).getAllByRole('button').map((b) => b.getAttribute('data-testid'))).toEqual(['ai-panel-open']);
+});
+
+test('responses only from v1 while the link gives v3: the v1 button shows and the line says where new fills count', async () => {
+  const v1 = responses.map((r) => ({ ...r, survey_metadata: { survey_revision: 'sha256:a', published_version: 1 } }));
+  global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ responses: v1 }) });
+  render(<RegionProvider><ResultsAnalysis currentProject={{ id: 'p', publishedVersion: 3 }} surveyConfig={config} hideHeader studio /></RegionProvider>);
+  await loaded(2);
+  const row = await screen.findByTestId('results-version-switch');
+  expect(within(row).getByTestId('results-version-sha256:a').textContent).toBe('v1 · 2');
+  expect(within(row).queryByTestId('results-version-all')).toBeNull();
+  expect(within(row).getByTestId('results-version-hint').textContent).toBe('The link gives v3; new responses count as v3 (none yet).');
 });
 
 test('Studio shows the same page: one bar with the download, question charts first, Overview last', async () => {

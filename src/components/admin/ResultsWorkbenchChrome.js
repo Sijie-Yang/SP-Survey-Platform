@@ -67,8 +67,9 @@ export function ResultsPillToggle({ open, onChange, icon = null, children, ...re
 }
 
 /** `extra`: more buttons of the same look, after the versions (the row is shown for them alone too). */
-export function ResultsVersionSwitch({ t, tf, options = [], labels = {}, counts = {}, value, onChange, testFills = null, all = null, hint: versionHint = '', plain = false, extra = null, extraHint = '' }) {
-  const versions = options.length >= 2 || Boolean(testFills);
+export function ResultsVersionSwitch({ t, tf, options = [], labels = {}, counts = {}, value, onChange, testFills = null, all = null, hint: versionHint = '', plain = false, extra = null, extraHint = '', showSingle = false }) {
+  // `showSingle`: one version with responses still shows its button, so it is plain which version the results are from.
+  const versions = options.length >= 2 || Boolean(testFills) || (showSingle && options.length === 1 && options[0] !== 'historical_unknown');
   if (!versions && !extra) return null;
   const total = options.reduce((sum, id) => sum + (counts[id] || 0), 0);
   const pill = plain ? resultsPillSx : { textTransform: 'none', borderRadius: 5, fontWeight: 600, minHeight: 32 };

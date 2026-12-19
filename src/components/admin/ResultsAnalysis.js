@@ -3144,6 +3144,18 @@ export default function ResultsAnalysis({
     return shown ? scopeRows.filter(row => shown.includes(row.survey_metadata?.survey_revision || 'historical_unknown')) : scopeRows;
   }, [scopeRows, revisionFilter, togetherIds, allVersions]);
   // One line under the version buttons: what is shown now and what a press does.
+  // The version the link gives now, and where a new fill counts. Said even when only one version has responses.
+  const liveVersion = Number(currentProject?.publishedVersion ?? currentProject?.published_version) || 0;
+  const linkHint = useMemo(() => {
+    if (showsTestFills || dataSource !== 'human') return '';
+    if (!liveVersion) return adminMode || !currentProject ? '' : uiPair(language, 'Not published yet: the link shows the draft and responses count as "Before publishing".', '还没发布：链接显示草稿，回答算“发布前”。');
+    const liveHas = versionRows.some(row => Number(row.survey_metadata?.published_version) === liveVersion);
+    return uiPair(
+      language,
+      `The link gives v${liveVersion}; new responses count as v${liveVersion}${liveHas ? '.' : ' (none yet).'}`,
+      `链接现在是 v${liveVersion}，新回答算 v${liveVersion}${liveHas ? '。' : '（还没有回答）。'}`,
+    );
+  }, [showsTestFills, dataSource, liveVersion, versionRows, language, adminMode, currentProject]);
   const versionHint = useMemo(() => {
     if (showsTestFills || revisionOptions.length < 2) return '';
     const zh = isChineseLanguage(language);
@@ -3650,7 +3662,8 @@ export default function ResultsAnalysis({
               name: uiPair(language, 'All', '全部'),
               onShow: () => { setRevisionFilter(ALL_VERSIONS); if (dataSource === 'practice') setDataSource('human'); },
             } : null}
-            hint={versionHint}
+            hint={[linkHint, versionHint].filter(Boolean).join(isChineseLanguage(language) ? '' : ' ')}
+            showSingle
             testFills={practiceRowCount > 0 ? {
               count: practiceRowCount,
               shown: showsTestFills,

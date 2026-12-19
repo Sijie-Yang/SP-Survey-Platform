@@ -90,7 +90,7 @@ export function StudioBarNote({ children, tone = 'text.secondary', ...rest }) {
 const STATUS_TONE = { draft: 'warning', pending: 'warning', published: 'success', live: 'warning' };
 
 /** Draft / live / published / changes waiting, as a small soft chip. */
-export function StatusChip({ status, long = false, size = 'small' }) {
+export function StatusChip({ status, long = false, size = 'small', onClick = null, title = '' }) {
   const L = useL();
   const { state, version } = status || { state: 'draft', version: 0 };
   const label = {
@@ -98,14 +98,15 @@ export function StatusChip({ status, long = false, size = 'small' }) {
     // Never published: the link already works and shows the draft as it is saved.
     live: long ? L('Not published · the link shows the latest draft', '未发布 · 链接显示最新草稿') : L('Not published', '未发布'),
     published: long ? L(`Published v${version}`, `已发布 v${version}`) : L('Published', '已发布'),
-    pending: long ? L('Changes not published yet', '有改动还没发布') : L('Changed', '有改动'),
+    pending: long ? L(`v${version} · changes not published yet`, `v${version} · 有改动还没发布`) : L('Changed', '有改动'),
     local: L('Local', '本地'),
   }[state];
   const tone = STATUS_TONE[state];
-  return (
+  const chip = (
     <Chip
       size={size}
       label={label}
+      onClick={onClick || undefined}
       data-testid={long ? 'studio-status' : 'studio-list-status'}
       sx={(theme) => ({
         fontWeight: 600,
@@ -118,6 +119,7 @@ export function StatusChip({ status, long = false, size = 'small' }) {
       })}
     />
   );
+  return title ? <Tooltip title={title}>{chip}</Tooltip> : chip;
 }
 
 /** A tiny icon telling an AI page from a classic (question by question) survey. */
