@@ -7,7 +7,7 @@ import { saveProjectFull } from '../../lib/projectManager';
 import { fetchAdminResponsePage } from '../../lib/adminResults';
 
 // The page has loaded n responses: the count at the left end of the bar.
-// Opens a question card (the first one is open from the start).
+// Opens a question card (every card starts folded).
 const openCard = async (name) => {
   const button = await screen.findByRole('button', { name: new RegExp(`^(Expand|Collapse) analysis: ${name}$`) });
   if (button.getAttribute('aria-expanded') !== 'true') fireEvent.click(button);
@@ -313,6 +313,14 @@ test('without AI handlers (Studio) the analysis and explain buttons are not show
   fireEvent.click(screen.getByRole('tab', { name: /^Questions$/i }));
   await openCard('q');
   expect(screen.queryByRole('button', { name: 'Explain this question' })).toBeNull();
+});
+
+test('every question card starts folded, the first one too', async () => {
+  fetchAdminResponsePage.mockResolvedValueOnce(responses).mockResolvedValue([]);
+  render(<RegionProvider><ResultsAnalysis currentProject={{ id: 'p' }} surveyConfig={config} adminMode /></RegionProvider>);
+  await loaded(2);
+  const button = await screen.findByRole('button', { name: 'Expand analysis: q' });
+  expect(button.getAttribute('aria-expanded')).toBe('false');
 });
 
 test('with the AI handlers (classic editor) both buttons are there', async () => {

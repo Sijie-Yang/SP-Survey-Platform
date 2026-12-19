@@ -161,8 +161,8 @@ export default function AiAnalysisPanels({ questions, rows, people = null, site 
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState('');
   const [error, setError] = useState('');
-  // Which panels are open: a panel just made opens by itself; a single saved panel is open from the start.
-  const [open, setOpen] = useState(() => new Set(panels.length === 1 ? [panels[0].id] : []));
+  // Which panels are open: saved panels start folded; a panel just made opens by itself.
+  const [open, setOpen] = useState(() => new Set());
   const preview = useMemo(() => panelQuestions({ questions: picked.map((q) => q.name) }, questions, rows), [picked, questions, rows]);
   const full = panels.length >= PANEL_MAX_SAVED;
   const label = (q) => `${numberOf(q.name) ? `${numberOf(q.name)}. ` : ''}${questionTitle(q)}`;
