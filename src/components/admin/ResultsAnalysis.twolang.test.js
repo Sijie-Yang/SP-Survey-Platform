@@ -4,7 +4,7 @@ import ResultsAnalysis from './ResultsAnalysis';
 import { RegionProvider } from '../../contexts/RegionContext';
 
 // The page has loaded n responses: the count at the left end of the bar.
-// Opens a question card (the first one is open from the start).
+// Opens a question card (every card starts folded).
 const openCard = async (name) => {
   const button = await screen.findByRole('button', { name: new RegExp(`^(Expand|Collapse) analysis: ${name}$`) });
   if (button.getAttribute('aria-expanded') !== 'true') fireEvent.click(button);

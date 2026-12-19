@@ -24,7 +24,12 @@ const rows = Array.from({ length: 6 }, (_, p) => ({
   },
 }));
 const runner = async (code, records) => runAnalysisUnsandboxed(code, records);
-const show = (panels, onChange = jest.fn()) => render(<RegionProvider><AiAnalysisPanels questions={questions} rows={rows} panels={panels} onChange={onChange} pageHtmlOf={async () => ''} /></RegionProvider>);
+// Saved panels start folded: open each one, as a researcher would.
+const opened = (view) => {
+  view.container.querySelectorAll('[data-testid="ai-panel"] [aria-expanded="false"]').forEach((one) => fireEvent.click(one));
+  return view;
+};
+const show = (panels, onChange = jest.fn()) => opened(render(<RegionProvider><AiAnalysisPanels questions={questions} rows={rows} panels={panels} onChange={onChange} pageHtmlOf={async () => ''} /></RegionProvider>));
 
 test('with nothing picked the button is off', () => {
   show([]);
@@ -70,7 +75,7 @@ describe('scale and the researcher\'s own request', () => {
     { name: 'tense', type: 'rating', title: 'I feel tense', rateMin: 1, rateMax: 5 },
   ];
   const scaleRows = rows.map((row, p) => ({ ...row, responses: { ...row.responses, calm: 1 + (p % 5), tense: 5 - (p % 5) } }));
-  const showScale = (panels, onChange = jest.fn(async () => {})) => render(<RegionProvider><AiAnalysisPanels questions={scaleQuestions} rows={scaleRows} panels={panels} onChange={onChange} pageHtmlOf={async () => ''} /></RegionProvider>);
+  const showScale = (panels, onChange = jest.fn(async () => {})) => opened(render(<RegionProvider><AiAnalysisPanels questions={scaleQuestions} rows={scaleRows} panels={panels} onChange={onChange} pageHtmlOf={async () => ''} /></RegionProvider>));
 
   test('picked statements show one scale score; clicking a statement marks it reverse-worded and saves the mark', async () => {
     const made = await generatePanel({ questions: scaleQuestions, picked: ['calm', 'tense'], rows: scaleRows, runner });
@@ -124,7 +129,7 @@ test('a table of statements shows the survey\'s own wording; clicking a statemen
   const people = Array.from({ length: 6 }, (_, p) => ({ participant_id: `q${p + 1}`, responses: { alert: { type: 'matrix', answer: { s1: '3', s2: '1', s3: p % 2 ? '3' : '2' }, shown_images: [], shown_media_ids: [] } } }));
   const made = await generatePanel({ questions: [table], picked: ['alert'], rows: people, site: true, runner });
   const onChange = jest.fn(async () => {});
-  render(<RegionProvider><AiAnalysisPanels questions={[table]} rows={people} site panels={[made.panel]} onChange={onChange} pageHtmlOf={async () => ''} /></RegionProvider>);
+  opened(render(<RegionProvider><AiAnalysisPanels questions={[table]} rows={people} site panels={[made.panel]} onChange={onChange} pageHtmlOf={async () => ''} /></RegionProvider>));
   const chips = await screen.findAllByTestId('ai-panel-statement');
   expect(chips.map((c) => c.textContent)).toEqual(['I stay alert', 'I feel fully relaxed', 'I watch the exits']);
   fireEvent.click(chips[1]);
