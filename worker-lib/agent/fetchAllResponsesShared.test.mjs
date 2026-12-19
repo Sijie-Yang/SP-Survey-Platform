@@ -162,4 +162,18 @@ describe('reading every response of a study on the server', () => {
       db.restore();
     }
   });
+
+  it('fills in how long the read waited for the database when asked', async () => {
+    const db = stubDb(makeRows(30));
+    try {
+      const timing = {};
+      const got = await fetchAllResponses(env, PROJECT_ID, { timing });
+      assert.equal(got.length, 30);
+      assert.equal(timing.rows, 30);
+      assert.equal(timing.rowRequests, db.calls.reads.length);
+      assert.ok(timing.totalMs >= 0 && timing.requestMs.max >= timing.requestMs.min);
+    } finally {
+      db.restore();
+    }
+  });
 });

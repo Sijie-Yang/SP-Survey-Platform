@@ -181,8 +181,8 @@ const KEY_PAGE = 1000;
  * Results page reads them) and every long text, which is mostly the addresses
  * of the images shown (sharedStrings.js). The rows are the same as plain rows.
  */
-export async function fetchAllResponses(env, projectId, { maxRows = 0, maxBytes = 0 } = {}) {
-  if (!maxRows && !maxBytes) return fetchAllResponsesShared(env, projectId);
+export async function fetchAllResponses(env, projectId, { maxRows = 0, maxBytes = 0, timing = null } = {}) {
+  if (!maxRows && !maxBytes) return fetchAllResponsesShared(env, projectId, timing);
   let bytesRead = 0;
   return readAllResponsePages(async (offset, after) => {
     const pageSize = maxRows ? Math.min(1000, maxRows + 1 - offset) : 1000;
@@ -209,8 +209,16 @@ async function listResponseKeys(env, projectId) {
   }));
 }
 
-async function fetchAllResponsesShared(env, projectId) {
+/**
+ * `timing`, when given, is filled with how long the read waited for the database (the
+ * admin's project check shows it). On the server the clock only moves while waiting, so
+ * these are waiting times, not computing times.
+ */
+async function fetchAllResponsesShared(env, projectId, timing = null) {
+  const started = Date.now();
+  const requestMs = [];
   const keys = await listResponseKeys(env, projectId);
+  const keysMs = Date.now() - started;
   if (!keys.length) return [];
   const pool = createStringPool();
   const contracts = {}; // slim rows: recorded questions by key
@@ -251,8 +259,10 @@ async function fetchAllResponsesShared(env, projectId) {
   /** Reads these rows, keeps them by id, and returns how many characters of text they hold. */
   const readBatch = async (ids) => {
     let rows;
+    const asked = Date.now();
     try {
       rows = slim ? await readSlim(ids) : await readPlain(ids);
+      requestMs.push(Date.now() - asked);
     } catch (err) {
       if (slim && isMissingRpc(err)) {
         slim = false;
@@ -280,6 +290,7 @@ async function fetchAllResponsesShared(env, projectId) {
   const batches = [];
   for (let i = first.length; i < ids.length; i += size) batches.push(ids.slice(i, i + size));
   let next = 0;
+  const firstMs = Date.now() - started - keysMs;
   await Promise.all(Array.from({ length: Math.min(READ_PARALLEL, batches.length) }, async () => {
     while (next < batches.length) {
       const batch = batches[next];
@@ -295,6 +306,20 @@ async function fetchAllResponsesShared(env, projectId) {
     const row = byId.get(String(id));
     if (!row) throw new Error('Responses changed while loading. Refresh to load a consistent result set.');
     rows.push(row);
+  }
+  if (timing && typeof timing === 'object') {
+    const sorted = [...requestMs].sort((a, b) => a - b);
+    Object.assign(timing, {
+      rows: rows.length,
+      totalMs: Date.now() - started,
+      listIdsMs: keysMs,
+      firstRequestMs: firstMs,
+      rowRequests: requestMs.length,
+      rowsPerRequest: size,
+      atOnce: Math.min(READ_PARALLEL, batches.length),
+      requestMs: { min: sorted[0], median: sorted[Math.floor(sorted.length / 2)], max: sorted[sorted.length - 1] },
+      slim,
+    });
   }
   return rows;
 }
@@ -332,9 +357,9 @@ async function fetchSiliconResponses(env, projectId, runId) {
   }));
 }
 
-async function loadScopedResponses(env, projectId, opts) {
+async function loadScopedResponses(env, projectId, opts, ctx = null) {
   if (opts.dataSource === 'silicon') return fetchSiliconResponses(env, projectId, opts.siliconRunId);
-  return fetchAllResponses(env, projectId);
+  return fetchAllResponses(env, projectId, { timing: ctx?.readTiming || null });
 }
 
 /**
@@ -346,7 +371,7 @@ async function loadScopedResponses(env, projectId, opts) {
 export async function loadResultsView(env, ctx, projectId, filters = {}) {
   const project = await loadOwned(env, { ...ctx, projectId });
   const opts = parseFilters({ ...filters, projectId, limit: EXPORT_MAX });
-  const all = await loadScopedResponses(env, projectId, opts);
+  const all = await loadScopedResponses(env, projectId, opts, ctx);
   const { surveyConfig, rows: versionRows } = versionView(all, draftConfig(project), opts);
   if (filters.excludeFlagged === undefined && typeof surveyConfig?.excludeFlaggedFromAnalysis === 'boolean') {
     opts.excludeFlagged = surveyConfig.excludeFlaggedFromAnalysis;
@@ -381,7 +406,7 @@ export async function listResponses(env, ctx, projectId, filters = {}) {
   const project = await loadOwned(env, { ...ctx, projectId });
   const opts = parseFilters(filters);
   const surveyConfig = draftConfig(project);
-  const all = await loadScopedResponses(env, projectId, opts);
+  const all = await loadScopedResponses(env, projectId, opts, ctx);
   requireKnownRevision(all, opts.surveyRevision);
   const filtered = filterRows(all, opts, surveyConfig);
   const slice = filtered.slice(opts.offset, opts.offset + opts.limit);
@@ -426,7 +451,7 @@ export async function exportResponses(env, ctx, projectId, filters = {}) {
     throw Object.assign(new Error('format must be json, wide_csv, both, long_csv, summary_csv, analysis_bundle, or dataset_package'), { status: 400 });
   }
 
-  const all = await loadScopedResponses(env, projectId, opts);
+  const all = await loadScopedResponses(env, projectId, opts, ctx);
   const { surveyConfig, rows: versionRows } = versionView(all, draftConfig(project), opts, { keepUnset: format === 'json' });
   // Questions answered on the same screen as an image question get that image (analysis only).
   const analysed = linkSameScreenMedia(versionRows, surveyConfig);
@@ -554,7 +579,7 @@ export async function exportResponses(env, ctx, projectId, filters = {}) {
 export async function summarizeResponses(env, ctx, projectId, filters = {}) {
   const project = await loadOwned(env, { ...ctx, projectId });
   const opts = parseFilters({ ...filters, projectId, limit: EXPORT_MAX });
-  const all = await loadScopedResponses(env, projectId, opts);
+  const all = await loadScopedResponses(env, projectId, opts, ctx);
   const { surveyConfig, rows: versionRows } = versionView(all, draftConfig(project), opts);
   if (all.length > EXPORT_MAX) {
     throw Object.assign(
