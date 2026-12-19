@@ -9,8 +9,9 @@ import {
   setProjectPublicSlug,
   updateProjectMeta,
 } from '../projectHandlers.mjs';
-import { copyOwnStudy, loadOwned, mediaEntryKey, readMediaLibrary, saveMediaLibrary } from '../projectLifecycle.mjs';
+import { copyOwnStudy, studyDataDownload, loadOwned, mediaEntryKey, readMediaLibrary, saveMediaLibrary } from '../projectLifecycle.mjs';
 import { COPY_STUDY_DESCRIPTION, COPY_STUDY_PARAMETERS, COPY_STUDY_TOOL } from '../studyCopy.mjs';
+import { DATA_DOWNLOAD_DESCRIPTION, DATA_DOWNLOAD_PARAMETERS, DATA_DOWNLOAD_TOOL } from '../dataDownload.mjs';
 import { deletePrefixMedia } from '../r2AgentMedia.mjs';
 import { normalizeOperationsArg, validateSurveyConfig } from '../../designProtocol.mjs';
 import {
@@ -806,6 +807,24 @@ export function createDesignerTools({
             repairHint: 'Say which files: files (names as the library lists them), fromFolder, or nameContains. Ask the researcher when it is not clear which files they mean.',
           });
         }
+      },
+    });
+  }
+  // The download of the study's responses: the tool counts them, the reply's button downloads them.
+  if ((assistantMode === 'spscheme' || assistantMode === 'agent') && userId) {
+    tools.push({
+      name: DATA_DOWNLOAD_TOOL,
+      description: DATA_DOWNLOAD_DESCRIPTION,
+      minPermission: 'ask',
+      domain: 'project',
+      parameters: DATA_DOWNLOAD_PARAMETERS,
+      async execute(args) {
+        const scopedId = currentProjectId();
+        if (!scopedId) throw new Error('projectId is required');
+        const ctx = ownerUserId
+          ? { userId, serviceRole: true }
+          : { accessToken, userId };
+        return studyDataDownload(env, ctx, scopedId, args);
       },
     });
   }

@@ -23,6 +23,7 @@ const TOOL_STATUS_NEUTRAL = {
   survey_delete_media: ['Working on the image library…', '正在处理图片库…'],
   survey_restore_version: ['Looking at the versions…', '正在查看历史版本…'],
   survey_copy_study: ['Copying the study…', '正在复制研究…'],
+  survey_download_data: ['Getting the data ready…', '正在准备数据…'],
 };
 
 export function localizeLoadingStatus(status, t = {}) {
@@ -176,6 +177,7 @@ const TOOL_LABELS = {
   survey_delete_media: ['Delete files from the image library', '删除图片库里的文件'],
   survey_restore_version: ['Go back to an earlier version', '恢复以前的版本'],
   survey_copy_study: ['Copy this study', '复制这个研究'],
+  survey_download_data: ['Download the data', '下载数据'],
 };
 
 export function toolLabel(tool, language = 'zh') {
@@ -310,6 +312,10 @@ export function toolSummaryText(summary, language = 'zh') {
     [/^Nothing restored: version (\d+) is what participants get now$/i, '没有恢复：参与者现在用的就是第 $1 版'],
     [/^Nothing restored: the researcher has not confirmed$/i, '没有恢复：还没有确认'],
     [/^Nothing restored: the study changed (?:after the confirm|just now)$/i, '没有恢复：确认之后研究又改过'],
+    // survey_download_data (worker-lib/agent/dataDownload.mjs).
+    [/^The data download is ready: (\d+) response\(s\)$/i, '数据可以下载了：$1 份回答'],
+    [/^The data download is ready$/i, '数据可以下载了'],
+    [/^Nothing to download yet: no responses$/i, '还没有可下载的数据：还没有回答'],
     // survey_copy_study (worker-lib/agent/studyCopy.mjs).
     [/^Copied the study as "(.+)" \(without the images\)$/i, '已复制为新研究「$1」（不带图片）'],
     [/^Copied the study as "(.+)"$/i, '已复制为新研究「$1」'],

@@ -78,6 +78,7 @@ import {
   saveStatusFromRun,
   linkToCopyFromTools,
   studyCopyFromTools,
+  dataDownloadFromTools,
   removedAnalysesFromTools,
   savedAnalysesFromTools,
   writeProcessExpanded,
@@ -87,6 +88,7 @@ import ChatMarkdown from './ChatMarkdown';
 import ModelAccountNotice from './ModelAccountNotice';
 import AssistantCopyLink from './AssistantCopyLink';
 import AssistantOpenStudy from './AssistantOpenStudy';
+import AssistantDownloadData from './AssistantDownloadData';
 import { CHAT_GAP, chatBubbleSx, chatComposerRowSx, chatComposerSx, chatInputSx, chatListSx } from '../../lib/chatLook';
 import { ReviewCard, ReviewComposerOptions } from './ReviewPanel';
 import { reviewRoleEmoji, reviewRoleLabel } from '../../lib/reviewMode';
@@ -980,6 +982,8 @@ export default function ChatAssistant({
                               {!isUser && !running ? <AssistantCopyLink link={linkToCopyFromTools(tools)} language={language} /> : null}
                               {/* A copy of the study made by the AI: one press opens it. */}
                               {!isUser && !running ? <AssistantOpenStudy study={studyCopyFromTools(tools)} language={language} /> : null}
+                              {/* The study's data offered by the AI: one press downloads it (the Results tab's own download). */}
+                              {!isUser && !running ? <AssistantDownloadData download={dataDownloadFromTools(tools)} project={currentProject} language={language} /> : null}
                               {isUser ? (
                                 msg.content ? (
                                   <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', lineHeight: 1.6, overflowWrap: 'anywhere', color: 'inherit' }}>

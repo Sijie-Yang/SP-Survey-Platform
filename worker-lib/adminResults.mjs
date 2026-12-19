@@ -2,13 +2,17 @@ import { getUserFromBearer, jsonResponse } from './auth/supabaseJwt.mjs';
 import { supabaseRest } from './supabaseUserClient.mjs';
 import { loadSurveyResponsePage, RESPONSE_INTERACTIVE_BATCH, RESPONSE_INTERACTIVE_KEY_PAGE } from './surveyResponsePages.mjs';
 
-/** Exact response count of a project (service role), or null when it cannot be read. */
-export async function countProjectResponses(env, projectId, signal) {
+/**
+ * Exact response count of a project (service role), or null when it cannot be read.
+ * `filters`: more PostgREST conditions on the rows, e.g. { 'survey_metadata->>practice_mode': 'eq.true' }.
+ */
+export async function countProjectResponses(env, projectId, signal, filters = null) {
   try {
     const root = (env.SUPABASE_URL || env.REACT_APP_SUPABASE_URL || '').replace(/\/$/, '');
     const key = env.SUPABASE_SERVICE_ROLE_KEY;
     if (!root || !key) return null;
     const res = await fetch(`${root}/rest/v1/survey_responses?${new URLSearchParams({
+      ...(filters || {}),
       project_id: `eq.${projectId}`,
       select: 'id',
     })}`, {

@@ -16,6 +16,7 @@ import { MEDIA_ORGANIZE_NOT_DONE_NOTE, MEDIA_ORGANIZE_RULE, MEDIA_ORGANIZE_TOOL 
 import { MEDIA_DELETE_RULE, MEDIA_DELETE_TOOL } from '../mediaDelete.mjs';
 import { RESTORE_NOT_DONE_NOTE, RESTORE_VERSION_RULE, RESTORE_VERSION_TOOL } from '../versionRestore.mjs';
 import { COPY_NOT_DONE_NOTE, COPY_STUDY_RULE, COPY_STUDY_TOOL } from '../studyCopy.mjs';
+import { DATA_DOWNLOAD_NOT_DONE_NOTE, DATA_DOWNLOAD_RULE, DATA_DOWNLOAD_TOOL } from '../dataDownload.mjs';
 import { RECRUITMENT_NOT_DONE_NOTE, RECRUITMENT_RULE, RECRUITMENT_TOOL, RECRUITMENT_TOOLS, repairPlatformLinks } from '../recruitmentActions.mjs';
 import { ANALYSIS_NOT_MADE_NOTE, RESULTS_ACTIONS_RULE, RESULTS_ANALYSIS_TOOLS, createResultsAnalysisTools } from '../resultsAnalysisTools.mjs';
 import { loadStudyInfo } from './studyState.mjs';
@@ -122,6 +123,7 @@ Workflow:
 19. ${MEDIA_DELETE_RULE} Such a request needs neither survey_capabilities nor survey_get_draft.
 20. ${RESTORE_VERSION_RULE} Such a request needs neither survey_capabilities nor survey_get_draft.
 21. ${COPY_STUDY_RULE} Such a request needs neither survey_capabilities nor survey_get_draft.
+22. ${DATA_DOWNLOAD_RULE} Such a request needs neither survey_capabilities nor survey_get_draft.
 
 Replying:
 - Reply in the language of the researcher's latest message, also when the survey or the earlier turns are in another language.
@@ -167,6 +169,7 @@ The study is one web page built with SP-Scheme: the page holds the welcome, cons
 - ${MEDIA_DELETE_RULE}
 - ${RESTORE_VERSION_RULE}
 - ${COPY_STUDY_RULE}
+- ${DATA_DOWNLOAD_RULE}
 - When the platform gives you the page's code (a <page-code> block below), answer questions about how a screen behaves from that code, and say only what it shows. Never say you cannot see the page's code when the block is there.
 - After the tool returns, say in one or two plain sentences what changed. If it was not saved, list the problems it returned and suggest what to ask for instead. If it returns unchanged, the page is exactly as before: say that nothing was changed and never that it is fixed.
 - The box on the study page where the researcher confirms how images are drawn is called "How images are drawn" (in Chinese always “抽图说明”): use that one name.
@@ -291,7 +294,8 @@ export function notDoneReminder({ intent = {}, hasAnalysisTools = false, hasStud
   const wantsLibrary = Boolean(intent.mediaLibrary && hasStudyTools);
   const wantsRestore = Boolean(intent.versionRestore && hasStudyTools);
   const wantsCopy = Boolean(intent.studyCopy && hasStudyTools);
-  if (!wantsAnalysis && !wantsPublish && !wantsSetting && !wantsRecruitment && !wantsLibrary && !wantsRestore && !wantsCopy) return null;
+  const wantsData = Boolean(intent.dataDownload && hasStudyTools);
+  if (!wantsAnalysis && !wantsPublish && !wantsSetting && !wantsRecruitment && !wantsLibrary && !wantsRestore && !wantsCopy && !wantsData) return null;
   return (content, { succeeded = [] } = {}) => {
     if (held()) return '';
     if (wantsAnalysis && !succeeded.some((name) => RESULTS_ANALYSIS_TOOLS.includes(name) || name === 'survey_results_summary')) return ANALYSIS_NOT_MADE_NOTE;
@@ -302,6 +306,7 @@ export function notDoneReminder({ intent = {}, hasAnalysisTools = false, hasStud
     if (wantsLibrary && !succeeded.some((name) => name === MEDIA_ORGANIZE_TOOL || name === MEDIA_DELETE_TOOL || name === 'survey_update_media_dataset')) return MEDIA_ORGANIZE_NOT_DONE_NOTE;
     if (wantsRestore && !succeeded.includes(RESTORE_VERSION_TOOL)) return RESTORE_NOT_DONE_NOTE;
     if (wantsCopy && !succeeded.includes(COPY_STUDY_TOOL)) return COPY_NOT_DONE_NOTE;
+    if (wantsData && !succeeded.includes(DATA_DOWNLOAD_TOOL)) return DATA_DOWNLOAD_NOT_DONE_NOTE;
     if (wantsPublish && !succeeded.includes(PUBLISH_TOOL)) return PUBLISH_NOT_DONE_NOTE;
     return '';
   };
@@ -634,7 +639,7 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
   // whatever id the model passes.
   const modeTools = spSchemeMode
     ? [
-      ...coreTools.filter((tool) => ['survey_get_draft', 'survey_preview_urls', SET_COMPLETION_CODE_TOOL, ...STUDY_ACTION_TOOLS, ...RECRUITMENT_TOOLS, MEDIA_ORGANIZE_TOOL, MEDIA_DELETE_TOOL, RESTORE_VERSION_TOOL, COPY_STUDY_TOOL].includes(tool.name)),
+      ...coreTools.filter((tool) => ['survey_get_draft', 'survey_preview_urls', SET_COMPLETION_CODE_TOOL, ...STUDY_ACTION_TOOLS, ...RECRUITMENT_TOOLS, MEDIA_ORGANIZE_TOOL, MEDIA_DELETE_TOOL, RESTORE_VERSION_TOOL, COPY_STUDY_TOOL, DATA_DOWNLOAD_TOOL].includes(tool.name)),
       ...createPlatformTools({
         env,
         userId,
@@ -755,7 +760,7 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
   // The same for a tidy-up of the image library: files are moved, the page is not written.
   // Going back to a published version is the platform's own restore: the page is never rewritten for it
   // ("it is broken now, go back to the last version" reads like a problem report).
-  const settingOnly = Boolean((intent.recruitment || intent.mediaLibrary || intent.versionRestore || intent.studyCopy) && !intent.draftWrite);
+  const settingOnly = Boolean((intent.recruitment || intent.mediaLibrary || intent.versionRestore || intent.studyCopy || intent.dataDownload) && !intent.draftWrite);
   const draftRequested = draftChangeRequired({
     policyRequires: modePolicy.requireDraftChange,
     spSchemeMode,
@@ -941,7 +946,7 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
       // An analysis saved to Results is a saved thing too: "added" in the reply is then true, and gets no note.
       replyWithoutChange: spSchemeMode
         ? (content, { unchanged = false, succeeded = [] } = {}) => ((unchanged || claimsPageChange(content))
-          && !(!unchanged && succeeded.some((name) => RESULTS_ANALYSIS_TOOLS.includes(name) || STUDY_ACTION_TOOLS.includes(name) || RECRUITMENT_TOOLS.includes(name) || name === MEDIA_ORGANIZE_TOOL || name === MEDIA_DELETE_TOOL || name === RESTORE_VERSION_TOOL || name === COPY_STUDY_TOOL))
+          && !(!unchanged && succeeded.some((name) => RESULTS_ANALYSIS_TOOLS.includes(name) || STUDY_ACTION_TOOLS.includes(name) || RECRUITMENT_TOOLS.includes(name) || name === MEDIA_ORGANIZE_TOOL || name === MEDIA_DELETE_TOOL || name === RESTORE_VERSION_TOOL || name === COPY_STUDY_TOOL || name === DATA_DOWNLOAD_TOOL))
           ? `${content}\n\n${unchangedPageNote(content, { writerReturnedSame: unchanged })}`
           : content)
         : null,
