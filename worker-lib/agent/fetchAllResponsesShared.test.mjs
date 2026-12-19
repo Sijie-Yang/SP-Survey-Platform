@@ -29,9 +29,10 @@ function makeRows(n) {
 }
 
 /** The database as the Worker sees it: key pages by cursor, rows by id, and the slim-rows function. */
-function stubDb(rows, { rpc = true, breakId = null } = {}) {
+function stubDb(rows, { rpc = true, breakId = null, dropId = null } = {}) {
   const original = globalThis.fetch;
-  const calls = { rpc: 0, contractsSent: 0, plain: 0, reads: [] };
+  const calls = { rpc: 0, contractsSent: 0, plain: 0, reads: [], maxAtOnce: 0 };
+  let running = 0;
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
   const sorted = [...rows].sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
   globalThis.fetch = async (url, init = {}) => {
@@ -41,7 +42,11 @@ function stubDb(rows, { rpc = true, breakId = null } = {}) {
       calls.rpc += 1;
       const { p_ids: ids, p_known_contracts: known } = JSON.parse(init.body);
       calls.reads.push(ids.length);
-      const picked = sorted.filter((r) => ids.includes(r.id));
+      running += 1;
+      calls.maxAtOnce = Math.max(calls.maxAtOnce, running);
+      await new Promise((resolve) => setTimeout(resolve, 2));
+      running -= 1;
+      const picked = sorted.filter((r) => ids.includes(String(r.id)) && r.id !== dropId);
       const contracts = {};
       const refs = [];
       const out = picked.map((r) => {
@@ -94,13 +99,12 @@ describe('reading every response of a study on the server', () => {
     }
   });
 
-  it('sizes each read from the rows read so far: small rows in large reads, large rows in small ones', async () => {
+  it('sizes the batches from the first rows: small rows in large batches, large rows in small ones', async () => {
     const small = stubDb(makeRows(511));
     try {
       await fetchAllResponses(env, PROJECT_ID);
-      assert.equal(small.calls.reads[0], 16);
-      assert.equal(small.calls.reads[1], 200);
-      assert.equal(small.calls.reads.reduce((a, b) => a + b, 0), 511);
+      assert.equal(small.calls.reads[0], 8);
+      assert.deepEqual([...small.calls.reads.slice(1)].sort((a, b) => b - a), [200, 200, 103]);
     } finally {
       small.restore();
     }
@@ -110,10 +114,21 @@ describe('reading every response of a study on the server', () => {
     try {
       const got = await fetchAllResponses(env, PROJECT_ID);
       assert.equal(got.length, 60);
-      assert.ok(large.calls.reads.slice(1).every((n) => n <= 20), `reads: ${large.calls.reads.join(',')}`);
-      assert.ok(got.every((row) => JSON.stringify(row) === JSON.stringify(big.find((b) => b.id === row.id))), 'rows unchanged');
+      assert.ok(large.calls.reads.slice(1).every((n) => n <= 10), `reads: ${large.calls.reads.join(',')}`);
+      assert.ok(large.calls.maxAtOnce > 1 && large.calls.maxAtOnce <= 4, `at once: ${large.calls.maxAtOnce}`);
+      assert.ok(got.every((row, i) => JSON.stringify(row) === JSON.stringify([...big].sort((a, b) => (a.created_at < b.created_at ? 1 : -1))[i])), 'rows unchanged and newest first');
     } finally {
       large.restore();
+    }
+  });
+
+  it('says so when a response disappears while the study is being read', async () => {
+    const rows = makeRows(30);
+    const db = stubDb(rows, { dropId: rows[20].id });
+    try {
+      await assert.rejects(fetchAllResponses(env, PROJECT_ID), /changed while loading/);
+    } finally {
+      db.restore();
     }
   });
 

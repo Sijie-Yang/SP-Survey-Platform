@@ -6,7 +6,7 @@ jest.mock('../../worker-lib/supabaseUserClient.mjs', () => ({ supabaseRest: jest
 const oldQ = { name: 'old', type: 'rating', rateMin: 1, rateMax: 5 };
 const old = { id: 'a', participant_id: 'p', responses: { old: { answer: 4 } }, survey_metadata: { survey_revision: 'v1', survey_response_contract: { questions: [oldQ] } } };
 const newer = { id: 'b', participant_id: 'p2', responses: { other: { answer: 2 } }, survey_metadata: { survey_revision: 'v2', survey_response_contract: { questions: [{ name: 'other', type: 'rating' }] } } };
-beforeEach(() => { loadOwned.mockResolvedValue({ survey_config_draft: { pages: [{ elements: [{ name: 'renamed', type: 'text' }] }] } }); supabaseRest.mockImplementation((env, opts) => Promise.resolve(!opts.query.includes('&or=') ? [old, newer] : [])); });
+beforeEach(() => { loadOwned.mockResolvedValue({ survey_config_draft: { pages: [{ elements: [{ name: 'renamed', type: 'text' }] }] } }); supabaseRest.mockImplementation((env, opts) => (String(opts.path || '').includes('/rpc/') ? Promise.reject(Object.assign(new Error('no such function'), { status: 404, code: 'PGRST202' })) : Promise.resolve(!String(opts.query || '').includes('&or=') ? [old, newer] : []))); });
 test('MCP typed exports and summaries use a single recorded questionnaire version', async () => {
   const exported = await exportResponses({}, {}, 'p', { format: 'long_csv', surveyRevision: 'v1' });
   expect(exported.n).toBe(1); expect(exported.longCsv).toContain('old'); expect(exported.longCsv).not.toContain('renamed');

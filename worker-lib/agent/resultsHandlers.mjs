@@ -1,6 +1,6 @@
 import { readAllResponsePages, responseCursorFilter } from '../../src/lib/responsePagination.js';
-import { loadSurveyResponsePage } from '../../src/lib/responsePageLoader.js';
-import { restoreResponseContracts } from '../../src/lib/slimResponses.js';
+import { classifyRowFailure, responseIdsQuery, responseListQuery } from '../../src/lib/responsePageLoader.js';
+import { CONTRACT_KEY, isMissingRpc, restoreResponseContracts, rowsFromSlimResult } from '../../src/lib/slimResponses.js';
 import { createStringPool, shareStrings } from '../../src/lib/sharedStrings.js';
 import { recordedRevisionSelection, recordedSurveyConfig, revisionVersionLabels, rowInVersions, togetherVersions } from '../../src/lib/recordedSurvey.js';
 import { mergeVersionRows } from '../../src/lib/mergedVersions.js';
@@ -155,11 +155,16 @@ function hasAnswer(qData) {
   return true;
 }
 
-// One read of rows is sized to about this much text, so that what is being
-// parsed at any moment stays small next to a Worker's 128 MB.
-const READ_TARGET_CHARS = 4_000_000;
-const READ_FIRST_ROWS = 16;
+// Rows are read in batches of about this much text, a few batches at a time,
+// so that what is being parsed at any moment stays small next to a Worker's
+// 128 MB, and a large study does not take one round trip to the database per
+// batch one after the other (measured on production: 60 round trips in a row
+// took 40 s; the database itself answers all of them in 3 s).
+const READ_TARGET_CHARS = 2_000_000;
+const READ_FIRST_ROWS = 8;
 const READ_MAX_ROWS = 200;
+const READ_PARALLEL = 4;
+const KEY_PAGE = 1000;
 
 /**
  * Every response row of a project, newest first.
@@ -170,8 +175,8 @@ const READ_MAX_ROWS = 200;
  * Without limits (analysis, lists, exports) a study must fit in a Worker's
  * memory whole, and a study with many rounds per response does not when it is
  * read as one piece of JSON (measured on a real one: 511 responses, 230 KB
- * each, 118 MB). So the rows are read a few megabytes at a time, one read
- * after the other, and two things are kept once instead of once per
+ * each, 118 MB). So the ids are listed first, the rows are then read in small
+ * batches, a few at a time, and two things are kept once instead of once per
  * occurrence: the questions recorded with a response (once per version, as the
  * Results page reads them) and every long text, which is mostly the addresses
  * of the images shown (sharedStrings.js). The rows are the same as plain rows.
@@ -195,45 +200,103 @@ export async function fetchAllResponses(env, projectId, { maxRows = 0, maxBytes 
   }, maxRows ? { maxRows } : undefined);
 }
 
+/** Id and time of every response of the project, newest first: a few dozen bytes a row. */
+async function listResponseKeys(env, projectId) {
+  return readAllResponsePages((offset, after) => supabaseRest(env, {
+    path: '/rest/v1/survey_responses',
+    serviceRole: true,
+    query: responseListQuery(projectId, { select: 'id,created_at', after, limit: KEY_PAGE }),
+  }));
+}
+
 async function fetchAllResponsesShared(env, projectId) {
-  const contracts = {};
+  const keys = await listResponseKeys(env, projectId);
+  if (!keys.length) return [];
   const pool = createStringPool();
-  let mode = 'auto';
-  let rowsPerRead = READ_FIRST_ROWS;
-  return readAllResponsePages(async (offset, after) => {
-    const page = await loadSurveyResponsePage((opts) => supabaseRest(env, opts), projectId, {
-      after: after ? { id: after.id, created_at: after.created_at } : null,
-      mode,
-      knownContracts: Object.keys(contracts),
-      // One read per page, sized from the rows read so far.
-      keyLimit: rowsPerRead,
-      legacyKeyLimit: rowsPerRead,
-      batchSize: rowsPerRead,
-      concurrency: 1,
-      maxBytes: Number.MAX_SAFE_INTEGER,
-      maxFetchBytes: Number.MAX_SAFE_INTEGER,
+  const contracts = {}; // slim rows: recorded questions by key
+  const contractByText = new Map(); // plain rows: recorded questions by their JSON text
+  const byId = new Map();
+  let slim = true;
+
+  const readPlain = async (ids) => {
+    const rows = await supabaseRest(env, {
+      path: '/rest/v1/survey_responses',
+      serviceRole: true,
+      query: responseIdsQuery(projectId, ids, '*'),
     });
-    // A row that could not be read whole is never analysed as if it were complete.
-    if (page.skipped.length) {
-      throw Object.assign(new Error(`${page.skipped.length} response(s) could not be read (${page.skipped[0].reason}). No partial results were used.`), {
-        status: 500,
-        code: 'RESPONSES_UNREADABLE',
-      });
+    for (const row of rows || []) {
+      const contract = row?.survey_metadata?.[CONTRACT_KEY];
+      if (!contract || typeof contract !== 'object') continue;
+      const text = JSON.stringify(contract);
+      if (!contractByText.has(text)) contractByText.set(text, contract);
+      row.survey_metadata[CONTRACT_KEY] = contractByText.get(text);
     }
-    mode = page.mode;
-    for (const [key, contract] of Object.entries(page.contracts)) {
-      if (!(key in contracts)) {
-        shareStrings(contract, pool);
-        contracts[key] = contract;
+    return rows || [];
+  };
+
+  const readSlim = async (ids) => {
+    const result = await supabaseRest(env, {
+      path: '/rest/v1/rpc/survey_response_rows',
+      method: 'POST',
+      serviceRole: true,
+      body: { p_project_id: projectId, p_ids: ids.map(String), p_known_contracts: Object.keys(contracts) },
+    });
+    const rows = rowsFromSlimResult(result);
+    for (const [key, contract] of Object.entries(result?.contracts || {})) {
+      if (!(key in contracts)) contracts[key] = contract;
+    }
+    return restoreResponseContracts(rows, contracts);
+  };
+
+  /** Reads these rows, keeps them by id, and returns how many characters of text they hold. */
+  const readBatch = async (ids) => {
+    let rows;
+    try {
+      rows = slim ? await readSlim(ids) : await readPlain(ids);
+    } catch (err) {
+      if (slim && isMissingRpc(err)) {
+        slim = false;
+        return readBatch(ids);
       }
+      // One row too large or broken for the database to send: find it, and say so.
+      if (ids.length === 1) {
+        throw Object.assign(new Error(`A response could not be read (${classifyRowFailure(err)}). No partial results were used.`), {
+          status: 500,
+          code: 'RESPONSES_UNREADABLE',
+        });
+      }
+      const mid = Math.ceil(ids.length / 2);
+      return (await readBatch(ids.slice(0, mid))) + (await readBatch(ids.slice(mid)));
     }
-    const chars = shareStrings(page.responses, pool);
-    if (page.responses.length) {
-      const perRow = Math.max(chars / page.responses.length, 1);
-      rowsPerRead = Math.min(READ_MAX_ROWS, Math.max(READ_FIRST_ROWS / 2, Math.floor(READ_TARGET_CHARS / perRow)));
+    const chars = shareStrings(rows, pool);
+    for (const row of rows) byId.set(String(row.id), row);
+    return chars;
+  };
+
+  const ids = keys.map((key) => key.id);
+  const first = ids.slice(0, READ_FIRST_ROWS);
+  const perRow = Math.max((await readBatch(first)) / first.length, 1);
+  const size = Math.min(READ_MAX_ROWS, Math.max(4, Math.floor(READ_TARGET_CHARS / perRow)));
+  const batches = [];
+  for (let i = first.length; i < ids.length; i += size) batches.push(ids.slice(i, i + size));
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(READ_PARALLEL, batches.length) }, async () => {
+    while (next < batches.length) {
+      const batch = batches[next];
+      next += 1;
+      // eslint-disable-next-line no-await-in-loop
+      await readBatch(batch);
     }
-    return restoreResponseContracts(page.responses, contracts);
-  });
+  }));
+
+  // Never present a set with a hole in it as the study.
+  const rows = [];
+  for (const id of ids) {
+    const row = byId.get(String(id));
+    if (!row) throw new Error('Responses changed while loading. Refresh to load a consistent result set.');
+    rows.push(row);
+  }
+  return rows;
 }
 
 async function fetchSiliconResponses(env, projectId, runId) {
