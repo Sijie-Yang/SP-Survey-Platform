@@ -16,6 +16,8 @@ import {
 import { normalizeProjectMetadata, metadataFromRow, projectCardFromRow } from './projectMeta.mjs';
 import { hydrateSkillContracts } from './skillContracts.mjs';
 import { copyStudy } from './studyCopy.mjs';
+import { dataDownload } from './dataDownload.mjs';
+import { countProjectResponses } from '../adminResults.mjs';
 import {
   copyObjects,
   copyPrefixMedia,
@@ -1285,3 +1287,19 @@ export async function saveMediaLibrary(env, ctx, projectId, { preloadedImages, i
 
 // Re-export helpers used by update path
 export { normalizeProjectMetadata, metadataFromRow, projectCardFromRow, createDefaultSurveyConfig };
+
+/**
+ * "Give me the data" for the Assistant (worker-lib/agent/dataDownload.mjs): how many responses the
+ * download holds. The count is read only after the study itself was read as the researcher who asks.
+ */
+export async function studyDataDownload(env, ctx, projectId, args = {}) {
+  let allowed = false;
+  return dataDownload(args, {
+    read: async () => {
+      const row = await loadOwned(env, { ...ctx, projectId });
+      allowed = true;
+      return row;
+    },
+    count: (filters) => (allowed ? countProjectResponses(env, projectId, undefined, filters) : null),
+  });
+}

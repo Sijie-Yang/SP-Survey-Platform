@@ -234,6 +234,17 @@ export function studyCopyFromTools(tools = []) {
   const made = copiedStudiesFromTools(tools).filter(result => result.studyCopied === true && result.copy?.id);
   return made.length ? { id: String(made[made.length - 1].copy.id), name: String(made[made.length - 1].copy.name || '') } : null;
 }
+/** What survey_download_data said in these steps (a download offered, or nothing to download), in order. */
+export function dataDownloadsFromTools(tools = []) {
+  return tools.filter(tool => tool?.name === 'survey_download_data' && isDone(tool) && (tool.result.dataDownload === true || tool.result.nothingToDownload)).map(tool => tool.result);
+}
+/** The download these steps offered, for the "Download data" button with the reply: { responses } (null when not counted), or null. */
+export function dataDownloadFromTools(tools = []) {
+  const offered = dataDownloadsFromTools(tools).filter(result => result.dataDownload === true);
+  if (!offered.length) return null;
+  const n = offered[offered.length - 1].responses;
+  return { responses: Number.isFinite(n) ? n : null };
+}
 /** Did this run make a copy of the study? The list of studies then has one more. (from the run's events) */
 export function studyCopiedByRun(events = [], runId = '') {
   return events.some(event => {
@@ -516,6 +527,18 @@ export function processHeadline(tools = [], {
     if (collapsed.some(tool => writes(tool) && tool.status === 'running')) return L('Writing the survey', '正在写问卷');
     if (collapsed.some(tool => writes(tool) && tool.status === 'done')) return L('Saved, checking it', '已保存，正在核对');
     return L('Working', '正在处理');
+  }
+  // The study's data offered as a download (or nothing to download yet). Nothing is changed by it.
+  const dataDownloads = dataDownloadsFromTools(collapsed);
+  if (dataDownloads.length && !collapsed.some(tool => tool?.status === 'done' && !/^(?:survey_download_data|survey_results_summary|survey_get_draft|survey_capabilities|survey_preview_urls)$/.test(tool?.name || ''))) {
+    const last = dataDownloads[dataDownloads.length - 1];
+    if (last.dataDownload === true) {
+      return (Number.isFinite(last.responses)
+        ? L(`The data is ready to download: ${last.responses} response(s)`, `数据可以下载了：${last.responses} 份回答`)
+        : L('The data is ready to download', '数据可以下载了'))
+        + L(' · nothing was changed', ' · 没有改动任何东西');
+    }
+    return L('Nothing to download yet: no responses', '还没有可下载的数据：还没有回答') + L(' · nothing was changed', ' · 没有改动任何东西');
   }
   // A copy of the study made by the AI, or why none was made. (A page change in the same steps has its own line.)
   const studyCopies = copiedStudiesFromTools(collapsed);

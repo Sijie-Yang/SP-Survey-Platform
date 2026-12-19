@@ -137,6 +137,24 @@ function asksStudyCopy(clause) {
   return STUDY_COPY.test(clause) && !NOT_STUDY_COPY.test(clause) && !KEEP_ONE_STUDY.test(clause);
 }
 
+// The study's collected responses as files ("export the data"). An export of the survey itself, of
+// images or of a chart is something else, and so is a question about what the answers show.
+const DATA_WORD_ZH = '(?:数据|答卷|回答|回复|结果|问卷结果|csv|excel|表格)';
+const DATA_DOWNLOAD = new RegExp([
+  `(?:下载|导出|导一下|导一份|打包|拿到|发我|发给我|给我)[^，,。；;]{0,12}${DATA_WORD_ZH}`,
+  `${DATA_WORD_ZH}[^，,。；;]{0,12}(?:下载|导出|打包|发我|发给我|给我一份|导给我)`,
+  '\\b(?:download|export)\\b[^.;]{0,30}\\b(?:data|dataset|responses?|results?|answers?|csv|spreadsheet)\\b',
+  '\\b(?:data|dataset|responses?|results?|answers?)\\b[^.;]{0,20}\\b(?:as|to|in)\\s+(?:a\\s+)?(?:csv|excel|zip|file|spreadsheet)\\b',
+  '\\b(?:give|send|get)\\s+me\\b[^.;]{0,20}\\b(?:data|dataset|csv|responses|raw data)\\b',
+].join('|'), 'i');
+const NOT_DATA_DOWNLOAD = /(?:看看|说明了?什么|怎么样|总结|解释|讲讲|图片|照片|图像|媒体|图表|分析图|模板|html|页面|网页|问卷文件|链接|二维码|images?\b|photos?\b|pictures?\b|media\b|charts?\b|figures?\b|template|\bpage\b|\blink\b|qr\b)/i;
+const KEEP_THE_DATA = /(?:不要|别|不用|不必|无需|勿)[^，,。；;]{0,4}(?:下载|导出|打包)|\b(?:do not|don't|dont|never|no need to)\b[^.;]{0,12}\b(?:download|export)\b/i;
+
+/** The clause asks for the study's responses as files. */
+function asksDataDownload(clause) {
+  return DATA_DOWNLOAD.test(clause) && !NOT_DATA_DOWNLOAD.test(clause) && !KEEP_THE_DATA.test(clause);
+}
+
 /** The clause asks to go back to an earlier published version (or to take back a publish). */
 function asksVersionRestore(clause) {
   return VERSION_RESTORE.test(clause) && !NOT_VERSION_RESTORE.test(clause) && !KEEP_THE_VERSION.test(clause) && !MAKES_SURVEY.test(clause);
@@ -197,6 +215,7 @@ function classifyClauseBase(clause, { publish = true, media = true } = {}) {
   // Before "publish": "go back to the version published before" names publishing and asks for a restore.
   if (asksVersionRestore(clause)) return 'version_restore';
   if (asksStudyCopy(clause)) return 'study_copy';
+  if (asksDataDownload(clause)) return 'data_download';
   if (DELETE.test(clause)) return 'delete';
   if (publish && PUBLISH.test(clause)) return 'publish';
   if (asksStudySetting(clause)) return 'project_meta';
@@ -226,7 +245,7 @@ export function classifyUserIntent(message, assistantMode = 'agent') {
   let goals = unique;
   if (continuePrior && !goals.includes('draft_edit')) goals = ['draft_edit', ...goals];
   if (explanation) {
-    goals = goals.map((goal) => (goal === 'publish' || goal === 'delete' || goal === 'draft_edit' || goal === 'results_analysis' || goal === 'recruitment' || goal === 'media_library' || goal === 'version_restore' || goal === 'study_copy'
+    goals = goals.map((goal) => (goal === 'publish' || goal === 'delete' || goal === 'draft_edit' || goal === 'results_analysis' || goal === 'recruitment' || goal === 'media_library' || goal === 'version_restore' || goal === 'study_copy' || goal === 'data_download'
       ? 'answer'
       : goal));
   }
@@ -260,6 +279,8 @@ export function classifyUserIntent(message, assistantMode = 'agent') {
     versionRestore,
     // Asks for a copy of this study as a new study; this study is not changed.
     studyCopy: goals.includes('study_copy'),
+    // Asks for the collected responses as files; the platform offers the download, nothing is changed.
+    dataDownload: goals.includes('data_download'),
     publishOrDelete,
     publish: goals.includes('publish'),
     // Asked in so many words to publish now: done without asking again.

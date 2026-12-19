@@ -232,3 +232,13 @@ test('a copy of the study made by the AI: its label, its lines and its waiting l
   expect(toolSummaryText('Copied the study as "Night walk (copy)"', 'en')).toBe('Copied the study as "Night walk (copy)"');
   expect(localizeLoadingStatus('Using survey_copy_study…', { aiSidebarStatusUsingTool: '正在调用 {tool}…' })).toBe('正在复制研究…');
 });
+
+test('the data download offered by the AI: its label, its lines and its waiting line read plainly', () => {
+  expect(toolLabel({ name: 'survey_download_data' }, 'zh')).toBe('下载数据');
+  expect(toolLabel({ name: 'survey_download_data' }, 'en')).toBe('Download the data');
+  expect(toolSummaryText('The data download is ready: 12 response(s)', 'zh')).toBe('数据可以下载了：12 份回答');
+  expect(toolSummaryText('The data download is ready', 'zh')).toBe('数据可以下载了');
+  expect(toolSummaryText('Nothing to download yet: no responses', 'zh')).toBe('还没有可下载的数据：还没有回答');
+  expect(toolSummaryText('The data download is ready: 12 response(s)', 'en')).toBe('The data download is ready: 12 response(s)');
+  expect(localizeLoadingStatus('Using survey_download_data…', { aiSidebarStatusUsingTool: '正在调用 {tool}…' })).toBe('正在准备数据…');
+});

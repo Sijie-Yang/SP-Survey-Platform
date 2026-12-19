@@ -825,3 +825,29 @@ describe('a copy of the study made by the AI', () => {
     expect(studyCopiedByRun([{ type: 'tool.result', run_id: 'r1', payload: { name: 'survey_publish', ok: true, result: { studyCopied: true } } }], 'r1')).toBe(false);
   });
 });
+
+describe('the data download offered by the AI', () => {
+  // eslint-disable-next-line global-require
+  const { dataDownloadsFromTools, dataDownloadFromTools, processHeadline: headline } = require('./surveyAssistantUtils');
+  const offered = { name: 'survey_download_data', status: 'done', result: { success: true, dataDownload: true, responses: 12, files: ['responses_wide.csv', 'responses_raw.json'] } };
+  const uncounted = { name: 'survey_download_data', status: 'done', result: { success: true, dataDownload: true } };
+  const nothing = { name: 'survey_download_data', status: 'done', result: { success: true, dataDownload: false, nothingToDownload: 'no_responses', responses: 0 } };
+
+  it('the button is there only when a download was offered', () => {
+    expect(dataDownloadFromTools([offered])).toEqual({ responses: 12 });
+    expect(dataDownloadFromTools([uncounted])).toEqual({ responses: null });
+    expect(dataDownloadFromTools([nothing])).toBeNull();
+    expect(dataDownloadFromTools([])).toBeNull();
+    expect(dataDownloadFromTools([{ ...offered, status: 'error' }])).toBeNull();
+    expect(dataDownloadsFromTools([offered, nothing])).toHaveLength(2);
+  });
+
+  it('the steps line says how many responses, and that nothing was changed', () => {
+    expect(headline([offered], { language: 'zh' })).toBe('数据可以下载了：12 份回答 · 没有改动任何东西');
+    expect(headline([offered], { language: 'en' })).toBe('The data is ready to download: 12 response(s) · nothing was changed');
+    expect(headline([uncounted], { language: 'zh' })).toBe('数据可以下载了 · 没有改动任何东西');
+    expect(headline([nothing], { language: 'zh' })).toBe('还没有可下载的数据：还没有回答 · 没有改动任何东西');
+    // Reading the results first does not change the line.
+    expect(headline([{ name: 'survey_results_summary', status: 'done', result: { success: true } }, offered], { language: 'zh' })).toBe('数据可以下载了：12 份回答 · 没有改动任何东西');
+  });
+});
