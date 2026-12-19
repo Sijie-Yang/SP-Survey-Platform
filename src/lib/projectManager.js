@@ -39,6 +39,7 @@ import { saveSurveyConfig, loadSurveyConfig, deleteSurveyConfig } from './survey
 import { readStoredOwnResponse, settingsForSave, stripOwnResponseSupabase } from './ownResponseSupabase';
 import { getTemplateById } from './projectTemplates';
 import { hydrateSkillContractSnapshots } from './skillContracts';
+import { withCurrentMediaUrls } from './mediaHost';
 
 const ACTIVE_PROJECT_KEY = 'active_project_id';
 const isPlatformMode = () => !!supabase;
@@ -160,6 +161,7 @@ async function sbLoadProject(projectId) {
     .maybeSingle();
   if (!error && data) {
     const project = rowToProject(data);
+    const live = withCurrentMediaUrls(data);
     // The live version rides along with the full row, so Studio need not read
     // the same columns again (getProjectReleaseState). Not enumerable: copies
     // and saves of the project never carry it.
@@ -167,8 +169,8 @@ async function sbLoadProject(projectId) {
       Object.defineProperty(project, '_releaseState', {
         value: {
           release_managed: data.release_managed,
-          survey_config_published: data.survey_config_published,
-          published_media: data.published_media,
+          survey_config_published: live.survey_config_published,
+          published_media: live.published_media,
         },
         enumerable: false,
       });
@@ -287,7 +289,9 @@ async function sbDeleteProject(projectId) {
   if (error) throw error;
 }
 
-function rowToProject(row) {
+function rowToProject(storedRow) {
+  // Media stored with the platform's first media address is read with the current one.
+  const row = withCurrentMediaUrls(storedRow);
   // Owner/editor views use the draft; participant RPC payloads contain only the live config.
   const latest = row.survey_config_draft ?? row.survey_config ?? {};
   const draftUpdatedAt = row.draft_updated_at || row.updated_at || null;

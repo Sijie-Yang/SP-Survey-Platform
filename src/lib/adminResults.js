@@ -2,6 +2,7 @@ import { supabase } from './supabase';
 import { restoreResponseContracts } from './slimResponses';
 import { loadSurveyResponsePage, RESPONSE_INTERACTIVE_BATCH, RESPONSE_INTERACTIVE_KEY_PAGE } from './responsePageLoader';
 import { tr } from './adminLang';
+import { withCurrentMediaUrls } from './mediaHost';
 
 const API_BASE = process.env.REACT_APP_SERVER_URL || process.env.REACT_APP_API_URL || '';
 
@@ -61,7 +62,11 @@ function restorePage({ responses, contracts: received, mode }, loadSession) {
   const contracts = loadSession?.contracts || new Map();
   for (const [key, contract] of Object.entries(received || {})) contracts.set(key, contract);
   if (loadSession && (mode === 'legacy' || mode === 'slim')) loadSession.mode = mode;
-  return restoreResponseContracts(responses, contracts);
+  // Responses recorded with the platform's first media address are read with the
+  // current one, like the project they belong to (mediaHost.js). Done here, in
+  // the browser only: the Worker keeps reading projects and responses as stored,
+  // so the two always carry the same address on either side.
+  return withCurrentMediaUrls(restoreResponseContracts(responses, contracts));
 }
 
 const SUPABASE_URL = (process.env.REACT_APP_SUPABASE_URL || '').replace(/\/$/, '');
