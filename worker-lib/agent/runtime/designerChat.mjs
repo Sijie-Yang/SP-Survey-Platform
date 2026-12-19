@@ -290,10 +290,22 @@ export function draftChangeRequired({ policyRequires = false, spSchemeMode = fal
  * The reply, ended with the platform's own sentence when the last try to delete or move library files
  * stopped at a name that is not in the library (`lastTry` is that tool result, or null).
  */
+// A "(Platform check: …)" paragraph is the platform's own voice. A model that has seen one in the
+// conversation sometimes writes one itself; that one is taken out, so the line is only ever the platform's.
+const PLATFORM_CHECK_PARAGRAPH = /(^|\n)[ \t]*[（(]\s*(?:平台核对|Platform check)\s*[:：][^\n]*(?=\n|$)/gi;
+
+export function withoutOwnPlatformCheck(content) {
+  const text = String(content || '');
+  const cut = text.replace(PLATFORM_CHECK_PARAGRAPH, '$1');
+  if (cut === text) return content;
+  return cut.replace(/\n{3,}/g, '\n\n').trim() || content;
+}
+
 export function libraryReplyFacts(content, lastTry) {
-  const note = nameMismatchNote(lastTry, content);
-  if (!note || String(content || '').includes(note)) return content;
-  return `${content}\n\n${note}`;
+  const own = withoutOwnPlatformCheck(content);
+  const note = nameMismatchNote(lastTry, own);
+  if (!note) return own;
+  return `${own}\n\n${note}`;
 }
 
 export function notDoneReminder({ intent = {}, hasAnalysisTools = false, hasStudyTools = false, held = () => false } = {}) {
