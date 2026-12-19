@@ -105,6 +105,56 @@ export function pickByNames(entries, names, scope) {
 }
 
 /**
+ * What a "some names are not in the library" result says, so that neither the model nor the researcher has
+ * to work out which of the typed names was the wrong one: the names that are missing, the names that are
+ * there (and were NOT touched), and one summary line that names the missing ones.
+ * `verb` is "deleted" or "moved".
+ */
+export function nameMismatchFacts(byName, names, verb) {
+  const missing = new Set(byName.notFound);
+  const unclear = new Set(byName.ambiguous.map((item) => item.name));
+  const inLibrary = [];
+  names.forEach((typed) => {
+    const wanted = String(typed || '').trim().replace(/^\/+/, '');
+    const base = wanted.slice(wanted.lastIndexOf('/') + 1);
+    if (wanted && !missing.has(wanted) && !unclear.has(base) && !inLibrary.includes(wanted)) inLibrary.push(wanted);
+  });
+  const shown = byName.notFound.slice(0, 3).join(', ') + (byName.notFound.length > 3 ? ` and ${byName.notFound.length - 3} more` : '');
+  const parts = [];
+  if (byName.notFound.length) parts.push(`not in the library: ${shown}`);
+  if (byName.ambiguous.length) parts.push(`${byName.ambiguous.length} name${byName.ambiguous.length === 1 ? ' is' : 's are'} in more than one folder`);
+  return {
+    summary: `Nothing ${verb}: ${parts.join('; ')}`,
+    namesLeftAsTheyAre: inLibrary.slice(0, NAMES_SHOWN),
+  };
+}
+
+/**
+ * The platform's own sentence for the end of a reply when the last try to delete or move files stopped at
+ * a name that is not in the library: which names are missing, and that the others were left as they are.
+ * A weak model gets this wrong in its own words (says a file was deleted, or names the wrong file).
+ * `report` is the tool's result; `text` is the reply (its language is used).
+ */
+export function nameMismatchNote(report, text) {
+  if (!report || !Array.isArray(report.notFound) || !report.notFound.length) return '';
+  if (report.nothingDeleted !== true && report.nothingMoved !== true) return '';
+  const zh = /[\u4e00-\u9fff]/.test(String(text || ''));
+  const deleting = report.nothingDeleted === true;
+  const more = Number(report.notFoundCount) > report.notFound.length ? Number(report.notFoundCount) - report.notFound.length : 0;
+  const kept = Array.isArray(report.namesLeftAsTheyAre) ? report.namesLeftAsTheyAre : [];
+  if (zh) {
+    const missing = report.notFound.join('、') + (more ? ` 等 ${report.notFoundCount} 个` : '');
+    return `（平台核对：这次没有${deleting ? '删除' : '移动'}任何文件。图片库里没有：${missing}。`
+      + (kept.length ? `${kept.join('、')} 在图片库里，${deleting ? '还没有删' : '还没有动'}；要只${deleting ? '删' : '移'}${kept.length > 1 ? '这些' : '它'}，再说一声。` : '')
+      + '）';
+  }
+  const missing = report.notFound.join(', ') + (more ? ` and ${more} more` : '');
+  return `(Platform check: no file was ${deleting ? 'deleted' : 'moved'} this time. Not in the image library: ${missing}.`
+    + (kept.length ? ` ${kept.join(', ')} ${kept.length > 1 ? 'are' : 'is'} in the library and ${kept.length > 1 ? 'were' : 'was'} left as ${kept.length > 1 ? 'they are' : 'it is'}; say so to ${deleting ? 'delete' : 'move'} only ${kept.length > 1 ? 'those' : 'that one'}.` : '')
+    + ')';
+}
+
+/**
  * @param {object} args the tool's arguments
  * @param {{ read: () => Promise<object>, save: (next: object) => Promise<object>, linkFolder?: (folder: string) => Promise<boolean> }} io
  *   read → { preloadedImages, imageDatasetConfig, prefix, surveyConfig, publishedVersion };
@@ -206,16 +256,16 @@ export async function organizeMedia(args = {}, { read, save, linkFolder = null }
   if (fileNames.length) {
     const byName = pickByNames(entries, fileNames, scope);
     if (byName.notFound.length || byName.ambiguous.length) {
-      const parts = [];
-      if (byName.notFound.length) parts.push(`${byName.notFound.length} name${byName.notFound.length === 1 ? ' is' : 's are'} not in the library${scope !== null ? ` in ${folderLabel(scope)}` : ''}`);
-      if (byName.ambiguous.length) parts.push(`${byName.ambiguous.length} name${byName.ambiguous.length === 1 ? ' is' : 's are'} in more than one folder`);
+      const facts = nameMismatchFacts(byName, fileNames, 'moved');
       return {
-        summary: `Nothing moved: ${parts.join(' and ')}`,
+        summary: facts.summary,
         saved: false,
         nothingMoved: true,
+        nameMismatch: true,
         ...(byName.notFound.length ? { notFound: byName.notFound.slice(0, NAMES_SHOWN), notFoundCount: byName.notFound.length } : {}),
         ...(byName.ambiguous.length ? { ambiguous: byName.ambiguous.slice(0, NAMES_SHOWN) } : {}),
-        note: 'No file was moved. Use the file names exactly as the library lists them (the study state above has them); for a name that is in several folders, write it as "folder/name" or give fromFolder. When it is not clear which files the researcher means, ask them.',
+        ...(facts.namesLeftAsTheyAre.length ? { namesLeftAsTheyAre: facts.namesLeftAsTheyAre } : {}),
+        note: 'NO file was moved, also not the names in namesLeftAsTheyAre (those are in the library). The names in notFound are the ones that are not in the library: tell the researcher exactly those, and never that a file was moved. To move the ones that exist, call again with only those names. For a name that is in several folders, write it as "folder/name" or give fromFolder.',
       };
     }
     picked = byName.picked;

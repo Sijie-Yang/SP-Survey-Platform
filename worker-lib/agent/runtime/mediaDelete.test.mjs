@@ -12,7 +12,8 @@ import { createDesignerTools } from './designerTools.mjs';
 import { createToolRegistry } from './tools.mjs';
 import { redactSecrets } from './events.mjs';
 import { applyAssistantModeToTools, getAssistantModePolicy } from './modes.mjs';
-import { DESIGNER_SYSTEM, SP_SCHEME_DESIGNER_SYSTEM, notDoneReminder } from './designerChat.mjs';
+import { DESIGNER_SYSTEM, SP_SCHEME_DESIGNER_SYSTEM, libraryReplyFacts, notDoneReminder } from './designerChat.mjs';
+import { nameMismatchNote } from '../mediaOrganize.mjs';
 import { classifyUserIntent } from './taskIntent.mjs';
 import { classifyUserIntent as classifyInBrowser } from '../../../src/hooks/taskIntent.js';
 import { PLATFORM_FACTS } from './studyState.mjs';
@@ -218,6 +219,9 @@ describe('nothing is deleted without the researcher\'s yes to exactly this list'
     assert.equal(missing.nothingDeleted, true);
     assert.equal(missing.nameMismatch, true);
     assert.deepEqual(missing.notFound, ['zz.jpg']);
+    assert.equal(missing.summary, 'Nothing deleted: not in the library: zz.jpg');
+    assert.deepEqual(missing.namesLeftAsTheyAre, ['b.jpg']);
+    assert.match(missing.note, /NO file was deleted/);
     const twice = await deleteMedia({ files: ['a.jpg'] }, { ...io, confirmed: { fingerprint: 'x' } });
     assert.deepEqual(twice.ambiguous, [{ name: 'a.jpg', folders: ['day', 'night'] }]);
     const exact = await confirmAndDelete({ files: ['night/a.jpg'] }, io);
@@ -367,5 +371,31 @@ describe('a request to delete files from the library is never read as a change t
     const remind = notDoneReminder({ intent: classifyUserIntent('把 night 文件夹里的图都删掉', 'spscheme'), hasStudyTools: true });
     assert.match(remind('好的', { succeeded: [] }), /survey_delete_media/);
     assert.equal(remind('好的', { succeeded: [MEDIA_DELETE_TOOL] }), '');
+  });
+});
+
+describe('a reply after a name that is not in the library', () => {
+  const mismatch = { saved: false, nothingDeleted: true, nameMismatch: true, notFound: ['salou_06.jpg'], notFoundCount: 1, namesLeftAsTheyAre: ['salou_05.jpg'] };
+
+  it('ends with the platform\'s own facts, whatever the model wrote', () => {
+    // Seen live with a weak model: "only salou_05.jpg was deleted" although nothing was.
+    const zh = libraryReplyFacts('salou_06.jpg 不在图片库中，只有 salou_05.jpg 被删除了。', mismatch);
+    assert.match(zh, /平台核对：这次没有删除任何文件。图片库里没有：salou_06\.jpg。salou_05\.jpg 在图片库里，还没有删/);
+    const en = libraryReplyFacts('Only salou_05.jpg was deleted.', mismatch);
+    assert.match(en, /Platform check: no file was deleted this time\. Not in the image library: salou_06\.jpg\. salou_05\.jpg is in the library and was left as it is/);
+    // Not added twice.
+    assert.equal(libraryReplyFacts(zh, mismatch), zh);
+  });
+
+  it('says nothing after a deletion, a move, or when no library tool ran', () => {
+    assert.equal(libraryReplyFacts('好的。', null), '好的。');
+    assert.equal(libraryReplyFacts('已删除。', { saved: true, librarySaved: true, filesDeleted: 1 }), '已删除。');
+    assert.equal(libraryReplyFacts('没有符合的文件。', { saved: false, nothingDeleted: true, noMatch: true }), '没有符合的文件。');
+    assert.equal(nameMismatchNote({ nothingDeleted: true, ambiguous: [{ name: 'a.jpg', folders: ['x', 'y'] }] }, '好'), '');
+  });
+
+  it('a move that stopped the same way is told the same way', () => {
+    const moved = nameMismatchNote({ nothingMoved: true, notFound: ['a.jpg', 'b.jpg'], notFoundCount: 5, namesLeftAsTheyAre: ['c.jpg', 'd.jpg'] }, '好');
+    assert.match(moved, /这次没有移动任何文件。图片库里没有：a\.jpg、b\.jpg 等 5 个。c\.jpg、d\.jpg 在图片库里，还没有动；要只移这些/);
   });
 });

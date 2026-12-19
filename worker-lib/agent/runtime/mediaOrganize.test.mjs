@@ -139,7 +139,10 @@ describe('moving files', () => {
     assert.equal(missing.saved, false);
     assert.equal(missing.nothingMoved, true);
     assert.deepEqual(missing.notFound, ['zzz.jpg']);
-    assert.match(missing.summary, /^Nothing moved: 1 name is not in the library/);
+    assert.equal(missing.summary, 'Nothing moved: not in the library: zzz.jpg');
+    // The name that IS there is named too, so nobody has to guess which one was wrong.
+    assert.deepEqual(missing.namesLeftAsTheyAre, ['b.jpg']);
+    assert.match(missing.note, /NO file was moved/);
     const twice = await organizeMedia({ files: ['a.jpg'], toFolder: 'x' }, io);
     assert.deepEqual(twice.ambiguous, [{ name: 'a.jpg', folders: ['day', 'night'] }]);
     assert.equal(state.saves.length, 0);

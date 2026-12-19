@@ -701,7 +701,8 @@ describe('the AI deletes files from the image library', () => {
   });
 
   it('nothing deleted is said as that', () => {
-    expect(processHeadline([gone({ saved: false, nothingDeleted: true, nameMismatch: true, notFound: ['zz.jpg'] })])).toBe('没有删除：有文件名对不上');
+    expect(processHeadline([gone({ saved: false, nothingDeleted: true, nameMismatch: true, notFound: ['zz.jpg'] })])).toBe('没有删除：图片库里没有 zz.jpg');
+    expect(processHeadline([gone({ saved: false, nothingDeleted: true, nameMismatch: true, ambiguous: [{ name: 'a.jpg' }] })])).toBe('没有删除：有文件名对不上');
     expect(processHeadline([gone({ saved: false, nothingDeleted: true, noMatch: true })], { language: 'en' })).toBe('Nothing deleted: no file matches');
     expect(processHeadline([gone({ saved: false, nothingDeleted: true, libraryChanged: true })])).toBe('没有删除：确认之后图片库变了');
     expect(processHeadline([gone({ saved: false, nothingDeleted: true, notFound: true, folder: 'nope' })])).toBe('没有删除：没有这个文件夹');
@@ -780,7 +781,8 @@ describe('the AI tidies the image library', () => {
   });
 
   it('nothing done: why', () => {
-    expect(processHeadline([tidy({ saved: false, nothingMoved: true, notFound: ['x.jpg'] })])).toBe('没有移动文件：有文件名对不上');
+    expect(processHeadline([tidy({ saved: false, nothingMoved: true, notFound: ['x.jpg'] })])).toBe('没有移动文件：图片库里没有 x.jpg');
+    expect(processHeadline([tidy({ saved: false, nothingMoved: true, ambiguous: [{ name: 'a.jpg' }] })])).toBe('没有移动文件：有文件名对不上');
     expect(processHeadline([tidy({ saved: false, nothingMoved: true, noMatch: true })])).toBe('没有移动文件：没有符合的文件');
     expect(processHeadline([tidy({ saved: false, notEmpty: true, filesInside: 3 })])).toBe('没有删除文件夹：里面还有文件');
     expect(processHeadline([tidy({ saved: true, settingUnchanged: true })])).toBe('图片库本来就是这样，没有改动');

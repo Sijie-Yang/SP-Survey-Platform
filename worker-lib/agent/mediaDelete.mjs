@@ -18,6 +18,7 @@ import {
   isRoot,
   libraryEntries,
   pickByNames,
+  nameMismatchFacts,
 } from './mediaOrganize.mjs';
 
 export const MEDIA_DELETE_TOOL = 'survey_delete_media';
@@ -108,19 +109,18 @@ function resolve(args = {}, state = {}, { keyOf = null } = {}) {
   if (fileNames.length) {
     const byName = pickByNames(entries, fileNames, scope);
     if (byName.notFound.length || byName.ambiguous.length) {
-      const parts = [];
-      if (byName.notFound.length) parts.push(`${byName.notFound.length} name${plural(byName.notFound.length, ' is', 's are')} not in the library${scope !== null ? ` in ${folderLabel(scope)}` : ''}`);
-      if (byName.ambiguous.length) parts.push(`${byName.ambiguous.length} name${plural(byName.ambiguous.length, ' is', 's are')} in more than one folder`);
+      const facts = nameMismatchFacts(byName, fileNames, 'deleted');
       return {
         ...base,
         report: {
-          summary: `Nothing deleted: ${parts.join(' and ')}`,
+          summary: facts.summary,
           saved: false,
           nothingDeleted: true,
           nameMismatch: true,
           ...(byName.notFound.length ? { notFound: byName.notFound.slice(0, NAMES_SHOWN), notFoundCount: byName.notFound.length } : {}),
           ...(byName.ambiguous.length ? { ambiguous: byName.ambiguous.slice(0, NAMES_SHOWN) } : {}),
-          note: 'No file was deleted and the researcher was not asked to confirm. Use the file names exactly as the library lists them (the study state above has them); for a name that is in several folders, write it as "folder/name" or give fromFolder. When it is not clear which files the researcher means, ask them.',
+          ...(facts.namesLeftAsTheyAre.length ? { namesLeftAsTheyAre: facts.namesLeftAsTheyAre } : {}),
+          note: 'NO file was deleted, also not the names in namesLeftAsTheyAre (those are in the library and are still there), and the researcher was not asked to confirm. The names in notFound are the ones that are not in the library: tell the researcher exactly those, and never that a file was deleted. To delete the ones that exist, call again with only those names. For a name that is in several folders, write it as "folder/name" or give fromFolder.',
         },
       };
     }

@@ -294,6 +294,8 @@ export function toolSummaryText(summary, language = 'zh') {
     [/^Moved (\d+) files? to folder "(.+)"$/i, '已把 $1 个文件移到文件夹 $2'],
     [/^Moved (\d+) files? out of folders$/i, '已把 $1 个文件移出文件夹'],
     [/^Nothing moved: no file matches$/i, '没有移动：没有符合的文件'],
+    [/^Nothing moved: not in the library: ([^;]+?) and (\d+) more$/i, '没有移动：图片库里没有 $1 等文件'],
+    [/^Nothing moved: not in the library: ([^;]+)$/i, '没有移动：图片库里没有 $1'],
     [/^Nothing moved: .+$/i, '没有移动：有文件名对不上'],
     [/^Nothing to move: .+$/i, '文件本来就在那里，没有改动'],
     // survey_delete_media (worker-lib/agent/mediaDelete.mjs).
@@ -301,6 +303,8 @@ export function toolSummaryText(summary, language = 'zh') {
     [/^Nothing deleted: no file matches$/i, '没有删除：没有符合的文件'],
     [/^Nothing deleted: the researcher has not confirmed$/i, '没有删除：还没有确认'],
     [/^Nothing deleted: the library changed after the researcher confirmed$/i, '没有删除：确认之后图片库变了'],
+    [/^Nothing deleted: not in the library: ([^;]+?) and (\d+) more$/i, '没有删除：图片库里没有 $1 等文件'],
+    [/^Nothing deleted: not in the library: ([^;]+)$/i, '没有删除：图片库里没有 $1'],
     [/^Nothing deleted: .+$/i, '没有删除：有文件名对不上'],
     // survey_restore_version (worker-lib/agent/versionRestore.mjs).
     [/^Restored version (\d+); it is published as version (\d+)$/i, '已恢复第 $1 版，现在是第 $2 版'],
