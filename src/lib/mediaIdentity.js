@@ -1,10 +1,13 @@
+import { currentMediaUrl } from './mediaHost.js';
+
 // Analysis resolves the same few hundred media URLs once per trial, per method, per question.
 const IDENTITY_CACHE_LIMIT = 20000;
 const identityCache = new Map();
 
 /** Stable source identity. Filenames are labels, not globally unique IDs. */
 export function mediaIdentityKey(value) {
-  const source = typeof value === 'string' ? value : value?.url || value?.name || '';
+  // The old and the current media address are the same file (mediaHost.js).
+  const source = currentMediaUrl(typeof value === 'string' ? value : value?.url || value?.name || '');
   if (/^https?:\/\//i.test(source)) {
     const cached = identityCache.get(source);
     if (cached !== undefined) return cached;

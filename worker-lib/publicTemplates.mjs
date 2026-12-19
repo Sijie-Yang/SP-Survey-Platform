@@ -11,6 +11,7 @@
  * already shows is returned: no submitter, no account ids, no credentials.
  */
 import { supabaseRest } from './supabaseUserClient.mjs';
+import { withCurrentMediaUrls } from '../src/lib/mediaHost.js';
 
 const OWN_RESPONSE_KEYS = new Set(['ownresponsesupabase', 'own_response_supabase']);
 
@@ -30,7 +31,9 @@ const TEMPLATE_ID = /^[a-z0-9][a-z0-9-]{0,99}$/;
 const ROW_COLUMNS = 'id,name,description,author,year,category,tags,paper_url,huggingface_dataset,dataset,survey_config,'
   + 'is_pinned,show_on_landing,preloaded_images,image_dataset_config,thumbnail_url,created_at,updated_at';
 
-export function publicTemplateFromRow(row, paper = null) {
+export function publicTemplateFromRow(storedRow, paper = null) {
+  // Covers and images stored with the first media address go out with the current one.
+  const row = withCurrentMediaUrls(storedRow);
   return {
     id: row.id,
     name: row.name || '',
