@@ -14,7 +14,7 @@ import PublicHeader, { PublicFooter } from '../components/layout/PublicHeader';
 import { useRegion } from '../contexts/RegionContext';
 import { tf } from '../contexts/adminI18n';
 import HomeCiteButton from '../components/HomeCiteButton';
-import DownloadListButton, { LIBRARY_ACTIONS_SX } from '../components/library/DownloadListButton';
+import DownloadListButton, { LIBRARY_ACTIONS_SX, libraryActionSx } from '../components/library/DownloadListButton';
 import { downloadCsv, templatesListCsv } from '../lib/libraryListCsv';
 import {
   matchesTemplateSearch, TemplatePreviewDialog, TemplateRow, templateDisplayName, useTemplateLibrary,
@@ -267,7 +267,7 @@ export default function TemplatesPage() {
             </Typography>
           </Box>
           <Box sx={{ ...LIBRARY_ACTIONS_SX, mb: 0 }} data-testid="templates-actions">
-            <Button variant="outlined" size="small" startIcon={<Article />} onClick={() => navigate('/add-template')}>
+            <Button variant="outlined" size="small" startIcon={<Article />} onClick={() => navigate('/add-template')} sx={libraryActionSx(t.landRequestTemplate)}>
               {t.landRequestTemplate}
             </Button>
             <DownloadListButton
@@ -277,7 +277,7 @@ export default function TemplatesPage() {
               data-testid="templates-download-list"
               onDownload={() => downloadCsv(templatesListCsv(templates, { zh, origin: window.location.origin }), 'sp-survey-templates')}
             />
-            <Button variant="outlined" size="small" color="secondary" startIcon={<DesignServices />} onClick={() => navigate('/request-survey-design')}>
+            <Button variant="outlined" size="small" color="secondary" startIcon={<DesignServices />} onClick={() => navigate('/request-survey-design')} sx={libraryActionSx(t.landRequestDesign)}>
               {t.landRequestDesign}
             </Button>
             <HomeCiteButton

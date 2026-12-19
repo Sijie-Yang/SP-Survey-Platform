@@ -19,7 +19,7 @@ import { useRegion } from '../contexts/RegionContext';
 import HomeCiteButton from '../components/HomeCiteButton';
 import PaperCiteButton from '../components/library/PaperCiteButton';
 import AddPaperButton from '../components/papers/AddPaperButton';
-import DownloadListButton, { LIBRARY_ACTIONS_SX } from '../components/library/DownloadListButton';
+import DownloadListButton, { LIBRARY_ACTIONS_SX, libraryActionSx } from '../components/library/DownloadListButton';
 import { downloadCsv, papersListCsv } from '../lib/libraryListCsv';
 import { tf } from '../contexts/adminI18n';
 import { paperTemplateDoc } from './paperTemplateDocs';
@@ -479,7 +479,7 @@ export default function PapersLibraryPage() {
           <Button
             variant="outlined"
             size="small"
-            sx={{ fontWeight: 700 }}
+            sx={libraryActionSx(t.landRequestTemplate, { fontWeight: 700 })}
             onClick={() => navigate('/add-template')}
           >
             {t.landRequestTemplate}
@@ -488,7 +488,7 @@ export default function PapersLibraryPage() {
             variant="outlined"
             color="secondary"
             size="small"
-            sx={{ fontWeight: 700 }}
+            sx={libraryActionSx(t.landRequestDesign, { fontWeight: 700 })}
             onClick={() => navigate('/request-survey-design')}
           >
             {t.landRequestDesign}

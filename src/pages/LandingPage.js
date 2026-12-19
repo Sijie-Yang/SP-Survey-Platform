@@ -27,6 +27,7 @@ import {
 } from '../components/templates/TemplateLibrary';
 import { fairDefaultOrder } from '../lib/fairOrder';
 import { templateSource } from '../lib/templateFacets';
+import { labelWidthUnits } from '../components/library/DownloadListButton';
 
 const CLAMP = (lines) => ({
   display: '-webkit-box',
@@ -166,6 +167,12 @@ export default function LandingPage() {
   const homeTemplates = libraryTemplates.filter((tpl) => tpl.show_on_landing !== false).slice(0, HOME_TEMPLATE_COUNT);
   const homeSchemes = homeSchemeExamples(schemeExamples);
 
+  const heroLibraries = [
+    ['/templates', <Collections key="i" />, String(language || '').startsWith('en') ? 'Template library' : t.navTemplates],
+    ['/papers', <LibraryBooks key="i" />, String(language || '').startsWith('en') ? 'Paper library' : t.navPaperLibrary],
+  ];
+  const wideLibraries = heroLibraries.some(([, , label]) => labelWidthUnits(label) > 16);
+
   const features = [
     { icon: <CloudUpload color="primary" />, title: t.landFeatUploadTitle, desc: t.landFeatUploadDesc },
     { icon: <AutoAwesome color="secondary" />, title: t.landFeatAiTitle, desc: t.landFeatAiDesc },
@@ -280,7 +287,7 @@ export default function LandingPage() {
               gap: 1,
               maxWidth: { xs: 420, sm: 'none' },
               mx: { xs: 'auto', lg: -8 },
-              '& .MuiButton-root': { whiteSpace: { xs: 'normal', sm: 'nowrap' } },
+              '& .MuiButton-root': { whiteSpace: 'nowrap' },
             }}
           >
             <Stack
@@ -373,10 +380,7 @@ export default function LandingPage() {
               justifyContent="center"
               sx={{ display: { xs: 'contents', sm: 'flex' }, mt: { sm: 1.75 } }}
             >
-              {[
-                ['/templates', <Collections key="i" />, String(language || '').startsWith('en') ? 'Template library' : t.navTemplates],
-                ['/papers', <LibraryBooks key="i" />, String(language || '').startsWith('en') ? 'Paper library' : t.navPaperLibrary],
-              ].map(([to, icon, label], i) => (
+              {heroLibraries.map(([to, icon, label], i) => (
                 <Button
                   key={to}
                   variant="outlined"
@@ -387,6 +391,8 @@ export default function LandingPage() {
                   data-testid={`hero-link-${to.slice(1)}`}
                   sx={{
                     ...heroButtonSx(1 + i),
+                    // A long name (some languages) would break in half a row: each library gets its own row.
+                    [PHONE]: { ...heroButtonSx(1 + i)[PHONE], ...(wideLibraries ? { gridColumn: '1 / -1' } : null) },
                     fontWeight: 700,
                     borderColor: 'rgba(255,255,255,0.75)',
                     bgcolor: 'rgba(255,255,255,0.12)',
