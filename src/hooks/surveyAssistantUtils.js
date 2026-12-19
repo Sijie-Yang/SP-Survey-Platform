@@ -225,6 +225,23 @@ export function deletedMediaFromTools(tools = []) {
 export function restoredVersionsFromTools(tools = []) {
   return tools.filter(tool => tool?.name === 'survey_restore_version' && isDone(tool) && (tool.result.restored === true || tool.result.notRestored)).map(tool => tool.result);
 }
+/** What survey_copy_study did in these steps (a copy made, or why not), in order. */
+export function copiedStudiesFromTools(tools = []) {
+  return tools.filter(tool => tool?.name === 'survey_copy_study' && isDone(tool) && (tool.result.studyCopied === true || tool.result.notCopied)).map(tool => tool.result);
+}
+/** The copy these steps made last, for the "Open the copy" button under the reply: { id, name }, or null. */
+export function studyCopyFromTools(tools = []) {
+  const made = copiedStudiesFromTools(tools).filter(result => result.studyCopied === true && result.copy?.id);
+  return made.length ? { id: String(made[made.length - 1].copy.id), name: String(made[made.length - 1].copy.name || '') } : null;
+}
+/** Did this run make a copy of the study? The list of studies then has one more. (from the run's events) */
+export function studyCopiedByRun(events = [], runId = '') {
+  return events.some(event => {
+    if (event?.type !== 'tool.result' || event?.payload?.ok === false || event?.payload?.name !== 'survey_copy_study') return false;
+    if (runId && (event.run_id || event.runId) && (event.run_id || event.runId) !== runId) return false;
+    return event?.payload?.result?.studyCopied === true;
+  });
+}
 /**
  * The link these steps ended with, for the copy button under the reply: the link to paste on the
  * recruitment platform when one is set, else a short link that was just set. null when there is none.
@@ -499,6 +516,23 @@ export function processHeadline(tools = [], {
     if (collapsed.some(tool => writes(tool) && tool.status === 'running')) return L('Writing the survey', '正在写问卷');
     if (collapsed.some(tool => writes(tool) && tool.status === 'done')) return L('Saved, checking it', '已保存，正在核对');
     return L('Working', '正在处理');
+  }
+  // A copy of the study made by the AI, or why none was made. (A page change in the same steps has its own line.)
+  const studyCopies = copiedStudiesFromTools(collapsed);
+  if (studyCopies.length && !collapsed.some(tool => (tool?.name === 'sp_scheme_write_page' || isDraftWriteTool(tool?.name)) && tool.status === 'done')) {
+    const made = [...studyCopies].reverse().find(result => result.studyCopied === true);
+    if (made) {
+      return L(`Copied as a new study: ${made.copy?.name || ''}`, `已复制为新研究「${made.copy?.name || ''}」`)
+        + (made.withoutImages ? L(' (without the images)', '（不带图片）') : '')
+        + L(' · this study is unchanged', ' · 这个研究没有改动');
+    }
+    const last = studyCopies[studyCopies.length - 1];
+    const why = {
+      not_owner: L('only the owner of a study can copy it', '只有研究的所有者可以复制'),
+      too_many_images: L(`${last.images} image files are more than one copy can carry`, `图片有 ${last.images} 个，一次带不了这么多`),
+      images_failed: L('the image files could not all be copied', '图片没能全部复制'),
+    }[last.notCopied] || L('it could not be made', '没有做成');
+    return L(`No copy made: ${why}`, `没有复制：${why}`) + L(' · this study is unchanged', ' · 这个研究没有改动');
   }
   // An earlier published version put back by the AI (after the researcher confirmed), or why it was not.
   const restores = restoredVersionsFromTools(collapsed);

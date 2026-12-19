@@ -796,3 +796,32 @@ describe('the AI tidies the image library', () => {
     expect(studyChangedByRun([event('survey_organize_media', { saved: false, listed: true })], 'r1')).toBe(false);
   });
 });
+
+describe('a copy of the study made by the AI', () => {
+  // eslint-disable-next-line global-require
+  const { copiedStudiesFromTools, studyCopyFromTools, studyCopiedByRun, processHeadline: headline } = require('./surveyAssistantUtils');
+  const made = { name: 'survey_copy_study', status: 'done', result: { success: true, studyCopied: true, copy: { id: 'proj_new', name: '夜间散步（副本）' }, filesCopied: 3 } };
+  const refused = { name: 'survey_copy_study', status: 'done', result: { success: true, studyCopied: false, notCopied: 'too_many_images', images: 812, limit: 500 } };
+
+  it('the button opens the copy made last; a refusal gives no button', () => {
+    expect(studyCopyFromTools([made])).toEqual({ id: 'proj_new', name: '夜间散步（副本）' });
+    expect(studyCopyFromTools([refused])).toBeNull();
+    expect(studyCopyFromTools([])).toBeNull();
+    expect(copiedStudiesFromTools([made, refused])).toHaveLength(2);
+  });
+
+  it('the steps line says what was made, and that this study is unchanged', () => {
+    expect(headline([made], { language: 'zh' })).toBe('已复制为新研究「夜间散步（副本）」 · 这个研究没有改动');
+    expect(headline([made], { language: 'en' })).toBe('Copied as a new study: 夜间散步（副本） · this study is unchanged');
+    expect(headline([{ ...made, result: { ...made.result, withoutImages: true } }], { language: 'zh' })).toBe('已复制为新研究「夜间散步（副本）」（不带图片） · 这个研究没有改动');
+    expect(headline([refused], { language: 'zh' })).toBe('没有复制：图片有 812 个，一次带不了这么多 · 这个研究没有改动');
+  });
+
+  it('the list of studies is read again only after a copy was made in this run', () => {
+    const event = (result, extra = {}) => ({ type: 'tool.result', run_id: 'r1', payload: { name: 'survey_copy_study', ok: true, result }, ...extra });
+    expect(studyCopiedByRun([event(made.result)], 'r1')).toBe(true);
+    expect(studyCopiedByRun([event(refused.result)], 'r1')).toBe(false);
+    expect(studyCopiedByRun([event(made.result)], 'r2')).toBe(false);
+    expect(studyCopiedByRun([{ type: 'tool.result', run_id: 'r1', payload: { name: 'survey_publish', ok: true, result: { studyCopied: true } } }], 'r1')).toBe(false);
+  });
+});

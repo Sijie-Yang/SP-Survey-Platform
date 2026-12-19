@@ -117,6 +117,26 @@ const NOT_VERSION_RESTORE = /(?:怎么|如何|在哪|是什么|有哪些|有几�
 // "Do not go back …": nothing is asked for.
 const KEEP_THE_VERSION = /(?:不要|别|不用|不必|无需|勿|不能)[^，,。；;]{0,4}(?:恢复|退回|回退|回滚|回到|还原|撤销|撤回)|\b(?:do not|don't|dont|never|no need to)\b[^.;]{0,12}\b(?:roll\s*back|restore|revert|go back|unpublish)\b/i;
 
+// A copy of the whole study as a new study. A question or a page that is duplicated is a change to the
+// survey, and "copy the link" asks for no copy at all.
+const STUDY_WORD_ZH = '(?:研究|问卷|项目|调查|实验|study)';
+const STUDY_COPY = new RegExp([
+  `(?:复制|拷贝|克隆|另存|备份)[^，,。；;]{0,10}${STUDY_WORD_ZH}`,
+  `${STUDY_WORD_ZH}[^，,。；;]{0,10}(?:复制|拷贝|克隆|另存)(?:一份|一个|出来|成|为)`,
+  `(?:复制|拷贝|克隆|另存)(?:出)?(?:一份|一个新的|个副本)`,
+  `(?:做|建|弄|搞|来|留|存)(?:一)?[个份]?(?:副本|拷贝)`,
+  `再(?:做|建|弄|来|要)(?:一)?[个份](?:一样|一模一样|相同|同样)的`,
+  '\\b(?:duplicate|clone|copy)\\b[^.;]{0,30}\\b(?:study|survey|project|questionnaire|experiment)\\b',
+  '\\b(?:make|create|need|want|give me)\\b[^.;]{0,20}\\b(?:a|another)\\s+(?:copy|duplicate|clone)\\b',
+].join('|'), 'i');
+const NOT_STUDY_COPY = /(?:怎么|如何|在哪|是什么|能不能|可不可以|what(?:'s| is)|where is|how (?:do|can|to)\b|链接|网址|link\b|url\b|完成码|\bcode\b|剪贴板|clipboard|粘贴|paste|第\s*[\d一二三四五六七八九十两]+\s*(?:道|个)?[题页屏]|[这那]一?(?:道|个)?[题页屏]|题目|选项|(?:图片?|照片|文件)[^，,。；;]{0,8}(?:复制|拷贝)|(?:复制|拷贝)[这那几些一]{0,2}[张个些]?(?:图片?|照片|文件)|\b(?:question|page|screen|option)s?\b|\b(?:duplicate|clone|copy)\b[^.;,]{0,12}\b(?:image|file|photo|picture)s?\b)/i;
+const KEEP_ONE_STUDY = /(?:不要|别|不用|不必|无需|勿)[^，,。；;]{0,4}(?:复制|拷贝|克隆|另存)|\b(?:do not|don't|dont|never|no need to)\b[^.;]{0,12}\b(?:duplicate|clone|copy)\b/i;
+
+/** The clause asks for a copy of this study as a new study. */
+function asksStudyCopy(clause) {
+  return STUDY_COPY.test(clause) && !NOT_STUDY_COPY.test(clause) && !KEEP_ONE_STUDY.test(clause);
+}
+
 /** The clause asks to go back to an earlier published version (or to take back a publish). */
 function asksVersionRestore(clause) {
   return VERSION_RESTORE.test(clause) && !NOT_VERSION_RESTORE.test(clause) && !KEEP_THE_VERSION.test(clause) && !MAKES_SURVEY.test(clause);
@@ -176,6 +196,7 @@ function classifyClauseBase(clause, { publish = true, media = true } = {}) {
   if (media && asksMediaLibrary(clause)) return 'media_library';
   // Before "publish": "go back to the version published before" names publishing and asks for a restore.
   if (asksVersionRestore(clause)) return 'version_restore';
+  if (asksStudyCopy(clause)) return 'study_copy';
   if (DELETE.test(clause)) return 'delete';
   if (publish && PUBLISH.test(clause)) return 'publish';
   if (asksStudySetting(clause)) return 'project_meta';
@@ -205,7 +226,7 @@ export function classifyUserIntent(message, assistantMode = 'agent') {
   let goals = unique;
   if (continuePrior && !goals.includes('draft_edit')) goals = ['draft_edit', ...goals];
   if (explanation) {
-    goals = goals.map((goal) => (goal === 'publish' || goal === 'delete' || goal === 'draft_edit' || goal === 'results_analysis' || goal === 'recruitment' || goal === 'media_library' || goal === 'version_restore'
+    goals = goals.map((goal) => (goal === 'publish' || goal === 'delete' || goal === 'draft_edit' || goal === 'results_analysis' || goal === 'recruitment' || goal === 'media_library' || goal === 'version_restore' || goal === 'study_copy'
       ? 'answer'
       : goal));
   }
@@ -237,6 +258,8 @@ export function classifyUserIntent(message, assistantMode = 'agent') {
     mediaLibrary: goals.includes('media_library'),
     // Asks to go back to an earlier published version; the platform restores it, the survey is not rewritten.
     versionRestore,
+    // Asks for a copy of this study as a new study; this study is not changed.
+    studyCopy: goals.includes('study_copy'),
     publishOrDelete,
     publish: goals.includes('publish'),
     // Asked in so many words to publish now: done without asking again.

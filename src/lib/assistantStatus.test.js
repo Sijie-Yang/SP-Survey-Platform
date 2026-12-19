@@ -220,3 +220,15 @@ test('tidying the image library is named and reported in the researcher\'s words
   expect(toolSummaryText('Image library read', 'zh')).toBe('看过了图片库');
   expect(toolSummaryText('Moved 12 files to folder "night"', 'en')).toBe('Moved 12 files to folder "night"');
 });
+
+test('a copy of the study made by the AI: its label, its lines and its waiting line read plainly', () => {
+  expect(toolLabel({ name: 'survey_copy_study' }, 'zh')).toBe('复制这个研究');
+  expect(toolLabel({ name: 'survey_copy_study' }, 'en')).toBe('Copy this study');
+  expect(toolSummaryText('Copied the study as "夜间散步（副本）"', 'zh')).toBe('已复制为新研究「夜间散步（副本）」');
+  expect(toolSummaryText('Copied the study as "夜间散步（副本）" (without the images)', 'zh')).toBe('已复制为新研究「夜间散步（副本）」（不带图片）');
+  expect(toolSummaryText('No copy made: only the owner can copy this study', 'zh')).toBe('没有复制：只有研究的所有者可以复制');
+  expect(toolSummaryText('No copy made: 812 image files are more than one copy can carry', 'zh')).toBe('没有复制：图片有 812 个，一次带不了这么多');
+  expect(toolSummaryText('No copy made: the image files could not all be copied', 'zh')).toBe('没有复制：图片没能全部复制');
+  expect(toolSummaryText('Copied the study as "Night walk (copy)"', 'en')).toBe('Copied the study as "Night walk (copy)"');
+  expect(localizeLoadingStatus('Using survey_copy_study…', { aiSidebarStatusUsingTool: '正在调用 {tool}…' })).toBe('正在复制研究…');
+});

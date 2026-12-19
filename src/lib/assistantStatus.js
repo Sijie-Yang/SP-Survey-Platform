@@ -22,6 +22,7 @@ const TOOL_STATUS_KEYS = {
 const TOOL_STATUS_NEUTRAL = {
   survey_delete_media: ['Working on the image library…', '正在处理图片库…'],
   survey_restore_version: ['Looking at the versions…', '正在查看历史版本…'],
+  survey_copy_study: ['Copying the study…', '正在复制研究…'],
 };
 
 export function localizeLoadingStatus(status, t = {}) {
@@ -174,6 +175,7 @@ const TOOL_LABELS = {
   survey_organize_media: ['Tidy the image library', '整理图片库'],
   survey_delete_media: ['Delete files from the image library', '删除图片库里的文件'],
   survey_restore_version: ['Go back to an earlier version', '恢复以前的版本'],
+  survey_copy_study: ['Copy this study', '复制这个研究'],
 };
 
 export function toolLabel(tool, language = 'zh') {
@@ -308,6 +310,12 @@ export function toolSummaryText(summary, language = 'zh') {
     [/^Nothing restored: version (\d+) is what participants get now$/i, '没有恢复：参与者现在用的就是第 $1 版'],
     [/^Nothing restored: the researcher has not confirmed$/i, '没有恢复：还没有确认'],
     [/^Nothing restored: the study changed (?:after the confirm|just now)$/i, '没有恢复：确认之后研究又改过'],
+    // survey_copy_study (worker-lib/agent/studyCopy.mjs).
+    [/^Copied the study as "(.+)" \(without the images\)$/i, '已复制为新研究「$1」（不带图片）'],
+    [/^Copied the study as "(.+)"$/i, '已复制为新研究「$1」'],
+    [/^No copy made: only the owner can copy this study$/i, '没有复制：只有研究的所有者可以复制'],
+    [/^No copy made: (\d+) image files are more than one copy can carry$/i, '没有复制：图片有 $1 个，一次带不了这么多'],
+    [/^No copy made: the image files could not all be copied$/i, '没有复制：图片没能全部复制'],
     // Classic mode's own steps (seen raw in the step list on production, 2026-12-18).
     [/^Loaded (\w+) capabilities$/i, '看过了'],
     [/^Already loaded (\w+) contract for this schema version$/i, '之前看过了'],

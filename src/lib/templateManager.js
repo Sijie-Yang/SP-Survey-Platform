@@ -28,6 +28,7 @@ import {
 import { normalizeMediaEntry, sanitizeMediaFolderConfig } from './mediaUtils';
 import { stripOwnResponseSupabase } from './ownResponseSupabase';
 import { downloadZip } from './zipDownload';
+import { copiesForPrefix, rewriteCopiedReferences } from './projectCopyPlan';
 import { collectImageUrls, COVER_PROBE_COLUMNS, coverProbeEntries } from './templateCover';
 import { withCurrentMediaUrls } from './mediaHost';
 import {
@@ -39,6 +40,8 @@ import {
   indexBuiltinExportManifest,
   normalizeTemplateImageDatasetConfig,
 } from './templateBuiltinDiff';
+
+export { rewriteCopiedReferences };
 
 export function templateImagePrefix(templateId) {
   return `templates/${templateId}/`;
@@ -786,12 +789,6 @@ export async function updateProjectAdmin(id, updates, { expectedDraftUpdatedAt }
 // Per-project keys that belong to the original only: SP-Bench task
 // publications and dataset releases point at the original's responses.
 const COPY_DROPPED_METADATA_KEYS = ['spBenchTasks', 'datasetRelease', 'copiedFrom'];
-// R2 keys end at a quote, whitespace, ), ?, # or < (JSON strings, CSS url(), HTML attributes).
-const KEY_TAIL = `[^"'\\s)?#<>\\\\]+`;
-
-function escapeRegExp(s) {
-  return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
 
 export function projectCopyName(name) {
   const base = String(name || '').trim() || '未命名项目';
@@ -825,32 +822,8 @@ export function planProjectCopy(source, { adminId, newId, now, adminEmail = '' }
     imageDatasetConfig: source.imageDatasetConfig || {},
     metadata,
   };
-  const keys = new Map(); // key as written → new key
-  if (oldPrefix) {
-    const re = new RegExp(`${escapeRegExp(oldPrefix)}${KEY_TAIL}`, 'g');
-    const text = JSON.stringify([parts.config, parts.preloadedImages, parts.imageDatasetConfig]);
-    (text.match(re) || []).forEach((written) => {
-      keys.set(written, newPrefix + written.slice(oldPrefix.length));
-    });
-  }
-  const copies = [...keys.entries()].map(([written, to]) => {
-    let from = written;
-    try { from = decodeURIComponent(written); } catch { /* keep as written */ }
-    let dest = to;
-    try { dest = decodeURIComponent(to); } catch { /* keep as written */ }
-    return { written, from, to: dest };
-  });
+  const copies = copiesForPrefix([parts.config, parts.preloadedImages, parts.imageDatasetConfig], oldPrefix, newPrefix);
   return { oldPrefix, newPrefix, parts, copies };
-}
-
-/** Rewrite references to copied objects only; failed ones keep pointing at the original. */
-export function rewriteCopiedReferences(value, oldPrefix, newPrefix, copiedWritten) {
-  if (!oldPrefix || !copiedWritten?.size) return value;
-  const re = new RegExp(`${escapeRegExp(oldPrefix)}${KEY_TAIL}`, 'g');
-  const text = JSON.stringify(value).replace(re, (m) => (
-    copiedWritten.has(m) ? newPrefix + m.slice(oldPrefix.length) : m
-  ));
-  return JSON.parse(text);
 }
 
 /**

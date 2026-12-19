@@ -9,7 +9,7 @@ import { withoutSiteHtml } from '../lib/spSite';
 import { runSurveyQualityChecks } from '../lib/surveyQualityChecks';
 import { answerAiRunApproval, applyAgentReview, archiveAiSession, estimateAgentReview, cancelAiRun, discardAiInbox, listAiInbox, listAiRunApprovals, steerAiSession, switchSpSchemeEditor } from '../lib/agentApi';
 import { loadSurveyConfigForProject } from '../lib/projectManager';
-import { buildAssistantModelOptions, clearPendingRun, clearSessionId, clearUndoSnapshot, credentialConfigured, hasAppliedSurveyChange, savedResultsAnalysis, studyChangedByRun, isPlatformMode as detectPlatformMode, isStaleAssistantRequest, latestRunStatus, loadingStatusFromEvents, parseRoute, readPendingRun, readSessionId, readStoredRoute, shouldReplaceAssistantTranscript, readUndoSnapshot, resolveAssistantRoute, sendBlockReason, writePendingRun, writeSessionId, writeStoredRoute, writeUndoSnapshot, undoBlockedByNewerEdits, summarizeDraftDiff } from './surveyAssistantUtils';
+import { buildAssistantModelOptions, clearPendingRun, clearSessionId, clearUndoSnapshot, credentialConfigured, hasAppliedSurveyChange, savedResultsAnalysis, studyChangedByRun, studyCopiedByRun, isPlatformMode as detectPlatformMode, isStaleAssistantRequest, latestRunStatus, loadingStatusFromEvents, parseRoute, readPendingRun, readSessionId, readStoredRoute, shouldReplaceAssistantTranscript, readUndoSnapshot, resolveAssistantRoute, sendBlockReason, writePendingRun, writeSessionId, writeStoredRoute, writeUndoSnapshot, undoBlockedByNewerEdits, summarizeDraftDiff } from './surveyAssistantUtils';
 import { classifyUserIntent, initialLoadingStatus, shouldPrepareWrite } from './taskIntent';
 import { RegionContext } from '../contexts/RegionContext';
 import { DEFAULT_REVIEW_SETTINGS, cacheReviewSettings, normalizeClientReviewOptions, normalizeReviewSettings, readCachedReviewSettings, reviewDefaultMessage, reviewOptionsFromSettings } from '../lib/reviewMode';
@@ -358,6 +358,9 @@ export default function useSurveyAssistant({
         }
         if (pending && status === 'completed' && studyChangedByRun(runEvents, pending?.runId)) {
           window.dispatchEvent(new CustomEvent('sp-study-changed', { detail: { projectId, runId: pending?.runId } }));
+        }
+        if (pending && status === 'completed' && studyCopiedByRun(runEvents, pending?.runId)) {
+          window.dispatchEvent(new CustomEvent('sp-studies-changed', { detail: { projectId, runId: pending?.runId } }));
         }
         if (pending && status === 'completed' && hasAppliedSurveyChange(runEvents)) {
           window.dispatchEvent(new CustomEvent('sp-agent-run-complete', {
@@ -1034,6 +1037,10 @@ export default function useSurveyAssistant({
         // the study (its name, "Published", the link's note) reads it again.
         if (studyChangedByRun(result.events || [], result.runId)) {
           window.dispatchEvent(new CustomEvent('sp-study-changed', { detail: { projectId: request.projectId, runId: result.runId } }));
+        }
+        // The AI made a copy of the study: whoever shows the list of studies reads it again.
+        if (studyCopiedByRun(result.events || [], result.runId)) {
+          window.dispatchEvent(new CustomEvent('sp-studies-changed', { detail: { projectId: request.projectId, runId: result.runId } }));
         }
         if (result.draftMutated && result.persisted) {
           let afterConfig = result.surveyConfig || null;

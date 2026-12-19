@@ -77,6 +77,7 @@ import {
   shouldShowToolDiagnostics,
   saveStatusFromRun,
   linkToCopyFromTools,
+  studyCopyFromTools,
   removedAnalysesFromTools,
   savedAnalysesFromTools,
   writeProcessExpanded,
@@ -85,6 +86,7 @@ import {
 import ChatMarkdown from './ChatMarkdown';
 import ModelAccountNotice from './ModelAccountNotice';
 import AssistantCopyLink from './AssistantCopyLink';
+import AssistantOpenStudy from './AssistantOpenStudy';
 import { CHAT_GAP, chatBubbleSx, chatComposerRowSx, chatComposerSx, chatInputSx, chatListSx } from '../../lib/chatLook';
 import { ReviewCard, ReviewComposerOptions } from './ReviewPanel';
 import { reviewRoleEmoji, reviewRoleLabel } from '../../lib/reviewMode';
@@ -976,6 +978,8 @@ export default function ChatAssistant({
                               ) : null}
                               {/* Recruitment or a short link set up by the AI: the link is copied exactly, with one press. */}
                               {!isUser && !running ? <AssistantCopyLink link={linkToCopyFromTools(tools)} language={language} /> : null}
+                              {/* A copy of the study made by the AI: one press opens it. */}
+                              {!isUser && !running ? <AssistantOpenStudy study={studyCopyFromTools(tools)} language={language} /> : null}
                               {isUser ? (
                                 msg.content ? (
                                   <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', lineHeight: 1.6, overflowWrap: 'anywhere', color: 'inherit' }}>
