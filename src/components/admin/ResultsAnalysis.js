@@ -2497,7 +2497,9 @@ export function QuestionCard({
   aiAnalysis = null,
   onSaveAiAnalysis = null,
   onJoinVersions = null,
-  defaultExpanded = false
+  defaultExpanded = false,
+  // Studio: the figure and export buttons show once the card is open.
+  plain = false
 }) {
   const {
     t,
@@ -2586,6 +2588,7 @@ export function QuestionCard({
       <Box sx={{
       display: 'flex',
       alignItems: 'center',
+      flexWrap: plain ? { xs: 'wrap', sm: 'nowrap' } : 'nowrap',
       p: 2,
       cursor: 'pointer',
       '&:hover': {
@@ -2613,6 +2616,7 @@ export function QuestionCard({
 
         <Box sx={{
         flexGrow: 1,
+        flexBasis: 0,
         minWidth: 0
       }}>
           <Typography variant="subtitle2" sx={{
@@ -2675,8 +2679,10 @@ export function QuestionCard({
             {t.resultsExplainQuestion}
           </Button>}
 
-        {canExport && !unanalysedType && <FigureDownloadButton question={question} responses={exportResponses || allResponses} questionNumber={questionNumber} language={language} onError={setExportError} />}
-        {canExport && <Button size="small" variant="outlined" startIcon={<Download />} sx={{
+        {/* Studio on a phone: the two buttons go on their own line under the title. */}
+        <Box sx={{ display: 'flex', alignItems: 'center', flexShrink: 0, ...(plain ? { order: { xs: 3, sm: 0 }, width: { xs: '100%', sm: 'auto' }, pl: { xs: 5.5, sm: 0 }, '&:not(:empty)': { mt: { xs: 1, sm: 0 } } } : null) }}>
+        {canExport && !unanalysedType && (!plain || expanded) && <FigureDownloadButton question={question} responses={exportResponses || allResponses} questionNumber={questionNumber} language={language} onError={setExportError} />}
+        {canExport && (!plain || expanded) && <Button size="small" variant="outlined" startIcon={<Download />} sx={{
         mr: 1,
         flexShrink: 0
       }} disabled={exporting} onClick={async e => {
@@ -2702,8 +2708,9 @@ export function QuestionCard({
           setExporting(false);
         }
       }}>
-            Export
+            {plain ? uiPair(language, 'Export', '导出') : 'Export'}
           </Button>}
+        </Box>
 
         <IconButton size="small" aria-label={`${expanded ? 'Collapse' : 'Expand'} analysis: ${question.name}`} aria-expanded={expanded} sx={{
         minWidth: 44,
@@ -2756,7 +2763,11 @@ export default function ResultsAnalysis({
   analysisBusy = false,
   initialDataSource = 'human',
   hideHeader = false,
-  onProgressPeople = null
+  onProgressPeople = null,
+  // Studio's plain look: one bar (studioLead on the left, icons and the download on the right),
+  // no Overview tab, and only what differs from the default is named.
+  studio = false,
+  studioLead = null
 }) {
   const {
     t,
@@ -2855,7 +2866,7 @@ export default function ResultsAnalysis({
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState(null);
-  const [view, setView] = useState('overview');
+  const [view, setView] = useState(studio ? 'questions' : 'overview');
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [selectedQuestionName, setSelectedQuestionName] = useState('');
   const [perceptionOpen, setPerceptionOpen] = useState(false);
@@ -2882,7 +2893,7 @@ export default function ResultsAnalysis({
     setRevisionFilter('');
     setSearchText('');
     setRecordPage(0);
-    setView('overview');
+    setView(studio ? 'questions' : 'overview');
     setSelectedQuestionName('');
     setPerceptionOpen(false);
     setDataSource(initialDataSource === 'practice' ? 'practice' : 'human');
@@ -3585,12 +3596,12 @@ export default function ResultsAnalysis({
     <Box>
       {!hideHeader && <AdminPageHeader icon={<Assessment />} title={t.resultsTitle} description={t.resultsDescription} />}
       {currentProject?.ownResponseSupabase?.enabled && <Alert severity="info" sx={{ mb: 2 }}>{uiPair(language, 'Responses for this project are stored in your Supabase, not on SP-Survey. This page does not copy or analyze them.', '本项目的回答写入你的 Supabase，不在 SP-Survey 上。此页不会复制或分析这些回答。')}</Alert>}
-      <ResultsToolbar citeAction={<CitePlatformButton language={language} getMethodsFacts={getMethodsFacts} />} refreshAction={<Tooltip title={t.resultsRefresh} placement="top" disableInteractive>
+      <ResultsToolbar studio={studio} lead={studioLead} exportLabel={studio ? uiPair(language, 'Download data', '下载数据') : ''} citeAction={<CitePlatformButton language={language} getMethodsFacts={getMethodsFacts} iconOnly={studio} />} refreshAction={<Tooltip title={t.resultsRefresh} placement="top" disableInteractive>
         <IconButton aria-label={t.resultsRefresh} onClick={fetchResponses} disabled={loading} size="small">
           <Refresh />
         </IconButton>
       </Tooltip>} t={t} onOpenFilters={() => setFiltersOpen(true)} onAnalyze={onAnalyzeCurrent ? handleAnalyze : undefined} analyzeDisabled={analysisBusy || loading || !filteredResponses.length} analyzeBusy={analysisBusy} exportItems={exportItems} exportHelp={siteConverted ? t.resultsExportSiteHelp : undefined} />
-      <Paper variant="outlined" sx={{
+      <Paper variant="outlined" sx={studio ? { border: 0, bgcolor: 'transparent', minWidth: 0 } : {
         p: {
           xs: 1.5,
           sm: 2.5
@@ -3604,9 +3615,10 @@ export default function ResultsAnalysis({
           <Box sx={{
             mb: 1.5
           }}>
-            <ResultsViewTabs t={t} value={view} onChange={setView} />
+            <ResultsViewTabs t={t} value={view} onChange={setView} studio={studio} />
           </Box>
           <ResultsVersionSwitch
+            plain={studio}
             t={t}
             tf={tf}
             options={revisionOptions}
@@ -3630,7 +3642,7 @@ export default function ResultsAnalysis({
               onShow: () => setDataSource('practice'),
             } : null}
           />
-          <ResultsScopeChips revisionLabels={revisionLabels} hideRevision={revisionOptions.length > 1} scope={analysisScope} counts={{
+          <ResultsScopeChips quiet={studio} revisionLabels={revisionLabels} hideRevision={revisionOptions.length > 1} scope={analysisScope} counts={{
             nIncluded: filteredResponses.length,
             // Test fills have their own button beside the versions; they are not responses left out by a filter.
             nLoaded: dataSource === 'human' ? responses.length - testFillCount : responses.length
@@ -3713,7 +3725,7 @@ export default function ResultsAnalysis({
 
       {/* People part-way through a task: on top, whatever the view, also before anyone has submitted. */}
       {savesProgress && <ParticipantFilesContext.Provider value={currentProject?.id || ''}>
-          <StudyProgressSection projectId={currentProject?.id} progress={studyProgress} zh={isChineseLanguage(language)}
+          <StudyProgressSection folded={studio} projectId={currentProject?.id} progress={studyProgress} zh={isChineseLanguage(language)}
             inProgressAnswers={dataSource === 'human' && progressRows.length ? { count: progressRows.length, on: withInProgress, onChange: setWithInProgress } : null} />
         </ParticipantFilesContext.Provider>}
 
@@ -3723,7 +3735,8 @@ export default function ResultsAnalysis({
           Research sessions: {sessionStats.length} ({sessionStats.map(([sid, s]) => `${sid.slice(-6)}: ${s.count} rounds`).join(', ')})
         </Alert>}
 
-      {siteMatch && <Alert severity={!siteConverted && siteMatch.level === 'full' ? 'info' : 'warning'} sx={{
+      {/* Studio: nothing to say while the page is SP-Scheme; a question in the page's own format says so on its card. */}
+      {siteMatch && !(studio && !siteConverted && siteMatch.level !== 'none') && <Alert severity={!siteConverted && siteMatch.level === 'full' ? 'info' : 'warning'} sx={{
             mb: 2
           }} data-testid="results-site-match">
           {siteConverted && (isChineseLanguage(language)
@@ -4054,17 +4067,18 @@ export default function ResultsAnalysis({
       {/* Per-question analysis */}
       {view === 'questions' && !loading && analysisProgress && <AnalysisProgressBar label={tf(t.resultsAnalysisProgress, { loaded: analysisProgress.loaded, total: analysisProgress.total })} loaded={analysisProgress.loaded} total={analysisProgress.total} />}
       {view === 'questions' && !loading && !analysisProgress && readyQuestionCards && surveyConfig && allQuestions.length > 0 && <>
-          <Box sx={{
+          {/* Annotation x perception needs image annotations, which Studio's library does not make. */}
+          {!studio && <Box sx={{
               mb: 2
             }}>
             <Button size="small" variant="outlined" onClick={() => setPerceptionOpen(open => !open)}>
               {perceptionOpen ? t.resultsDeepPerception : t.resultsOpenPerception}
             </Button>
-          </Box>
+          </Box>}
           {perceptionOpen && <ImagePerceptionPanel onOpenMedia={onOpenMedia} currentProject={currentProject} responses={filteredResponses} questions={allQuestions} />}
 
           {!siteConverted && answerableQuestions.length > 0 && <ParticipantFilesContext.Provider value={currentProject?.id || ''}>
-            <AiAnalysisPanels questions={answerableQuestions} rows={shownResponses} people={panelPeople} panels={savedPanels} onChange={handleChangePanels} pageHtmlOf={panelPageHtml} numberOf={panelNumberOf} />
+            <AiAnalysisPanels folded={studio} questions={answerableQuestions} rows={shownResponses} people={panelPeople} panels={savedPanels} onChange={handleChangePanels} pageHtmlOf={panelPageHtml} numberOf={panelNumberOf} />
           </ParticipantFilesContext.Provider>}
 
           {compactLayout ? <TextField select size="small" label={t.resultsSelectQuestion} value={selectedQuestion?.name || ''} onChange={e => setSelectedQuestionName(e.target.value)} SelectProps={{
@@ -4076,7 +4090,7 @@ export default function ResultsAnalysis({
               {filteredQuestions.map(q => <option key={q.name} value={q.name}>
                   {(answerableNumberByName.get(q.name) ? `${answerableNumberByName.get(q.name)}. ` : '') + (q.title || q.name)}
                 </option>)}
-            </TextField> : <TextField size="small" placeholder={t.resultsQuestionSearch} value={searchText} onChange={e => setSearchText(e.target.value)} InputProps={{
+            </TextField> : studio && allQuestions.length <= 8 ? null : <TextField size="small" placeholder={t.resultsQuestionSearch} value={searchText} onChange={e => setSearchText(e.target.value)} InputProps={{
               startAdornment: <InputAdornment position="start"><Search fontSize="small" /></InputAdornment>
             }} sx={{
               mb: 2,
@@ -4101,7 +4115,7 @@ export default function ResultsAnalysis({
                 }}>
                   {page.title || page.name}
                 </Typography>}
-                {pageQuestions.map(question => <QuestionCard key={question.name} defaultExpanded={compactLayout || question.name === selectedQuestionName} onExplain={onExplainQuestion ? handleExplainQuestion : undefined} aiAnalysis={savedAnalyses[question.name] || null} onSaveAiAnalysis={handleSaveAiAnalysis} onJoinVersions={handleJoinVersions} {...readyQuestionCards.get(question.name)} />)}
+                {pageQuestions.map(question => <QuestionCard key={question.name} plain={studio} defaultExpanded={compactLayout || question.name === selectedQuestionName || (studio && !selectedQuestionName && question.name === filteredQuestions[0]?.name)} onExplain={onExplainQuestion ? handleExplainQuestion : undefined} aiAnalysis={savedAnalyses[question.name] || null} onSaveAiAnalysis={handleSaveAiAnalysis} onJoinVersions={handleJoinVersions} {...readyQuestionCards.get(question.name)} />)}
               </Box>;
             })}
         </>}

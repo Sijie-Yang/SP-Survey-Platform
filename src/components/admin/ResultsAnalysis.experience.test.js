@@ -461,3 +461,16 @@ test('responses from one version: no version buttons', async () => {
   await screen.findByText(/2 \/ 2 submissions in analysis/);
   expect(screen.queryByTestId('results-version-switch')).toBeNull();
 });
+
+test('Studio look: one bar with the download, no Overview tab, question charts first', async () => {
+  global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ responses }) });
+  render(<RegionProvider><ResultsAnalysis currentProject={{ id: 'p' }} surveyConfig={config} hideHeader studio studioLead={<span data-testid="lead">2 responses</span>} /></RegionProvider>);
+  expect(await screen.findByRole('button', { name: 'Expand analysis: q' }).catch(() => screen.findByRole('button', { name: 'Collapse analysis: q' }))).toBeTruthy();
+  expect(within(screen.getByTestId('results-studio-bar')).getByTestId('lead')).toBeTruthy();
+  expect(within(screen.getByTestId('results-studio-bar')).getByRole('button', { name: 'Download data' })).toBeTruthy();
+  expect(screen.queryByRole('tab', { name: /^Overview$/i })).toBeNull();
+  expect(screen.getByRole('tab', { name: /^Questions$/i }).getAttribute('aria-selected')).toBe('true');
+  // Nothing narrowed: no scope chips. The box to make an AI panel starts as one button.
+  expect(screen.queryByTestId('results-scope')).toBeNull();
+  expect(screen.getByTestId('ai-panel-open')).toBeTruthy();
+});
