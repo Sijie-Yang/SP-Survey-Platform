@@ -18,6 +18,7 @@ import { RESTORE_NOT_DONE_NOTE, RESTORE_VERSION_RULE, RESTORE_VERSION_TOOL } fro
 import { RECRUITMENT_NOT_DONE_NOTE, RECRUITMENT_RULE, RECRUITMENT_TOOL, RECRUITMENT_TOOLS, repairPlatformLinks } from '../recruitmentActions.mjs';
 import { ANALYSIS_NOT_MADE_NOTE, RESULTS_ACTIONS_RULE, RESULTS_ANALYSIS_TOOLS, createResultsAnalysisTools } from '../resultsAnalysisTools.mjs';
 import { loadStudyInfo } from './studyState.mjs';
+import { studyIsOnePage } from '../projectLifecycle.mjs';
 import { asksAboutPage, asksOnlyToCheck, claimsPageChange, quotedWords, reportsPageProblem, unchangedPageNote } from './pageChangeClaims.mjs';
 import { runToolLoop } from './loop.mjs';
 import { createEvent, eventsToUiMessages, redactSecrets } from './events.mjs';
@@ -58,6 +59,7 @@ import { assertRoute } from './validators.mjs';
 import {
   applyAssistantModeToTools,
   getAssistantModePolicy,
+  modeForStudy,
   modeSwitchNote,
   normalizeAssistantMode,
   previousMessageMode,
@@ -304,7 +306,15 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
   const projectId = body?.projectId || null;
   const message = String(body?.message || '').trim();
   if (!message) throw Object.assign(new Error('message is required'), { status: 400 });
-  const assistantMode = normalizeAssistantMode(body?.assistantMode);
+  const askedMode = normalizeAssistantMode(body?.assistantMode);
+  // Classic cannot change a study that is one AI page: read which kind the study is (a small read, Classic only).
+  const assistantMode = modeForStudy(askedMode, {
+    onePage: askedMode === 'agent' && projectId
+      ? await studyIsOnePage(env, body?.accessToken
+        ? { accessToken: body.accessToken, userId, projectId }
+        : { serviceRole: true, userId, projectId }).catch(() => false)
+      : false,
+  });
   const reviewOptions = assistantMode === 'review' ? normalizeReviewOptions(body?.review) : null;
   const intent = classifyUserIntent(message, assistantMode);
   const draftRequestedByGoal = intent.draftWrite || requestsContinuePriorTask(message);

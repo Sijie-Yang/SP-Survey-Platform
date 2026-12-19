@@ -398,6 +398,32 @@ describe('useSurveyAssistant', () => {
     expect(result.current.modeSwitch).toBeNull();
   });
 
+  test('after "switch to Classic" the mode stays Classic while the old page is still on screen, and follows the study later', async () => {
+    // Studio reads the study again after the switch: for a moment the Assistant still holds the page that was left.
+    mockSwitchSpSchemeEditor.mockReset();
+    mockSwitchSpSchemeEditor.mockResolvedValue({ success: true, changed: true, draftUpdatedAt: 'd2' });
+    const page = { title: 'Live', spSite: { id: 'site-1', html: '<html></html>' } };
+    const classicConfig = { title: 'Live', pages: [{ name: 'p1', elements: [] }], spSchemeBackupAt: 'now' };
+    mockLoadSurveyConfigForProject.mockResolvedValueOnce(classicConfig);
+    const { result, rerender } = renderHook(({ surveyConfig }) => useSurveyAssistant({
+      currentProject: project('p1'),
+      surveyConfig,
+      defaultMode: 'spscheme',
+      onSurveyConfigChange: jest.fn(),
+    }), { initialProps: { surveyConfig: page } });
+    act(() => result.current.requestAssistantModeChange('agent'));
+    await act(async () => { await result.current.handleModeSwitchChoice('switch'); });
+    // The host has not passed the classic survey yet.
+    rerender({ surveyConfig: { ...page } });
+    expect(result.current.assistantMode).toBe('agent');
+    // Now it has.
+    rerender({ surveyConfig: classicConfig });
+    expect(result.current.assistantMode).toBe('agent');
+    // Later an earlier version (the page) is restored: the study is an AI page again.
+    rerender({ surveyConfig: { ...page } });
+    expect(result.current.assistantMode).toBe('spscheme');
+  });
+
   test('a study without a page switches mode at once', () => {
     mockSwitchSpSchemeEditor.mockReset();
     const { result } = renderHook(() => useSurveyAssistant({
@@ -554,6 +580,89 @@ describe('useSurveyAssistant', () => {
       projectId: 'p1',
       assistantMode: 'spscheme',
     }));
+  });
+
+  test('Classic was picked, then the study became an AI page again (a version was restored): the Assistant works in SP-Scheme mode', async () => {
+    // Seen on production (2026-12-18): the stored mode stayed Classic, and the next request failed with a raw tool error.
+    localStorage.setItem('assistantMode_p1', 'agent');
+    mockSendChatMessage.mockResolvedValue({
+      success: true,
+      message: 'Done.',
+      intent: 'draft_edit',
+      assistantMode: 'spscheme',
+      sessionId: 'sess-p1',
+    });
+    const classic = { title: 'Live', pages: [{ name: 'p', elements: [{ type: 'rating', name: 'q1' }] }] };
+    const page = { ...classic, spSite: { id: 'site-1', html: '<html><body>page</body></html>' } };
+    const { result, rerender } = renderHook(({ surveyConfig }) => useSurveyAssistant({
+      currentProject: project('p1'),
+      surveyConfig,
+      onSurveyConfigChange: jest.fn(),
+    }), { initialProps: { surveyConfig: classic } });
+    expect(result.current.assistantMode).toBe('agent');
+    await act(async () => {
+      result.current.applyCredentialStatus({
+        configuredProviders: ['openai'],
+        directory,
+        defaultRoute: { provider: 'openai', model: 'gpt-4o' },
+      });
+    });
+
+    // The restored version is an AI page: the mode follows the study at once, with nothing sent.
+    rerender({ surveyConfig: page });
+    expect(result.current.assistantMode).toBe('spscheme');
+    expect(mockSendChatMessage).not.toHaveBeenCalled();
+
+    act(() => {
+      result.current.setUserMessage('把题目里的“散步”改成“走路”');
+    });
+    await act(async () => {
+      await result.current.handleSendMessage();
+    });
+    expect(mockSendChatMessage.mock.calls[0][8]).toEqual(expect.objectContaining({
+      projectId: 'p1',
+      assistantMode: 'spscheme',
+    }));
+    const said = conversationHistory.getConversationHistory('p1').getAllMessages();
+    const hint = said.findIndex((item) => item.metadata?.actionType === 'system' && /AI page|AI 页面/.test(item.content));
+    const asked = said.findIndex((item) => item.role === 'user');
+    expect(hint).toBeGreaterThanOrEqual(0);
+    expect(hint).toBeLessThan(asked);
+    expect(said.filter((item) => /AI page|AI 页面/.test(item.content))).toHaveLength(1);
+    await waitFor(() => {
+      expect(localStorage.getItem('assistantMode_p1')).toBe('spscheme');
+    });
+
+    // Said once: the next message adds no second line.
+    act(() => {
+      result.current.setUserMessage('再把说明写短一点');
+    });
+    await act(async () => {
+      await result.current.handleSendMessage();
+    });
+    expect(conversationHistory.getConversationHistory('p1').getAllMessages().filter((item) => /AI page|AI 页面/.test(item.content))).toHaveLength(1);
+  });
+
+  test('a classic survey stays in Classic mode, and an AI page opened in SP-Scheme mode gets no extra line', async () => {
+    localStorage.setItem('assistantMode_p1', 'agent');
+    mockSendChatMessage.mockResolvedValue({ success: true, message: 'Done.', intent: 'question', assistantMode: 'agent', sessionId: 'sess-p1' });
+    const { result } = renderHook(() => useSurveyAssistant({
+      currentProject: project('p1'),
+      surveyConfig: { title: 'Live', pages: [] },
+      onSurveyConfigChange: jest.fn(),
+    }));
+    await act(async () => {
+      result.current.applyCredentialStatus({ configuredProviders: ['openai'], directory, defaultRoute: { provider: 'openai', model: 'gpt-4o' } });
+    });
+    expect(result.current.assistantMode).toBe('agent');
+    act(() => {
+      result.current.setUserMessage('How many questions are there?');
+    });
+    await act(async () => {
+      await result.current.handleSendMessage();
+    });
+    expect(mockSendChatMessage.mock.calls[0][8]).toEqual(expect.objectContaining({ assistantMode: 'agent' }));
+    expect(conversationHistory.getConversationHistory('p1').getAllMessages().some((item) => /AI page|AI 页面/.test(item.content))).toBe(false);
   });
 
   test('a run the own model account refused is said in plain words; the free model can be used for one send', async () => {
@@ -1111,5 +1220,15 @@ describe('assistant modes', () => {
     expect(defaultAssistantMode({ pages: [] })).toBe('agent');
     expect(defaultAssistantMode({ pages: [] }, 'spscheme')).toBe('spscheme');
     expect(defaultAssistantMode({ spSite: { html: 'x' } }, 'review')).toBe('spscheme');
+  });
+
+  it('Classic cannot work on a study that is one AI page: the mode in use is SP-Scheme there', () => {
+    const { modeForStudy } = jest.requireActual('./useSurveyAssistant');
+    expect(modeForStudy('agent', { spSite: { html: '<html></html>' } })).toBe('spscheme');
+    expect(modeForStudy('agent', { pages: [] })).toBe('agent');
+    expect(modeForStudy('spscheme', { pages: [] })).toBe('spscheme');
+    expect(modeForStudy('review', { spSite: { html: 'x' } })).toBe('review');
+    // Without the platform (own key in the browser) nothing is changed.
+    expect(modeForStudy('agent', { spSite: { html: 'x' } }, false)).toBe('agent');
   });
 });

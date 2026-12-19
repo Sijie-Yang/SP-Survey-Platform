@@ -155,6 +155,16 @@ export function previousMessageMode(events = [], currentRunId = null) {
   return '';
 }
 
+/**
+ * The mode a message is worked on in. Classic changes a survey question by question and cannot change
+ * a study that is one AI page (its question operations are refused there), so such a study is worked on
+ * in SP-Scheme mode whatever the page that sent the message still shows. The Assistant's own page does
+ * the same (modeForStudy in useSurveyAssistant.js); this covers a page that has not caught up yet.
+ */
+export function modeForStudy(mode, { onePage = false } = {}) {
+  return mode === 'agent' && onePage ? 'spscheme' : mode;
+}
+
 /** A note for the model when the researcher switched mode since their last message; '' otherwise. */
 export function modeSwitchNote(previousMode, assistantMode) {
   if (!previousMode || previousMode === assistantMode) return '';
