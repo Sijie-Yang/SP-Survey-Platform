@@ -201,7 +201,7 @@ export default function AiAnalysisPanels({ questions, rows, people = null, site 
 
   return <Box data-testid="ai-panels" sx={{ mb: 3 }}>
     {!making && <Button size="small" variant="outlined" startIcon={<AutoAwesome />} onClick={() => setMaking(true)} data-testid="ai-panel-open" sx={{ mb: 1.5, textTransform: 'none' }}>
-      {zh ? '几道题一起分析' : 'Analyse questions together'}
+      {zh ? '选几道题一起分析' : 'Pick questions to analyse together'}
     </Button>}
     <Box sx={{ display: making ? 'block' : 'none', p: 1.5, mb: 1.5, border: '1px dashed', borderColor: 'primary.light', borderRadius: 1, bgcolor: 'background.paper' }}>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 0.5 }}>
