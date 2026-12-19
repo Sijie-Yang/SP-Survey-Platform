@@ -82,7 +82,6 @@ import {
 import useSurveyAssistant from './hooks/useSurveyAssistant';
 import { useSiliconTasks } from './hooks/useSiliconTasks';
 import { useCollectingSurveyCount } from './hooks/useCollectingSurveyCount';
-import CollectingSurveysChip from './components/admin/CollectingSurveysChip';
 import AiAssistantSidebar from './components/admin/AiAssistantSidebar';
 import { isAssistantEnabled, isSiliconExperimentalEnabled } from './lib/featureFlags';
 import { persistSliderAliases } from './lib/sliderScale';
@@ -1648,7 +1647,8 @@ export default function AdminApp() {
                 </Tooltip>
               </Box>
             )}
-            {siliconEnabled && (
+            {/* Tasks and the count of collecting surveys live in the ⋮ menu; tasks show here only while one runs. */}
+            {siliconEnabled && siliconTasks.activeCount > 0 && (
               <Box sx={{ display: { xs: 'none', md: 'block' } }}>
                 <Tooltip title={t.siliconTasksTitle}>
                   <Button
@@ -1662,10 +1662,6 @@ export default function AdminApp() {
                 </Tooltip>
               </Box>
             )}
-            <CollectingSurveysChip
-              count={collectingSurveyCount}
-              onClick={() => { if (!sidebarOpen) toggleProjectSidebar(); }}
-            />
             <Box sx={{ display: { xs: 'none', md: 'block' } }}>
               <RegionSwitcher variant="public" />
             </Box>
@@ -1751,12 +1747,12 @@ export default function AdminApp() {
           </MenuItem>
         )}
         {compactToolbar && assistantEnabled && <MenuItem onClick={() => { handleToolsMenuClose(); openAiSidebar('assistant'); }}>{t.aiLabel}</MenuItem>}
-        {compactToolbar && siliconEnabled && (
+        {siliconEnabled && (
           <MenuItem onClick={() => { handleToolsMenuClose(); openAiSidebar('tasks'); }}>
             {tf(t.siliconTasksBadge, { count: siliconTasks.activeCount })}
           </MenuItem>
         )}
-        {compactToolbar && (
+        {(
           <MenuItem onClick={() => { handleToolsMenuClose(); if (!sidebarOpen) toggleProjectSidebar(); }}>
             {tf(t.collectingSurveysBadge, { count: collectingSurveyCount })}
           </MenuItem>
@@ -1771,7 +1767,7 @@ export default function AdminApp() {
           </MenuItem>
         ))}
         {compactToolbar && <MenuItem disabled>{formatSaveStatusLabel(t, saveStatus, lastSavedAt)}</MenuItem>}
-        {compactToolbar && <Divider />}
+        <Divider />
         <MenuItem onClick={() => { handleToolsMenuClose(); navigate('/'); }}>
           <ListItemIcon><Home fontSize="small" /></ListItemIcon>
           <ListItemText primary={t.navMainPage} />

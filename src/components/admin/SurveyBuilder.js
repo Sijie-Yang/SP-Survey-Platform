@@ -11,7 +11,9 @@ import {
   FormControl,
   InputLabel,
   Select,
+  Menu,
   MenuItem,
+  ListItemIcon,
   Switch,
   FormControlLabel,
   Button,
@@ -50,6 +52,8 @@ import {
   PaletteOutlined,
   Preview,
   GavelOutlined,
+  SettingsOutlined,
+  ExpandMore,
 } from '@mui/icons-material';
 import {
   DndContext,
@@ -303,6 +307,8 @@ export default function SurveyBuilder({ config, onChange, currentProject, onProj
   const [confirmDialog, setConfirmDialog] = useState(null);
   const [selectedPage, setSelectedPage] = useState(null);
   const [settingsDialog, setSettingsDialog] = useState(null);
+  // The button that opened the settings menu (null: closed).
+  const [settingsMenu, setSettingsMenu] = useState(null);
   const [localPreviewOpen, setLocalPreviewOpen] = useState(false);
   const [localStudioOpen, setLocalStudioOpen] = useState(false);
   const closeSettings = () => setSettingsDialog(null);
@@ -586,7 +592,7 @@ export default function SurveyBuilder({ config, onChange, currentProject, onProj
         onChange={onChange}
         currentProject={currentProject}
         onProjectUpdate={onProjectUpdate}
-        startCollapsed={!config?.spSite?.html}
+        startCollapsed
       />
 
       <AdminActionBar
@@ -599,25 +605,33 @@ export default function SurveyBuilder({ config, onChange, currentProject, onProj
           </Box>
         }
       >
-          {[
-            ['basic', t.builderBasicInfo, <ArticleOutlined />],
-            ['logo', t.builderLogoSettings, <ImageOutlined />],
-            ['language', t.builderSurveyLanguage, <Translate />],
-            ['translations', uiPair(language, 'Translations', '翻译'), <GTranslate />],
-            ['display', t.builderDisplaySettings, <Tune />],
-            ['theme', t.builderThemeCustomization, <PaletteOutlined />],
-            ['ethics', uiPair(language, 'Ethics', '伦理审批'), <GavelOutlined />],
-          ].map(([id, label, icon]) => (
-            <AdminActionButton
-              key={id}
-              startIcon={icon}
-              aria-haspopup="dialog"
-              onClick={() => setSettingsDialog(id)}
-              sx={{ flex: { xs: '1 1 130px', sm: '0 1 auto' } }}
-            >
-              {label}
-            </AdminActionButton>
-          ))}
+          {/* Seven settings in one menu: the bar stays one line. */}
+          <AdminActionButton
+            startIcon={<SettingsOutlined />}
+            endIcon={<ExpandMore />}
+            aria-haspopup="menu"
+            aria-expanded={settingsMenu ? 'true' : undefined}
+            onClick={(event) => setSettingsMenu(event.currentTarget)}
+            data-testid="builder-settings-menu"
+          >
+            {t.builderSurveySettings}
+          </AdminActionButton>
+          <Menu anchorEl={settingsMenu} open={Boolean(settingsMenu)} onClose={() => setSettingsMenu(null)}>
+            {[
+              ['basic', t.builderBasicInfo, <ArticleOutlined fontSize="small" />],
+              ['logo', t.builderLogoSettings, <ImageOutlined fontSize="small" />],
+              ['language', t.builderSurveyLanguage, <Translate fontSize="small" />],
+              ['translations', uiPair(language, 'Translations', '翻译'), <GTranslate fontSize="small" />],
+              ['display', t.builderDisplaySettings, <Tune fontSize="small" />],
+              ['theme', t.builderThemeCustomization, <PaletteOutlined fontSize="small" />],
+              ['ethics', uiPair(language, 'Ethics', '伦理审批'), <GavelOutlined fontSize="small" />],
+            ].map(([id, label, icon]) => (
+              <MenuItem key={id} onClick={() => { setSettingsMenu(null); setSettingsDialog(id); }}>
+                <ListItemIcon>{icon}</ListItemIcon>
+                {label}
+              </MenuItem>
+            ))}
+          </Menu>
       </AdminActionBar>
 
       {validationWarnings.length > 0 && (

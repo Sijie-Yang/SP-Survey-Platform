@@ -57,7 +57,9 @@ test('all nine Builder and Studio presets and their resets produce identical com
   localStorage.setItem('sp-survey-language', 'en');
   const change = jest.fn();
   render(<RegionProvider><SurveyBuilder config={initial} onChange={change} hideAssistant currentProject={{ id: 'qa' }} /></RegionProvider>);
-  fireEvent.click(screen.getByRole('button', { name: 'Theme Customization', exact: true }));
+  // The settings are one menu: open it, then pick the theme.
+  fireEvent.click(screen.getByTestId('builder-settings-menu'));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Theme Customization' }));
   for (const option of SURVEY_THEME_OPTIONS) {
     fireEvent.click(screen.getByRole('button', { name: option.name, exact: true }));
     expect(change).toHaveBeenLastCalledWith({ ...initial, theme: studioThemes[option.id] });
