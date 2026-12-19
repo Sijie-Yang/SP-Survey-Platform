@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { applySiteAnswer, missingRequired, prepareSiteDocument } from '../lib/spSite';
+import { createMemoryServices } from '../lib/participantServices';
+import { answerServiceRequest } from '../lib/spSiteServicesHost';
 
 /**
  * Hosts an LLM-designed survey site (SP-Scheme) in a sandboxed iframe.
@@ -37,6 +39,9 @@ export default function SpSiteFrame({
   // Studio's "point it out to the AI" (spSitePick.js in previewScript): what the researcher clicked.
   onPicked,
   onPickCancelled,
+  // What the page may ask the platform for (position, files, records, shared table): the
+  // participant link passes the online ones; previews get their own, kept in memory.
+  services = null,
 }) {
   const frameRef = useRef(null);
   const answersRef = useRef(null);
@@ -46,6 +51,10 @@ export default function SpSiteFrame({
   const latest = useRef({});
   latest.current = { questions, survey, onAnswer, onComplete, onProblem, onCapture, onState, onRefused, onPicked, onPickCancelled, onPage, media, requireAnswers };
   const skips = useRef({ seq: 0, pending: {} });
+  const ownServices = useMemo(() => (services ? null : createMemoryServices()), [services]);
+  useEffect(() => () => ownServices?.dispose(), [ownServices]);
+  const servicesRef = useRef(null);
+  servicesRef.current = services || ownServices;
   // Questions and answers are embedded as boot data so the page can read them
   // synchronously; the key keeps the iframe from reloading on equal props.
   const bootKey = JSON.stringify({ questions, survey, answers: initialAnswers, allowedHosts, media, state: initialState || undefined });
@@ -100,6 +109,7 @@ export default function SpSiteFrame({
         });
         return;
       }
+      if (answerServiceRequest(data, { services: servicesRef.current, reply: (message) => reply(frame, message) })) return;
       if (data.type === 'preview-skip-done') {
         const done = skips.current.pending[data.requestId];
         delete skips.current.pending[data.requestId];

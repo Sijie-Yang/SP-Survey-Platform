@@ -66,6 +66,11 @@ Return blocks. You only reshape data; SP-Survey runs the statistics:
   { type: "bar", title, items: [{ label, value }], unit? }
   { type: "table", title, columns: [..], rows: [[..], ..] }
       anything else you compute yourself (e.g. mean reaction time per condition, accuracy per block).
+  { type: "map", title, lines?: [{ label, points: [{ lat, lng }] }], points?: [{ lat, lng, label }] }
+      only when records hold positions (lat, lng in degrees, e.g. in lists): a route is one line, its points in time order; a single place is a point.
+      SP-Survey draws them on a street map.
+  { type: "gallery", title, items: [{ file, label }] }
+      only when records have files: file = the id of one of r.files; label says whose and which step. SP-Survey shows the photos.
   { type: "note", text }   one short sentence on what you assumed.
 Every block may have a short "note".
 
@@ -146,7 +151,7 @@ export function normalizeAnalysisRequest(body) {
     sample,
     fields,
     recordCount: Math.max(0, Math.floor(Number(body?.recordCount) || 0)),
-    instructions: clip(body?.instructions, 2000).trim(),
+    instructions: clip(body?.instructions, 3000).trim(),
     otherQuestions: clip(body?.otherQuestions, 6000).trim(),
     media: clip(body?.media, 3000).trim(),
     pageCode: clip(body?.pageCode, 6000).trim(),

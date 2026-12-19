@@ -26,6 +26,7 @@ import { buildAnalysisRecords, computeAnalysisBlocks, describeRecordShape, evalu
 import { pearson, spearman } from './siliconAgreement.js';
 import { reverseByName, scaleBlocks, scaleSummary } from './scaleScore.js';
 import { growingLists } from './roundSnapshots.js';
+import { personForAnalysis } from './studyProgress.js';
 
 /** A scale of ten statements and two questions to compare by still fit in one panel. */
 export const PANEL_MAX_QUESTIONS = 12;
@@ -325,16 +326,39 @@ function plainAnswer(stored) {
   return stored;
 }
 
-/** One record per participant for the researcher's own request: `answer` holds one field per picked question. */
-export function panelAskRecords(picked, rows) {
+/**
+ * One record per participant for the researcher's own request: `answer` holds one field per picked question.
+ * `people` (studies whose page saves progress, see src/lib/studyProgress.js): each record also gets
+ * `status`, `lists`, `files` and `shared`, and people who have not finished yet are added with the
+ * answers they have saved so far.
+ */
+export function panelAskRecords(picked, rows, { people = null } = {}) {
   const out = [];
+  const byId = new Map((people || []).map((p) => [p.participant_id, p]));
+  const seen = new Set();
   (rows || []).forEach((row, index) => {
     const answer = {};
     (picked || []).forEach((q) => { const stored = row?.responses?.[q.name]; if (stored != null) answer[q.name] = plainAnswer(stored); });
-    if (Object.keys(answer).length) out.push({ participant_id: personId(row, index), submitted_at: row?.created_at || row?.submitted_at || null, answer });
+    const id = personId(row, index);
+    const one = people ? byId.get(String(row?.participant_id || '')) : null;
+    if (one) seen.add(one.participant_id);
+    if (Object.keys(answer).length || one) out.push({ participant_id: id, submitted_at: row?.created_at || row?.submitted_at || null, answer, ...(people ? personForAnalysis(one || { status: 'finished' }) : {}) });
+  });
+  (people || []).forEach((one) => {
+    if (seen.has(one.participant_id) || one.is_test) return;
+    const answer = {};
+    (picked || []).forEach((q) => { const stored = one.answers?.[q.name]; if (stored != null) answer[q.name] = plainAnswer(stored); });
+    out.push({ participant_id: one.participant_id, submitted_at: null, answer, ...personForAnalysis(one) });
   });
   return out;
 }
+
+const PROGRESS_FIELDS = `Every record also has:
+  status: "finished" or "in_progress" (people still doing the task are included, with what they saved so far)
+  started_at, updated_at: ISO times
+  lists: { listName: [items] } what the page added along the way (each item has "at", its time; a position has lat, lng)
+  files: [{ id, name, type, size, label, at }] photos and files the participant sent (show them with a "gallery" block: items: [{ file: id, label }])
+  shared: [{ table, cell, note, at }] places this participant holds in the study's shared tables now`;
 
 const askQuestionLine = (q) => {
   const labels = Object.entries(choiceLabels(q)).slice(0, 8).map(([value, text]) => (text === value ? value : `${value}=${text}`)).join('; ');
@@ -347,8 +371,8 @@ const askQuestionLine = (q) => {
  * blocks, run in the sandbox, with one fix round. { ok, saved, error }. Nothing here is computed by the
  * platform's own analyses, which is why a panel shows it under its own heading.
  */
-export async function generatePanelAnswer({ picked, rows, ask, shown = [], request, runner }) {
-  const records = panelAskRecords(picked, rows);
+export async function generatePanelAnswer({ picked, rows, ask, shown = [], request, runner, people = null }) {
+  const records = panelAskRecords(picked, rows, { people });
   if (!records.length) return { ok: false, error: 'no answers' };
   const base = {
     question: [
@@ -361,7 +385,7 @@ export async function generatePanelAnswer({ picked, rows, ask, shown = [], reque
     sample: sampleRecords(records),
     fields: describeRecordShape(records),
     recordCount: records.length,
-    instructions: `${String(ask).trim().slice(0, 700)}\n\nEach record is one participant. Its answer holds one field per picked question (a question answered in rounds is a list of { value, shown }):\n${picked.map(askQuestionLine).join('\n')}`.slice(0, 2000),
+    instructions: `${String(ask).trim().slice(0, 700)}\n\nEach record is one participant. Its answer holds one field per picked question (a question answered in rounds is a list of { value, shown }):\n${picked.map(askQuestionLine).join('\n')}${people ? `\n${PROGRESS_FIELDS}` : ''}`.slice(0, 3000),
     platformDone: [
       'Shown already, per question: its own summary (mean and distribution, counts per option, scores per image) and, where groups were picked, the comparison by group.',
       ...shown.slice(0, 30).map((b) => `- ${b.type}: ${b.title}`),
@@ -417,7 +441,7 @@ export function panelQuestions(panel, questions, rows) {
  * 生成分析). Questions that could not be planned are listed in `failed`; the
  * panel is still made when at least one question worked.
  */
-export async function generatePanel({ questions, picked, rows, site = false, ask = '', pageHtmlOf = async () => '', request, runner, onProgress = () => {}, generate = generateQuestionAnalysis, answer = generatePanelAnswer, reverse = null, zh = true }) {
+export async function generatePanel({ questions, picked, rows, site = false, ask = '', pageHtmlOf = async () => '', request, runner, onProgress = () => {}, generate = generateQuestionAnalysis, answer = generatePanelAnswer, reverse = null, zh = true, people = null }) {
   const names = (picked || []).slice(0, PANEL_MAX_QUESTIONS);
   const { picked: found, outcomes, groups } = panelQuestions({ questions: names }, questions, rows);
   if (!found.length) return { ok: false, error: 'no questions' };
@@ -454,21 +478,24 @@ export async function generatePanel({ questions, picked, rows, site = false, ask
       failed.push({ name: question.name, error: String(err?.message || err).slice(0, 300) });
     }
   }
-  if (outcomes.length && !Object.keys(analyses).length) return { ok: false, error: failed[0]?.error || 'failed', failed };
+  // A task still under way: nobody has finished, but what people saved so far can answer the researcher's request.
+  const fromProgress = Boolean(people?.length && String(ask || '').trim());
+  if (outcomes.length && !Object.keys(analyses).length && !fromProgress) return { ok: false, error: failed[0]?.error || 'failed', failed };
   // What the researcher wrote is answered by the model from the picked questions' answers, whatever their types.
   let extra = null;
   if (String(ask || '').trim() && request) {
     onProgress({ index: outcomes.length, total: outcomes.length + 1, question: { name: PANEL_ASK, title: String(ask).trim().slice(0, 60) } });
     try {
       const draft = makePanel({ questions: found, ask, analyses, reverse });
-      const done = await evaluatePanel(draft, { questions, rows, site, pageHtmlOf, runner, zh });
+      const done = await evaluatePanel(draft, { questions, rows, site, pageHtmlOf, runner, zh, people: null });
       const shown = [...done.groups, ...done.sections.flatMap((s) => s.blocks), ...(done.scale?.blocks || []), ...done.cross].filter((b) => b.type !== 'coverage' && b.type !== 'note');
-      const made = await answer({ picked: found, rows, ask, shown, request, runner });
+      const made = await answer({ picked: found, rows, ask, shown, request, runner, people });
       if (made.ok) { extra = made.saved; model = model || made.saved.model || ''; } else failed.push({ name: PANEL_ASK, error: made.error });
     } catch (err) {
       failed.push({ name: PANEL_ASK, error: String(err?.message || err).slice(0, 300) });
     }
   }
+  if (outcomes.length && !Object.keys(analyses).length && !extra) return { ok: false, error: failed.find((f) => f.name === PANEL_ASK)?.error || failed[0]?.error || 'failed', failed };
   return { ok: true, panel: makePanel({ questions: found, ask, analyses, failed, model, extra, reverse }), failed };
 }
 
@@ -600,7 +627,7 @@ export function crossQuestionBlocks(sections, { zh = true } = {}) {
  * { sections: [{ name, title, role, blocks, media, error }], cross: blocks, missing: [names] }.
  * `blocks` are computed blocks, ready for display and export.
  */
-export async function evaluatePanel(panel, { questions, rows, site = false, pageHtmlOf = async () => '', runner, zh = true }) {
+export async function evaluatePanel(panel, { questions, rows, site = false, pageHtmlOf = async () => '', runner, zh = true, people = null }) {
   const { picked, outcomes, groups, crossOnly } = panelQuestions(panel, questions, rows);
   const missing = (panel?.questions || []).filter((name) => !picked.some((q) => q.name === name));
   const sections = [];
@@ -644,7 +671,7 @@ export async function evaluatePanel(panel, { questions, rows, site = false, page
   // The model's own answer to the researcher's request: only its blocks, never mixed into the platform's.
   let extra = null;
   if (panel?.extra?.code) {
-    const run = await evaluateAnalysis({ plan: null, code: panel.extra.code }, panelAskRecords(picked, rows), runner);
+    const run = await evaluateAnalysis({ plan: null, code: panel.extra.code }, panelAskRecords(picked, rows, { people }), runner);
     extra = { blocks: run.error ? [] : (run.modelBlocks || []), error: run.error || '', model: panel.extra.model || '', code: panel.extra.code };
   }
   return { sections, groups: groupBlocks, cross, scale, extra, missing };

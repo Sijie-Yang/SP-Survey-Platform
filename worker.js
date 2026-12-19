@@ -43,6 +43,7 @@ import { handleAdminResultsRoutes } from './worker-lib/adminResults.mjs';
 import { handleAssistantSubsidyRoutes } from './worker-lib/admin/subsidyHandlers.mjs';
 import { handleStreetLevelRoutes } from './worker-lib/streetLevel.mjs';
 import { handleHealth, healthDeps } from './worker-lib/health.mjs';
+import { handleParticipantFiles, participantFileDeps } from './worker-lib/participantFiles.mjs';
 import {
   handleInferenceTest,
   handleInferenceSam3,
@@ -191,6 +192,13 @@ function buildS3Backend(env) {
         'PUT'
       );
     },
+    // One object's bytes and type, or null when there is none.
+    async get(key) {
+      const res = await client.fetch(objUrl(key));
+      if (res.status === 404) return null;
+      await ensureOk(res, 'GET');
+      return { body: res.body, contentType: res.headers.get('Content-Type') || 'application/octet-stream' };
+    },
     async list(prefix, options = {}) {
       const maxKeys = Number(options.maxKeys) > 0 ? Math.min(Number(options.maxKeys), 1000) : 0;
       const all = [];
@@ -249,6 +257,11 @@ function getR2Backend(env) {
       bucketName: env.R2_BUCKET_NAME,
       async put(key, body, contentType) {
         await bucket.put(key, body, { httpMetadata: { contentType } });
+      },
+      async get(key) {
+        const obj = await bucket.get(key);
+        if (!obj) return null;
+        return { body: obj.body, contentType: obj.httpMetadata?.contentType || 'application/octet-stream' };
       },
       async list(prefix, options = {}) {
         const maxKeys = Number(options.maxKeys) > 0 ? Math.min(Number(options.maxKeys), 1000) : 0;
@@ -882,6 +895,17 @@ export default {
       const benchResponse = await handleBenchRoutes(request, env, ctx);
       if (benchResponse) return benchResponse;
 
+      // Files participants save from a study page (photos, recordings): worker-lib/participantFiles.mjs.
+      if (pathname === '/api/participant-files') {
+        const backend = getR2Backend(env);
+        if (!backend) return json({ ok: false, error: r2NotConfiguredError(env) }, { status: 503 });
+        const filesResponse = await handleParticipantFiles(request, participantFileDeps(env, {
+          supabaseRest,
+          backend,
+          researcherToken: async (req) => (await getUserFromBearer(req, env))?.accessToken || null,
+        }));
+        if (filesResponse) return withPreviewCors(request, filesResponse);
+      }
       if (pathname === '/api/r2/upload' && request.method === 'POST') {
         const user = await resolveR2User(request, env);
         if (!user) return json({ success: false, error: 'Authentication required', code: 'UNAUTHENTICATED' }, { status: 401 });

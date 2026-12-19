@@ -44,6 +44,17 @@ export function findDraftForProject(projectId) {
   return null;
 }
 
+/** One participant's draft on this device, or null. */
+export function readDraft(projectId, participantId) {
+  if (!projectId || !participantId) return null;
+  try {
+    const draft = JSON.parse(localStorage.getItem(buildDraftKey(projectId, participantId)) || 'null');
+    return draft?.surveyData ? draft : null;
+  } catch {
+    return null;
+  }
+}
+
 export function saveDraft(projectId, participantId, payload) {
   if (!projectId || !participantId) return;
   const key = buildDraftKey(projectId, participantId);

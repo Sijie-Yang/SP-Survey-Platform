@@ -20,7 +20,10 @@ export const AI_ANALYSIS_VERSION = PLAN_VERSION;
 const SP_SITE_REQUESTS_KEY = '__sp_requests';
 const SP_SITE_STATE_KEY = '__sp_page_state';
 
-export const AI_ANALYSIS_BLOCK_TYPES = ['per_item', 'pairwise', 'ranking', 'choice', 'rating', 'text', 'points', 'table', 'bar', 'note'];
+export const AI_ANALYSIS_BLOCK_TYPES = ['per_item', 'pairwise', 'ranking', 'choice', 'rating', 'text', 'points', 'table', 'bar', 'map', 'gallery', 'note'];
+/** Places on a map and photos are drawn as they are given: at most this many points, and this many photos. */
+export const AI_ANALYSIS_MAX_MAP_POINTS = 20000;
+export const AI_ANALYSIS_MAX_GALLERY = 200;
 /** A points block draws at most this many points (the export keeps the same ones). */
 export const AI_ANALYSIS_MAX_POINTS = 5000;
 /** At most this many data blocks per question: one question, one focused analysis. */
@@ -300,6 +303,26 @@ export function normalizeAnalysisResult(result) {
         .filter((item) => item.label && Number.isFinite(item.value)).slice(0, 200);
       if (!items.length) { problems.push(`${at} (bar) needs items: [{label, value}] with numeric values.`); return; }
       blocks.push({ type, title, note, items, unit: clean(block.unit, 40) });
+    } else if (type === 'map') {
+      // Positions on a real map: lines (a route, in order) and single places. lat/lng in degrees.
+      const pt = (p) => ({ lat: Number(p?.lat), lng: Number(p?.lng) });
+      const okPt = (p) => Number.isFinite(p.lat) && Number.isFinite(p.lng) && Math.abs(p.lat) <= 90 && Math.abs(p.lng) <= 180 && !(p.lat === 0 && p.lng === 0);
+      let budget = AI_ANALYSIS_MAX_MAP_POINTS;
+      const lines = (Array.isArray(block.lines) ? block.lines : []).slice(0, 200).map((line) => {
+        const points = (Array.isArray(line?.points) ? line.points : []).map(pt).filter(okPt).slice(0, Math.max(0, budget));
+        budget -= points.length;
+        return { label: clean(line?.label, 120), points };
+      }).filter((line) => line.points.length);
+      const points = (Array.isArray(block.points) ? block.points : []).map((p) => ({ ...pt(p), label: clean(p?.label, 120) })).filter(okPt).slice(0, Math.max(0, budget));
+      if (!lines.length && !points.length) { problems.push(`${at} (map) needs lines: [{ label, points: [{ lat, lng }] }] and/or points: [{ lat, lng, label }] with real positions in degrees.`); return; }
+      blocks.push({ type, title, note, lines, points });
+    } else if (type === 'gallery') {
+      // Photos and files participants sent (records' files[].id), each with a label.
+      const items = (Array.isArray(block.items) ? block.items : [])
+        .map((item) => ({ file: clean(item?.file ?? item?.id, 80), label: clean(item?.label, 160) }))
+        .filter((item) => /^[0-9a-f-]{8,64}$/i.test(item.file)).slice(0, AI_ANALYSIS_MAX_GALLERY);
+      if (!items.length) { problems.push(`${at} (gallery) needs items: [{ file, label }] where file is the id of one of the record's files.`); return; }
+      blocks.push({ type, title, note, items });
     } else if (type === 'note') {
       const text = clean(block.text || block.note, 2000);
       if (text) blocks.push({ type, title, text });
@@ -455,6 +478,14 @@ export function computeAnalysisBlocks(blocks) {
       return { ...block, images, table: { columns: ['image', 'x', 'y', 'participant'], rows: block.points.map((p) => [p.image, p.x, p.y, p.rater || '']) } };
     }
     if (block.type === 'table' || block.type === 'coverage') return { ...block, table: { columns: block.columns, rows: block.rows } };
+    if (block.type === 'map') {
+      const rows = [
+        ...block.lines.flatMap((line) => line.points.map((p, i) => [line.label, i + 1, p.lat, p.lng])),
+        ...block.points.map((p) => [p.label, '', p.lat, p.lng]),
+      ];
+      return { ...block, table: { columns: ['label', 'order', 'lat', 'lng'], rows } };
+    }
+    if (block.type === 'gallery') return { ...block, table: { columns: ['file_id', 'label'], rows: block.items.map((item) => [item.file, item.label]) } };
     return { ...block, table: null };
   });
 }

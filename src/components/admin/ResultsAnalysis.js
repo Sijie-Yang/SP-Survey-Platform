@@ -54,6 +54,10 @@ import ConditionWordingSummary from './ConditionWordingSummary';
 import { tf } from '../../contexts/adminI18n';
 import AiQuestionAnalysis from './AiQuestionAnalysis';
 import AiAnalysisPanels from './AiAnalysisPanels';
+import StudyProgressSection, { useStudyProgress } from './StudyProgressSection';
+import { ParticipantFilesContext } from './ProgressBlocks';
+import { studySavesProgress } from '../../lib/participantServices';
+import { progressExportFiles } from '../../lib/studyProgress';
 import { plainSurveyTexts } from '../../lib/surveyTexts';
 import PerImageAnswers from './PerImageAnswers';
 import { aiAnalysisExportFiles, buildAnalysisRecords, evaluateAnalysis, readSavedAnalyses } from '../../lib/aiQuestionAnalysis';
@@ -3417,6 +3421,10 @@ export default function ResultsAnalysis({
   const readyQuestionCards = heavyQuestionPrep ? preparedCards : questionCardProps;
   const exportBlocked = exporting || loading || !filteredResponses.length;
   const panelPageHtml = useCallback((question) => analysisPageHtml(question, surveyConfig), [surveyConfig]);
+  // Studies whose page saves progress: who is part-way, what they sent, shared places (platform data only).
+  const savesProgress = Boolean(!adminMode && dataSource !== 'silicon' && (studySavesProgress(currentSurveyConfig) || studySavesProgress(surveyConfig)));
+  const studyProgress = useStudyProgress(currentProject?.id, savesProgress, responses);
+  const panelPeople = savesProgress && studyProgress.data && !studyProgress.data.missing ? studyProgress.people.filter(p => !p.is_test) : null;
   const panelNumberOf = useCallback((name) => answerableNumberByName.get(name) || null, [answerableNumberByName]);
   const buildAiAnalysisFiles = async () => {
     const files = [];
@@ -3430,9 +3438,11 @@ export default function ResultsAnalysis({
       if (run.ok) files.push(...aiAnalysisExportFiles(question, saved, run.error ? run.platformBlocks : run.blocks));
     }
     for (let i = 0; i < savedPanels.length; i += 1) {
-      const evaluated = await evaluatePanel(savedPanels[i], { questions: answerableQuestions, rows: filteredResponses, site: siteConverted, pageHtmlOf: panelPageHtml, runner: runAnalysisInSandbox });
+      const evaluated = await evaluatePanel(savedPanels[i], { questions: answerableQuestions, rows: filteredResponses, site: siteConverted, pageHtmlOf: panelPageHtml, runner: runAnalysisInSandbox, people: panelPeople });
       files.push(...panelExportFiles(savedPanels[i], evaluated, i));
     }
+    // What participants saved along the way: progress, lists, files sent, answer changes, shared places.
+    if (panelPeople) files.push(...progressExportFiles(studyProgress.people, studyProgress.tables));
     return files;
   };
   const [datasetOpen, setDatasetOpen] = useState(false);
@@ -4028,7 +4038,10 @@ export default function ResultsAnalysis({
           </Box>
           {perceptionOpen && <ImagePerceptionPanel onOpenMedia={onOpenMedia} currentProject={currentProject} responses={filteredResponses} questions={allQuestions} />}
 
-          {!siteConverted && answerableQuestions.length > 0 && <AiAnalysisPanels questions={answerableQuestions} rows={filteredResponses} panels={savedPanels} onChange={handleChangePanels} pageHtmlOf={panelPageHtml} numberOf={panelNumberOf} />}
+          {savesProgress && <StudyProgressSection projectId={currentProject?.id} progress={studyProgress} zh={isChineseLanguage(language)} />}
+          {!siteConverted && answerableQuestions.length > 0 && <ParticipantFilesContext.Provider value={currentProject?.id || ''}>
+            <AiAnalysisPanels questions={answerableQuestions} rows={filteredResponses} people={panelPeople} panels={savedPanels} onChange={handleChangePanels} pageHtmlOf={panelPageHtml} numberOf={panelNumberOf} />
+          </ParticipantFilesContext.Provider>}
 
           {compactLayout ? <TextField select size="small" label={t.resultsSelectQuestion} value={selectedQuestion?.name || ''} onChange={e => setSelectedQuestionName(e.target.value)} SelectProps={{
               native: true
