@@ -10,7 +10,7 @@ import { linkSameScreenMedia } from '../../lib/sameScreenMedia';
 import { countOwnerResponses, createResponseLoadSession, fetchAdminResponsePage, fetchOwnerResponsePage } from '../../lib/adminResults';
 import React, { useState, useEffect, useMemo, useCallback, useContext, useRef } from 'react';
 import { Box, Typography, Paper, Card, CardContent, Button, IconButton, Chip, CircularProgress, Alert, Divider, Tooltip, Grid, Table, TableBody, TableCell, TableContainer, TablePagination, TableHead, TableRow, Collapse, TextField, InputAdornment, Switch, FormControlLabel, Dialog, DialogTitle, DialogContent, DialogContentText, DialogActions, Tabs, Tab } from '@mui/material';
-import { Refresh, Download, Assessment, ExpandMore, ExpandLess, Search, QuestionAnswer, Image as ImageIcon, TextFields, Star, CheckBox, RadioButtonChecked, LinearScale, TableChart, VerifiedUser, Description, DeleteOutline } from '@mui/icons-material';
+import { Refresh, Download, Assessment, ExpandMore, ExpandLess, Search, QuestionAnswer, Image as ImageIcon, TextFields, Star, CheckBox, RadioButtonChecked, LinearScale, TableChart, VerifiedUser, Description, DeleteOutline, InfoOutlined } from '@mui/icons-material';
 import { supabase as platformSupabase } from '../../lib/supabase';
 import AnnotationAnalysis from './AnnotationAnalysis';
 import { getPresetSkill } from '../../lib/presetSkills';
@@ -2765,8 +2765,9 @@ export default function ResultsAnalysis({
   onProgressPeople = null,
   // The page has one plain look everywhere: one bar (the response count on the left, or
   // studioLead; icons and the download on the right), question charts first, and only what
-  // differs from the default is named. `studio` also leaves out what Studio has no use for:
-  // the Overview tab (silicon samples, saved report).
+  // differs from the default is named. Studio, the classic editor and the admin window show
+  // the same page; `studio` is kept for callers and changes nothing.
+  // eslint-disable-next-line no-unused-vars
   studio = false,
   studioLead = null
 }) {
@@ -3598,6 +3599,11 @@ export default function ResultsAnalysis({
       <ResultsToolbar studio lead={studioLead || <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 0.75 }} data-testid="results-count">
           <Typography component="span" sx={{ fontSize: 28, fontWeight: 800, lineHeight: 1 }}>{loading || error ? '–' : filteredResponses.length}</Typography>
           <Typography component="span" color="text.secondary">{uiPair(language, filteredResponses.length === 1 ? 'response' : 'responses', '份回答')}</Typography>
+          <Tooltip enterTouchDelay={0} leaveTouchDelay={6000} title={uiPair(language, 'Every fill through the link counts as a response, your own too. Fills in the preview are not saved.', '用链接填的每一份都算回答，你自己填的也算。预览里填的不保存。')}>
+            <IconButton size="small" aria-label={uiPair(language, 'What counts as a response', '什么算一份回答')} sx={{ alignSelf: 'center', color: 'text.disabled', p: 0.25 }}>
+              <InfoOutlined sx={{ fontSize: 16 }} />
+            </IconButton>
+          </Tooltip>
         </Box>} exportLabel={uiPair(language, 'Download data', '下载数据')} citeAction={<CitePlatformButton language={language} getMethodsFacts={getMethodsFacts} iconOnly />} refreshAction={<Tooltip title={t.resultsRefresh} placement="top" disableInteractive>
         <IconButton aria-label={t.resultsRefresh} onClick={fetchResponses} disabled={loading} size="small">
           <Refresh />
@@ -3610,7 +3616,7 @@ export default function ResultsAnalysis({
           <Box sx={{
             mb: 1.5
           }}>
-            <ResultsViewTabs t={t} value={view} onChange={setView} plain overview={!studio} />
+            <ResultsViewTabs t={t} value={view} onChange={setView} plain />
           </Box>
           <ResultsVersionSwitch
             plain
