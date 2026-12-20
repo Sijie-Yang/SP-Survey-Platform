@@ -198,6 +198,14 @@ export function recordCountsOf(answers, questions = []) {
 const STAY_LIMIT = 8;
 // The same without contents: presses under one heading that only bring back what it showed before.
 const STAY_LIMIT_BARE = 20;
+// The step and time limits stop a walk only when it has stopped getting anywhere: while presses still
+// record new answers (within the last PROGRESS_STEPS presses or PROGRESS_SHARE of the time limit), a long
+// study or a slow browser (a pane that is open but not drawn runs pages at a crawl) goes on, up to
+// LIMIT_STRETCH times the limits. Seen on production (2026-12-20): a page that passes in 128 steps was
+// reported as "pressed 82 times and had not reached the end" in a slow pane.
+const PROGRESS_STEPS = 30;
+const PROGRESS_SHARE = 0.5;
+const LIMIT_STRETCH = 5;
 
 const noWalk = (reason) => ({ ran: false, finished: false, steps: 0, stuck: null, problems: [], imagesSeen: 0, reason });
 
@@ -205,7 +213,7 @@ const noWalk = (reason) => ({ ran: false, finished: false, steps: 0, stuck: null
  * Press through the page until it calls SPSite.complete() or stops moving.
  * @returns {Promise<{
  *   ran: boolean, finished: boolean, steps: number, problems: string[], imagesSeen: number,
- *   stuck: null | { kind: 'loop'|'mismatch'|'broken'|'refused'|'halt'|'long', screen: string, button: string, answered: string[], error: string },
+ *   stuck: null | { kind: 'loop'|'mismatch'|'broken'|'refused'|'halt'|'long'|'slow', screen: string, button: string, answered: string[], error: string },
  *   mismatch = the page recorded a value its question does not accept (certain: the declaration and the page disagree);
  *   broken  = a script error before the page recorded any answer, and the walk could not reach the end;
  * }>}
@@ -216,7 +224,9 @@ const noWalk = (reason) => ({ ran: false, finished: false, steps: 0, stuck: null
  *   halt    = the walk found nothing more to press, or went round without anything being recorded (the page may
  *             still be fine: a screen the helper cannot work);
  *   imagesSeen = how many of the placeholder pictures were on screen after some press.
- *   long    = still going after maxSteps / maxMs (not judged).
+ *   long    = past maxSteps / maxMs and nothing new recorded for a while (not judged).
+ *   slow    = still recording new answers at LIMIT_STRETCH times the limits: nothing wrong was seen, the end
+ *             was not reached in time (a very long study or a slow browser).
  *   unrecorded = the page reached its submit three times and SPSite.complete() was refused each time for the
  *             same required questions, which the page never recorded at all (`missing`): no participant who
  *             goes the same way can hand in (a value the participant keeps as it is, never recorded).
@@ -517,8 +527,16 @@ export function walkSite(html, {
       let staysBare = false;
       const wordsSeen = new Set();
       const at = (kind, error = '') => ({ kind, screen: last.screen, button: last.button, answered: Object.keys(answers), error, ...place() });
+      let freshStep = 0;
+      let freshMs = 0;
       while (!finished) {
-        if (steps >= maxSteps || tick() - aiMs > maxMs) { stuck = at('long'); break; }
+        const active = tick() - aiMs;
+        if (steps >= maxSteps || active > maxMs) {
+          const going = steps - freshStep < PROGRESS_STEPS && active - freshMs < maxMs * PROGRESS_SHARE;
+          // Still going forward at the stretched limits: nothing wrong was seen, the end was not reached in time.
+          if (steps >= maxSteps * LIMIT_STRETCH || active > maxMs * LIMIT_STRETCH) { stuck = at(going ? 'slow' : 'long'); break; }
+          if (!going) { stuck = at('long'); break; }
+        }
         const acceptedBefore = accepted;
         refusal = '';
         freshThisPress = false;
@@ -528,6 +546,7 @@ export function walkSite(html, {
         const result = await skip();
         steps += 1;
         if (finished) break;
+        if (freshThisPress) { freshStep = steps; freshMs = tick() - aiMs; }
         (result.pics || []).forEach((pic) => seenPics.add(pic));
         if (result.screen || result.button) last = { screen: result.screen || last.screen, button: result.button || last.button };
         // Recorded again on another screen: alone it replaced the earlier answer; next to a
@@ -588,7 +607,7 @@ export function walkSite(html, {
       }
       // A page whose script failed before it recorded anything did not really start ("Loading…"):
       // broken, whatever the helper saw. Later errors can come from the helper's own fast presses.
-      if (!finished && stuck && stuck.kind !== 'long' && stuck.kind !== 'mismatch' && stuck.kind !== 'early_end' && scriptErrors.length && accepted === 0) stuck = { ...stuck, kind: 'broken', error: scriptErrors[0] };
+      if (!finished && stuck && stuck.kind !== 'long' && stuck.kind !== 'slow' && stuck.kind !== 'mismatch' && stuck.kind !== 'early_end' && scriptErrors.length && accepted === 0) stuck = { ...stuck, kind: 'broken', error: scriptErrors[0] };
       // What the page shows as its own message where the walk stopped ("Please upload a photo first").
       if (!finished && stuck && !stuck.message) {
         const said = await request('screen-message', {}, 3000);
@@ -755,10 +774,10 @@ export async function walkStudyPage(config, pool = [], projectPrefix = null, { w
   if (!padded.padded) return withContents(storedTwice(await allMismatches(await both(padded), padded)));
   const real = walkBoot(config, pool, projectPrefix, { pad: false });
   const onReal = await both(real);
-  const plainStuck = (result) => result.ran && !result.finished && !['early_end', 'screened'].includes(result.stuck?.kind);
+  const plainStuck = (result) => result.ran && !result.finished && !['early_end', 'screened', 'slow'].includes(result.stuck?.kind);
   if (!plainStuck(onReal)) return withContents(storedTwice(onReal));
   const onPadded = await both(padded);
-  if (onPadded.ran && !plainStuck(onPadded) && !['long', 'loop'].includes(onReal.stuck.kind)) {
+  if (onPadded.ran && !plainStuck(onPadded) && !['long', 'slow', 'loop'].includes(onReal.stuck.kind)) {
     const folders = Object.entries(real.media || {}).filter(([folder]) => folder !== '__page_files__')
       .map(([folder, items]) => ({ folder, count: Array.isArray(items) ? items.length : 0 }));
     return withContents({ ...onReal, stuck: { ...onReal.stuck, kind: 'few_files', was: onReal.stuck.kind, folders } });

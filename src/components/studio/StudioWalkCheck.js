@@ -39,6 +39,8 @@ export function walkVerdict(project, config) {
   if (found.finished) return walkSkippedPart(found) ? 'unmet' : 'ok';
   // screened: both passes were screened out, which says nothing about the main part.
   if (found.stuck?.kind === 'screened') return 'none';
+  // slow: still going forward when time ran out. Nothing to say about the page.
+  if (found.stuck?.kind === 'slow') return 'none';
   // long: still pressing at the limit. Not proof of a dead end, but the end was not seen.
   return found.stuck?.kind === 'long' ? 'long' : 'stuck';
 }
@@ -406,6 +408,8 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
   const [running, setRunning] = useState(false);
   const [autoAsked, setAutoAsked] = useState(false);
   const [stillThere, setStillThere] = useState(false);
+  // A walk that ran out of time while still going forward can be started again.
+  const [round, setRound] = useState(0);
   const latest = useRef({});
   latest.current = { config, project, onAskAi, L };
 
@@ -445,7 +449,7 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
       }
     }, WALK_START_MS);
     return () => { live = false; clearTimeout(timer); if (!walked.has(key)) walking.delete(key); setRunning(false); };
-  }, [key, walk]);
+  }, [key, walk, round]);
 
   if (!key) return null;
   if (running) {
@@ -566,6 +570,21 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
     );
   }
   const stuck = result.stuck || {};
+  if (stuck.kind === 'slow') {
+    return (
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mb: 1.5, minWidth: 0 }} data-testid="studio-walk-slow">
+        <Typography variant="body2" color="text.secondary" noWrap sx={{ minWidth: 0 }}>
+          {L(
+            `Walk-through not finished in time: ${result.steps} steps, still going forward, nothing wrong seen.`,
+            `试走没在时限内走完：已走 ${result.steps} 步，一直在往前走，没发现问题。`,
+          )}
+        </Typography>
+        <Button size="small" sx={{ py: 0, minWidth: 0, flexShrink: 0, textTransform: 'none' }} onClick={() => { walked.delete(key); setResult(null); setRound((n) => n + 1); }} data-testid="studio-walk-again">
+          {L('Walk again', '重新试走')}
+        </Button>
+      </Box>
+    );
+  }
   if (stuck.kind === 'long') {
     return (
       <Alert severity="warning" sx={{ mb: 1.5 }} data-testid="studio-walk-long">

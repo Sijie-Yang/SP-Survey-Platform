@@ -2835,7 +2835,8 @@ export default function ResultsAnalysis({
   // Pressed, it shows that version's questions with no answers yet.
   const liveVersion = Number(currentProject?.publishedVersion ?? currentProject?.published_version) || 0;
   const liveHas = useMemo(() => versionRows.some(row => Number(row.survey_metadata?.published_version) === liveVersion), [versionRows, liveVersion]);
-  const liveEmptyId = liveVersion > 0 && !liveHas && dataSource !== 'silicon' ? `live_v${liveVersion}` : '';
+  // Only once every response is read: while the first page loads, a version may look empty that is not.
+  const liveEmptyId = liveVersion > 0 && !liveHas && !loading && dataSource !== 'silicon' ? `live_v${liveVersion}` : '';
   const livePicked = Boolean(liveEmptyId) && !showsTestFills && requestedRevision === liveEmptyId;
   const knownLive = [liveSurveyConfig, currentProject?._releaseState?.survey_config_published].find(c => c && Array.isArray(c.pages)) || null;
   const liveConfig = knownLive || currentSurveyConfig;
