@@ -1423,9 +1423,11 @@ export const SP_SITE_SDK_SOURCE = `
     // who does not qualify: later required questions are not asked for.
     complete: function (options) { return call('complete', { screenedOut: !!(options && options.screenedOut), page: pageLanguage() }); },
     // The phone's position now: { ok, lat, lng, accuracy, at } or { ok: false, error: 'denied' | 'unavailable' | 'timeout' | 'unsupported' }.
+    // near: { lat, lng } = the place the page checks the position against. Participants always get
+    // their real position; the researcher's preview and the walk-through get that place (preview: true).
     location: function (o) {
       o = o || {};
-      return svc('location', { timeout: o.timeout, highAccuracy: o.highAccuracy, maxAge: o.maxAge }, (Number(o.timeout) || 20000) + 5000);
+      return svc('location', { timeout: o.timeout, highAccuracy: o.highAccuracy, maxAge: o.maxAge, near: o.near }, (Number(o.timeout) || 20000) + 5000);
     },
     // Each new position as it comes (the same shape as location()); stop() ends it. Only while the page is open.
     watchLocation: function (cb, o) {
@@ -1433,7 +1435,7 @@ export const SP_SITE_SDK_SOURCE = `
       watchSeq += 1;
       var id = watchSeq;
       watchers[id] = cb;
-      post({ type: 'svc', op: 'watch', args: { id: id, highAccuracy: o.highAccuracy } });
+      post({ type: 'svc', op: 'watch', args: { id: id, highAccuracy: o.highAccuracy, near: o.near } });
       return { stop: function () { delete watchers[id]; post({ type: 'svc', op: 'unwatch', args: { id: id } }); } };
     },
     keepScreenOn: function (on) { return svc('awake', { on: on !== false }); },
