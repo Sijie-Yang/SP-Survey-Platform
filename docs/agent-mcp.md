@@ -126,6 +126,7 @@ wrangler secret put SUPABASE_SERVICE_ROLE_KEY
 # optional:
 # wrangler secret put BYOK_ENCRYPTION_KEY_ID   # default 1
 # wrangler secret put MCP_SIGNING_SECRET       # signs MCP upload/download links; default: a key derived from SUPABASE_SERVICE_ROLE_KEY
+# wrangler secret put RESEND_API_KEY           # emails people invited to a study (from no-reply@sp-survey.org); without it they are added but not emailed
 ```
 
 After deploy, verify: `https://sp-survey.org/oauth/db-check`

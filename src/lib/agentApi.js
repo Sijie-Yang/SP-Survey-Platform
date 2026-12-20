@@ -265,6 +265,17 @@ export async function steerAiSession(sessionId, content, target = 'next-step', e
   });
 }
 
+/**
+ * Invite someone to a study by email (owner only). The server adds them and emails them; someone
+ * without an account gets an invite to make one. `emailed: false` when no email went out.
+ */
+export async function inviteStudyCollaborator(projectId, email) {
+  return agentFetch(`/api/agent/projects/${encodeURIComponent(projectId)}/invite`, {
+    method: 'POST',
+    body: JSON.stringify({ email }),
+  });
+}
+
 /** Leave a comment on a study, pointing at things on its page (shared with everyone on the study). */
 export async function addStudyComment(projectId, text, targets = []) {
   return agentFetch(`/api/agent/projects/${encodeURIComponent(projectId)}/comments`, {

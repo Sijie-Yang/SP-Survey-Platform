@@ -3,6 +3,7 @@ import '@testing-library/jest-dom';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import ProjectCollaboratorsBar from './ProjectCollaboratorsBar';
 import { RegionProvider } from '../../contexts/RegionContext';
+import { inviteStudyCollaborator } from '../../lib/agentApi';
 import { addProjectCollaborator, clearProjectPresence, listProjectCollaborators, touchProjectPresence } from '../../lib/projectCollaborators';
 
 jest.mock('../../lib/projectCollaborators', () => {
@@ -16,6 +17,8 @@ jest.mock('../../lib/projectCollaborators', () => {
     clearProjectPresence: jest.fn().mockResolvedValue(true),
   };
 });
+
+jest.mock('../../lib/agentApi', () => ({ inviteStudyCollaborator: jest.fn() }));
 
 function renderBar(props) {
   localStorage.setItem('sp-survey-language', 'zh');
@@ -43,8 +46,10 @@ test('owner opens the Chinese invite control from a toolbar circle', async () =>
   expect(presence).toHaveTextContent('林');
   const invite = screen.getByRole('button', { name: '通过邮箱邀请协作者' });
   fireEvent.click(invite);
-  expect(screen.getByLabelText('已有账号的邮箱')).toBeTruthy();
-  fireEvent.change(screen.getByLabelText('已有账号的邮箱'), { target: { value: 'new@example.com' } });
+  expect(screen.getByLabelText('对方的邮箱')).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('对方的邮箱'), { target: { value: 'new@example.com' } });
+  // An older server without the invite route: added as before, no email.
+  inviteStudyCollaborator.mockResolvedValue({ success: false, status: 404 });
   addProjectCollaborator.mockResolvedValue({ userId: 'new', email: 'new@example.com', displayName: 'new' });
   fireEvent.click(screen.getByRole('button', { name: '添加协作者' }));
   await waitFor(() => expect(addProjectCollaborator).toHaveBeenCalledWith('proj_1', 'new@example.com'));
@@ -107,4 +112,34 @@ test('presence circles overlap with different colors and no text row', () => {
   expect(circles[0].getAttribute('data-color')).not.toBe(circles[1].getAttribute('data-color'));
   expect(screen.queryByText('也在此项目')).toBeNull();
   expect(touchProjectPresence).not.toHaveBeenCalled();
+});
+
+async function inviteThrough(reply) {
+  renderBar({ ownerUserId: 'owner', currentUserId: 'owner', accessRole: 'owner' });
+  fireEvent.click(await screen.findByRole('button', { name: '通过邮箱邀请协作者' }));
+  fireEvent.change(screen.getByLabelText('对方的邮箱'), { target: { value: 'new@example.com' } });
+  inviteStudyCollaborator.mockResolvedValue(reply);
+  fireEvent.click(screen.getByRole('button', { name: '添加协作者' }));
+  await waitFor(() => expect(inviteStudyCollaborator).toHaveBeenCalledWith('proj_1', 'new@example.com'));
+}
+
+test('an invite with an account says the email went out', async () => {
+  await inviteThrough({ success: true, member: { email: 'new@example.com' }, newAccount: false, emailed: true });
+  expect(await screen.findByText('已添加 new@example.com，并给对方发了带链接的邮件。')).toBeTruthy();
+  expect(addProjectCollaborator).not.toHaveBeenCalled();
+});
+
+test('no email went out: the owner gets the link to send', async () => {
+  await inviteThrough({ success: true, member: { email: 'new@example.com' }, emailed: false, link: 'https://sp-survey.org/studio/proj_1' });
+  expect(await screen.findByText(/邮件没发出去.*https:\/\/sp-survey\.org\/studio\/proj_1/)).toBeTruthy();
+});
+
+test('someone without an account is invited to make one', async () => {
+  await inviteThrough({ success: true, member: { email: 'new@example.com' }, newAccount: true, emailed: true });
+  expect(await screen.findByText(/已邀请 new@example.com。对方会收到邮件/)).toBeTruthy();
+});
+
+test('a refusal from the server is shown', async () => {
+  await inviteThrough({ success: false, status: 403, error: 'only the project owner can add a collaborator' });
+  expect(await screen.findByRole('alert')).toHaveTextContent('只有项目所有者可以更改协作者。');
 });

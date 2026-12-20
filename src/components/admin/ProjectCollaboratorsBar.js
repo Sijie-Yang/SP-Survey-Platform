@@ -11,6 +11,7 @@ import {
 import { PersonAdd } from '@mui/icons-material';
 import { useRegion } from '../../contexts/RegionContext';
 import { tf } from '../../contexts/adminI18n';
+import { inviteStudyCollaborator } from '../../lib/agentApi';
 import {
   PRESENCE_HEARTBEAT_MS,
   addProjectCollaborator,
@@ -124,9 +125,23 @@ export default function ProjectCollaboratorsBar({
         setEmail('');
         return;
       }
-      const added = await addProjectCollaborator(projectId, email);
+      // The server adds them and emails them (an invite to make an account when they have none).
+      // Where that route is not there (an older or self-hosted server), add them as before, no email.
+      const invited = await Promise.resolve(inviteStudyCollaborator(projectId, email)).catch(() => null);
+      let text;
+      if (invited?.success) {
+        const who = invited.member?.email || email.trim();
+        if (invited.newAccount) text = tf(t.collaboratorInvitedNew, { email: who });
+        else if (invited.emailed) text = tf(t.collaboratorAddedEmailed, { email: who });
+        else text = `${tf(t.collaboratorAddedNoEmail, { email: who })} ${invited.link || ''}`.trim();
+      } else if (invited && invited.status !== 404) {
+        throw new Error(invited.error || invited.message || '');
+      } else {
+        const added = await addProjectCollaborator(projectId, email);
+        text = tf(t.collaboratorAdded, { email: added?.email || email });
+      }
       setEmail('');
-      setMessage(tf(t.collaboratorAdded, { email: added?.email || email }));
+      setMessage(text);
       await refreshCollaborators();
     } catch (err) {
       setError(collaboratorErrorText(err, t));
@@ -236,7 +251,7 @@ export default function ProjectCollaboratorsBar({
                   </Button>
                 </Box>
               ))}
-              {message && <Typography variant="caption" color="success.main" role="status">{message}</Typography>}
+              {message && <Typography variant="caption" color="success.main" role="status" sx={{ wordBreak: 'break-all' }}>{message}</Typography>}
               {error && <Typography variant="caption" color="error" role="alert">{error}</Typography>}
             </Box>
           </Popover>

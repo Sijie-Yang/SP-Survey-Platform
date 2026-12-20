@@ -74,14 +74,37 @@ test('forgot password sends a reset e-mail to the typed address', async () => {
   expect(mockAuthState.sendPasswordReset).toHaveBeenCalledWith('a@b.org');
 });
 
-test('resend confirmation asks for the email first', async () => {
+test('no "resend confirmation" link while sign-up needs no e-mail check', () => {
   renderLogin('/login');
-  fireEvent.click(screen.getByRole('button', { name: 'Resend confirmation email' }));
-  expect(screen.getByText('Enter your email above first.')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Resend confirmation email' })).toBeNull();
+});
+
+test('an account refused as "not confirmed" can have the confirmation email sent again', async () => {
+  mockAuthState.login.mockRejectedValueOnce(new Error('Email not confirmed'));
+  renderLogin('/login');
   fireEvent.change(screen.getByLabelText(/Email/), { target: { value: 'a@b.org' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Resend confirmation email' }));
+  fireEvent.change(screen.getByLabelText(/Password/), { target: { value: 'secret123' } });
+  fireEvent.click(screen.getAllByRole('button', { name: 'Sign In' }).at(-1));
+  fireEvent.click(await screen.findByRole('button', { name: 'Resend confirmation email' }));
   expect(await screen.findByText(/Confirmation email sent again/)).toBeInTheDocument();
   expect(mockAuthState.resendConfirmation).toHaveBeenCalledWith('a@b.org');
+});
+
+test('a new account is signed in at once and goes on, with no "check your email" note', async () => {
+  mockAuthState.register.mockResolvedValueOnce({ user: { id: 'u' }, session: { access_token: 't' } });
+  renderLogin('/login?signup=1');
+  fireEvent.change(screen.getByLabelText(/Email/), { target: { value: 'a@b.org' } });
+  fireEvent.change(screen.getByLabelText(/Password/), { target: { value: 'secret123' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Create Account' }));
+  expect(await screen.findByText('workspace')).toBeInTheDocument();
+  expect(screen.queryByText(/check your email/i)).toBeNull();
+});
+
+test('someone invited to a study by email is asked to choose a password first', () => {
+  mockAuthState.isAuthenticated = true;
+  renderLogin('/login?reset=1&invited=1&next=%2Fstudio');
+  expect(screen.getByText(/You were invited to a study/)).toBeInTheDocument();
+  mockAuthState.isAuthenticated = false;
 });
 
 test('a reset link signs in and shows the new password form instead of leaving', async () => {
