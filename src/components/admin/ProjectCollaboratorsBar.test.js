@@ -120,7 +120,7 @@ async function inviteThrough(reply) {
   fireEvent.change(screen.getByLabelText('对方的邮箱'), { target: { value: 'new@example.com' } });
   inviteStudyCollaborator.mockResolvedValue(reply);
   fireEvent.click(screen.getByRole('button', { name: '添加协作者' }));
-  await waitFor(() => expect(inviteStudyCollaborator).toHaveBeenCalledWith('proj_1', 'new@example.com'));
+  await waitFor(() => expect(inviteStudyCollaborator).toHaveBeenCalledWith('proj_1', 'new@example.com', 'zh'));
 }
 
 test('an invite with an account says the email went out', async () => {

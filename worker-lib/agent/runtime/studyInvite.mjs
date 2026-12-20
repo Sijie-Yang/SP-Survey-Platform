@@ -26,32 +26,32 @@ function escapeHtml(text) {
   return String(text || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
-/** The email for someone who already has an account. Chinese and English, the recipient's language is not known. */
-export function inviteEmail({ inviter, study, link }) {
-  const who = inviter || 'Someone';
-  const name = study || 'a study';
-  const subject = `${who} 邀请你一起编辑「${name}」 · ${who} invited you to "${name}"`;
-  const text = [
-    `${who} 邀请你在 SP-Survey 上一起编辑研究「${name}」。`,
-    `打开：${link}`,
-    '',
-    `${who} invited you to work on the study "${name}" on SP-Survey.`,
-    `Open it: ${link}`,
-  ].join('\n');
-  const button = (label) => `<a href="${escapeHtml(link)}" style="display:inline-block;padding:10px 18px;background:#1976d2;color:#fff;border-radius:8px;text-decoration:none;font-weight:600">${label}</a>`;
+/**
+ * The email for someone who already has an account, in one language: the one the inviter was using
+ * (Chinese for a Chinese interface, English otherwise). Names go in 「」 / “”, never in plain ASCII
+ * quotes, which some mail apps show as &#34;.
+ */
+export function inviteEmail({ inviter, study, link, language = 'en' }) {
+  const zh = /^zh/i.test(String(language || ''));
+  const who = inviter || (zh ? '有人' : 'Someone');
+  const name = study || (zh ? '一个研究' : 'a study');
+  const subject = zh ? `${who} 邀请你一起编辑「${name}」` : `${who} invited you to “${name}”`;
+  const line = zh
+    ? `${who} 邀请你在 SP-Survey 上一起编辑研究「${name}」。`
+    : `${who} invited you to work on the study “${name}” on SP-Survey.`;
+  const action = zh ? '打开研究' : 'Open the study';
+  const text = `${line}\n${zh ? '打开：' : 'Open it: '}${link}`;
   const html = `<div style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;font-size:15px;line-height:1.6;color:#222;max-width:520px">
-<p><b>${escapeHtml(who)}</b> 邀请你在 SP-Survey 上一起编辑研究「${escapeHtml(name)}」。</p>
-<p>${button('打开研究')}</p>
-<p style="color:#666;font-size:13px">${escapeHtml(who)} invited you to work on the study “${escapeHtml(name)}” on SP-Survey.</p>
-<p>${button('Open the study')}</p>
+<p>${escapeHtml(line)}</p>
+<p><a href="${escapeHtml(link)}" style="display:inline-block;padding:10px 18px;background:#1976d2;color:#fff;border-radius:8px;text-decoration:none;font-weight:600">${action}</a></p>
 <p style="color:#999;font-size:12px">${escapeHtml(link)}</p>
 </div>`;
   return { subject, text, html };
 }
 
-export async function sendInviteEmail(env, { to, inviter, study, link, fetchImpl = fetch }) {
+export async function sendInviteEmail(env, { to, inviter, study, link, language, fetchImpl = fetch }) {
   if (!env?.RESEND_API_KEY) return { sent: false, reason: 'no-mail-key' };
-  const { subject, text, html } = inviteEmail({ inviter, study, link });
+  const { subject, text, html } = inviteEmail({ inviter, study, link, language });
   try {
     const res = await fetchImpl('https://api.resend.com/emails', {
       method: 'POST',
@@ -95,8 +95,9 @@ async function inviteNewAccount(env, { email, redirectTo, fetchImpl = fetch }) {
  * @param {string} p.accessToken           the owner's token (the add procedure checks ownership itself)
  * @param {string} p.inviter               the owner's name for the email
  * @param {string} p.origin                the site the links point to
+ * @param {string} [p.language]           the inviter's interface language: the email's language
  */
-export async function inviteToStudy(env, { projectId, email: rawEmail, user, accessToken, inviter, origin }, { rest = supabaseRest, fetchImpl = fetch } = {}) {
+export async function inviteToStudy(env, { projectId, email: rawEmail, user, accessToken, inviter, origin, language }, { rest = supabaseRest, fetchImpl = fetch } = {}) {
   const email = cleanInviteEmail(rawEmail);
   if (!email) throw Object.assign(new Error('enter a valid email'), { status: 400 });
   const rows = await rest(env, {
@@ -125,7 +126,7 @@ export async function inviteToStudy(env, { projectId, email: rawEmail, user, acc
   }
 
   if (member) {
-    const mail = await sendInviteEmail(env, { to: email, inviter, study: project.name, link, fetchImpl });
+    const mail = await sendInviteEmail(env, { to: email, inviter, study: project.name, link, language, fetchImpl });
     return { success: true, member, newAccount: false, emailed: mail.sent, emailProblem: mail.sent ? null : mail.reason, link };
   }
 

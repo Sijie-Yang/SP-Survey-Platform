@@ -52,7 +52,7 @@ export default function ProjectCollaboratorsBar({
   // Told who else has the study open, each time that changes (Studio watches the shared AI chat then).
   onOthersChange = null,
 }) {
-  const { t } = useRegion();
+  const { t, language } = useRegion();
   const [email, setEmail] = useState('');
   const [collaborators, setCollaborators] = useState(previewState?.collaborators || []);
   const [others, setOthers] = useState(() => visiblePresence(previewState?.presence || [], currentUserId));
@@ -127,7 +127,7 @@ export default function ProjectCollaboratorsBar({
       }
       // The server adds them and emails them (an invite to make an account when they have none).
       // Where that route is not there (an older or self-hosted server), add them as before, no email.
-      const invited = await Promise.resolve(inviteStudyCollaborator(projectId, email)).catch(() => null);
+      const invited = await Promise.resolve(inviteStudyCollaborator(projectId, email, language)).catch(() => null);
       let text;
       if (invited?.success) {
         const who = invited.member?.email || email.trim();
