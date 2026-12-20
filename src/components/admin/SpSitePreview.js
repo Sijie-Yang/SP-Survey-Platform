@@ -1,6 +1,6 @@
 import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Box, Button, Menu, MenuItem, Tooltip, Typography } from '@mui/material';
-import { AdsClick, ChatBubbleOutline, Check, ListAlt, SkipNext } from '@mui/icons-material';
+import { AdsClick, ChatBubbleOutline, Check, ListAlt, PhotoLibraryOutlined, SkipNext } from '@mui/icons-material';
 import SpSiteFrame from '../SpSiteFrame';
 import { buildSiteQuestions, siteMatchLevel, siteMediaFolders, sitePreviewMediaFolders } from '../../lib/spSite';
 import { completionCodeOn, studyCompletionCode } from '../../lib/completionCode';
@@ -183,11 +183,9 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
   const showsImages = /SPSite\s*\.\s*(?:getMedia|draw)\s*\(/.test(String(config?.spSite?.html || ''))
     || /"imageCount"\s*:\s*[1-9]|"type"\s*:\s*"image/.test(JSON.stringify(config?.pages || []));
   const sampleNote = previewLibrary && showsImages
-    ? <span data-testid="sp-site-sample-images">{quiet ? L('Sample images: upload your own', '示例图片，请上传自己的') : L('Shown with the platform\'s sample images. Upload your own.', '现在显示的是平台示例图片，请上传自己的图片。')}</span>
+    ? <span data-testid="sp-site-sample-images">{L('Shown with the platform\'s sample images. Upload your own.', '现在显示的是平台示例图片，请上传自己的图片。')}</span>
     : '';
 
-  // A short note in the quiet bar stays on one line; the whole of it shows on hover.
-  const barTitle = sampleNote ? L('Shown with the platform\'s sample images. Upload your own.', '现在显示的是平台示例图片，请上传自己的图片。') : '';
 
   return (
     <Box data-testid="sp-site-preview">
@@ -291,11 +289,17 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
             </Button>
           </Tooltip>
         )}
-        <Typography variant="caption" color={pointing ? 'error.main' : (skipNote ? 'warning.main' : 'text.secondary')} noWrap={quiet && !pointing && !skipNote && !fillNote} title={quiet && !pointing && !skipNote && !fillNote && typeof barTitle === 'string' ? barTitle : undefined} sx={{ flex: 1, minWidth: quiet ? 0 : 200, fontWeight: pointing ? 600 : 400, ...(quiet ? { flexBasis: { xs: '100%', sm: 0 }, order: { xs: 5, sm: 0 } } : {}) }} data-testid="sp-site-preview-skipnote">
+        <Typography variant="caption" color={pointing ? 'error.main' : (skipNote ? 'warning.main' : 'text.secondary')} sx={{ flex: 1, minWidth: quiet ? 0 : 200, fontWeight: pointing ? 600 : 400, ...(quiet ? { flexBasis: { xs: '100%', sm: 0 }, order: { xs: 5, sm: 0 } } : {}) }} data-testid="sp-site-preview-skipnote">
           {pointFor === 'comment'
             ? L('Now click the place on the page you want to comment on. Esc cancels.', '现在点一下页面上要评论的地方，按 Esc 取消。')
-            : pointing ? L('Now click what you want changed on the page below. Esc cancels.', '现在点一下页面上想改的地方，按 Esc 取消。') : skipNote || fillNote || (quiet && sampleNote) || whereNote || (quiet ? '' : skipHelp)}
+            : pointing ? L('Now click what you want changed on the page below. Esc cancels.', '现在点一下页面上想改的地方，按 Esc 取消。') : skipNote || fillNote || whereNote || (quiet ? '' : skipHelp)}
         </Typography>
+        {quiet && sampleNote && (
+          // An icon, not a sentence: the bar has no room for one beside its buttons (in English above all).
+          <Tooltip title={L('Shown with the platform\'s sample images. Upload your own.', '现在显示的是平台示例图片，请上传自己的图片。')}>
+            <PhotoLibraryOutlined fontSize="small" color="warning" aria-label={L('Shown with the platform\'s sample images. Upload your own.', '现在显示的是平台示例图片，请上传自己的图片。')} data-testid="sp-site-sample-images" sx={{ flexShrink: 0 }} />
+          </Tooltip>
+        )}
         {barEnd}
       </Box>
       <Box sx={{ position: 'relative', width, maxWidth: '100%', height, mx: 'auto', border: '1px solid', borderColor: 'divider', borderRadius: 1, overflow: 'hidden' }}>
