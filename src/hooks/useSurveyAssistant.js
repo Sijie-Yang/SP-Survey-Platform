@@ -7,7 +7,7 @@ import { sendChatMessage, validateChatApiKey, triggerMultiAgentReviewStream } fr
 import { postProcessAiConfig } from '../lib/designProtocol';
 import { withoutSiteHtml } from '../lib/spSite';
 import { runSurveyQualityChecks } from '../lib/surveyQualityChecks';
-import { answerAiRunApproval, applyAgentReview, archiveAiSession, estimateAgentReview, cancelAiRun, discardAiInbox, listAiInbox, listAiRunApprovals, steerAiSession, switchSpSchemeEditor } from '../lib/agentApi';
+import { addStudyComment, resolveStudyComment, answerAiRunApproval, applyAgentReview, archiveAiSession, estimateAgentReview, cancelAiRun, discardAiInbox, listAiInbox, listAiRunApprovals, steerAiSession, switchSpSchemeEditor } from '../lib/agentApi';
 import { loadSurveyConfigForProject } from '../lib/projectManager';
 import { buildAssistantModelOptions, clearPendingRun, clearSessionId, clearUndoSnapshot, credentialConfigured, hasAppliedSurveyChange, savedResultsAnalysis, studyChangedByRun, studyCopiedByRun, isPlatformMode as detectPlatformMode, isStaleAssistantRequest, latestRunStatus, loadingStatusFromEvents, parseRoute, readPendingRun, readSessionId, readStoredRoute, shouldReplaceAssistantTranscript, readUndoSnapshot, resolveAssistantRoute, sendBlockReason, writePendingRun, writeSessionId, writeStoredRoute, writeUndoSnapshot, undoBlockedByNewerEdits, summarizeDraftDiff } from './surveyAssistantUtils';
 import { classifyUserIntent, initialLoadingStatus, shouldPrepareWrite } from './taskIntent';
@@ -102,6 +102,8 @@ export default function useSurveyAssistant({
   const [inboxItems, setInboxItems] = useState([]);
   // A run another person on the study started, followed here: { id, userId, name }.
   const [followedRun, setFollowedRun] = useState(null);
+  // Comments on the study still open (shared with everyone on it; kept in its conversation).
+  const [comments, setComments] = useState([]);
   // True while this page's own message is out (its own wait reads the run; the watcher stays out).
   const sendingRef = useRef(false);
   const [runDiffs, setRunDiffs] = useState({});
@@ -250,6 +252,7 @@ export default function useSurveyAssistant({
     sendingRef.current = false;
     setFollowedRun(null);
     setInboxItems([]);
+    setComments([]);
     if (!enabled) {
       setAiSessionId('');
       aiUndoSnapshotRef.current = null;
@@ -330,6 +333,7 @@ export default function useSurveyAssistant({
           const restored = conversationHistoryRef.current?.replaceMessages ? conversationHistoryRef.current.replaceMessages(detail.messages) : detail.messages;
           setConversationMessages(restored);
         }
+        if (Array.isArray(detail?.comments)) setComments(detail.comments);
         const runEvents = pending?.runId ? (detail?.events || []).filter(event => !event.run_id || event.run_id === pending.runId) : detail?.events;
         const runRecord = pending?.runId ? detail?.runs?.find?.(run => run.id === pending.runId) : detail?.run;
         const status = runRecord?.status || latestRunStatus(runEvents);
@@ -446,6 +450,7 @@ export default function useSurveyAssistant({
               if (Array.isArray(detail.messages) && conversationHistoryRef.current?.replaceMessages) {
                 setConversationMessages(conversationHistoryRef.current.replaceMessages(detail.messages));
               }
+              if (Array.isArray(detail.comments)) setComments(detail.comments);
               cursor = Number(detail.nextCursor) || cursor;
               if (Array.isArray(detail.inbox)) setInboxItems(detail.inbox);
               const active = activeRunIn(detail.runs);
@@ -983,7 +988,8 @@ export default function useSurveyAssistant({
       startedAt: pendingStartedAt,
       sessionId: aiSessionId || ''
     });
-    setUserMessage('');
+    // A message handed over by the page (a comment given to the AI) leaves what is being typed alone.
+    if (!override.keepTyped) setUserMessage('');
     sendingRef.current = true;
     setIsLoading(true);
     setLoadingStatus(initialLoadingStatus(sendMode, intent));
@@ -1553,6 +1559,25 @@ export default function useSurveyAssistant({
     }
     setWriteConflict(null);
   }, [handleSendMessage, onPrepareWrite, refreshConversation, writeConflict]);
+  // A comment pointing at things on the page, for the others on the study (and the AI, when handed over).
+  const handleAddComment = useCallback(async (text, targets = []) => {
+    const words = String(text || '').trim();
+    if (!words || !projectIdRef.current) return { success: false };
+    const result = await Promise.resolve(addStudyComment(projectIdRef.current, words, targets)).catch(error => ({ success: false, error: error.message }));
+    if (result?.success && result.comment) {
+      setComments(current => [...current.filter(item => item.id !== result.comment.id), { ...result.comment, createdAt: new Date().toISOString() }]);
+      if (result.sessionId && !aiSessionIdRef.current) {
+        writeSessionId(typeof window !== 'undefined' ? window.sessionStorage : null, projectIdRef.current, result.sessionId);
+        setAiSessionId(result.sessionId);
+      }
+    }
+    return result;
+  }, []);
+  const handleResolveComment = useCallback(async (commentId, how = 'resolved') => {
+    if (!commentId || !projectIdRef.current) return { success: false };
+    setComments(current => current.filter(item => item.id !== commentId));
+    return Promise.resolve(resolveStudyComment(projectIdRef.current, commentId, how)).catch(error => ({ success: false, error: error.message }));
+  }, []);
   const handleDiscardInbox = useCallback(async itemId => {
     const result = await discardAiInbox(itemId);
     if (result?.success) {
@@ -1671,6 +1696,9 @@ export default function useSurveyAssistant({
     runDiffs,
     currentProject,
     currentUserId,
+    comments,
+    handleAddComment,
+    handleResolveComment,
     // A run of another person on the study is going on: a message only waits its turn.
     steerLocked: Boolean(followedRun && followedRun.userId && followedRun.userId !== currentUserId),
     setUserMessage,

@@ -29,6 +29,7 @@ import { handleGuestEvent, handleGuestGenerate } from './guestGenerate.mjs';
 import { useAgentRuntime } from './runtime/flags.mjs';
 import { queuedPayload, startDesignerRun, startNextQueued } from './runtime/designerChat.mjs';
 import { authorOf } from './runtime/projectAccess.mjs';
+import { addStudyComment, openComments, resolveStudyComment } from './runtime/studyComments.mjs';
 import {
   applyAssistantModeToTools,
   assistantModeFromEvents,
@@ -689,6 +690,7 @@ export async function handleAgentAndMcpRoutes(request, env, ctx = null) {
           assistantMode: session.assistant_mode || assistantModeFromEvents(allEvents),
           events: allEvents.filter((event) => Number(event.seq || 0) > after),
           messages: eventsToUiMessages(allEvents),
+          comments: openComments(allEvents),
           nextCursor: allEvents.at(-1)?.seq || after,
         });
       }
@@ -705,8 +707,30 @@ export async function handleAgentAndMcpRoutes(request, env, ctx = null) {
         assistantMode: session.assistant_mode || assistantModeFromEvents(allEvents),
         events,
         messages: eventsToUiMessages(allEvents),
+        comments: openComments(allEvents),
         nextCursor: allEvents.at(-1)?.seq || after,
       });
+    }
+    // Comments on a study (pointing at its page), shared by everyone on the study.
+    const commentRoute = pathname.match(/^\/api\/agent\/projects\/([^/]+)\/comments(?:\/([^/]+)\/resolve)?$/);
+    if (commentRoute && request.method === 'POST') {
+      if (auth.kind !== 'supabase') return errorResponse(Object.assign(new Error('Forbidden'), { status: 403 }));
+      const projectId = decodeURIComponent(commentRoute[1]);
+      const body = await request.json().catch(() => ({}));
+      if (commentRoute[2]) {
+        return jsonResponse(await resolveStudyComment(env, auth.userId, {
+          projectId,
+          commentId: decodeURIComponent(commentRoute[2]),
+          how: body?.how,
+          author: authorOf(auth.user),
+        }));
+      }
+      return jsonResponse(await addStudyComment(env, auth.userId, {
+        projectId,
+        text: body?.text,
+        targets: body?.targets,
+        author: authorOf(auth.user),
+      }), { status: 201 });
     }
     if (pathname.startsWith('/api/agent/sessions/') && pathname.endsWith('/steer') && request.method === 'POST') {
       if (auth.kind !== 'supabase') return errorResponse(Object.assign(new Error('Forbidden'), { status: 403 }));

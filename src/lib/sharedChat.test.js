@@ -1,4 +1,4 @@
-import { activeRunIn, isOthersMessage, othersRunStatus, queuedItemView, runSenderName } from './sharedChat';
+import { activeRunIn, commentWhere, isOthersMessage, othersRunStatus, queuedItemView, runSenderName } from './sharedChat';
 
 const pair = (en, zh) => zh;
 
@@ -39,5 +39,12 @@ describe('shared AI conversation helpers', () => {
     expect(queuedItemView({ user_id: 'u1', author: { name: 'Me' } }, 'u1')).toEqual({ mine: true, name: '' });
     // Items from before sharing carry no sender: they are this person's own.
     expect(queuedItemView({ content: 'x' }, 'u1')).toEqual({ mine: true, name: '' });
+  });
+
+  it('says where a comment points, with the pointing labels', () => {
+    const label = (target) => `「${target.text}」`;
+    expect(commentWhere({ targets: [{ text: 'Start' }, { text: 'Next' }] }, label, 'zh')).toBe('「Start」 「Next」');
+    expect(commentWhere({ targets: [{ text: 'Start' }, { text: 'Next' }] }, label, 'en')).toBe('「Start」, 「Next」');
+    expect(commentWhere({ targets: [] }, label)).toBe('');
   });
 });

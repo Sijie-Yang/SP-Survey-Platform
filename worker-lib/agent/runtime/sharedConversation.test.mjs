@@ -199,3 +199,52 @@ describe('stopping and waiting', () => {
     });
   });
 });
+
+describe('comments on a study', async () => {
+  const { addStudyComment, openComments, resolveStudyComment } = await import('./studyComments.mjs');
+
+  it('open comments: added ones, minus resolved ones, oldest first', () => {
+    const events = [
+      { seq: 1, type: 'comment.add', payload: { id: 'c1', text: 'Title too long', targets: [{ kind: 'heading', text: 'Street safety' }], author: { id: 'lin', name: 'Lin' } }, created_at: 't1' },
+      { seq: 2, type: 'user.message', payload: { content: 'hi' } },
+      { seq: 3, type: 'comment.add', payload: { id: 'c2', text: 'Bigger buttons' } },
+      { seq: 4, type: 'comment.resolve', payload: { id: 'c1', how: 'ai' } },
+    ];
+    assert.deepEqual(openComments(events).map((c) => c.id), ['c2']);
+    assert.equal(openComments(events.slice(0, 3))[0].author.name, 'Lin');
+    // Comments never become chat messages.
+    assert.equal(eventsToUiMessages(events).length, 1);
+  });
+
+  it('a comment goes into the study\'s conversation with its sender and what it points at', async () => {
+    await withStudy([
+      [/GET .*\/ai_sessions\?project_id=eq\.p1/, [{ id: 's1', project_id: 'p1', user_id: 'owner' }]],
+    ], async (calls) => {
+      const made = await addStudyComment(env, 'helper', {
+        projectId: 'p1',
+        text: '  Title too long  ',
+        targets: [{ kind: 'heading', text: 'Street safety', junk: 'x' }],
+        author: { id: 'helper', name: 'Lin' },
+      });
+      assert.equal(made.sessionId, 's1');
+      assert.equal(made.comment.text, 'Title too long');
+      assert.equal(made.comment.targets[0].text, 'Street safety');
+      assert.equal(made.comment.targets[0].junk, undefined);
+      const write = calls.find((call) => call.method === 'POST' && /append_ai_session_event|ai_session_events/.test(call.url));
+      assert.ok(write, 'the comment is written as an event');
+      assert.equal(write.body.p_type || write.body.type, 'comment.add');
+    });
+  });
+
+  it('anyone on the study can resolve; a stranger can neither comment nor resolve', async () => {
+    await withStudy([
+      [/GET .*\/ai_sessions\?project_id=eq\.p1/, [{ id: 's1', project_id: 'p1', user_id: 'owner' }]],
+    ], async (calls) => {
+      await resolveStudyComment(env, 'helper', { projectId: 'p1', commentId: 'c1', how: 'ai', author: { id: 'helper', name: 'Lin' } });
+      const write = calls.find((call) => call.method === 'POST' && /append_ai_session_event|ai_session_events/.test(call.url));
+      assert.equal(write.body.p_type || write.body.type, 'comment.resolve');
+      await assert.rejects(addStudyComment(env, 'stranger', { projectId: 'p1', text: 'x' }), (error) => error.code === 'PROJECT_NOT_FOUND');
+      await assert.rejects(resolveStudyComment(env, 'stranger', { projectId: 'p1', commentId: 'c1' }), (error) => error.code === 'PROJECT_NOT_FOUND');
+    });
+  });
+});

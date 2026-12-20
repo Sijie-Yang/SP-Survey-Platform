@@ -82,6 +82,8 @@ jest.mock('../lib/agentApi', () => ({
   cancelAiRun: (...args) => mockCancelAiRun(...args),
   listAiRunApprovals: jest.fn(async () => ({ success: true, approvals: [] })),
   steerAiSession: (...args) => mockSteerAiSession(...args),
+  addStudyComment: (...args) => mockAddStudyComment(...args),
+  resolveStudyComment: (...args) => mockResolveStudyComment(...args),
   answerAiRunApproval: jest.fn(),
   switchSpSchemeEditor: (...args) => mockSwitchSpSchemeEditor(...args),
 }));
@@ -89,6 +91,8 @@ const mockSwitchSpSchemeEditor = jest.fn();
 const mockCancelAiRun = jest.fn(async () => ({ success: true }));
 const mockSteerAiSession = jest.fn(async () => ({ success: true }));
 const mockListAiInbox = jest.fn(async () => ({ success: true, inbox: [] }));
+const mockAddStudyComment = jest.fn();
+const mockResolveStudyComment = jest.fn(async () => ({ success: true }));
 jest.mock('../contexts/AuthContext', () => ({
   useOptionalAuth: () => ({ user: { id: 'me' } }),
 }));
@@ -213,5 +217,20 @@ describe('a study\'s AI conversation shared with the people on it', () => {
     // ...and shows the run it waits behind as going on.
     await waitFor(() => expect(result.current.isLoading).toBe(true));
     expect(result.current.steerLocked).toBe(true);
+  });
+
+  test('comments: the study\'s open comments are read with the conversation; adding and resolving update the list', async () => {
+    sessionStorage.setItem('ai_session_p1', 'sess-1');
+    mockGetAiSession.mockResolvedValue({ success: true, session: { id: 'sess-1', status: 'active' }, messages: [], events: [], comments: [{ id: 'c1', text: 'Title too long', author: { id: 'lin', name: 'Lin' } }] });
+    mockResolveStudyComment.mockResolvedValue({ success: true });
+    mockAddStudyComment.mockResolvedValue({ success: true, sessionId: 'sess-1', comment: { id: 'c2', text: 'Bigger buttons', targets: [{ kind: 'button', text: 'Next' }], author: { id: 'me', name: 'Peter' } } });
+    const { result } = renderHook(() => useSurveyAssistant({ currentProject: project('p1'), surveyConfig: {}, onSurveyConfigChange: jest.fn() }));
+    await waitFor(() => expect(result.current.comments.map((c) => c.id)).toEqual(['c1']));
+    await act(async () => { await result.current.handleAddComment('Bigger buttons', [{ kind: 'button', text: 'Next' }]); });
+    expect(mockAddStudyComment).toHaveBeenCalledWith('p1', 'Bigger buttons', [{ kind: 'button', text: 'Next' }]);
+    expect(result.current.comments.map((c) => c.id)).toEqual(['c1', 'c2']);
+    await act(async () => { await result.current.handleResolveComment('c1', 'resolved'); });
+    expect(mockResolveStudyComment).toHaveBeenCalledWith('p1', 'c1', 'resolved');
+    expect(result.current.comments.map((c) => c.id)).toEqual(['c2']);
   });
 });

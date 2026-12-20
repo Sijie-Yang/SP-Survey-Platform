@@ -50,3 +50,10 @@ export function queuedItemView(item, currentUserId) {
   const mine = !item?.user_id || !currentUserId || item.user_id === currentUserId;
   return { mine, name: mine ? '' : String(item?.author?.name || '') };
 }
+
+/** Where a comment points, in a few words (the same labels as "Point it out to the AI"). */
+export function commentWhere(comment, label, language = 'zh') {
+  const targets = Array.isArray(comment?.targets) ? comment.targets : [];
+  if (!targets.length || typeof label !== 'function') return '';
+  return targets.map((target) => label(target, language)).join(/^en/i.test(String(language || '')) ? ', ' : ' ');
+}

@@ -257,6 +257,22 @@ export async function steerAiSession(sessionId, content, target = 'next-step', e
   });
 }
 
+/** Leave a comment on a study, pointing at things on its page (shared with everyone on the study). */
+export async function addStudyComment(projectId, text, targets = []) {
+  return agentFetch(`/api/agent/projects/${encodeURIComponent(projectId)}/comments`, {
+    method: 'POST',
+    body: JSON.stringify({ text, targets }),
+  });
+}
+
+/** Close a comment: `how` is 'ai' (handed to the AI) or 'resolved'. */
+export async function resolveStudyComment(projectId, commentId, how = 'resolved') {
+  return agentFetch(`/api/agent/projects/${encodeURIComponent(projectId)}/comments/${encodeURIComponent(commentId)}/resolve`, {
+    method: 'POST',
+    body: JSON.stringify({ how }),
+  });
+}
+
 export async function listAiRunApprovals(runId) {
   return agentFetch(`/api/agent/runs/${encodeURIComponent(runId)}/approvals`);
 }
