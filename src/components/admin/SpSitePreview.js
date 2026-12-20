@@ -243,7 +243,8 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
         <SpSiteFrame
           key={run}
           previewScript={onPoint ? PREVIEW_AND_PICK_SOURCE : SP_SITE_PREVIEW_TOOLS_SOURCE}
-          requireAnswers={!usedSkip}
+          // A preview never stops the researcher: the page may finish with questions left empty.
+          requireAnswers={false}
           controlRef={control}
           onPicked={(target) => { if (!pointing) return; setPointing(false); onPoint?.(target); }}
           onPickCancelled={() => setPointing(false)}

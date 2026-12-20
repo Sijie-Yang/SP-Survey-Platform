@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildExampleSite } from '../../src/lib/spScheme.js';
 import {
+  previewProblems,
   checkGeneratedPage,
   extractHtml,
   extractReply,
@@ -110,6 +111,15 @@ describe('SP-Scheme page writer', () => {
     assert.equal(calls.length, 3);
     assert.equal(out.passed, false);
     assert.ok(out.check.problems.length > 0);
+  });
+
+  it('a page that checks a position or a shared place must let the preview through', () => {
+    assert.equal(previewProblems('<script>SPSite.answer("a", 1)</script>').length, 0);
+    const stuck = previewProblems('<script>SPSite.location().then(function (p) { if (far(p)) show("too far"); });</script>');
+    assert.equal(stuck.length, 1);
+    assert.match(stuck[0].message, /SPSite\.isPreview\(\)/);
+    assert.equal(previewProblems('<script>SPSite.shared.claim("slots", "a"); if (SPSite.isPreview()) note();</script>').length, 0);
+    assert.equal(previewProblems('<script>SPSite.onReady(function (ctx) { var pv = ctx.preview; SPSite.location(); });</script>').length, 0);
   });
 
   it('never passes a page whose script has a syntax error, and hands the line back', async () => {

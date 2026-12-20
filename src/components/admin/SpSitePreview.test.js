@@ -36,8 +36,8 @@ test('quiet (Studio): one bar, the sample-images note sits in it and the extra b
 test('the preview has a "next screen" button that asks the page to skip one screen', async () => {
   render(<SpSitePreview config={config} />);
   expect(frameProps.previewScript).toContain('__SP_PREVIEW_TOOLS__');
-  // Until a screen is skipped, required answers are checked as on the survey link.
-  expect(frameProps.requireAnswers).toBe(true);
+  // A preview never stops the researcher for an empty question (the survey link does).
+  expect(frameProps.requireAnswers).toBe(false);
   const skip = jest.fn().mockResolvedValueOnce({ moved: true }).mockResolvedValueOnce({ moved: false });
   frameProps.controlRef.current = { skip };
   fireEvent.click(screen.getByTestId('sp-site-preview-skip'));

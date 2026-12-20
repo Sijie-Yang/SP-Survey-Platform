@@ -9,9 +9,8 @@ import { answerServiceRequest } from '../lib/spSiteServicesHost';
  * validated here before `onAnswer` records it.
  *
  * Previews pass `previewScript` (the "next screen" helper of
- * spSitePreviewTools.js; `controlRef.current.skip()` asks for one skip) and,
- * once a screen was skipped, `requireAnswers={false}` (the page may finish
- * with questions left empty).
+ * spSitePreviewTools.js; `controlRef.current.skip()` asks for one skip) and
+ * `requireAnswers={false}` (the page may finish with questions left empty).
  */
 export default function SpSiteFrame({
   html,
@@ -51,9 +50,7 @@ export default function SpSiteFrame({
   const latest = useRef({});
   latest.current = { questions, survey, onAnswer, onComplete, onProblem, onCapture, onState, onRefused, onPicked, onPickCancelled, onPage, media, requireAnswers };
   const skips = useRef({ seq: 0, pending: {} });
-  // A preview (survey.preview) may answer a place check with the place itself; a participant's page never.
-  const isPreview = survey?.preview === true;
-  const ownServices = useMemo(() => (services ? null : createMemoryServices({ preview: isPreview })), [services, isPreview]);
+  const ownServices = useMemo(() => (services ? null : createMemoryServices()), [services]);
   useEffect(() => () => ownServices?.dispose(), [ownServices]);
   const servicesRef = useRef(null);
   servicesRef.current = services || ownServices;
