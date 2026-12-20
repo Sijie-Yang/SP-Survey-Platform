@@ -10,6 +10,9 @@ export const supabase =
       })
     : null;
 
+/** The public address and key (both ship in the page anyway): for calls made without the client. */
+export const supabasePublic = { url: supabaseUrl || '', anonKey: supabaseAnonKey || '' };
+
 // No-op kept for any legacy callers
 export const reinitializeSupabase = () => supabase;
 
