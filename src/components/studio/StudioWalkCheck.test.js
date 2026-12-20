@@ -575,3 +575,17 @@ test('no question asked once per image: no line about records', async () => {
   expect(await screen.findByTestId('studio-walk-ok')).toBeInTheDocument();
   expect(screen.queryByTestId('studio-walk-counts')).toBeNull();
 });
+
+test('a page without contents that stops where the AI could not go on either: said as certain, contents asked too', async () => {
+  const onAskAi = jest.fn();
+  const stays = { ran: true, finished: false, steps: 32, problems: [], noContents: true, stuck: { kind: 'stays', screen: 'Step 5 · Confirm the place', button: 'Next', answered: ['consent'], message: 'Too far from the street (2422 m).', aiTried: true, error: '' } };
+  render(<RegionProvider><StudioWalkCheck project={{ ...project, id: 'p-stays-bare' }} config={config('2026-01-01T00:00:00Z')} walk={async () => stays} onAskAi={onAskAi} /></RegionProvider>);
+  await afterWalk();
+  const alert = await screen.findByTestId('studio-walk-stuck');
+  expect(alert).toHaveTextContent('The page stops at one screen');
+  expect(alert).toHaveTextContent('Too far from the street (2422 m).');
+  expect(alert).toHaveTextContent('The platform and an AI model both tried.');
+  expect(screen.getByTestId('studio-walk-no-contents')).toHaveTextContent('no contents yet');
+  fireEvent.click(screen.getByTestId('studio-walk-fix'));
+  expect(onAskAi.mock.calls[0][0]).toMatch(/SPSite\.screens/);
+});
