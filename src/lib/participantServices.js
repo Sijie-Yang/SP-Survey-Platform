@@ -247,27 +247,11 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 // ── The two kinds ────────────────────────────────────────────────────────────
 
 /**
- * The place a page expects the participant at (`SPSite.location({ near: { lat, lng } })`), or null.
- * Only a preview uses it: there the researcher is not standing at the study's street.
- */
-export function expectedPlace(args) {
-  const near = args?.near;
-  const lat = Number(near?.lat);
-  const lng = Number(near?.lng ?? near?.lon);
-  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
-  return { lat, lng };
-}
-
-/**
  * For previews, the Builder, the Studio and "试走": the same answers, kept in memory.
  * `fakeLocation` (the automatic walk-through) answers at once with a made-up point marked
  * preview, instead of asking the researcher's browser.
- * A page that names the place it checks against (`near`) gets that place in a preview (`preview`)
- * and in the walk-through, marked preview: the researcher can go through a step that needs them to
- * stand somewhere. A participant's page never does this: the online services ignore `near`, and a
- * participant's page whose study keeps no progress uses these services without `preview`.
  */
-export function createMemoryServices({ fakeLocation = false, preview = false, nav = typeof navigator !== 'undefined' ? navigator : null, doc = typeof document !== 'undefined' ? document : null } = {}) {
+export function createMemoryServices({ fakeLocation = false, nav = typeof navigator !== 'undefined' ? navigator : null, doc = typeof document !== 'undefined' ? document : null } = {}) {
   const where = browserLocation(nav);
   const wake = screenWake(nav, doc);
   const shared = memorySharedTables();
@@ -275,26 +259,15 @@ export function createMemoryServices({ fakeLocation = false, preview = false, na
   const files = new Map();
   let fileSeq = 0;
   const me = 'preview';
-  const fake = (place = null, step = 0) => ({
-    ok: true,
-    // Along a route, each made-up point a few metres further on (about 11 m per step north).
-    lat: Number(((place ? place.lat : 1.2966) + step * 0.0001).toFixed(7)),
-    lng: place ? place.lng : 103.7764,
-    accuracy: 10, altitude: null, speed: null, heading: null, at: new Date().toISOString(), preview: true,
-  });
+  const fake = () => ({ ok: true, lat: 1.2966, lng: 103.7764, accuracy: 10, altitude: null, speed: null, heading: null, at: new Date().toISOString(), preview: true });
   const fakeWatches = new Map();
   return {
     kind: 'memory',
-    location: (args) => {
-      const place = preview || fakeLocation ? expectedPlace(args) : null;
-      return place || fakeLocation ? Promise.resolve(fake(place)) : where.location(args);
-    },
+    location: (args) => (fakeLocation ? Promise.resolve(fake()) : where.location(args)),
     watchLocation: (id, onPoint, args) => {
-      const place = preview || fakeLocation ? expectedPlace(args) : null;
-      if (!place && !fakeLocation) return where.watchLocation(id, onPoint, args);
-      let step = 0;
-      onPoint(fake(place, step));
-      fakeWatches.set(id, setInterval(() => { step += 1; onPoint(fake(place, step)); }, 5000));
+      if (!fakeLocation) return where.watchLocation(id, onPoint, args);
+      onPoint(fake());
+      fakeWatches.set(id, setInterval(() => onPoint(fake()), 5000));
       return { ok: true };
     },
     stopWatch: (id) => {

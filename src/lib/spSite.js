@@ -1308,7 +1308,8 @@ export const SP_SITE_SDK_SOURCE = `
       new Promise(function (resolve) { timer = laterTimer(function () { resolve({ ok: false, error: 'timeout' }); }, ms || 30000); })
     ]).then(function (r) { dropTimer(timer); return r || { ok: false, error: 'no_answer' }; });
   }
-  function detail() { return { questions: questions, survey: survey, answers: answers }; }
+  // preview: true only in the researcher's preview and the walk-through (the host says so); never on a participant's link.
+  function detail() { return { questions: questions, survey: survey, answers: answers, preview: survey.preview === true }; }
   function fire() {
     var d = detail();
     waiters.splice(0).forEach(function (cb) { try { cb(d); } catch (err) { console.error(err); } });
@@ -1349,6 +1350,7 @@ export const SP_SITE_SDK_SOURCE = `
     getQuestions: function () { return questions; },
     getQuestion: function (name) { for (var i = 0; i < questions.length; i += 1) if (questions[i].name === name) return questions[i]; return null; },
     getSurvey: function () { return survey; },
+    isPreview: function () { return survey.preview === true; },
     getAnswers: function () { return answers; },
     getData: function (name) {
       // The study's own data files (config.json, a CSV) that came with the page.
@@ -1423,11 +1425,9 @@ export const SP_SITE_SDK_SOURCE = `
     // who does not qualify: later required questions are not asked for.
     complete: function (options) { return call('complete', { screenedOut: !!(options && options.screenedOut), page: pageLanguage() }); },
     // The phone's position now: { ok, lat, lng, accuracy, at } or { ok: false, error: 'denied' | 'unavailable' | 'timeout' | 'unsupported' }.
-    // near: { lat, lng } = the place the page checks the position against. Participants always get
-    // their real position; the researcher's preview and the walk-through get that place (preview: true).
     location: function (o) {
       o = o || {};
-      return svc('location', { timeout: o.timeout, highAccuracy: o.highAccuracy, maxAge: o.maxAge, near: o.near }, (Number(o.timeout) || 20000) + 5000);
+      return svc('location', { timeout: o.timeout, highAccuracy: o.highAccuracy, maxAge: o.maxAge }, (Number(o.timeout) || 20000) + 5000);
     },
     // Each new position as it comes (the same shape as location()); stop() ends it. Only while the page is open.
     watchLocation: function (cb, o) {
@@ -1435,7 +1435,7 @@ export const SP_SITE_SDK_SOURCE = `
       watchSeq += 1;
       var id = watchSeq;
       watchers[id] = cb;
-      post({ type: 'svc', op: 'watch', args: { id: id, highAccuracy: o.highAccuracy, near: o.near } });
+      post({ type: 'svc', op: 'watch', args: { id: id, highAccuracy: o.highAccuracy } });
       return { stop: function () { delete watchers[id]; post({ type: 'svc', op: 'unwatch', args: { id: id } }); } };
     },
     keepScreenOn: function (on) { return svc('awake', { on: on !== false }); },
