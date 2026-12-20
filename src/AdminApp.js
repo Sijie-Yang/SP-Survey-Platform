@@ -1079,9 +1079,12 @@ export default function AdminApp() {
     }
   }, [currentProject, tabValue, setTabValue]);
 
+  // Someone else has this study open: the shared AI conversation is watched (see useSurveyAssistant).
+  const [othersPresent, setOthersPresent] = useState(false);
   const assistant = useSurveyAssistant({
     currentProject,
     surveyConfig,
+    othersPresent,
     onSurveyConfigChange: handleSurveyConfigChange,
     editorSelection: {
       ...(editorSelection || {}),
@@ -1617,6 +1620,7 @@ export default function AdminApp() {
                 ownerUserId={currentProject.userId}
                 accessRole={currentProject.accessRole}
                 currentUserId={user?.id}
+                onOthersChange={(people) => setOthersPresent(people.length > 0)}
               />
             )}
 
