@@ -156,6 +156,13 @@ function generateOverview() {
  * (copies of one question, many images above one answer): `{ fixBeforeReply: [...] }`, or {} when
  * there is nothing. It goes right after the summary so the model does not miss it.
  */
+
+/**
+ * Said with every draft read of a study that has an AI page. 2026-12-20: after a page was made
+ * three-language, the Assistant read the questions here (titles in one language), decided the
+ * translation was only half done and rewrote the page three more times.
+ */
+export const SP_SITE_CATALOG_NOTE = 'This study has an AI page: the text participants read (screens, buttons, translations, the language switch) lives in the page\'s code, which this read does not show. The titles here are the survey JSON in one language. Never judge from them whether the page has some wording or a language; ask sp_scheme_write_page for a change only when the researcher asks for one.';
 export function fixBeforeReply(validation) {
   const found = (Array.isArray(validation?.warnings) ? validation.warnings : [])
     .filter((item) => /^ROUNDS_/.test(String(item?.code || '')))
@@ -467,6 +474,8 @@ export function createDesignerTools({
           urls: draft.urls,
           catalog,
           generationContractVersion: GENERATION_CONTRACT_VERSION,
+          // An AI page: what participants read lives in the page's code, which this read does not show.
+          ...(draft.surveyConfig?.spSite ? { pageNote: SP_SITE_CATALOG_NOTE } : {}),
         };
         if (view === 'catalog') {
           return { ...base, summary: 'Draft catalog loaded', pageCount: catalog.length };

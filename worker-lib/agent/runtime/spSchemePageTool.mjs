@@ -268,6 +268,8 @@ export function createSpSchemePageTool({
       return {
         summary: written.reply || (currentHtml ? 'Changed the page and saved it' : 'Wrote the page and saved it'),
         saved: true,
+        // What the platform itself checked, so the reply rests on it rather than on a later read.
+        pageCheck: `The platform checked the saved page: it is complete (not cut off) and its scripts parse${currentHtml ? '; the stored values of existing options are unchanged' : ''}. Report the note above as done; do not call this tool again to finish the same change.`,
         note: written.reply,
         changed: currentHtml ? 'page_changed' : 'page_created',
         // For each thing the researcher pointed at: whether the code the platform had found for it is different now.
