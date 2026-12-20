@@ -159,6 +159,22 @@ test('a refused answer is shown with the reason', async () => {
   expect(await screen.findByTestId('studio-walk-refused')).toHaveTextContent('rank: Rank all 12 items');
 });
 
+test('a walk that ran out of time while still going forward says nothing is wrong and can walk again', async () => {
+  const onAskAi = jest.fn();
+  const slow = { ran: true, finished: false, steps: 212, problems: [], stuck: { kind: 'slow', screen: 'Round 40', button: 'Next', answered: ['consent'], error: '' } };
+  const pass = { ran: true, finished: true, steps: 260, problems: [], stuck: null };
+  const walk = jest.fn().mockResolvedValueOnce(slow).mockResolvedValueOnce(pass);
+  show({ walk, onAskAi, config: config(new Date().toISOString()) });
+  await afterWalk();
+  expect(await screen.findByTestId('studio-walk-slow')).toHaveTextContent('Walk-through not finished in time: 212 steps, still going forward, nothing wrong seen.');
+  expect(screen.queryByTestId('studio-walk-fix')).toBeNull();
+  expect(onAskAi).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByTestId('studio-walk-again'));
+  await afterWalk();
+  expect(walk).toHaveBeenCalledTimes(2);
+  expect(await screen.findByTestId('studio-walk-ok')).toBeTruthy();
+});
+
 test('a walk still pressing at its limit says so and offers to let the AI check, but asks nothing by itself', async () => {
   const onAskAi = jest.fn();
   const long = { ran: true, finished: false, steps: 150, problems: [], stuck: { kind: 'long', screen: 'Consent', button: 'Start', answered: ['consent'], error: '' } };
