@@ -495,6 +495,29 @@ test('responses only from v1 while the link gives v3: the v1 button shows and th
   expect(within(row).getByTestId('results-version-hint').textContent).toBe('The link gives v3; new responses count as v3 (none yet).');
 });
 
+test('the link gives v3 and nobody answered it yet: a v3 button with 0, and the titles are those of v3 unless v1 is picked', async () => {
+  const v1 = responses.map((r) => ({ ...r, survey_metadata: { survey_revision: 'sha256:a', published_version: 1, survey_response_contract: { version: 2, title: 'Study', locale: 'en', questions: [q] } } }));
+  global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ responses: v1 }) });
+  const live = { pages: [{ name: 'page', elements: [{ ...q, title: 'How comfortable is it?' }] }] };
+  render(<RegionProvider><ResultsAnalysis currentProject={{ id: 'p', publishedVersion: 3 }} surveyConfig={config} liveSurveyConfig={live} hideHeader studio /></RegionProvider>);
+  await loaded(2);
+  const row = await screen.findByTestId('results-version-switch');
+  expect(within(row).getByTestId('results-version-live_v3').textContent).toBe('v3 · 0');
+  expect(within(row).getByTestId('results-version-sha256:a').textContent).toBe('v1 · 2');
+  // Nothing picked: v1's answers under the title the link gives now, v1's wording named.
+  expect(await screen.findByText('How comfortable is it?')).toBeTruthy();
+  expect(screen.getByTestId('question-other-wordings').textContent).toBe('Worded differently in v1 "Comfort"');
+  // v3 pressed: its questions, no answers yet.
+  fireEvent.click(within(row).getByTestId('results-version-live_v3'));
+  await waitFor(() => expect(screen.queryByTestId('question-other-wordings')).toBeNull());
+  expect(screen.getByText('How comfortable is it?')).toBeTruthy();
+  expect(within(row).getByTestId('results-version-live_v3').getAttribute('aria-pressed')).toBe('true');
+  // v1 pressed on purpose: v1's own wording.
+  fireEvent.click(within(row).getByTestId('results-version-sha256:a'));
+  expect(await screen.findByText('Comfort')).toBeTruthy();
+  expect(screen.queryByText('How comfortable is it?')).toBeNull();
+});
+
 test('Studio shows the same page: one bar with the download, question charts first, Overview last', async () => {
   global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ responses }) });
   render(<RegionProvider><ResultsAnalysis currentProject={{ id: 'p' }} surveyConfig={config} hideHeader studio studioLead={<span data-testid="lead">2 responses</span>} /></RegionProvider>);
