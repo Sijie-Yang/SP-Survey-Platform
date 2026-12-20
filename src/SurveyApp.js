@@ -11,9 +11,9 @@ import { Model } from "survey-core";
 import { Survey } from "survey-react-ui";
 import "survey-core/defaultV2.min.css";
 import { Box, Alert, CircularProgress, Button, Dialog, DialogTitle, DialogContent, DialogActions, Typography } from '@mui/material';
-import { isSupabaseConfigured, supabase } from './lib/supabase';
+import { isSupabaseConfigured, supabase, supabasePublic } from './lib/supabase';
 import {
-  CONTINUE_PARAM, continueLinkFor, createOnlineServices, createProgressSaver, loadProgressByToken, newProgressToken, studySavesProgress,
+  CONTINUE_PARAM, continueLinkFor, createOnlineServices, createProgressSaver, leavingRpc, loadProgressByToken, newProgressToken, studySavesProgress,
 } from './lib/participantServices';
 import {
   findDraftForProject, saveDraft, clearDraft, clearDraftByKey, clearAllDraftsForProject,
@@ -222,13 +222,15 @@ export default function SurveyApp() {
 
   // Flush draft on hide; never blind-reinitialize an active / submit-error session.
   useEffect(() => {
-    const flushDraftNow = () => {
+    // `leaving`: the tab is being hidden or closed, so the platform copy goes with a request the
+    // browser finishes even after the page is gone.
+    const flushDraftNow = ({ leaving = false } = {}) => {
       if (!draftSavingEnabledRef.current) return;
       if (!projectIdRef.current || !participantIdRef.current || !surveyModel) return;
       if (!finalSurveyJsonRef.current) return;
       cancelPendingDraftSave();
       try {
-        keepDraft(draftPayload(surveyModel, finalSurveyJsonRef.current), { now: true });
+        keepDraft(draftPayload(surveyModel, finalSurveyJsonRef.current), { now: true, leaving });
       } catch (err) {
         console.warn('flushDraftNow failed:', err?.message || err);
       }
@@ -236,7 +238,7 @@ export default function SurveyApp() {
 
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'hidden') {
-        flushDraftNow();
+        flushDraftNow({ leaving: true });
         return;
       }
       if (document.visibilityState !== 'visible' || !surveyModel) return;
@@ -254,7 +256,7 @@ export default function SurveyApp() {
       }
     };
 
-    const handlePageHide = () => { flushDraftNow(); };
+    const handlePageHide = () => { flushDraftNow({ leaving: true }); };
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
     window.addEventListener('pagehide', handlePageHide);
@@ -366,12 +368,12 @@ export default function SurveyApp() {
     questionAnswerLanguages: { ...questionLanguageRef.current },
     ...(progressTokenRef.current ? { progressToken: progressTokenRef.current } : {}),
   });
-  const keepDraft = (payload, { now = false } = {}) => {
+  const keepDraft = (payload, { now = false, leaving = false } = {}) => {
     saveDraft(projectIdRef.current, participantIdRef.current, payload);
     const saver = progressSaverRef.current;
     if (saver && !saver.stopped) {
       saver.queue({ ...payload, participantId: participantIdRef.current });
-      if (now) saver.flush();
+      if (now) saver.flush({ leaving });
     }
   };
 
@@ -387,7 +389,12 @@ export default function SurveyApp() {
       return;
     }
     progressTokenRef.current = token || newProgressToken();
-    progressSaverRef.current = createProgressSaver({ rpc: progressRpc, identity: progressIdentity, isTest });
+    progressSaverRef.current = createProgressSaver({
+      rpc: progressRpc,
+      rpcLeaving: leavingRpc({ url: supabasePublic?.url, anonKey: supabasePublic?.anonKey, rpc: progressRpc }),
+      identity: progressIdentity,
+      isTest,
+    });
     const services = createOnlineServices({ rpc: progressRpc, identity: progressIdentity });
     siteServicesRef.current = services;
     setSiteServices(services);
@@ -529,7 +536,7 @@ export default function SurveyApp() {
           // before the platform got it): the newer one goes on.
           const here = readDraft(projectId, saved.participantId);
           const newerHere = here?.finalSurveyJson && Date.parse(here.savedAt || '') > Date.parse(saved.updatedAt || '');
-          options = { ...options, resumeDraft: { ...(newerHere ? here : saved.draft), participantId: saved.participantId, progressToken: continueToken }, skipDraftCheck: true };
+          options = { ...options, resumeDraft: { ...(newerHere ? here : saved.draft), participantId: saved.participantId, progressToken: continueToken }, resumeFromPlatform: !newerHere, skipDraftCheck: true };
           participantIdRef.current = saved.participantId;
         }
       }
@@ -1497,7 +1504,13 @@ export default function SurveyApp() {
         token: draftToApply?.progressToken || null,
         isTest: sitePreviewLibraryRef.current || previewLibraryRef.current,
       });
-      if (progressSaverRef.current) progressSaverRef.current.queue({ ...draftPayload(model, finalSurveyJson), displayedImages: { ...imageTracker }, participantId: participantIdRef.current });
+      if (progressSaverRef.current) {
+        const first = { ...draftPayload(model, finalSurveyJson), displayedImages: { ...imageTracker }, participantId: participantIdRef.current };
+        // Opened from a continue link: the platform already has exactly this, so nothing is sent
+        // back (a link opened on a second phone must not undo what the first one saved since).
+        if (options.resumeFromPlatform) progressSaverRef.current.alreadySaved(first);
+        else progressSaverRef.current.queue(first);
+      }
 
       // Save displayed images mapping (both state and ref)
       setDisplayedImagesMap(imageTracker);

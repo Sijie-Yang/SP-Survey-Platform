@@ -1,5 +1,5 @@
 import {
-  continueLinkFor, createMemoryServices, createOnlineServices, createProgressSaver, loadProgressByToken,
+  continueLinkFor, createMemoryServices, createOnlineServices, createProgressSaver, leavingRpc, loadProgressByToken,
   memorySharedTables, newProgressToken, progressPayload, recordFromPage, studySavesProgress,
 } from './participantServices';
 import { answerServiceRequest } from './spSiteServicesHost';
@@ -137,6 +137,58 @@ describe('progress saver', () => {
     saver.queue({ surveyData: { a: 4 } });
     await saver.flush();
     expect(calls).toHaveLength(3);
+  });
+
+  test('the same draft is not sent twice: an old tab coming back does not undo newer progress', async () => {
+    const calls = [];
+    const rpc = async (name, args) => { calls.push(args); return { data: { ok: true }, error: null }; };
+    const saver = createProgressSaver({ rpc, identity: () => ({ projectId: 'proj', participantId: 'p1', token: 'tok' }), delayMs: 5 });
+    saver.queue({ surveyData: { a: 1 }, finalSurveyJson: { pages: [1] } });
+    await saver.flush();
+    saver.queue({ surveyData: { a: 1 }, finalSurveyJson: { pages: [1] } });
+    expect(await saver.flush()).toEqual({ ok: true, unchanged: true });
+    expect(calls).toHaveLength(1);
+    saver.queue({ surveyData: { a: 2 }, finalSurveyJson: { pages: [1] } });
+    await saver.flush();
+    expect(calls).toHaveLength(2);
+  });
+
+  test('a draft just loaded from a continue link is not sent back', async () => {
+    const calls = [];
+    const rpc = async (name, args) => { calls.push(args); return { data: { ok: true }, error: null }; };
+    const saver = createProgressSaver({ rpc, identity: () => ({ projectId: 'proj', participantId: 'p1', token: 'tok' }), delayMs: 5 });
+    saver.alreadySaved({ surveyData: { step: 3 }, finalSurveyJson: { pages: [] }, progressToken: 'tok' });
+    saver.queue({ surveyData: { step: 3 }, finalSurveyJson: { pages: [] } });
+    await saver.flush();
+    expect(calls).toHaveLength(0);
+    saver.queue({ surveyData: { step: 4 }, finalSurveyJson: { pages: [] } });
+    await saver.flush();
+    expect(calls).toHaveLength(1);
+    expect(calls[0].p_survey_json).toBeNull();
+  });
+
+  test('saving while the tab closes goes through the request that survives it', async () => {
+    const normal = jest.fn(async () => ({ data: { ok: true }, error: null }));
+    const leaving = jest.fn(async () => ({ data: { ok: true }, error: null }));
+    const saver = createProgressSaver({ rpc: normal, rpcLeaving: leaving, identity: () => ({ projectId: 'proj', participantId: 'p1', token: 'tok' }), delayMs: 5 });
+    saver.queue({ surveyData: { a: 1 } });
+    await saver.flush({ leaving: true });
+    expect(leaving).toHaveBeenCalledTimes(1);
+    expect(normal).not.toHaveBeenCalled();
+  });
+
+  test('the closing-tab request: keepalive with the public key; a big body goes the normal way', async () => {
+    const fetchImpl = jest.fn(async () => ({ ok: true, json: async () => ({ ok: true }) }));
+    const rpc = jest.fn(async () => ({ data: { ok: true }, error: null }));
+    const call = leavingRpc({ url: 'https://x.supabase.co', anonKey: 'anon', rpc, fetchImpl, maxBytes: 200 });
+    expect(await call('save_participant_progress', { p: 1 })).toEqual({ data: { ok: true }, error: null });
+    const [url, init] = fetchImpl.mock.calls[0];
+    expect(url).toBe('https://x.supabase.co/rest/v1/rpc/save_participant_progress');
+    expect(init.keepalive).toBe(true);
+    expect(init.headers.apikey).toBe('anon');
+    await call('save_participant_progress', { p: 'x'.repeat(300) });
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 
   test('a continue link brings back the draft with its stimuli and secret', async () => {

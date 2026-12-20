@@ -460,35 +460,51 @@ export function createOnlineServices({
 }
 
 /**
- * Saves the participant's draft on the platform a few seconds after it changes (and at once
- * when the page is hidden). The stimuli (survey JSON) go once, and again only when they change.
+ * Saves the participant's draft on the platform soon after it changes (and at once when the page
+ * is hidden or closed). The stimuli (survey JSON) go once, and again only when they change.
+ *
+ * - A draft equal to the one the platform already has is not sent again. An old tab or phone that
+ *   comes back to the screen therefore does not overwrite what the participant did since on
+ *   another device with their continue link.
+ * - `flush({ leaving: true })` uses `rpcLeaving` when given: a request the browser finishes even
+ *   when the tab is being closed (fetch keepalive), so "save and leave" on a phone still arrives.
+ * - `alreadySaved(draft)`: the draft that was just loaded from the platform (a continue link);
+ *   the same draft is then not sent back.
  */
-export function createProgressSaver({ rpc, identity, isTest = false, delayMs = 4000 }) {
+export const PROGRESS_SAVE_DELAY_MS = 1500;
+
+export function createProgressSaver({ rpc, rpcLeaving = null, identity, isTest = false, delayMs = PROGRESS_SAVE_DELAY_MS }) {
   let pending = null;
   let timer = null;
   let sentSurveyKey = null;
+  let sentDraftKey = null;
   let stopped = false;
   let running = null;
 
-  async function send() {
+  async function send({ leaving = false } = {}) {
     if (!pending || stopped) return { ok: true };
     const { draft, surveyJson } = progressPayload(pending);
     pending = null;
     const surveyKey = surveyJson ? JSON.stringify(surveyJson) : null;
+    const draftKey = JSON.stringify(draft);
+    const newSurvey = Boolean(surveyKey && surveyKey !== sentSurveyKey);
+    if (draftKey === sentDraftKey && !newSurvey) return { ok: true, unchanged: true };
     const id = identity() || {};
     if (!id.projectId || !id.participantId || !id.token) return { ok: false, reason: 'no_identity' };
+    const call = leaving && rpcLeaving ? rpcLeaving : rpc;
     try {
-      const { data, error } = await rpc('save_participant_progress', {
+      const { data, error } = await call('save_participant_progress', {
         p_project_id: id.projectId,
         p_participant_id: id.participantId,
         p_token: id.token,
         p_draft: draft,
-        p_survey_json: surveyKey && surveyKey !== sentSurveyKey ? surveyJson : null,
+        p_survey_json: newSurvey ? surveyJson : null,
         p_is_test: Boolean(isTest),
       });
       if (error) throw error;
       if (data?.ok) {
         if (surveyKey) sentSurveyKey = surveyKey;
+        sentDraftKey = draftKey;
       } else if (data?.reason === 'completed' || data?.reason === 'not_allowed') {
         stopped = true;
       }
@@ -500,10 +516,10 @@ export function createProgressSaver({ rpc, identity, isTest = false, delayMs = 4
     }
   }
 
-  async function flush() {
+  async function flush(options = {}) {
     if (timer) { clearTimeout(timer); timer = null; }
     if (running) await running;
-    running = send();
+    running = send(options);
     try { return await running; } finally { running = null; }
   }
 
@@ -515,8 +531,36 @@ export function createProgressSaver({ rpc, identity, isTest = false, delayMs = 4
       timer = setTimeout(() => { timer = null; flush(); }, delayMs);
     },
     flush,
+    alreadySaved(draft) {
+      const { draft: kept, surveyJson } = progressPayload(draft);
+      sentDraftKey = JSON.stringify(kept);
+      if (surveyJson) sentSurveyKey = JSON.stringify(surveyJson);
+    },
     stop() { stopped = true; if (timer) clearTimeout(timer); timer = null; },
     get stopped() { return stopped; },
+  };
+}
+
+/**
+ * A platform call the browser finishes even while the tab closes (fetch keepalive). Keepalive
+ * bodies are capped (about 64 KB), so a bigger one goes the normal way.
+ */
+export function leavingRpc({ url, anonKey, rpc, fetchImpl = (typeof fetch === 'function' ? fetch : null), maxBytes = 60000 }) {
+  return async (name, args) => {
+    const body = JSON.stringify(args);
+    if (!url || !anonKey || !fetchImpl || body.length > maxBytes) return rpc(name, args);
+    try {
+      const res = await fetchImpl(`${url}/rest/v1/rpc/${name}`, {
+        method: 'POST',
+        keepalive: true,
+        headers: { apikey: anonKey, Authorization: `Bearer ${anonKey}`, 'Content-Type': 'application/json' },
+        body,
+      });
+      if (!res.ok) return { data: null, error: new Error(`HTTP ${res.status}`) };
+      return { data: await res.json().catch(() => null), error: null };
+    } catch (err) {
+      return { data: null, error: err };
+    }
   };
 }
 
