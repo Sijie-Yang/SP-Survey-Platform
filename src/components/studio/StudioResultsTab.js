@@ -60,7 +60,7 @@ export function useStudioResponseCounts(project, config) {
  * the first publish too, with a short note on how responses come in.
  * `onProjectUpdated(patch)` receives what the analysis saved on the project.
  */
-export default function StudioResultsTab({ project, config, counts, published, onProjectUpdated, onOpenShare, onTryFill = null }) {
+export default function StudioResultsTab({ project, config, liveConfig = null, counts, published, onProjectUpdated, onOpenShare, onTryFill = null }) {
   const L = useL();
   const { count, tests, reload } = counts;
   // The analysis opens on the results, or on the test fills while they are all
@@ -166,6 +166,7 @@ export default function StudioResultsTab({ project, config, counts, published, o
               key={source}
               currentProject={project}
               surveyConfig={config}
+              liveSurveyConfig={liveConfig}
               onProjectUpdated={onProjectUpdated}
               initialDataSource={source}
               hideHeader

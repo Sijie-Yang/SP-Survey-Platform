@@ -110,3 +110,53 @@ export function revisionNewestVersion(responses = [], id) {
     return Number.isInteger(v) && v > max ? v : max;
   }, 0);
 }
+
+const titleText = (title) => (title && typeof title === 'object' ? (title.default || title.en || Object.values(title)[0] || '') : String(title || ''));
+const sameTitle = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+/**
+ * The question titles as the link gives them now. A question with the same
+ * name and type in `liveConfig` (the published version, or the draft where
+ * that is not known) takes its title there; the wording the responses were
+ * given under is listed beside it (`spOtherWordings`, named `olderName`).
+ * Answers, types and options are not touched. Used where the researcher did not
+ * pick one version: a version picked on purpose keeps its own wording.
+ */
+export function withLiveTitles(config, liveConfig, olderName = '') {
+  if (!config || !liveConfig || config === liveConfig) return config;
+  const live = new Map();
+  const walk = (els) => (els || []).forEach((e) => { if (e?.name) live.set(e.name, e); walk(e?.elements); });
+  (liveConfig.pages || []).forEach((p) => walk(p?.elements));
+  if (!live.size) return config;
+  let changed = false;
+  const fix = (els) => {
+    if (!Array.isArray(els)) return els;
+    let any = false;
+    const out = els.map((e) => {
+      if (!e || typeof e !== 'object') return e;
+      let next = e;
+      const now = e.name ? live.get(e.name) : null;
+      if (now && now.type === e.type && now.title != null && now.title !== '' && !sameTitle(now.title, e.title)) {
+        const old = titleText(e.title);
+        const shown = titleText(now.title);
+        const words = (Array.isArray(e.spOtherWordings) ? e.spOtherWordings : []).filter((w) => w?.title !== shown);
+        if (old && old !== shown && olderName && !words.some((w) => w?.title === old)) words.unshift({ version: olderName, title: old });
+        next = { ...e, title: now.title };
+        if (words.length) next.spOtherWordings = words;
+        else delete next.spOtherWordings;
+      }
+      const inner = fix(e.elements);
+      if (inner !== e.elements) next = { ...next, elements: inner };
+      if (next !== e) any = true;
+      return next;
+    });
+    if (!any) return els;
+    changed = true;
+    return out;
+  };
+  const pages = (config.pages || []).map((p) => {
+    const elements = fix(p?.elements);
+    return elements === p?.elements ? p : { ...p, elements };
+  });
+  return changed ? { ...config, pages } : config;
+}
