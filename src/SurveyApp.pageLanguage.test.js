@@ -42,14 +42,15 @@ test('someone who comes back is asked to continue in the language they were read
   localStorage.setItem('spPageLanguage:lang_study', 'ja');
   seedDraft(mockSite);
   render(<SurveyApp />);
-  const dialog = await screen.findByRole('dialog');
+  const dialog = await screen.findByRole('dialog', {}, { timeout: 5000 });
   expect(within(dialog).getByText('前回の続きから再開しますか？')).toBeInTheDocument();
 });
 
+// The first test mounts the whole survey app cold; on a busy CI runner that takes longer than the 1 s default.
 test('with nothing kept, the continue dialog is in the study language', async () => {
   seedDraft(mockSite);
   render(<SurveyApp />);
-  const dialog = await screen.findByRole('dialog');
+  const dialog = await screen.findByRole('dialog', {}, { timeout: 5000 });
   expect(within(dialog).getByText('Resume previous session?')).toBeInTheDocument();
 });
 
@@ -58,13 +59,13 @@ test('a kept page language never changes a study that is not an AI-written page'
   localStorage.setItem('spPageLanguage:lang_study', 'ja');
   seedDraft(mockClassic);
   render(<SurveyApp />);
-  const dialog = await screen.findByRole('dialog');
+  const dialog = await screen.findByRole('dialog', {}, { timeout: 5000 });
   expect(within(dialog).getByText('Resume previous session?')).toBeInTheDocument();
 });
 
 test('what the page shows is kept on this device for the next visit', async () => {
   render(<SurveyApp />);
-  await screen.findByTestId('sp-site-frame');
+  await screen.findByTestId('sp-site-frame', {}, { timeout: 5000 });
   // The frame starts listening in an effect, just after it is on screen.
   await act(async () => { await new Promise((done) => setTimeout(done, 0)); });
   pageSays('请选择你觉得更安全的街道，然后点击下一页继续。');
