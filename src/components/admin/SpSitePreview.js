@@ -1,6 +1,6 @@
 import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Box, Button, Tooltip, Typography } from '@mui/material';
-import { AdsClick, SkipNext } from '@mui/icons-material';
+import { AdsClick, ChatBubbleOutline, SkipNext } from '@mui/icons-material';
 import SpSiteFrame from '../SpSiteFrame';
 import { buildSiteQuestions, siteMatchLevel, siteMediaFolders, sitePreviewMediaFolders } from '../../lib/spSite';
 import { completionCodeOn, studyCompletionCode } from '../../lib/completionCode';
@@ -23,11 +23,13 @@ const VIEWPORT_WIDTH = { mobile: 390, tablet: 820 };
  * preview shows the platform's sample images.
  * `onPoint` (Studio) adds the "point it out to the AI" button: press it, click
  * something on the page, and `onPoint` gets what was clicked.
+ * `onComment` (Studio) adds a separate "comment" button that works the same way: the
+ * clicked thing goes to `onComment`, for a comment to the people on the study.
  * `quiet` (Studio) keeps everything in the one bar above the page: the line that
  * explains "next screen" moves into that button's tooltip and the sample-images
  * note takes its place; `barEnd` is put at the right end of the bar.
  */
-export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = [], previewLibrary = false, viewport = 'desktop', height = '78vh', hideImportNotice = false, onPoint = null, quiet = false, barEnd = null, saveFill = null }) {
+export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = [], previewLibrary = false, viewport = 'desktop', height = '78vh', hideImportNotice = false, onPoint = null, onComment = null, quiet = false, barEnd = null, saveFill = null }) {
   const language = useContext(RegionContext)?.language || 'en';
   const L = (en, zh) => uiPair(language, en, zh);
   // Memoized so media are drawn once per preview run, not on every render.
@@ -78,15 +80,18 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
     }
   };
 
-  // Pointing: the next click in the page is handed to onPoint instead of answering anything.
-  const [pointing, setPointing] = useState(false);
-  const setPick = (on) => {
-    setPointing(on);
-    control.current?.pick?.(on);
+  // Pointing: the next click in the page is handed to onPoint ('ai') or onComment ('comment')
+  // instead of answering anything.
+  const [pointFor, setPointFor] = useState('');
+  const pointing = Boolean(pointFor);
+  const canPick = Boolean(onPoint || onComment);
+  const setPick = (purpose) => {
+    setPointFor(purpose || '');
+    control.current?.pick?.(Boolean(purpose));
   };
   useEffect(() => {
     if (!pointing) return undefined;
-    const onKey = (event) => { if (event.key === 'Escape') { setPointing(false); control.current?.pick?.(false); } };
+    const onKey = (event) => { if (event.key === 'Escape') { setPointFor(''); control.current?.pick?.(false); } };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [pointing]);
@@ -111,7 +116,7 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
 
   const restart = () => {
     setFillState('');
-    setPointing(false);
+    setPointFor('');
     setAnswers({});
     setCompleted(false);
     setProblems([]);
@@ -189,14 +194,14 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
           </span>
         </Tooltip>
         <Button size="small" onClick={restart}>{L('Restart', '重新开始')}</Button>
-        {onPoint && (
+        {onPoint && pointFor !== 'comment' && (
           <Tooltip title={pointing ? '' : L('Click what you want changed on the page, then tell the AI how', '点一下页面上想改的地方，再告诉 AI 怎么改')}>
             <Button
               size="small"
               variant={pointing ? 'contained' : 'outlined'}
               color={pointing ? 'error' : 'primary'}
               startIcon={<AdsClick />}
-              onClick={() => setPick(!pointing)}
+              onClick={() => setPick(pointing ? '' : 'ai')}
               disabled={skipping}
               data-testid="sp-site-preview-point"
             >
@@ -204,8 +209,25 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
             </Button>
           </Tooltip>
         )}
+        {onComment && pointFor !== 'ai' && (
+          <Tooltip title={pointing ? '' : L('Click a place on the page and leave a comment for the people on this study', '点一下页面上的地方，给研究里的其他人留评论')}>
+            <Button
+              size="small"
+              variant={pointing ? 'contained' : 'outlined'}
+              color={pointing ? 'warning' : 'inherit'}
+              startIcon={<ChatBubbleOutline />}
+              onClick={() => setPick(pointing ? '' : 'comment')}
+              disabled={skipping}
+              data-testid="sp-site-preview-comment"
+            >
+              {pointing ? L('Cancel', '取消') : L('Comment', '评论')}
+            </Button>
+          </Tooltip>
+        )}
         <Typography variant="caption" color={pointing ? 'error.main' : (skipNote ? 'warning.main' : 'text.secondary')} sx={{ flex: 1, minWidth: quiet ? 0 : 200, fontWeight: pointing ? 600 : 400, ...(quiet ? { flexBasis: { xs: '100%', sm: 0 }, order: { xs: 5, sm: 0 } } : {}) }} data-testid="sp-site-preview-skipnote">
-          {pointing ? L('Now click what you want changed on the page below. Esc cancels.', '现在点一下页面上想改的地方，按 Esc 取消。') : skipNote || fillNote || (quiet ? sampleNote : skipHelp)}
+          {pointFor === 'comment'
+            ? L('Now click the place on the page you want to comment on. Esc cancels.', '现在点一下页面上要评论的地方，按 Esc 取消。')
+            : pointing ? L('Now click what you want changed on the page below. Esc cancels.', '现在点一下页面上想改的地方，按 Esc 取消。') : skipNote || fillNote || (quiet ? sampleNote : skipHelp)}
         </Typography>
         {barEnd}
       </Box>
@@ -242,12 +264,18 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
         )}
         <SpSiteFrame
           key={run}
-          previewScript={onPoint ? PREVIEW_AND_PICK_SOURCE : SP_SITE_PREVIEW_TOOLS_SOURCE}
+          previewScript={canPick ? PREVIEW_AND_PICK_SOURCE : SP_SITE_PREVIEW_TOOLS_SOURCE}
           // A preview never stops the researcher: the page may finish with questions left empty.
           requireAnswers={false}
           controlRef={control}
-          onPicked={(target) => { if (!pointing) return; setPointing(false); onPoint?.(target); }}
-          onPickCancelled={() => setPointing(false)}
+          onPicked={(target) => {
+            if (!pointFor) return;
+            const purpose = pointFor;
+            setPointFor('');
+            if (purpose === 'comment') onComment?.(target);
+            else onPoint?.(target);
+          }}
+          onPickCancelled={() => setPointFor('')}
           html={config.spSite.html}
           allowedHosts={config.spSite.allowedHosts || []}
           questions={questions}

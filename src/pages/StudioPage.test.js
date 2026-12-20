@@ -816,9 +816,10 @@ test('on a phone the AI assistant is the first tab, and a request from the image
   setDesktop(false);
   openAt('/studio/p1');
   expect(await screen.findByTestId('studio-tab-ai')).toBeInTheDocument();
-  expect(screen.queryByTestId('studio-assistant')).toBeNull();
+  // Kept mounted behind the other tabs (it also keeps the study's comments), but not shown.
+  expect(screen.getByTestId('studio-assistant')).not.toBeVisible();
   fireEvent.click(screen.getByTestId('studio-tab-ai'));
-  expect(await screen.findByTestId('studio-assistant')).toBeInTheDocument();
+  await waitFor(() => expect(screen.getByTestId('studio-assistant')).toBeVisible());
   setDesktop(true);
 });
 
