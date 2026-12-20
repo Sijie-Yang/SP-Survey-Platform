@@ -27,12 +27,13 @@ test(`${TASK_PROGRESS_TOOL}: who is doing the task, from the platform's own read
   const riding = out.people.find((p) => p.status === 'in_progress');
   assert.equal(riding.participant, 'p_1797…pxun');
   assert.equal(riding.answered, 1);
-  assert.equal(riding.screen, 4);
+  assert.equal(riding.screen, undefined, 'the page is one screen to the platform: no step number');
   assert.deepEqual(riding.lists.track, { items: 2, lastAt: '2026-12-19T08:02:00Z', lastPosition: { lat: 1.297, lng: 103.777, at: '2026-12-19T08:02:00Z' } });
   assert.deepEqual(riding.photos, [{ label: '取设备', at: '2026-12-19T08:00:30Z' }]);
   assert.deepEqual(riding.holds, ['booking_slots · 12-24|1100-1300']);
   assert.deepEqual(out.onlyOpened.map((p) => p.participant), ['p_1797…f56d']);
   assert.deepEqual(out.sharedTables, [{ table: 'booking_slots', held: [{ cell: '12-24|1100-1300', by: 'p_1797…pxun', note: null, since: '2026-12-19T08:00:10Z' }] }]);
+  assert.match(out.sharedTablesNote, /which are free\) is not known/);
   assert.ok(!JSON.stringify(out).includes('dover_road'), 'answers themselves are not passed on');
 });
 
