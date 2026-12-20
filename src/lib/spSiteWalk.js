@@ -196,8 +196,8 @@ export function recordCountsOf(answers, questions = []) {
 
 // Presses on one screen of the contents with nothing new recorded before the walk says the page stays there.
 const STAY_LIMIT = 8;
-// The same without contents, by the screen's heading (a heading can stay over a few real steps).
-const STAY_LIMIT_BARE = 25;
+// The same without contents: presses under one heading that only bring back what it showed before.
+const STAY_LIMIT_BARE = 20;
 
 const noWalk = (reason) => ({ ran: false, finished: false, steps: 0, stuck: null, problems: [], imagesSeen: 0, reason });
 
@@ -515,6 +515,7 @@ export function walkSite(html, {
       let sameShown = 0;
       let lastShown = '';
       let staysBare = false;
+      const wordsSeen = new Set();
       const at = (kind, error = '') => ({ kind, screen: last.screen, button: last.button, answered: Object.keys(answers), error, ...place() });
       while (!finished) {
         if (steps >= maxSteps || tick() - aiMs > maxMs) { stuck = at('long'); break; }
@@ -543,12 +544,17 @@ export function walkSite(html, {
           sameShown = showing === lastShown && !freshThisPress ? sameShown + 1 : 0;
           lastShown = showing;
           if (!kind && sameShown >= STAY_LIMIT) kind = 'stays';
-        } else if (result.screen) {
-          // Without contents, the screen's heading: the same heading press after press with nothing new
-          // recorded (the page only draws or records the same again) is a screen the walk cannot get past.
-          sameShown = result.screen === lastShown && !freshThisPress ? sameShown + 1 : 0;
-          lastShown = result.screen;
-          if (!kind && sameShown >= STAY_LIMIT_BARE) { kind = 'halt'; staysBare = true; }
+        } else {
+          // Without contents, the screen's heading: under the same heading, nothing new recorded, and the
+          // page only going round screens it has already shown (no step forward within the screen either)
+          // is a screen the walk cannot get past.
+          const heading = String(result.screen || '');
+          const words = String(result.words || '');
+          if (heading !== lastShown || freshThisPress) { sameShown = 0; wordsSeen.clear(); }
+          else if (wordsSeen.has(words)) sameShown += 1;
+          wordsSeen.add(words);
+          lastShown = heading;
+          if (!kind && heading && sameShown >= STAY_LIMIT_BARE) { kind = 'halt'; staysBare = true; }
         }
         // Nothing moved on a screen of the contents: said as "stays at this screen", with what the page shows there.
         if (kind === 'halt' && contents && contents.length && showing && !result.bare) kind = 'stays';
@@ -563,7 +569,7 @@ export function walkSite(html, {
         // works it once or twice before the walk calls it a stop. Not for what the page itself refused.
         if (kind && ['halt', 'same', 'loop', 'refused', 'stays'].includes(kind) && !certainRefusal(kind, refusal) && !earlyMissing) {
           // eslint-disable-next-line no-await-in-loop
-          if (await askModel()) { judge = walkJudge(repeatLimit); sameShown = 0; staysBare = false; continue; }
+          if (await askModel()) { judge = walkJudge(repeatLimit); sameShown = 0; wordsSeen.clear(); staysBare = false; continue; }
         }
         if (kind) {
           // The page ended the survey here and stays: required questions have no answer on this path.
