@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Alert, AlertTitle, Box, Button, CircularProgress, Typography } from '@mui/material';
-import { AutoAwesome, CheckCircleOutline } from '@mui/icons-material';
+import { Alert, AlertTitle, Box, Button, CircularProgress, IconButton, Tooltip, Typography } from '@mui/material';
+import { AutoAwesome, CheckCircleOutline, InfoOutlined } from '@mui/icons-material';
 import { walkStudyPage } from '../../lib/spSiteWalk';
 import { askWalkStep } from '../../lib/agentApi';
 import { useL } from './studioUi';
@@ -517,40 +517,50 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
     const missed = walkMissedQuestions(result);
     const counts = walkRecordCounts(result);
     const countsShown = counts.slice(0, 6).map((c) => L(`${c.name} ${c.count}`, `${c.name} ${c.count} 条`)).join(L(', ', '、')) + (counts.length > 6 ? L(' …', ' 等') : '');
+    // One line: the verdict, "no contents yet" with its button, and the details behind an (i).
+    const details = [
+      (result.aiHelped || []).length > 0 && (
+        <Typography key="ai" variant="caption" component="div" data-testid="studio-walk-ai-helped">
+          {L(`An AI model worked these screens for the walk-through: ${result.aiHelped.join(', ')}.`, `这几屏程序不会做，由 AI 模型代为操作：${result.aiHelped.join('、')}。`)}
+        </Typography>
+      ),
+      counts.length > 0 && (
+        <Typography key="counts" variant="caption" component="div" data-testid="studio-walk-counts">
+          {L(
+            `Records stored by one walk: ${countsShown}. If a number is lower than your design asks for, the page skips part of it.`,
+            `这一遍每题存下的记录数：${countsShown}。如果比你设计的数量少，说明页面漏了一部分。`,
+          )}
+        </Typography>
+      ),
+      missed.length > 0 && (
+        <Typography key="missed" variant="caption" component="div" data-testid="studio-walk-unmet-soft">
+          {L(
+            `Not met on the way: ${missedNames(missed)}. Questions shown only after certain choices are normally among these.`,
+            `试走时没有遇到的题：${missedNames(missed)}。只在某些选择下才出现的题，通常就在这里面。`,
+          )}
+        </Typography>
+      ),
+    ].filter(Boolean);
     return (
-      <Box sx={{ mb: 1.5 }}>
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, color: 'success.main' }} data-testid="studio-walk-ok">
+      <Box sx={{ mb: 0.75, display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, color: 'success.main', minWidth: 0 }} data-testid="studio-walk-ok">
           <CheckCircleOutline fontSize="small" />
-          <Typography variant="body2">{result.contents
-            ? L(`Walk-through passed: all ${result.contents.total} screens of the contents open, and answering as a participant reached the submit, which the platform accepted.`, `自动试走通过：目录里 ${result.contents.total} 屏都能打开，像参与者一样答下来能交卷，平台收下了。`)
+          <Typography variant="body2" noWrap>{result.contents
+            ? L(`Walk-through passed: all ${result.contents.total} screens of the contents open and the submit was accepted.`, `自动试走通过：目录 ${result.contents.total} 屏都能打开，交卷被平台收下。`)
             : L(`Walk-through passed: the platform pressed through ${result.steps} steps and reached the end.`, `自动试走通过：平台点了 ${result.steps} 步，走到了提交。`)}</Typography>
         </Box>
-        {(result.aiHelped || []).length > 0 && (
-          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.25, ml: 3.25 }} data-testid="studio-walk-ai-helped">
-            {L(`An AI model worked these screens for the walk-through: ${result.aiHelped.join(', ')}.`, `这几屏程序不会做，由 AI 模型代为操作：${result.aiHelped.join('、')}。`)}
-          </Typography>
-        )}
         {result.noContents && (
-          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.25, ml: 3.25 }} data-testid="studio-walk-no-contents">
-            {L('This page has no contents yet, so the preview cannot list or open its screens. ', '这个页面还没有目录，预览没法列出各屏、跳到某一屏。')}
-            {onAskAi && <Button size="small" sx={{ py: 0, minWidth: 0, textTransform: 'none' }} onClick={() => onAskAi(contentsRequest(L))} data-testid="studio-walk-add-contents">{L('Let AI add them', '让 AI 补上目录')}</Button>}
+          <Typography variant="body2" color="text.secondary" noWrap sx={{ flexShrink: 0 }} data-testid="studio-walk-no-contents">
+            {L('· No contents yet', '· 还没有目录')}
+            {onAskAi && <Button size="small" sx={{ py: 0, ml: 0.5, minWidth: 0, textTransform: 'none' }} onClick={() => onAskAi(contentsRequest(L))} data-testid="studio-walk-add-contents">{L('Let AI add them', '让 AI 补上')}</Button>}
           </Typography>
         )}
-        {counts.length > 0 && (
-          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.25, ml: 3.25 }} data-testid="studio-walk-counts">
-            {L(
-              `Records stored by one walk: ${countsShown}. If a number is lower than your design asks for, the page skips part of it.`,
-              `这一遍每题存下的记录数：${countsShown}。如果比你设计的数量少，说明页面漏了一部分。`,
-            )}
-          </Typography>
-        )}
-        {missed.length > 0 && (
-          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.25, ml: 3.25 }} data-testid="studio-walk-unmet-soft">
-            {L(
-              `Not met on the way: ${missedNames(missed)}. Questions shown only after certain choices are normally among these.`,
-              `试走时没有遇到的题：${missedNames(missed)}。只在某些选择下才出现的题，通常就在这里面。`,
-            )}
-          </Typography>
+        {details.length > 0 && (
+          <Tooltip title={<Box sx={{ display: 'grid', gap: 0.5 }}>{details}</Box>}>
+            <IconButton size="small" sx={{ p: 0.25, flexShrink: 0 }} aria-label={L('Details of the walk-through', '试走详情')} data-testid="studio-walk-details">
+              <InfoOutlined fontSize="inherit" />
+            </IconButton>
+          </Tooltip>
         )}
       </Box>
     );

@@ -1,6 +1,6 @@
 import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Box, Button, Menu, MenuItem, Tooltip, Typography } from '@mui/material';
-import { AdsClick, ChatBubbleOutline, Check, ListAlt, PhotoLibraryOutlined, SkipNext } from '@mui/icons-material';
+import { AdsClick, ChatBubbleOutline, Check, ListAlt, SkipNext } from '@mui/icons-material';
 import SpSiteFrame from '../SpSiteFrame';
 import { buildSiteQuestions, siteMatchLevel, siteMediaFolders, sitePreviewMediaFolders } from '../../lib/spSite';
 import { completionCodeOn, studyCompletionCode } from '../../lib/completionCode';
@@ -189,6 +189,10 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
 
   return (
     <Box data-testid="sp-site-preview">
+      {quiet && sampleNote && (
+        // Its own line under the walk-through's: the bar has no room for it beside its buttons.
+        <Typography variant="caption" color="warning.dark" component="div" noWrap sx={{ mb: 0.75 }}>{sampleNote}</Typography>
+      )}
       {hideImportNotice && previewLibrary && !quiet && (
         <Alert severity="info" sx={{ mb: 1.5 }} data-testid="sp-site-sample-images">
           {L("The preview uses the platform's sample images. Upload your own images.", '预览用的是平台示例图片，请上传自己的图片。')}
@@ -294,12 +298,6 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
             ? L('Now click the place on the page you want to comment on. Esc cancels.', '现在点一下页面上要评论的地方，按 Esc 取消。')
             : pointing ? L('Now click what you want changed on the page below. Esc cancels.', '现在点一下页面上想改的地方，按 Esc 取消。') : skipNote || fillNote || whereNote || (quiet ? '' : skipHelp)}
         </Typography>
-        {quiet && sampleNote && (
-          // An icon, not a sentence: the bar has no room for one beside its buttons (in English above all).
-          <Tooltip title={L('Shown with the platform\'s sample images. Upload your own.', '现在显示的是平台示例图片，请上传自己的图片。')}>
-            <PhotoLibraryOutlined fontSize="small" color="warning" aria-label={L('Shown with the platform\'s sample images. Upload your own.', '现在显示的是平台示例图片，请上传自己的图片。')} data-testid="sp-site-sample-images" sx={{ flexShrink: 0 }} />
-          </Tooltip>
-        )}
         {barEnd}
       </Box>
       <Box sx={{ position: 'relative', width, maxWidth: '100%', height, mx: 'auto', border: '1px solid', borderColor: 'divider', borderRadius: 1, overflow: 'hidden' }}>
