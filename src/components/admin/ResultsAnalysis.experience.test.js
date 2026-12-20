@@ -157,24 +157,25 @@ test('a test fill stays out of the results even when practice is included; it is
     await loaded(1);
     expect(fills.getAttribute('aria-pressed')).toBe('true');
     expect(version.getAttribute('aria-pressed')).toBe('false');
-    expect(within(box).getByTestId('results-version-hint').textContent).toMatch(/^Shown now: 1 test fill\(s\), filled in your preview or through the link on the platform's sample images.+not part of the results or of a download\.$/);
+    expect(within(box).getByTestId('results-version-hint').textContent).toMatch(/^Shown now: 1 test fill\(s\) on the newest draft, filled in your preview or through the link on the platform's sample images.+not part of the results or of a download\.$/);
     fireEvent.click(version);
     await loaded(2);
     expect(version.getAttribute('aria-pressed')).toBe('true');
   } finally { global.fetch = previousFetch; }
 });
 
-test('test fills made on different drafts are one entry, shown together', async () => {
+test('test fills made on different drafts are one entry that shows only the newest draft\'s fills', async () => {
   const fill = (id, revision, created) => ({id, participant_id: id, created_at: created, responses: {q: 4}, survey_metadata: {practice_mode: true, practice_reason: 'preview_media_library', survey_revision: revision}});
   const previousFetch = global.fetch;
   global.fetch = jest.fn().mockResolvedValue({ok: true, json: async () => ({responses: [fill('a', 'sha256:one', '2026-12-01T00:00:00Z'), fill('b', 'sha256:two', '2026-12-02T00:00:00Z'), fill('c', 'sha256:two', '2026-12-03T00:00:00Z')]})});
   try {
     render(<RegionProvider><ResultsAnalysis currentProject={{id: 'project', name: 'Project'}} surveyConfig={config} initialDataSource="practice" /></RegionProvider>);
-    await loaded(3);
+    await loaded(2);
     const box = screen.getByTestId('results-version-switch');
     expect(within(box).getAllByRole('button', { pressed: true })).toHaveLength(1);
     expect(within(box).queryAllByRole('button', { pressed: false })).toHaveLength(0);
-    expect(within(box).getByTestId('results-version-test-fills').textContent).toBe('Test fills · 3');
+    expect(within(box).getByTestId('results-version-test-fills').textContent).toBe('Test fills · 2');
+    expect(within(box).getByTestId('results-version-hint').textContent).toMatch(/ 1 more was filled on earlier drafts with other questions and is not shown\.$/);
     expect(within(box).getByTestId('results-version-test-fills').getAttribute('aria-pressed')).toBe('true');
   } finally { global.fetch = previousFetch; }
 });

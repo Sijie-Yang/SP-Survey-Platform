@@ -17,6 +17,7 @@ import { MEDIA_DELETE_RULE, MEDIA_DELETE_TOOL } from '../mediaDelete.mjs';
 import { RESTORE_NOT_DONE_NOTE, RESTORE_VERSION_RULE, RESTORE_VERSION_TOOL } from '../versionRestore.mjs';
 import { COPY_NOT_DONE_NOTE, COPY_STUDY_RULE, COPY_STUDY_TOOL } from '../studyCopy.mjs';
 import { DATA_DOWNLOAD_NOT_DONE_NOTE, DATA_DOWNLOAD_RULE, DATA_DOWNLOAD_TOOL } from '../dataDownload.mjs';
+import { TASK_PROGRESS_RULE, TASK_PROGRESS_TOOL } from '../taskProgress.mjs';
 import { RECRUITMENT_NOT_DONE_NOTE, RECRUITMENT_RULE, RECRUITMENT_TOOL, RECRUITMENT_TOOLS, repairPlatformLinks } from '../recruitmentActions.mjs';
 import { ANALYSIS_NOT_MADE_NOTE, RESULTS_ACTIONS_RULE, RESULTS_ANALYSIS_TOOLS, createResultsAnalysisTools } from '../resultsAnalysisTools.mjs';
 import { loadStudyInfo } from './studyState.mjs';
@@ -127,6 +128,7 @@ Workflow:
 20. ${RESTORE_VERSION_RULE} Such a request needs neither survey_capabilities nor survey_get_draft.
 21. ${COPY_STUDY_RULE} Such a request needs neither survey_capabilities nor survey_get_draft.
 22. ${DATA_DOWNLOAD_RULE} Such a request needs neither survey_capabilities nor survey_get_draft.
+23. ${TASK_PROGRESS_RULE}
 
 Replying:
 - Reply in the language of the researcher's latest message, also when the survey or the earlier turns are in another language.
@@ -173,6 +175,7 @@ The study is one web page built with SP-Scheme: the page holds the welcome, cons
 - ${RESTORE_VERSION_RULE}
 - ${COPY_STUDY_RULE}
 - ${DATA_DOWNLOAD_RULE}
+- ${TASK_PROGRESS_RULE}
 - When the platform gives you the page's code (a <page-code> block below), answer questions about how a screen behaves from that code, and say only what it shows. Never say you cannot see the page's code when the block is there.
 - After the tool returns, say in one or two plain sentences what changed. If it was not saved, list the problems it returned and suggest what to ask for instead. If it returns unchanged, the page is exactly as before: say that nothing was changed and never that it is fixed.
 - The box on the study page where the researcher confirms how images are drawn is called "How images are drawn" (in Chinese always “抽图说明”): use that one name.
@@ -674,7 +677,7 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
   // whatever id the model passes.
   const modeTools = spSchemeMode
     ? [
-      ...coreTools.filter((tool) => ['survey_get_draft', 'survey_preview_urls', SET_COMPLETION_CODE_TOOL, ...STUDY_ACTION_TOOLS, ...RECRUITMENT_TOOLS, MEDIA_ORGANIZE_TOOL, MEDIA_DELETE_TOOL, RESTORE_VERSION_TOOL, COPY_STUDY_TOOL, DATA_DOWNLOAD_TOOL].includes(tool.name)),
+      ...coreTools.filter((tool) => ['survey_get_draft', 'survey_preview_urls', SET_COMPLETION_CODE_TOOL, ...STUDY_ACTION_TOOLS, ...RECRUITMENT_TOOLS, MEDIA_ORGANIZE_TOOL, MEDIA_DELETE_TOOL, RESTORE_VERSION_TOOL, COPY_STUDY_TOOL, DATA_DOWNLOAD_TOOL, TASK_PROGRESS_TOOL].includes(tool.name)),
       ...createPlatformTools({
         env,
         userId: dataUserId,

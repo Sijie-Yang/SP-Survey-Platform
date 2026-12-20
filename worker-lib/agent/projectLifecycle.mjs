@@ -17,6 +17,7 @@ import { normalizeProjectMetadata, metadataFromRow, projectCardFromRow } from '.
 import { hydrateSkillContracts } from './skillContracts.mjs';
 import { copyStudy } from './studyCopy.mjs';
 import { dataDownload } from './dataDownload.mjs';
+import { taskProgress } from './taskProgress.mjs';
 import { countProjectResponses } from '../adminResults.mjs';
 import {
   copyObjects,
@@ -1301,5 +1302,43 @@ export async function studyDataDownload(env, ctx, projectId, args = {}) {
       return row;
     },
     count: (filters) => (allowed ? countProjectResponses(env, projectId, undefined, filters) : null),
+  });
+}
+
+/** Rows of one progress table of a study (read after the study's owner was checked), oldest first. */
+async function progressTableRows(env, table, projectId, select, order, limit) {
+  return supabaseRest(env, {
+    path: `/rest/v1/${table}`,
+    serviceRole: true,
+    query: `?project_id=eq.${encodeURIComponent(projectId)}&select=${select}&order=${order}&limit=${limit}`,
+  });
+}
+
+const PROGRESS_RECORDS_LIMIT = 20000;
+
+/** Where the participants of a study are in its task (survey_task_progress). Read only. */
+export async function studyTaskProgress(env, ctx, projectId, args = {}) {
+  let allowed = false;
+  return taskProgress(args, {
+    read: async () => {
+      const row = await loadOwned(env, { ...ctx, projectId });
+      allowed = true;
+      return row;
+    },
+    load: async () => {
+      if (!allowed) return { progress: [], records: [], cells: [] };
+      try {
+        const [progress, records, cells] = await Promise.all([
+          progressTableRows(env, 'participant_progress', projectId, 'participant_id,draft,is_test,created_at,updated_at,completed_at', 'updated_at.desc', 5000),
+          progressTableRows(env, 'participant_records', projectId, 'id,participant_id,list,item,recorded_at,created_at', 'id.asc', PROGRESS_RECORDS_LIMIT),
+          progressTableRows(env, 'shared_cells', projectId, 'tbl,cell,participant_id,note,claimed_at', 'claimed_at.asc', 5000),
+        ]);
+        const list = (rows) => (Array.isArray(rows) ? rows : []);
+        return { progress: list(progress), records: list(records), cells: list(cells), truncated: list(records).length >= PROGRESS_RECORDS_LIMIT };
+      } catch (error) {
+        if (error?.status === 404 || /42P01|does not exist|schema cache/i.test(String(error?.message || error?.code || ''))) return { progress: [], records: [], cells: [], missing: true };
+        throw error;
+      }
+    },
   });
 }

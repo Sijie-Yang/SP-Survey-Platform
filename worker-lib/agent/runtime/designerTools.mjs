@@ -9,9 +9,10 @@ import {
   setProjectPublicSlug,
   updateProjectMeta,
 } from '../projectHandlers.mjs';
-import { copyOwnStudy, studyDataDownload, loadOwned, mediaEntryKey, readMediaLibrary, saveMediaLibrary } from '../projectLifecycle.mjs';
+import { copyOwnStudy, studyDataDownload, studyTaskProgress, loadOwned, mediaEntryKey, readMediaLibrary, saveMediaLibrary } from '../projectLifecycle.mjs';
 import { COPY_STUDY_DESCRIPTION, COPY_STUDY_PARAMETERS, COPY_STUDY_TOOL } from '../studyCopy.mjs';
 import { DATA_DOWNLOAD_DESCRIPTION, DATA_DOWNLOAD_PARAMETERS, DATA_DOWNLOAD_TOOL } from '../dataDownload.mjs';
+import { TASK_PROGRESS_DESCRIPTION, TASK_PROGRESS_PARAMETERS, TASK_PROGRESS_TOOL } from '../taskProgress.mjs';
 import { deletePrefixMedia } from '../r2AgentMedia.mjs';
 import { normalizeOperationsArg, validateSurveyConfig } from '../../designProtocol.mjs';
 import {
@@ -825,6 +826,24 @@ export function createDesignerTools({
           ? { userId, serviceRole: true }
           : { accessToken, userId };
         return studyDataDownload(env, ctx, scopedId, args);
+      },
+    });
+  }
+  // Where the participants are in the study's task (pages that save progress). Read only.
+  if ((assistantMode === 'spscheme' || assistantMode === 'agent') && userId) {
+    tools.push({
+      name: TASK_PROGRESS_TOOL,
+      description: TASK_PROGRESS_DESCRIPTION,
+      minPermission: 'ask',
+      domain: 'results',
+      parameters: TASK_PROGRESS_PARAMETERS,
+      async execute(args) {
+        const scopedId = currentProjectId();
+        if (!scopedId) throw new Error('projectId is required');
+        const ctx = ownerUserId
+          ? { userId, serviceRole: true }
+          : { accessToken, userId };
+        return studyTaskProgress(env, ctx, scopedId, args);
       },
     });
   }
