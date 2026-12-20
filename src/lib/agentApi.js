@@ -200,8 +200,12 @@ export async function listAiSessions(projectId, mode = 'designer') {
   return agentFetch(`/api/agent/sessions?${q}`);
 }
 
-export async function getAiSession(sessionId, after = 0) {
-  const query = after > 0 ? `?after=${encodeURIComponent(after)}` : '';
+export async function getAiSession(sessionId, after = 0, { light = false } = {}) {
+  const params = new URLSearchParams();
+  if (after > 0) params.set('after', String(after));
+  // light: runs + queued messages, and the transcript only when something was added since `after`.
+  if (light) params.set('light', '1');
+  const query = params.toString() ? `?${params}` : '';
   return agentFetch(`/api/agent/sessions/${encodeURIComponent(sessionId)}${query}`);
 }
 
@@ -244,6 +248,11 @@ export async function steerAiSession(sessionId, content, target = 'next-step', e
       projectId: extra.projectId || null,
       parentRunId: extra.parentRunId || null,
       editorContext: extra.editorContext || null,
+      // The model the sender chose: a message queued behind another person's run runs on it.
+      provider: extra.provider || null,
+      model: extra.model || null,
+      reasoningEffort: extra.reasoningEffort || null,
+      language: extra.language || null,
     }),
   });
 }

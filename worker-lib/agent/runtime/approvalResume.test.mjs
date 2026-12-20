@@ -106,7 +106,7 @@ describe('a run changed the survey, then asked "publish now?", and was told "not
   });
 
   it('stopped at the question: the same is said', async () => {
-    await withFakeDatabase({ id: 'run-1', session_id: 's-1', status: 'awaiting_approval', checkpoint: saved }, async (calls) => {
+    await withFakeDatabase({ id: 'run-1', user_id: 'user-1', session_id: 's-1', status: 'awaiting_approval', checkpoint: saved }, async (calls) => {
       await cancelRun(env(), 'user-1', 'run-1');
       const last = calls.map((call) => call.body).find((body) => (body?.p_type || body?.type) === 'run.status');
       const payload = last.p_payload || last.payload || {};

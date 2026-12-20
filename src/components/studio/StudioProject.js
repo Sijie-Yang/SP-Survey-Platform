@@ -59,6 +59,7 @@ import { loadProjectMetadata } from '../../lib/aiQuestionAnalysisStore';
 import StudioImportFlow, { CopySpecButton } from './StudioImport';
 import StudioMediaTab from './StudioMediaTab';
 import StudioAssistant from './StudioAssistant';
+import ProjectCollaboratorsBar from '../admin/ProjectCollaboratorsBar';
 import StudioLinkCard from './StudioLinkCard';
 import { imageDrawPlan } from '../../lib/imageDrawPlan';
 import StudioResultsTab, { useStudioResponseCounts } from './StudioResultsTab';
@@ -278,6 +279,9 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
   const classicUnsaved = classicHasUnsavedEdits(projectId);
   // The built-in Assistant: one conversation per study, the same one the classic editor shows.
   const aiChat = Boolean(auth?.user?.id) && !localMode;
+  // Someone else has this study open now (the circles beside Settings): the shared AI
+  // conversation is then watched, so their messages and the AI's work on them show here.
+  const [othersPresent, setOthersPresent] = useState(false);
   // On a phone the assistant is a tab of its own; on a wide screen it is always beside the tabs.
   useEffect(() => { if (wide && tab === 'ai') setTab('survey'); }, [wide, tab]);
   // "Open preview" under a change the AI saved (the chat sends this; the classic editor opens its own preview).
@@ -677,6 +681,7 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
       pointed={pointed}
       onPointedChange={setPointed}
       onModelAccount={setModelAccount}
+      othersPresent={othersPresent}
       bare
       card={!wide}
     />
@@ -738,6 +743,16 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
           <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }} data-testid="studio-meta">{meta}</Typography>
         </Box>
         <Box sx={{ display: 'flex', gap: 0.75, alignItems: 'center' }}>
+          {/* Who else has the study open, and (for its owner) the invite button: the classic editor's own. */}
+          {!localMode && (
+            <ProjectCollaboratorsBar
+              projectId={project.id}
+              ownerUserId={project.userId}
+              accessRole={project.accessRole}
+              currentUserId={auth?.user?.id}
+              onOthersChange={(people) => setOthersPresent(people.length > 0)}
+            />
+          )}
           <Tooltip title={L('Settings', '设置')}>
             <span>
               <IconButton onClick={() => setDialog('settings')} disabled={busy} aria-label={L('Settings', '设置')}>

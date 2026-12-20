@@ -48,6 +48,8 @@ export default function ProjectCollaboratorsBar({
   accessRole = null,
   currentUserId = null,
   previewState = null,
+  // Told who else has the study open, each time that changes (Studio watches the shared AI chat then).
+  onOthersChange = null,
 }) {
   const { t } = useRegion();
   const [email, setEmail] = useState('');
@@ -63,6 +65,13 @@ export default function ProjectCollaboratorsBar({
     || (accessRole !== 'collaborator' && (!ownerUserId || ownerUserId === currentUserId))
   );
   const colors = presenceColorMap(others);
+  const othersKey = others.map((person) => person.userId).sort().join(',');
+  const onOthersRef = React.useRef(onOthersChange);
+  onOthersRef.current = onOthersChange;
+  useEffect(() => {
+    onOthersRef.current?.(others);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [othersKey]);
 
   const refreshCollaborators = useCallback(async () => {
     if (previewState || !projectId) return;

@@ -155,6 +155,8 @@ export function eventsToUiMessages(events = []) {
         createdAt: ev.createdAt || ev.created_at,
         metadata: {
           ...(ev.type === 'steering.message' ? { steering: true } : {}),
+          // Who sent it: a study's conversation is shared by the people working on the study.
+          ...(ev.payload?.author?.id ? { author: { id: ev.payload.author.id, name: ev.payload.author.name || '' } } : {}),
           assistantMode: ev.payload?.assistantMode,
           taskStatus,
           runId,

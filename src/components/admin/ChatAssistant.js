@@ -36,6 +36,7 @@ import {
   Select,
 } from '@mui/material';
 import ConfirmDialog from '../layout/ConfirmDialog';
+import { isOthersMessage, queuedItemView } from '../../lib/sharedChat';
 import {
   ExpandMore,
   Save,
@@ -230,6 +231,10 @@ export default function ChatAssistant({
   onClearEditorFocus,
   steerTarget = 'next-step',
   onSteerTargetChange,
+  // The study's conversation is shared: whose messages are whose, and whether a run another
+  // person started is going on (then a message only waits its turn).
+  currentUserId = null,
+  steerLocked = false,
   // Shown inside the message box, above the text field (Studio: what the researcher pointed at).
   composerTop = null,
   reviewOptions = null,
@@ -718,18 +723,24 @@ export default function ChatAssistant({
             {inboxItems.length > 0 ? (
               <Box sx={{ p: 1, border: '1px solid', borderColor: 'divider', borderRadius: 1 }}>
                 <Typography variant="caption" sx={{ fontWeight: 700 }}>{t.aiQueueTitle || 'Queued tasks'}</Typography>
-                {inboxItems.map((item) => (
-                  <Stack key={item.id} direction="row" spacing={1} alignItems="center" sx={{ mt: 0.5 }}>
-                    <Chip size="small" label={item.target === 'after-run' ? (t.aiQueueAfter || 'After this task') : (t.aiQueueNow || 'Steer current')} />
-                    <Typography variant="caption" sx={{ flex: 1 }} noWrap>{item.content}</Typography>
-                    <Button size="small" onClick={() => onDiscardInbox?.(item.id)}>{t.aiQueueCancel || 'Cancel'}</Button>
-                  </Stack>
-                ))}
+                {inboxItems.map((item) => {
+                  // Another person's queued message shows their name; only the sender can take it back.
+                  const queued = queuedItemView(item, currentUserId);
+                  return (
+                    <Stack key={item.id} direction="row" spacing={1} alignItems="center" sx={{ mt: 0.5 }} data-testid="ai-queued-item">
+                      <Chip size="small" label={queued.name || (item.target === 'after-run' ? (t.aiQueueAfter || 'After this task') : (t.aiQueueNow || 'Steer current'))} />
+                      <Typography variant="caption" sx={{ flex: 1 }} noWrap>{item.content}</Typography>
+                      {queued.mine && <Button size="small" onClick={() => onDiscardInbox?.(item.id)}>{t.aiQueueCancel || 'Cancel'}</Button>}
+                    </Stack>
+                  );
+                })}
               </Box>
             ) : null}
             {messages.map((msg, index) => {
               const isUser = msg.role === 'user';
               const isSystem = msg.role === 'system';
+              // In a shared conversation another person's message carries their name above it.
+              const othersName = isUser && isOthersMessage(msg, currentUserId) ? msg.metadata.author.name : '';
               return (
                 <Box
                   key={msg.id}
@@ -759,6 +770,11 @@ export default function ChatAssistant({
                     </Box>
                   ) : (
                     <Box sx={{ maxWidth: isUser ? '88%' : '94%', minWidth: 0 }}>
+                      {othersName ? (
+                        <Typography variant="caption" color="text.secondary" data-testid="ai-msg-author" sx={{ display: 'block', textAlign: 'right', mb: 0.25, px: 0.5 }}>
+                          {othersName}
+                        </Typography>
+                      ) : null}
                       <Box
                         data-testid={isUser ? 'ai-msg-user' : 'ai-msg-assistant'}
                         sx={{
@@ -1305,7 +1321,7 @@ export default function ChatAssistant({
                 onClick={onSteerMessage}
                 sx={{ flexShrink: 0, minWidth: 0, borderRadius: 999, textTransform: 'none' }}
               >
-                {steerTarget === 'after-run' ? (t.aiSteerTargetAfter || 'Run after this task') : (t.aiSidebarSteer || 'Steer')}
+                {steerLocked ? (t.aiQueueSend || 'Queue') : steerTarget === 'after-run' ? (t.aiSteerTargetAfter || 'Run after this task') : (t.aiSidebarSteer || 'Steer')}
               </Button>
             )}
             <Tooltip title={isLoading ? (t.aiSidebarStop || 'Stop') : t.aiSidebarSend}>
@@ -1423,7 +1439,7 @@ export default function ChatAssistant({
           {credentialHint && apiKeyValid && !isPlatformMode && (
             <Typography variant="caption" color="text.secondary" noWrap>{credentialHint}</Typography>
           )}
-          {isLoading && (
+          {isLoading && !steerLocked && (
             <Select
               variant="standard"
               disableUnderline

@@ -130,7 +130,9 @@ describe('one study, one conversation', () => {
       const session = await findActiveProjectSession(env, 'u1', 'p1');
       assert.equal(session.id, 's-new');
       assert.equal(urls.length, 1);
-      assert.match(urls[0], /ai_sessions\?user_id=eq\.u1&project_id=eq\.p1&mode=eq\.designer&status=eq\.active/);
+      // The study's conversation, whoever on the study started it (no filter on the person).
+      assert.match(urls[0], /ai_sessions\?project_id=eq\.p1&mode=eq\.designer&status=eq\.active/);
+      assert.doesNotMatch(urls[0], /user_id=/);
       assert.match(urls[0], /order=updated_at\.desc&limit=1/);
     } finally {
       globalThis.fetch = originalFetch;
@@ -161,7 +163,8 @@ describe('one study, one conversation', () => {
       calls.push(`${init.method || 'GET'} ${text}`);
       // A conversation of another study: the run must stop here, which shows the
       // looked-up conversation is the one the run goes on with.
-      if (/ai_sessions\?user_id=eq\.u1&project_id=eq\.p1/.test(text)) return json([{ id: 's-old', project_id: 'other', status: 'active' }]);
+      if (/ai_sessions\?project_id=eq\.p1/.test(text)) return json([{ id: 's-old', project_id: 'other', status: 'active' }]);
+      if (/\/projects\?id=eq\.p1/.test(text)) return json([{ user_id: 'u1' }]);
       return json([]);
     };
     try {

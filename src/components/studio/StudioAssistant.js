@@ -173,7 +173,7 @@ export function StudioFirstRun({ project, request, onDone, config = null, mode =
  * `pointed` is what the researcher pointed at in the preview (labels over the
  * message box; sent with the next message, then cleared with `onPointedChange([])`).
  */
-export default function StudioAssistant({ project, config, defaultMode = 'spscheme', onSaved, onSaveConfig, ask = null, draft = null, bare = false, card = false, pointed = EMPTY, onPointedChange = null, onModelAccount = null }) {
+export default function StudioAssistant({ project, config, defaultMode = 'spscheme', onSaved, onSaveConfig, ask = null, draft = null, bare = false, card = false, pointed = EMPTY, onPointedChange = null, onModelAccount = null, othersPresent = false }) {
   const L = useL();
   const { language } = useRegion();
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -188,6 +188,7 @@ export default function StudioAssistant({ project, config, defaultMode = 'spsche
     currentProject: project,
     surveyConfig: config,
     defaultMode,
+    othersPresent,
     // Sent with each message: what the platform's walk-through found on the page as it is now,
     // and what the researcher pointed at in the preview for this message.
     extraContext: (message) => {
