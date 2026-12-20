@@ -248,3 +248,9 @@ describe('comments on a study', async () => {
     });
   });
 });
+
+it('a session read does not swallow the queued-messages route', async () => {
+  const { isSessionRead } = await import('../router.mjs');
+  assert.equal(isSessionRead('/api/agent/sessions/s1'), true);
+  assert.equal(isSessionRead('/api/agent/sessions/s1/inbox'), false);
+});
