@@ -196,6 +196,8 @@ export function recordCountsOf(answers, questions = []) {
 
 // Presses on one screen of the contents with nothing new recorded before the walk says the page stays there.
 const STAY_LIMIT = 8;
+// The same without contents: presses under one heading that only bring back what it showed before.
+const STAY_LIMIT_BARE = 20;
 
 const noWalk = (reason) => ({ ran: false, finished: false, steps: 0, stuck: null, problems: [], imagesSeen: 0, reason });
 
@@ -269,6 +271,7 @@ export function walkSite(html, {
     // Screens a model was asked to work, and the time spent waiting for it (not counted against maxMs).
     const aiAsked = new Map();
     let aiUsed = 0;
+    let aiFailedHere = false;
     let aiMs = 0;
     const aiHelped = [];
     // What was on screen after the last press (answers aside), and how many presses there were.
@@ -417,13 +420,16 @@ export function walkSite(html, {
     };
     // A screen the helper could not work: a model is told what is on it and says what a participant
     // would do; those steps are done in the page. true when that moved the page on or recorded an answer.
+    // aiFailedHere: the model worked the screen where the walk now stands and the page
+    // still did not go on, so a stop there is the page's, not a screen the program could not work.
     const askModel = async () => {
+      aiFailedHere = false;
       if (typeof aiStep !== 'function' || aiUsed >= aiMax) return false;
       const look = await request('preview-describe', {}, 8000);
       if (!look) return false;
       const key = showing || look.screen || '';
       const tries = aiAsked.get(key) || 0;
-      if (tries >= aiTries) return false;
+      if (tries >= aiTries) { aiFailedHere = true; return false; }
       aiAsked.set(key, tries + 1);
       aiUsed += 1;
       const unanswered = questions
@@ -434,14 +440,20 @@ export function walkSite(html, {
       let steps = [];
       try {
         steps = await aiStep({ screen: look.screen || titleOf(showing), screenTitle: titleOf(showing), text: look.text, message: look.message, controls: look.controls || [], unanswered });
-      } catch { steps = []; }
+      } catch { steps = null; }
       aiMs += Date.now() - t0;
-      if (!Array.isArray(steps) || !steps.length) return false;
-      const acceptedBefore = accepted;
+      // null: the model could not be reached, which says nothing about the page. []: it saw nothing to do.
+      if (!Array.isArray(steps)) return false;
+      if (!steps.length) { aiFailedHere = true; return false; }
       const shownBefore = showing;
+      freshThisPress = false;
       const acted = await request('preview-act', { steps: steps.slice(0, 30) }, 30000);
-      const helped = Boolean(acted && (acted.moved || accepted > acceptedBefore || showing !== shownBefore));
+      // Helped only when the page went on: another screen, or something new recorded (a first answer,
+      // a new round). A page that draws the same screen again, or records the same answer again, did not.
+      const after = acted ? await request('preview-describe', {}, 8000) : null;
+      const helped = Boolean(acted && (showing !== shownBefore || freshThisPress || (after && after.screen && after.screen !== look.screen)));
       if (helped) aiHelped.push(titleOf(shownBefore) || look.screen || '');
+      else aiFailedHere = true;
       return helped;
     };
     // Every screen of the contents opened once, in order: each must open (its show() runs without an
@@ -502,6 +514,8 @@ export function walkSite(html, {
       let judge = walkJudge(repeatLimit);
       let sameShown = 0;
       let lastShown = '';
+      let staysBare = false;
+      const wordsSeen = new Set();
       const at = (kind, error = '') => ({ kind, screen: last.screen, button: last.button, answered: Object.keys(answers), error, ...place() });
       while (!finished) {
         if (steps >= maxSteps || tick() - aiMs > maxMs) { stuck = at('long'); break; }
@@ -530,6 +544,17 @@ export function walkSite(html, {
           sameShown = showing === lastShown && !freshThisPress ? sameShown + 1 : 0;
           lastShown = showing;
           if (!kind && sameShown >= STAY_LIMIT) kind = 'stays';
+        } else {
+          // Without contents, the screen's heading: under the same heading, nothing new recorded, and the
+          // page only going round screens it has already shown (no step forward within the screen either)
+          // is a screen the walk cannot get past.
+          const heading = String(result.screen || '');
+          const words = String(result.words || '');
+          if (heading !== lastShown || freshThisPress) { sameShown = 0; wordsSeen.clear(); }
+          else if (wordsSeen.has(words)) sameShown += 1;
+          wordsSeen.add(words);
+          lastShown = heading;
+          if (!kind && heading && sameShown >= STAY_LIMIT_BARE) { kind = 'halt'; staysBare = true; }
         }
         // Nothing moved on a screen of the contents: said as "stays at this screen", with what the page shows there.
         if (kind === 'halt' && contents && contents.length && showing && !result.bare) kind = 'stays';
@@ -544,7 +569,7 @@ export function walkSite(html, {
         // works it once or twice before the walk calls it a stop. Not for what the page itself refused.
         if (kind && ['halt', 'same', 'loop', 'refused', 'stays'].includes(kind) && !certainRefusal(kind, refusal) && !earlyMissing) {
           // eslint-disable-next-line no-await-in-loop
-          if (await askModel()) { judge = walkJudge(repeatLimit); sameShown = 0; continue; }
+          if (await askModel()) { judge = walkJudge(repeatLimit); sameShown = 0; wordsSeen.clear(); staysBare = false; continue; }
         }
         if (kind) {
           // The page ended the survey here and stays: required questions have no answer on this path.
@@ -554,7 +579,10 @@ export function walkSite(html, {
           // A last screen (nothing to press, nothing pending) after answers were recorded, and the page
           // never called SPSite.complete(): what this participant answered is not submitted.
           if (stuck.kind === 'halt' && result.bare && accepted > 0 && completeCalls === 0) stuck.bare = true;
-          if (stuck.kind === 'halt' && judged === 'same') stuck.same = true;
+          if (stuck.kind === 'halt' && (judged === 'same' || staysBare)) stuck.same = true;
+          // The program and then a model both worked this screen and pressing on still does not lead on:
+          // the page stops here (in the preview nothing may stop the researcher), not the walk.
+          if ((stuck.kind === 'halt' || stuck.kind === 'same') && !stuck.bare && aiFailedHere) { const { same, ...rest } = stuck; stuck = { ...rest, kind: 'stays' }; }
           break;
         }
       }

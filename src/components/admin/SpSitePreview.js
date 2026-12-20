@@ -179,7 +179,15 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
     saved: L('Saved as a test fill: see it under "Test fills" on Results. It is not part of the results.', '已存为试填：在结果页“试填”里能看，不计入结果。'),
     failed: L('This preview could not be saved as a test fill.', '这次预览没能存为试填。'),
   }[fillState]}</span> : '';
-  const sampleNote = previewLibrary ? <span data-testid="sp-site-sample-images">{L('Shown with the platform\'s sample images. Upload your own.', '现在显示的是平台示例图片，请上传自己的图片。')}</span> : '';
+  // Only for a page that shows pictures at all (a field task that takes photos has none to show).
+  const showsImages = /SPSite\s*\.\s*(?:getMedia|draw)\s*\(/.test(String(config?.spSite?.html || ''))
+    || /"imageCount"\s*:\s*[1-9]|"type"\s*:\s*"image/.test(JSON.stringify(config?.pages || []));
+  const sampleNote = previewLibrary && showsImages
+    ? <span data-testid="sp-site-sample-images">{quiet ? L('Sample images: upload your own', '示例图片，请上传自己的') : L('Shown with the platform\'s sample images. Upload your own.', '现在显示的是平台示例图片，请上传自己的图片。')}</span>
+    : '';
+
+  // A short note in the quiet bar stays on one line; the whole of it shows on hover.
+  const barTitle = sampleNote ? L('Shown with the platform\'s sample images. Upload your own.', '现在显示的是平台示例图片，请上传自己的图片。') : '';
 
   return (
     <Box data-testid="sp-site-preview">
@@ -283,7 +291,7 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
             </Button>
           </Tooltip>
         )}
-        <Typography variant="caption" color={pointing ? 'error.main' : (skipNote ? 'warning.main' : 'text.secondary')} sx={{ flex: 1, minWidth: quiet ? 0 : 200, fontWeight: pointing ? 600 : 400, ...(quiet ? { flexBasis: { xs: '100%', sm: 0 }, order: { xs: 5, sm: 0 } } : {}) }} data-testid="sp-site-preview-skipnote">
+        <Typography variant="caption" color={pointing ? 'error.main' : (skipNote ? 'warning.main' : 'text.secondary')} noWrap={quiet && !pointing && !skipNote && !fillNote} title={quiet && !pointing && !skipNote && !fillNote && typeof barTitle === 'string' ? barTitle : undefined} sx={{ flex: 1, minWidth: quiet ? 0 : 200, fontWeight: pointing ? 600 : 400, ...(quiet ? { flexBasis: { xs: '100%', sm: 0 }, order: { xs: 5, sm: 0 } } : {}) }} data-testid="sp-site-preview-skipnote">
           {pointFor === 'comment'
             ? L('Now click the place on the page you want to comment on. Esc cancels.', '现在点一下页面上要评论的地方，按 Esc 取消。')
             : pointing ? L('Now click what you want changed on the page below. Esc cancels.', '现在点一下页面上想改的地方，按 Esc 取消。') : skipNote || fillNote || (quiet && sampleNote) || whereNote || (quiet ? '' : skipHelp)}

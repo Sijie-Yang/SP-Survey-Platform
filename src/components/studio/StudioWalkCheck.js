@@ -424,7 +424,7 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
       let found;
       // A screen the walk cannot work by itself is worked by the study's model (only where the AI is on).
       const aiStep = latest.current.onAskAi
-        ? (screen) => askWalkStep({ ...screen, projectId: p?.id || null }).then((reply) => (Array.isArray(reply?.steps) ? reply.steps : [])).catch(() => [])
+        ? (screen) => askWalkStep({ ...screen, projectId: p?.id || null }).then((reply) => (Array.isArray(reply?.steps) ? reply.steps : null)).catch(() => null)
         : null;
       try { found = await walk(c, p?.preloadedImages || [], prefix, aiStep ? { aiStep } : {}); } catch { found = { ran: false, finished: false, steps: 0, stuck: null, problems: [] }; }
       walked.set(key, found);
@@ -619,6 +619,12 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
   const undeclared = undeclaredAnswerName(stuck);
   const screen = stuck.screen ? L(`the screen "${stuck.screen}"`, `「${stuck.screen}」这一屏`) : L('one screen', '某一屏');
   const fix = askButton(stuck.kind === 'halt' ? L('Let AI check it', '让 AI 检查') : L('Let AI fix it', '让 AI 修好'));
+  // A page without contents: said under every result, and the AI request asks for them as well.
+  const contentsNote = result.noContents ? (
+    <Typography variant="body2" sx={{ mt: 0.5 }} data-testid="studio-walk-no-contents">
+      {L('This page also has no contents yet, so the preview cannot list or open its screens; asking the AI includes adding them.', '这个页面还没有目录，预览没法列出各屏、跳到某一屏；让 AI 修时会一并补上。')}
+    </Typography>
+  ) : null;
   if (stuck.kind === 'refused') {
     return (
       <Alert severity="warning" sx={{ mb: 1.5 }} data-testid="studio-walk-refused">
@@ -626,6 +632,7 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
           `The automatic walk-through stops at ${screen}: what the page records there is refused (${stuck.error}), so it does not go on. If this screen needs dragging or sorting, the walk-through may simply not manage it: click through the page below once to check.`,
           `自动试走停在${screen}：页面在这里记录的答案被平台拒绝了（${stuck.error}），所以走不下去。如果这一屏需要拖动或排序，也可能只是自动试走不会操作，请自己在下面点一遍确认。`,
         )}
+        {contentsNote}
         {fix}
       </Alert>
     );
@@ -637,6 +644,7 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
           `The automatic walk-through pressed ${result.steps} times and stayed at ${screen}: after every press the screen says the same thing again and the page records nothing. The walk-through may not manage this screen, or the screen cannot be finished. Please do this screen yourself in the page below and check that it goes on.`,
           `自动试走点了 ${result.steps} 步，一直停在${screen}：每点一次，这一屏又回到同样的内容，页面什么也没有记录。可能是自动试走不会做这一屏，也可能是这一屏本身做不完。请自己在下面把这一屏做一遍，确认能进入下一屏。`,
         )}
+        {contentsNote}
         {fix}
       </Alert>
     );
@@ -648,6 +656,7 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
           `The automatic walk-through stopped at ${screen} and could not go on by itself (a screen that needs dragging or drawing, for example). Please click through the page below once and check that you reach the end.`,
           `自动试走在${screen}停住了，没能替你继续点下去（比如这一屏需要拖动或画图）。请自己在下面点一遍，确认能走到提交。`,
         )}
+        {contentsNote}
         {fix}
       </Alert>
     );
@@ -707,6 +716,7 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
         `The automatic walk-through stops at ${screen}${stuck.button ? `: after pressing "${stuck.button}" the page stays on this screen` : ': the page stays on this screen'}, so nothing after it can be reached. Participants would be stuck here too.`,
         `自动试走停在${screen}${stuck.button ? `：按“${stuck.button}”之后页面一直留在这一屏` : '：页面一直留在这一屏'}，后面的内容到不了。参与者也会卡在这里。`,
       )}
+      {contentsNote}
       {fixLines(fix)}
     </Alert>
   );
