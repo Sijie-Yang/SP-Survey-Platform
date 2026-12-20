@@ -1,5 +1,6 @@
 import { rpc, supabaseRest } from '../../supabaseUserClient.mjs';
 import { eventsToModelMessages, RUNTIME_VERSION } from './events.mjs';
+import { projectAccess } from './projectAccess.mjs';
 
 export function nextSessionSelection(session, requested = {}) {
   const incoming = {
@@ -138,10 +139,14 @@ export async function updateSessionAssistantMode(env, sessionId, assistantMode) 
   }
 }
 
-export async function listSessions(env, userId, { projectId, mode } = {}) {
+export async function listSessions(env, userId, { projectId, mode } = {}, { access = projectAccess } = {}) {
   await expireStaleAiRuns(env, { userId }).catch(() => null);
+  // A study's conversation is shared by everyone working on the study: listed for any of them.
+  const shared = projectId ? await access(env, userId, projectId).catch(() => null) : null;
+  if (projectId && !shared) return [];
   const build = (select) => {
-    let query = `?user_id=eq.${encodeURIComponent(userId)}&status=eq.active&select=${select}&order=updated_at.desc&limit=40`;
+    let query = `?status=eq.active&select=${select}&order=updated_at.desc&limit=40`;
+    if (!projectId) query += `&user_id=eq.${encodeURIComponent(userId)}`;
     if (projectId) query += `&project_id=eq.${encodeURIComponent(projectId)}`;
     if (mode) query += `&mode=eq.${encodeURIComponent(mode)}`;
     return query;
@@ -163,13 +168,23 @@ export async function listSessions(env, userId, { projectId, mode } = {}) {
   }
 }
 
-export async function getSession(env, userId, sessionId) {
+/**
+ * The conversation, for its starter or for anyone working on its study (owner or invited):
+ * a study has one conversation that everyone on it shares. Null for anybody else.
+ */
+export async function getSession(env, userId, sessionId, { access = projectAccess } = {}) {
+  if (!userId || !sessionId) return null;
   const rows = await supabaseRest(env, {
     path: '/rest/v1/ai_sessions',
     serviceRole: true,
-    query: `?id=eq.${encodeURIComponent(sessionId)}&user_id=eq.${encodeURIComponent(userId)}&select=*`,
+    query: `?id=eq.${encodeURIComponent(sessionId)}&select=*`,
   });
-  return Array.isArray(rows) ? rows[0] || null : null;
+  const session = Array.isArray(rows) ? rows[0] || null : null;
+  if (!session) return null;
+  if (session.user_id === userId) return session;
+  if (!session.project_id) return null;
+  const member = await access(env, userId, session.project_id).catch(() => null);
+  return member ? session : null;
 }
 
 /**
@@ -177,7 +192,9 @@ export async function getSession(env, userId, sessionId) {
  * (the page had not loaded the stored conversation yet, a new tab, another
  * device) continues the study's latest active conversation instead of starting
  * a second one. A cleared conversation is archived, so the next message after
- * clearing still starts a new one.
+ * clearing still starts a new one. The conversation is the study's, not one
+ * person's: whoever of the people on the study wrote last, everyone continues it
+ * (the caller has checked that this person is on the study).
  */
 export async function findActiveProjectSession(env, userId, projectId, mode = 'designer') {
   if (!userId || !projectId) return null;
@@ -185,8 +202,7 @@ export async function findActiveProjectSession(env, userId, projectId, mode = 'd
     const rows = await supabaseRest(env, {
       path: '/rest/v1/ai_sessions',
       serviceRole: true,
-      query: `?user_id=eq.${encodeURIComponent(userId)}`
-        + `&project_id=eq.${encodeURIComponent(projectId)}`
+      query: `?project_id=eq.${encodeURIComponent(projectId)}`
         + `&mode=eq.${encodeURIComponent(mode)}`
         + '&status=eq.active&select=*&order=updated_at.desc&limit=1',
     });
@@ -197,23 +213,26 @@ export async function findActiveProjectSession(env, userId, projectId, mode = 'd
 }
 
 export async function renameSession(env, userId, sessionId, title) {
+  if (!await getSession(env, userId, sessionId)) return null;
   const rows = await supabaseRest(env, {
     path: '/rest/v1/ai_sessions',
     method: 'PATCH',
     serviceRole: true,
-    query: `?id=eq.${encodeURIComponent(sessionId)}&user_id=eq.${encodeURIComponent(userId)}`,
+    query: `?id=eq.${encodeURIComponent(sessionId)}`,
     body: { title: String(title || '').slice(0, 120), updated_at: new Date().toISOString() },
     prefer: 'return=representation',
   });
   return Array.isArray(rows) ? rows[0] : rows;
 }
 
+/** Clearing the conversation clears it for everyone on the study (it is one conversation). */
 export async function archiveSession(env, userId, sessionId) {
+  if (!await getSession(env, userId, sessionId)) return { success: false, error: 'Session not found' };
   await supabaseRest(env, {
     path: '/rest/v1/ai_sessions',
     method: 'PATCH',
     serviceRole: true,
-    query: `?id=eq.${encodeURIComponent(sessionId)}&user_id=eq.${encodeURIComponent(userId)}`,
+    query: `?id=eq.${encodeURIComponent(sessionId)}`,
     body: { status: 'archived', updated_at: new Date().toISOString() },
     prefer: 'return=minimal',
   });
@@ -618,10 +637,20 @@ export function savedSoFar(checkpoint) {
   return { persisted: true, draftMutated: true, draftUpdatedAt: draft.draftUpdatedAt };
 }
 
-export async function cancelRun(env, userId, runId) {
-  const query = `?id=eq.${encodeURIComponent(runId)}&user_id=eq.${encodeURIComponent(userId)}`;
+/**
+ * Stop a run. Anyone working on the study may stop the run going on in its shared conversation
+ * (the one who sent it, or any other person on the study). The messages this person had queued
+ * behind it are dropped; other people's queued messages stay and go on in turn.
+ */
+export async function cancelRun(env, userId, runId, { access = projectAccess } = {}) {
+  const query = `?id=eq.${encodeURIComponent(runId)}`;
   // A run that is waiting for the researcher's answer has no part running that could record the stop.
-  const before = await getOwnedRun(env, userId, runId).catch(() => null);
+  const before = await getRunById(env, runId).catch(() => null);
+  if (!before) return { success: false, error: 'Run not found' };
+  if (before.user_id !== userId) {
+    const member = before.project_id ? await access(env, userId, before.project_id).catch(() => null) : null;
+    if (!member) return { success: false, error: 'Run not found' };
+  }
   try {
     await supabaseRest(env, {
       path: '/rest/v1/ai_runs',
@@ -646,9 +675,8 @@ export async function cancelRun(env, userId, runId) {
       prefer: 'return=minimal',
     });
   }
-  const run = await getOwnedRun(env, userId, runId).catch(() => null);
-  if (run?.session_id) {
-    await voidQueuedSessionInput(env, run.session_id);
+  if (before.session_id) {
+    await voidQueuedSessionInput(env, before.session_id, userId);
   }
   if (before?.status === 'awaiting_approval' && before.session_id) {
     await appendEvent(env, {
@@ -659,16 +687,35 @@ export async function cancelRun(env, userId, runId) {
       payload: { status: 'cancelled', ...savedSoFar(before.checkpoint) },
     }).catch(() => null);
   }
-  return { success: true };
+  return {
+    success: true,
+    sessionId: before.session_id || null,
+    projectId: before.project_id || null,
+    // A run that was not being worked on (waiting in line, or for an answer) ends here: nothing
+    // else will start the next queued message, so the caller does.
+    idle: before.status !== 'running',
+  };
 }
 
-export async function voidQueuedSessionInput(env, sessionId) {
+export async function getRunById(env, runId) {
+  if (!runId) return null;
+  const rows = await supabaseRest(env, {
+    path: '/rest/v1/ai_runs',
+    serviceRole: true,
+    query: `?id=eq.${encodeURIComponent(runId)}&select=*&limit=1`,
+  });
+  return Array.isArray(rows) ? rows[0] || null : null;
+}
+
+/** Drop queued messages of a conversation: one person's (userId), or all of them. */
+export async function voidQueuedSessionInput(env, sessionId, userId = null) {
   if (!sessionId) return { success: true };
   await supabaseRest(env, {
     path: '/rest/v1/ai_agent_inbox',
     method: 'PATCH',
     serviceRole: true,
-    query: `?session_id=eq.${encodeURIComponent(sessionId)}&status=eq.queued`,
+    query: `?session_id=eq.${encodeURIComponent(sessionId)}&status=eq.queued`
+      + (userId ? `&user_id=eq.${encodeURIComponent(userId)}` : ''),
     body: { status: 'voided', claimed_at: new Date().toISOString() },
     prefer: 'return=minimal',
   }).catch(() => null);
@@ -685,12 +732,12 @@ export async function getOwnedRun(env, userId, runId) {
   return Array.isArray(rows) ? rows[0] || null : null;
 }
 
+/** The conversation's runs, whoever sent them (the caller has checked access to the conversation). */
 export async function listSessionRuns(env, userId, sessionId, limit = 20) {
   const rows = await supabaseRest(env, {
     path: '/rest/v1/ai_runs',
     serviceRole: true,
     query: `?session_id=eq.${encodeURIComponent(sessionId)}`
-      + `&user_id=eq.${encodeURIComponent(userId)}`
       + `&select=*&order=created_at.desc&limit=${Math.max(1, Math.min(100, Number(limit) || 20))}`,
   });
   return Array.isArray(rows) ? rows : [];

@@ -24,6 +24,7 @@ import { loadStudyInfo } from './studyState.mjs';
 import { studyIsOnePage } from '../projectLifecycle.mjs';
 import { asksAboutPage, asksOnlyToCheck, claimsPageChange, quotedWords, reportsPageProblem, unchangedPageNote } from './pageChangeClaims.mjs';
 import { runToolLoop } from './loop.mjs';
+import { activeRunOf, cleanAuthor, projectAccess } from './projectAccess.mjs';
 import { createEvent, eventsToUiMessages, redactSecrets } from './events.mjs';
 import {
   appendEvent,
@@ -36,6 +37,8 @@ import {
   createRunCancellationCheck,
   createSession,
   dropRunProgress,
+  enqueueSessionInput,
+  listSessionRuns,
   finishRun,
   getRunStatus,
   findActiveProjectSession,
@@ -341,13 +344,21 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
   const projectId = body?.projectId || null;
   const message = String(body?.message || '').trim();
   if (!message) throw Object.assign(new Error('message is required'), { status: 400 });
+  // The study may be shared: the sender is its owner or someone the owner invited. The model, its
+  // key and the usage are the sender's; the study's own rows are read and written as its owner's
+  // (a queued run works without the sender's sign-in, by the owner's id).
+  const access = projectId ? await projectAccess(env, userId, projectId) : null;
+  if (projectId && !access) {
+    throw Object.assign(new Error('Project not found'), { status: 404, code: 'PROJECT_NOT_FOUND' });
+  }
+  const dataUserId = access?.ownerId || userId;
   const askedMode = normalizeAssistantMode(body?.assistantMode);
   // Classic cannot change a study that is one AI page: read which kind the study is (a small read, Classic only).
   const assistantMode = modeForStudy(askedMode, {
     onePage: askedMode === 'agent' && projectId
       ? await studyIsOnePage(env, body?.accessToken
         ? { accessToken: body.accessToken, userId, projectId }
-        : { serviceRole: true, userId, projectId }).catch(() => false)
+        : { serviceRole: true, userId: dataUserId, projectId }).catch(() => false)
       : false,
   });
   const reviewOptions = assistantMode === 'review' ? normalizeReviewOptions(body?.review) : null;
@@ -505,8 +516,10 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
   // Tell the model when the researcher switched mode since their last message.
   const switchNote = modeSwitchNote(previousMessageMode(priorEvents, run.id), assistantMode);
   if (!body?._sessionPrepared) {
+    const author = cleanAuthor(body?.author);
     await emit(createEvent('user.message', {
       content: message,
+      ...(author ? { author } : {}),
       assistantMode,
       taskId: run.id,
       intent: intent.goal,
@@ -596,11 +609,11 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
       getProjectId: () => boundProjectId,
       request,
       writerSource: 'assistant',
-      ownerUserId: body?._sessionPrepared ? userId : null,
+      ownerUserId: body?._sessionPrepared ? dataUserId : null,
       assistantMode,
       generateGoal: assistantMode === 'generate' && intent.write ? parseGenerateGoals(message) : null,
       editorContext: body?.editorContext || null,
-      userId,
+      userId: dataUserId,
       language: body?.language || body?.locale || '',
       publishGate: {
         risk: () => (publishDirect ? null : 'publish'),
@@ -610,7 +623,7 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
   const domainTools = (assistantMode === 'agent' || assistantMode === 'question')
     ? createPlatformTools({
       env,
-      userId,
+      userId: dataUserId,
       accessToken: body?._sessionPrepared ? null : body?.accessToken,
       projectId,
       request,
@@ -652,7 +665,7 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
       env,
       ctx: {
         accessToken: body?._sessionPrepared ? null : body?.accessToken,
-        userId,
+        userId: dataUserId,
         serviceRole: Boolean(body?._sessionPrepared) || !body?.accessToken,
       },
       projectIdOf: () => boundProjectId || projectId,
@@ -667,7 +680,7 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
       ...coreTools.filter((tool) => ['survey_get_draft', 'survey_preview_urls', SET_COMPLETION_CODE_TOOL, ...STUDY_ACTION_TOOLS, ...RECRUITMENT_TOOLS, MEDIA_ORGANIZE_TOOL, MEDIA_DELETE_TOOL, RESTORE_VERSION_TOOL, COPY_STUDY_TOOL, DATA_DOWNLOAD_TOOL, TASK_PROGRESS_TOOL].includes(tool.name)),
       ...createPlatformTools({
         env,
-        userId,
+        userId: dataUserId,
         accessToken: body?._sessionPrepared ? null : body?.accessToken,
         projectId,
         request,
@@ -679,8 +692,8 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
       createSpSchemePageTool({
         env,
         accessToken: body?.accessToken || null,
-        ownerUserId: body?._sessionPrepared ? userId : null,
-        userId,
+        ownerUserId: body?._sessionPrepared ? dataUserId : null,
+        userId: dataUserId,
         getProjectId: () => boundProjectId,
         request,
         route: pageRoute,
@@ -760,7 +773,7 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
   // What the study and its media library hold now, read fresh for every message.
   const studyInfo = assistantMode === 'review' ? { text: '', hasPage: null } : await loadStudyInfo(env, {
     accessToken: body?.accessToken || null,
-    userId,
+    userId: dataUserId,
     projectId: boundProjectId,
   });
   const studyState = studyInfo.text;
@@ -881,7 +894,7 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
         getProjectId: () => boundProjectId,
         request,
         writerSource: 'assistant',
-        ownerUserId: body?._sessionPrepared ? userId : null,
+        ownerUserId: body?._sessionPrepared ? dataUserId : null,
         assistantMode: 'adjust',
       }), getAssistantModePolicy('adjust')).find((tool) => tool.name === 'survey_apply_operations'),
       options: reviewOptions,
@@ -1144,31 +1157,7 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
 
     const events = await listEvents(env, session.id);
     const latestDraft = result.latestDraft;
-    const afterRun = await claimAfterRunInput(env, session.id).catch(() => []);
-    const nextFollowup = afterRun?.[0];
-    if (nextFollowup?.content) {
-      const payload = nextFollowup.payload && typeof nextFollowup.payload === 'object'
-        ? nextFollowup.payload
-        : {};
-      const childMode = payload.assistantMode || body.assistantMode;
-      try {
-        await startDesignerRun(env, userId, {
-          ...queuedBody({
-            ...body,
-            assistantMode: childMode,
-            projectId: payload.projectId || body.projectId,
-            editorContext: payload.editorContext || body.editorContext,
-          }),
-          sessionId: session.id,
-          message: nextFollowup.content,
-          assistantMode: childMode,
-          _parentRunId: run.id,
-          _inboxId: nextFollowup.id,
-        }, request, ctx);
-      } catch (error) {
-        await markInboxFailed(env, nextFollowup.id, error.message, payload);
-      }
-    }
+    await startNextQueued(env, { sessionId: session.id, fallbackUserId: userId, body, parentRunId: run.id, request, ctx });
 
     return {
       success: true,
@@ -1209,8 +1198,89 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
       ...(account ? { modelAccount: account } : {}),
     })));
     await emit(createEvent('run.status', { status: terminalStatus }));
+    // Messages other people queued behind this run still go on (the sender's own were dropped by Stop).
+    if (!body?._prepareOnly) {
+      await startNextQueued(env, { sessionId: session.id, fallbackUserId: userId, body, parentRunId: run.id, request, ctx }).catch(() => null);
+    }
     throw error;
   }
+}
+
+/**
+ * Start the next message that waited behind a run, as a run of the person who sent it: their
+ * model and key, their name on the message. A message queued by someone with no model of their
+ * own set is answered with the model the queue's payload names (theirs when they sent it).
+ */
+export async function startNextQueued(env, { sessionId, fallbackUserId, body = {}, parentRunId = null, request, ctx }, { start = startDesignerRun } = {}) {
+  const afterRun = await claimAfterRunInput(env, sessionId).catch(() => []);
+  const next = afterRun?.[0];
+  if (!next?.content) return null;
+  const payload = next.payload && typeof next.payload === 'object' ? next.payload : {};
+  const senderId = next.user_id || fallbackUserId;
+  const sameSender = senderId === fallbackUserId;
+  const childMode = payload.assistantMode || body.assistantMode;
+  try {
+    return await start(env, senderId, {
+      ...queuedBody({
+        ...body,
+        // Another person's message runs on the model they chose, not on the one before it.
+        ...(sameSender ? {} : { provider: null, model: null, reasoningEffort: null, language: null }),
+        ...(payload.provider && payload.model ? { provider: payload.provider, model: payload.model, reasoningEffort: payload.reasoningEffort || null } : {}),
+        ...(payload.language ? { language: payload.language } : {}),
+        assistantMode: childMode,
+        projectId: payload.projectId || body.projectId,
+        editorContext: payload.editorContext || (sameSender ? body.editorContext : null),
+        author: payload.author || (sameSender ? body.author : null),
+      }),
+      sessionId,
+      message: next.content,
+      assistantMode: childMode,
+      _parentRunId: parentRunId,
+      _inboxId: next.id,
+    }, request, ctx);
+  } catch (error) {
+    await markInboxFailed(env, next.id, error.message, payload);
+    return null;
+  }
+}
+
+/**
+ * When a run is going on in the study's conversation (anyone's), a new message waits behind it
+ * instead of starting a second run on the same study. Returns the queued item, or null to start now.
+ */
+export async function queueBehindActiveRun(env, userId, body, { access = projectAccess } = {}) {
+  if (!body?.projectId || body?._parentRunId || body?._inboxId) return null;
+  if (!await access(env, userId, body.projectId).catch(() => null)) return null;
+  const session = body?.sessionId
+    ? await getSession(env, userId, body.sessionId).catch(() => null)
+    : await findActiveProjectSession(env, userId, body.projectId).catch(() => null);
+  if (!session?.id || session.project_id !== body.projectId) return null;
+  const runs = await listSessionRuns(env, userId, session.id, 5).catch(() => []);
+  const active = activeRunOf(runs);
+  if (!active) return null;
+  const input = await enqueueSessionInput(env, {
+    sessionId: session.id,
+    userId,
+    content: String(body.message || ''),
+    kind: 'followup',
+    target: 'after-run',
+    payload: queuedPayload(body),
+  });
+  return { sessionId: session.id, input, behindRunId: active.id };
+}
+
+/** What a queued message keeps for when it runs: mode, study, editor state, model, language, sender. */
+export function queuedPayload(body = {}) {
+  const author = cleanAuthor(body.author);
+  return {
+    assistantMode: normalizeAssistantMode(body.assistantMode),
+    projectId: body.projectId || null,
+    parentRunId: body.parentRunId || null,
+    editorContext: body.editorContext || null,
+    ...(body.provider && body.model ? { provider: body.provider, model: body.model, reasoningEffort: body.reasoningEffort || body.reasoning_effort || null } : {}),
+    ...(body.language ? { language: body.language } : {}),
+    ...(author ? { author } : {}),
+  };
 }
 
 function queuedBody(body = {}) {
@@ -1228,6 +1298,7 @@ function queuedBody(body = {}) {
     editorContext: body.editorContext || null,
     ...(body.review ? { review: body.review } : {}),
     ...(body.language ? { language: body.language } : {}),
+    ...(cleanAuthor(body.author) ? { author: cleanAuthor(body.author) } : {}),
   };
 }
 
@@ -1246,6 +1317,19 @@ export async function answeredWithoutModel(env, userId, body, { loadInfo = loadS
 
 export async function startDesignerRun(env, userId, body, request, ctx, options = {}) {
   await expireStaleAiRuns(env, { userId }).catch(() => null);
+  // Someone on the study (this person or another) has a run going: this message waits its turn.
+  const waiting = await (options.queueBehind || queueBehindActiveRun)(env, userId, body).catch(() => null);
+  if (waiting) {
+    return {
+      success: true,
+      queued: true,
+      queuedBehind: true,
+      status: 'queued',
+      sessionId: waiting.sessionId,
+      inboxId: waiting.input?.id || null,
+      behindRunId: waiting.behindRunId,
+    };
+  }
   const prepared = await runDesignerChat(env, userId, {
     ...queuedBody(body),
     sessionId: body?.sessionId || null,

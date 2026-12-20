@@ -7,13 +7,15 @@ import { sendChatMessage, validateChatApiKey, triggerMultiAgentReviewStream } fr
 import { postProcessAiConfig } from '../lib/designProtocol';
 import { withoutSiteHtml } from '../lib/spSite';
 import { runSurveyQualityChecks } from '../lib/surveyQualityChecks';
-import { answerAiRunApproval, applyAgentReview, archiveAiSession, estimateAgentReview, cancelAiRun, discardAiInbox, listAiInbox, listAiRunApprovals, steerAiSession, switchSpSchemeEditor } from '../lib/agentApi';
+import { addStudyComment, resolveStudyComment, answerAiRunApproval, applyAgentReview, archiveAiSession, estimateAgentReview, cancelAiRun, discardAiInbox, listAiInbox, listAiRunApprovals, steerAiSession, switchSpSchemeEditor } from '../lib/agentApi';
 import { loadSurveyConfigForProject } from '../lib/projectManager';
 import { buildAssistantModelOptions, clearPendingRun, clearSessionId, clearUndoSnapshot, credentialConfigured, hasAppliedSurveyChange, savedResultsAnalysis, studyChangedByRun, studyCopiedByRun, isPlatformMode as detectPlatformMode, isStaleAssistantRequest, latestRunStatus, loadingStatusFromEvents, parseRoute, readPendingRun, readSessionId, readStoredRoute, shouldReplaceAssistantTranscript, readUndoSnapshot, resolveAssistantRoute, sendBlockReason, writePendingRun, writeSessionId, writeStoredRoute, writeUndoSnapshot, undoBlockedByNewerEdits, summarizeDraftDiff } from './surveyAssistantUtils';
 import { classifyUserIntent, initialLoadingStatus, shouldPrepareWrite } from './taskIntent';
 import { RegionContext } from '../contexts/RegionContext';
 import { DEFAULT_REVIEW_SETTINGS, cacheReviewSettings, normalizeClientReviewOptions, normalizeReviewSettings, readCachedReviewSettings, reviewDefaultMessage, reviewOptionsFromSettings } from '../lib/reviewMode';
 import { modelAccountProblem, modelAccountText } from '../lib/modelAccountError';
+import { useOptionalAuth } from '../contexts/AuthContext';
+import { activeRunIn, othersRunStatus, runSenderName } from '../lib/sharedChat';
 function loadProjectFlag(projectId, key, fallback) {
   if (!projectId || typeof window === 'undefined') return fallback;
   const stored = window.localStorage.getItem(`${key}_${projectId}`);
@@ -64,9 +66,13 @@ export default function useSurveyAssistant({
   // Answers { ok, message? }.
   onSaveRestored = null,
   defaultMode = null,
-  extraContext = null
+  extraContext = null,
+  // Someone else is on this study now (the presence circles): the shared conversation is
+  // watched, so their messages, the AI's work on them and their queued messages show here too.
+  othersPresent = false
 } = {}) {
   const platformMode = detectPlatformMode();
+  const currentUserId = useOptionalAuth()?.user?.id || null;
   const language = useContext(RegionContext)?.language || 'en';
   const projectId = currentProject?.id || null;
   const [openaiApiKey, setOpenaiApiKey] = useState(() => platformMode ? '' : typeof window !== 'undefined' ? window.localStorage.getItem('openaiApiKey') || '' : '');
@@ -94,6 +100,12 @@ export default function useSurveyAssistant({
   const [modeSwitch, setModeSwitch] = useState(null);
   const [writeConflict, setWriteConflict] = useState(null);
   const [inboxItems, setInboxItems] = useState([]);
+  // A run another person on the study started, followed here: { id, userId, name }.
+  const [followedRun, setFollowedRun] = useState(null);
+  // Comments on the study still open (shared with everyone on it; kept in its conversation).
+  const [comments, setComments] = useState([]);
+  // True while this page's own message is out (its own wait reads the run; the watcher stays out).
+  const sendingRef = useRef(false);
   const [runDiffs, setRunDiffs] = useState({});
   const [aiUndoAvailable, setAiUndoAvailable] = useState(false);
   // The run whose change the undo takes back: only that run's card offers "Undo this change".
@@ -237,6 +249,10 @@ export default function useSurveyAssistant({
     setIsLoading(false);
     setLoadingStatus('');
     setUserMessage('');
+    sendingRef.current = false;
+    setFollowedRun(null);
+    setInboxItems([]);
+    setComments([]);
     if (!enabled) {
       setAiSessionId('');
       aiUndoSnapshotRef.current = null;
@@ -317,6 +333,7 @@ export default function useSurveyAssistant({
           const restored = conversationHistoryRef.current?.replaceMessages ? conversationHistoryRef.current.replaceMessages(detail.messages) : detail.messages;
           setConversationMessages(restored);
         }
+        if (Array.isArray(detail?.comments)) setComments(detail.comments);
         const runEvents = pending?.runId ? (detail?.events || []).filter(event => !event.run_id || event.run_id === pending.runId) : detail?.events;
         const runRecord = pending?.runId ? detail?.runs?.find?.(run => run.id === pending.runId) : detail?.run;
         const status = runRecord?.status || latestRunStatus(runEvents);
@@ -393,6 +410,100 @@ export default function useSurveyAssistant({
       if (timer) clearTimeout(timer);
     };
   }, [enabled, platformMode, projectId, handleAssistantModeChange]);
+  // The shared conversation, watched while someone else is on the study (or one of their runs, or a
+  // message of this person queued behind one, is still going). One light read every few seconds:
+  // the transcript is read again only when something was added.
+  const aiSessionIdRef = useRef(aiSessionId);
+  aiSessionIdRef.current = aiSessionId;
+  const mineQueued = Boolean(currentUserId) && inboxItems.some(item => item?.user_id === currentUserId && item?.target === 'after-run');
+  const watching = Boolean(othersPresent || mineQueued || followedRun);
+  useEffect(() => {
+    if (!enabled || !platformMode || !projectId || !currentUserId || !watching || typeof window === 'undefined') return undefined;
+    const storage = window.sessionStorage;
+    let stopped = false;
+    let timer = null;
+    let cursor = 0;
+    let following = null;
+    const tick = async () => {
+      if (stopped) return;
+      let delay = 6000;
+      try {
+        if (!sendingRef.current && !readPendingRun(storage, projectId)) {
+          const { getAiSession, listAiSessions } = await import('../lib/agentApi');
+          let sessionId = aiSessionIdRef.current;
+          if (!sessionId) {
+            const listed = await listAiSessions(projectId);
+            sessionId = listed?.sessions?.[0]?.id || '';
+            if (sessionId && !stopped) {
+              writeSessionId(storage, projectId, sessionId);
+              setAiSessionId(sessionId);
+            }
+          }
+          if (sessionId && !stopped) {
+            const detail = await getAiSession(sessionId, cursor, { light: true });
+            if (stopped) return;
+            if (detail?.session?.status === 'archived') {
+              clearSessionId(storage, projectId);
+              setAiSessionId('');
+              cursor = 0;
+            } else if (detail?.success) {
+              if (Array.isArray(detail.messages) && conversationHistoryRef.current?.replaceMessages) {
+                setConversationMessages(conversationHistoryRef.current.replaceMessages(detail.messages));
+              }
+              if (Array.isArray(detail.comments)) setComments(detail.comments);
+              cursor = Number(detail.nextCursor) || cursor;
+              if (Array.isArray(detail.inbox)) setInboxItems(detail.inbox);
+              const active = activeRunIn(detail.runs);
+              if (active) {
+                const mine = active.user_id === currentUserId;
+                const name = mine ? '' : runSenderName(conversationHistoryRef.current?.getAllMessages?.() || [], active.id);
+                following = active.id;
+                setFollowedRun({ id: active.id, userId: active.user_id || '', name });
+                setActiveRunId(active.id);
+                setIsLoading(true);
+                setLoadingStatus(mine
+                  ? (active.status === 'awaiting_approval' ? 'Waiting for your approval…' : 'Continuing survey generation…')
+                  : othersRunStatus(name, (en, zh) => uiPair(language, en, zh)));
+                if (mine && active.status === 'awaiting_approval') {
+                  const approvals = await listAiRunApprovals(active.id).catch(() => null);
+                  if (!stopped) setPendingApproval(approvals?.approvals?.[0] || null);
+                }
+                delay = 2500;
+              } else if (following) {
+                // The run ended (whoever's it was): the study may have changed, read it again.
+                window.dispatchEvent(new CustomEvent('sp-study-changed', { detail: { projectId, runId: following } }));
+                window.dispatchEvent(new CustomEvent('sp-agent-run-complete', { detail: { projectId, sessionId, runId: following } }));
+                following = null;
+                setFollowedRun(null);
+                setActiveRunId('');
+                setIsLoading(false);
+                setLoadingStatus('');
+                setPendingApproval(null);
+                // The next queued message may start right away.
+                delay = 1500;
+              }
+              if ((detail.inbox || []).some(item => item.user_id === currentUserId)) delay = Math.min(delay, 2500);
+            }
+          }
+        }
+      } catch {
+        delay = 8000;
+      }
+      if (!stopped) timer = setTimeout(tick, delay);
+    };
+    tick();
+    return () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+      // Nobody else is here any more: a run followed from here is not shown as going on.
+      if (following) {
+        setFollowedRun(null);
+        setActiveRunId('');
+        setIsLoading(false);
+        setLoadingStatus('');
+      }
+    };
+  }, [enabled, platformMode, projectId, currentUserId, watching, language]);
   useEffect(() => {
     if (!enabled || !projectId) return undefined;
     isLoadingProjectSettings.current = true;
@@ -877,7 +988,9 @@ export default function useSurveyAssistant({
       startedAt: pendingStartedAt,
       sessionId: aiSessionId || ''
     });
-    setUserMessage('');
+    // A message handed over by the page (a comment given to the AI) leaves what is being typed alone.
+    if (!override.keepTyped) setUserMessage('');
+    sendingRef.current = true;
     setIsLoading(true);
     setLoadingStatus(initialLoadingStatus(sendMode, intent));
     const stillCurrent = () => !isStaleAssistantRequest(request, {
@@ -948,6 +1061,25 @@ export default function useSurveyAssistant({
           }
         }
       });
+      // Someone on the study had a run going: this message waits its turn behind it. It is listed
+      // with the queued messages (and can be taken back) until its turn; the chat follows the runs.
+      if (result?.queuedBehind) {
+        sendingRef.current = false;
+        clearPendingRun(pendingStorage, request.projectId);
+        if (result.sessionId) writeSessionId(pendingStorage, request.projectId, result.sessionId);
+        if (!stillCurrent()) return undefined;
+        if (result.sessionId) setAiSessionId(result.sessionId);
+        const shown = conversationHistoryRef.current?.getAllMessages?.() || [];
+        const lastIndex = shown.length - 1;
+        if (lastIndex >= 0 && shown[lastIndex]?.role === 'user' && shown[lastIndex]?.content === currentUserMessage && conversationHistoryRef.current?.replaceMessages) {
+          setConversationMessages(conversationHistoryRef.current.replaceMessages(shown.slice(0, lastIndex)));
+        }
+        setIsLoading(false);
+        setLoadingStatus('');
+        const inbox = await Promise.resolve(listAiInbox(result.sessionId || aiSessionId)).catch(() => null);
+        if (inbox?.success && stillCurrent()) setInboxItems(inbox.inbox || []);
+        return result;
+      }
       // The run reports the draft without the page HTML; an SP-Scheme run changed the page,
       // so read the whole saved survey (page included) before showing it. A Classic run that came
       // through the runner reports no survey at all: without this read Studio kept showing the study
@@ -960,6 +1092,7 @@ export default function useSurveyAssistant({
         writeSessionId(typeof window !== 'undefined' ? window.sessionStorage : null, request.projectId, result.sessionId);
       }
       if (!stillCurrent()) {
+        sendingRef.current = false;
         writePendingRun(pendingStorage, request.projectId, {
           status: result.success ? 'completed' : 'failed',
           startedAt: pendingStartedAt,
@@ -1294,6 +1427,7 @@ export default function useSurveyAssistant({
         error: error.message
       };
       if (!stillCurrent()) {
+        sendingRef.current = false;
         writePendingRun(pendingStorage, request.projectId, {
           status: 'failed',
           startedAt: pendingStartedAt,
@@ -1318,6 +1452,7 @@ export default function useSurveyAssistant({
       });
       refreshConversation();
     }
+    sendingRef.current = false;
     if (typeof listAiInbox === 'function' && (completedResult?.sessionId || aiSessionId)) {
       const inbox = await Promise.resolve(listAiInbox(completedResult?.sessionId || aiSessionId)).catch(() => null);
       if (inbox?.success) setInboxItems(inbox.inbox || []);
@@ -1424,6 +1559,25 @@ export default function useSurveyAssistant({
     }
     setWriteConflict(null);
   }, [handleSendMessage, onPrepareWrite, refreshConversation, writeConflict]);
+  // A comment pointing at things on the page, for the others on the study (and the AI, when handed over).
+  const handleAddComment = useCallback(async (text, targets = []) => {
+    const words = String(text || '').trim();
+    if (!words || !projectIdRef.current) return { success: false };
+    const result = await Promise.resolve(addStudyComment(projectIdRef.current, words, targets)).catch(error => ({ success: false, error: error.message }));
+    if (result?.success && result.comment) {
+      setComments(current => [...current.filter(item => item.id !== result.comment.id), { ...result.comment, createdAt: new Date().toISOString() }]);
+      if (result.sessionId && !aiSessionIdRef.current) {
+        writeSessionId(typeof window !== 'undefined' ? window.sessionStorage : null, projectIdRef.current, result.sessionId);
+        setAiSessionId(result.sessionId);
+      }
+    }
+    return result;
+  }, []);
+  const handleResolveComment = useCallback(async (commentId, how = 'resolved') => {
+    if (!commentId || !projectIdRef.current) return { success: false };
+    setComments(current => current.filter(item => item.id !== commentId));
+    return Promise.resolve(resolveStudyComment(projectIdRef.current, commentId, how)).catch(error => ({ success: false, error: error.message }));
+  }, []);
   const handleDiscardInbox = useCallback(async itemId => {
     const result = await discardAiInbox(itemId);
     if (result?.success) {
@@ -1470,9 +1624,17 @@ export default function useSurveyAssistant({
     const content = userMessage.trim();
     if (!content || !aiSessionId || !isLoading) return;
     const liveEditorSelection = editorSelectionSourceRef?.current || editorSelection;
-    const result = await steerAiSession(aiSessionId, content, steerTarget === 'after-run' ? 'after-run' : 'next-step', {
+    // Into a run someone else started a message only waits its turn (the server holds to that too).
+    const othersRun = Boolean(followedRun && followedRun.userId && followedRun.userId !== currentUserId);
+    const target = othersRun || steerTarget === 'after-run' ? 'after-run' : 'next-step';
+    const { provider: steerProvider, model: steerModel } = parseRoute(selectedRoute);
+    const result = await steerAiSession(aiSessionId, content, target, {
       assistantMode,
       projectId,
+      provider: steerProvider || null,
+      model: steerModel || null,
+      reasoningEffort: selectedEffort || null,
+      language,
       parentRunId: activeRunId || null,
       editorContext: {
         questionName: liveEditorSelection?.questionName || null,
@@ -1483,13 +1645,13 @@ export default function useSurveyAssistant({
     });
     if (result?.success) {
       setUserMessage('');
-      setLoadingStatus(steerTarget === 'after-run' ? 'Queued for after this task…' : 'Steering update queued…');
+      if (!othersRun) setLoadingStatus(target === 'after-run' ? 'Queued for after this task…' : 'Steering update queued…');
       if (typeof listAiInbox === 'function') {
         const inbox = await Promise.resolve(listAiInbox(aiSessionId)).catch(() => null);
         if (inbox?.success) setInboxItems(inbox.inbox || []);
       }
     }
-  }, [activeRunId, aiSessionId, assistantMode, editorSelection, editorSelectionSourceRef, hasUnsavedChanges, isLoading, projectId, steerTarget, userMessage]);
+  }, [activeRunId, aiSessionId, assistantMode, currentUserId, editorSelection, editorSelectionSourceRef, followedRun, hasUnsavedChanges, isLoading, language, projectId, selectedEffort, selectedRoute, steerTarget, userMessage]);
   return {
     enabled,
     isPlatformMode: platformMode,
@@ -1533,6 +1695,12 @@ export default function useSurveyAssistant({
     inboxItems,
     runDiffs,
     currentProject,
+    currentUserId,
+    comments,
+    handleAddComment,
+    handleResolveComment,
+    // A run of another person on the study is going on: a message only waits its turn.
+    steerLocked: Boolean(followedRun && followedRun.userId && followedRun.userId !== currentUserId),
     setUserMessage,
     setOpenaiApiKey,
     setContextEnabled,
@@ -1608,6 +1776,8 @@ export function chatPropsFromAssistant(assistant) {
     aiUndoRunId: assistant.aiUndoRunId,
     writeConflict: assistant.writeConflict,
     inboxItems: assistant.inboxItems,
+    currentUserId: assistant.currentUserId,
+    steerLocked: assistant.steerLocked,
     runDiffs: assistant.runDiffs,
     onRevertAiChange: assistant.handleRevertAiChange,
     onResolveWriteConflict: assistant.handleResolveWriteConflict,

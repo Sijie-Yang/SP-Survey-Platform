@@ -27,7 +27,9 @@ import { handleSpSchemeFetchPage } from './spSchemeFetchPage.mjs';
 import { switchSpSchemeEditor } from './spSchemeSwitch.mjs';
 import { handleGuestEvent, handleGuestGenerate } from './guestGenerate.mjs';
 import { useAgentRuntime } from './runtime/flags.mjs';
-import { startDesignerRun } from './runtime/designerChat.mjs';
+import { queuedPayload, startDesignerRun, startNextQueued } from './runtime/designerChat.mjs';
+import { authorOf } from './runtime/projectAccess.mjs';
+import { addStudyComment, openComments, resolveStudyComment } from './runtime/studyComments.mjs';
 import {
   applyAssistantModeToTools,
   assistantModeFromEvents,
@@ -43,6 +45,7 @@ import {
   getOwnedRun,
   getSession,
   listEvents,
+  listEventsAfter,
   listQueuedSessionInput,
   listSessionRuns,
   listSessions,
@@ -158,6 +161,22 @@ async function parseOAuthBody(request) {
   } catch {
     return {};
   }
+}
+
+/** A queued message as the chat shows it: who sent it, never the editor state or model it carries. */
+function publicInboxItem(item) {
+  if (!item || typeof item !== 'object') return item;
+  const author = item.payload?.author;
+  return {
+    id: item.id,
+    user_id: item.user_id,
+    content: item.content,
+    target: item.target,
+    kind: item.kind,
+    status: item.status,
+    created_at: item.created_at,
+    author: author && typeof author === 'object' ? { id: author.id || item.user_id, name: author.name || '' } : null,
+  };
 }
 
 async function resolveAuth(request, env, { allowMcp = false } = {}) {
@@ -597,6 +616,8 @@ export async function handleAgentAndMcpRoutes(request, env, ctx = null) {
           ...body,
           assistantMode,
           accessToken: auth.accessToken,
+          // The sender's name goes with the message: a study's conversation can be shared.
+          author: authorOf(auth.user),
         }, request, ctx);
         return jsonResponse(run, { status: 202 });
       }
@@ -653,7 +674,26 @@ export async function handleAgentAndMcpRoutes(request, env, ctx = null) {
       const sessionId = decodeURIComponent(pathname.slice('/api/agent/sessions/'.length).split('/')[0]);
       const session = await getSession(env, auth.userId, sessionId);
       if (!session) return errorResponse(Object.assign(new Error('Session not found'), { status: 404 }));
-      const after = Number(new URL(request.url).searchParams.get('after') || 0);
+      const params = new URL(request.url).searchParams;
+      const after = Number(params.get('after') || 0);
+      // light=1: what a person watching a shared conversation needs every few seconds. The whole
+      // log is read only when something was added since `after`.
+      if (params.get('light') === '1') {
+        const newer = await listEventsAfter(env, sessionId, after, 1);
+        const runs = await listSessionRuns(env, auth.userId, sessionId, 3);
+        const inbox = await listQueuedSessionInput(env, sessionId).catch(() => []);
+        const base = { success: true, light: true, session, run: runs[0] || null, runs, inbox: inbox.map(publicInboxItem) };
+        if (!newer.length) return jsonResponse({ ...base, events: [], nextCursor: after });
+        const allEvents = await listEvents(env, sessionId);
+        return jsonResponse({
+          ...base,
+          assistantMode: session.assistant_mode || assistantModeFromEvents(allEvents),
+          events: allEvents.filter((event) => Number(event.seq || 0) > after),
+          messages: eventsToUiMessages(allEvents),
+          comments: openComments(allEvents),
+          nextCursor: allEvents.at(-1)?.seq || after,
+        });
+      }
       const allEvents = await listEvents(env, sessionId);
       const events = after > 0
         ? allEvents.filter((event) => Number(event.seq || 0) > after)
@@ -667,8 +707,30 @@ export async function handleAgentAndMcpRoutes(request, env, ctx = null) {
         assistantMode: session.assistant_mode || assistantModeFromEvents(allEvents),
         events,
         messages: eventsToUiMessages(allEvents),
+        comments: openComments(allEvents),
         nextCursor: allEvents.at(-1)?.seq || after,
       });
+    }
+    // Comments on a study (pointing at its page), shared by everyone on the study.
+    const commentRoute = pathname.match(/^\/api\/agent\/projects\/([^/]+)\/comments(?:\/([^/]+)\/resolve)?$/);
+    if (commentRoute && request.method === 'POST') {
+      if (auth.kind !== 'supabase') return errorResponse(Object.assign(new Error('Forbidden'), { status: 403 }));
+      const projectId = decodeURIComponent(commentRoute[1]);
+      const body = await request.json().catch(() => ({}));
+      if (commentRoute[2]) {
+        return jsonResponse(await resolveStudyComment(env, auth.userId, {
+          projectId,
+          commentId: decodeURIComponent(commentRoute[2]),
+          how: body?.how,
+          author: authorOf(auth.user),
+        }));
+      }
+      return jsonResponse(await addStudyComment(env, auth.userId, {
+        projectId,
+        text: body?.text,
+        targets: body?.targets,
+        author: authorOf(auth.user),
+      }), { status: 201 });
     }
     if (pathname.startsWith('/api/agent/sessions/') && pathname.endsWith('/steer') && request.method === 'POST') {
       if (auth.kind !== 'supabase') return errorResponse(Object.assign(new Error('Forbidden'), { status: 403 }));
@@ -679,18 +741,27 @@ export async function handleAgentAndMcpRoutes(request, env, ctx = null) {
       if (!String(body?.content || '').trim()) {
         return errorResponse(Object.assign(new Error('content is required'), { status: 400 }));
       }
+      // Into a run someone else started, a message only waits its turn ("after this task").
+      const activeRuns = await listSessionRuns(env, auth.userId, sessionId, 3).catch(() => []);
+      const othersRun = activeRuns.find((run) => ['queued', 'running', 'awaiting_approval'].includes(run.status) && run.user_id !== auth.userId);
+      const target = othersRun ? 'after-run' : (body.target || 'next-step');
       const input = await enqueueSessionInput(env, {
         sessionId,
         userId: auth.userId,
         content: body.content,
         kind: body.kind || 'steer',
-        target: body.target || 'next-step',
-        payload: {
-          assistantMode: normalizeAssistantMode(body.assistantMode || body.payload?.assistantMode || session.assistant_mode),
+        target,
+        payload: queuedPayload({
+          assistantMode: body.assistantMode || body.payload?.assistantMode || session.assistant_mode,
           projectId: body.projectId || body.payload?.projectId || session.project_id || null,
           parentRunId: body.parentRunId || body.payload?.parentRunId || null,
           editorContext: body.editorContext || body.payload?.editorContext || null,
-        },
+          provider: body.provider || null,
+          model: body.model || null,
+          reasoningEffort: body.reasoningEffort || null,
+          language: body.language || null,
+          author: authorOf(auth.user),
+        }),
       });
       return jsonResponse({ success: true, input }, { status: 202 });
     }
@@ -701,7 +772,7 @@ export async function handleAgentAndMcpRoutes(request, env, ctx = null) {
       if (!session) return errorResponse(Object.assign(new Error('Session not found'), { status: 404 }));
       return jsonResponse({
         success: true,
-        inbox: await listQueuedSessionInput(env, sessionId),
+        inbox: (await listQueuedSessionInput(env, sessionId)).map(publicInboxItem),
       });
     }
     if (pathname.startsWith('/api/agent/inbox/') && request.method === 'DELETE') {
@@ -780,7 +851,13 @@ export async function handleAgentAndMcpRoutes(request, env, ctx = null) {
     if (pathname.startsWith('/api/agent/runs/') && pathname.endsWith('/cancel') && request.method === 'POST') {
       if (auth.kind !== 'supabase') return errorResponse(Object.assign(new Error('Forbidden'), { status: 403 }));
       const runId = decodeURIComponent(pathname.slice('/api/agent/runs/'.length, -'/cancel'.length));
-      return jsonResponse(await cancelRun(env, auth.userId, runId));
+      const stopped = await cancelRun(env, auth.userId, runId);
+      // A run stopped while it waited (in line, or for an answer) has no worker to go on to the
+      // next queued message: start it here. A running one does that itself when it sees the stop.
+      if (stopped?.success && stopped.idle && stopped.sessionId) {
+        await startNextQueued(env, { sessionId: stopped.sessionId, fallbackUserId: auth.userId, body: { projectId: stopped.projectId }, request, ctx }).catch(() => null);
+      }
+      return jsonResponse(stopped);
     }
     if (pathname.startsWith('/api/agent/runs/') && pathname.endsWith('/approvals') && request.method === 'GET') {
       if (auth.kind !== 'supabase') return errorResponse(Object.assign(new Error('Forbidden'), { status: 403 }));

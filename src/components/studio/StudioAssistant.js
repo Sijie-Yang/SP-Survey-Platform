@@ -10,6 +10,7 @@ import { useRegion } from '../../contexts/RegionContext';
 import { StudioCard, useL } from './studioUi';
 import { walkFactsFor } from './StudioWalkCheck';
 import { messageWithPointed, pointedLabel, pointedMark } from '../../lib/spSitePick';
+import { commentWhere } from '../../lib/sharedChat';
 
 const EMPTY = [];
 
@@ -173,7 +174,7 @@ export function StudioFirstRun({ project, request, onDone, config = null, mode =
  * `pointed` is what the researcher pointed at in the preview (labels over the
  * message box; sent with the next message, then cleared with `onPointedChange([])`).
  */
-export default function StudioAssistant({ project, config, defaultMode = 'spscheme', onSaved, onSaveConfig, ask = null, draft = null, bare = false, card = false, pointed = EMPTY, onPointedChange = null, onModelAccount = null }) {
+export default function StudioAssistant({ project, config, defaultMode = 'spscheme', onSaved, onSaveConfig, ask = null, draft = null, bare = false, card = false, pointed = EMPTY, onPointedChange = null, onModelAccount = null, othersPresent = false }) {
   const L = useL();
   const { language } = useRegion();
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -188,13 +189,15 @@ export default function StudioAssistant({ project, config, defaultMode = 'spsche
     currentProject: project,
     surveyConfig: config,
     defaultMode,
+    othersPresent,
     // Sent with each message: what the platform's walk-through found on the page as it is now,
     // and what the researcher pointed at in the preview for this message.
     extraContext: (message) => {
       const sent = sendingPointed.current;
       sendingPointed.current = null;
-      // The message is on its way: the labels over the box have done their work.
-      if (sent?.length) onPointedChange?.([]);
+      // The message is on its way: the labels over the box have done their work (a comment handed to
+      // the AI brings its own, and leaves the box's labels alone).
+      if (sent?.length && sent === pointedNow.current) onPointedChange?.([]);
       return { walkCheck: walkFacts.current?.(message) || null, ...(sent?.length ? { pointed: sent } : {}) };
     },
     onSurveyConfigChange: (next, meta = {}) => {
@@ -309,6 +312,30 @@ export default function StudioAssistant({ project, config, defaultMode = 'spsche
       sendingPointed.current = null;
     }
   };
+  const [commenting, setCommenting] = useState(false);
+  const leaveComment = async () => {
+    const text = String(assistant.userMessage || '').trim();
+    const list = pointedNow.current || [];
+    if (!text || !list.length) return;
+    setCommenting(true);
+    const result = await assistant.handleAddComment?.(text, list);
+    setCommenting(false);
+    if (result?.success) {
+      assistant.setUserMessage?.('');
+      onPointedChange?.([]);
+    }
+  };
+  // "Ask AI to fix": the comment goes to the AI as a message pointing at the same things, then it is closed.
+  const handToAi = async (comment) => {
+    const targets = Array.isArray(comment.targets) ? comment.targets : [];
+    assistant.handleResolveComment?.(comment.id, 'ai');
+    sendingPointed.current = targets.length ? targets : null;
+    try {
+      await assistant.handleSendMessage?.({ message: targets.length ? messageWithPointed(comment.text, targets, language) : comment.text, keepTyped: true });
+    } finally {
+      sendingPointed.current = null;
+    }
+  };
   const pointedChips = pointed.length ? (
     <Box
       data-testid="studio-pointed"
@@ -326,6 +353,50 @@ export default function StudioAssistant({ project, config, defaultMode = 'spsche
           data-testid="studio-pointed-chip"
         />
       ))}
+      {/* The words in the box become a comment on those things, for the others on the study. */}
+      <Button
+        size="small"
+        variant="text"
+        disabled={!String(assistant.userMessage || '').trim() || commenting}
+        onClick={leaveComment}
+        data-testid="studio-leave-comment"
+        sx={{ ml: 'auto', minWidth: 0, py: 0, textTransform: 'none', fontSize: '0.75rem' }}
+      >
+        {L('Leave as a comment', '留评论')}
+      </Button>
+    </Box>
+  ) : null;
+  // Open comments on the study: who left it, what it says and where; the AI can take it, or it is resolved.
+  const comments = assistant.comments || EMPTY;
+  const commentList = comments.length ? (
+    <Box data-testid="studio-comments" sx={{ px: 1.25, pt: 1, display: 'flex', flexDirection: 'column', gap: 0.75, maxHeight: 220, overflowY: 'auto' }}>
+      <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700 }}>
+        {L(`Comments (${comments.length})`, `评论（${comments.length}）`)}
+      </Typography>
+      {comments.map((comment) => (
+        <Box key={comment.id} data-testid="studio-comment" sx={{ display: 'flex', alignItems: 'flex-start', gap: 1, p: 0.75, borderRadius: 1.5, bgcolor: 'action.hover' }}>
+          <Box sx={{ flex: 1, minWidth: 0 }}>
+            <Typography variant="body2" sx={{ wordBreak: 'break-word' }}>
+              {comment.author?.name ? <Box component="span" sx={{ fontWeight: 700 }}>{comment.author.name}：</Box> : null}
+              {comment.text}
+            </Typography>
+            {commentWhere(comment, pointedLabel, language) ? (
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                <AdsClick sx={{ fontSize: 12, color: '#E5372B' }} />
+                {commentWhere(comment, pointedLabel, language)}
+              </Typography>
+            ) : null}
+          </Box>
+          <Box sx={{ display: 'flex', flexShrink: 0, gap: 0.25 }}>
+            <Button size="small" onClick={() => handToAi(comment)} data-testid="studio-comment-ai" sx={{ minWidth: 0, py: 0, textTransform: 'none', fontSize: '0.75rem' }}>
+              {L('Ask AI to fix', '让 AI 改')}
+            </Button>
+            <Button size="small" color="inherit" onClick={() => assistant.handleResolveComment?.(comment.id, 'resolved')} data-testid="studio-comment-resolve" sx={{ minWidth: 0, py: 0, textTransform: 'none', fontSize: '0.75rem', color: 'text.secondary' }}>
+              {L('Resolve', '解决')}
+            </Button>
+          </Box>
+        </Box>
+      ))}
     </Box>
   ) : null;
   const chat = (
@@ -334,7 +405,7 @@ export default function StudioAssistant({ project, config, defaultMode = 'spsche
       fillHeight
       {...chatPropsFromAssistant(assistant)}
       onSendMessage={sendWithPointed}
-      composerTop={pointedChips}
+      composerTop={commentList || pointedChips ? <>{commentList}{pointedChips}</> : null}
       settingsOpen={settingsOpen}
       onSettingsOpenChange={setSettingsOpen}
     />

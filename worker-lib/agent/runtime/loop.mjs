@@ -212,6 +212,7 @@ export async function runToolLoop({
             kind: item.kind || 'steer',
             target: item.target || 'next-step',
             content,
+            ...(item.payload?.author?.id ? { author: item.payload.author } : {}),
           });
         }
       }
