@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import StudioAssistant from './StudioAssistant';
 import { RegionProvider } from '../../contexts/RegionContext';
 
@@ -23,7 +23,7 @@ function renderIt(props = {}) {
   );
 }
 
-describe('comments in the Studio assistant', () => {
+describe('comments kept by the Studio assistant (shown elsewhere)', () => {
   beforeEach(() => {
     Object.assign(mockAssistant, {
       userMessage: '',
@@ -35,45 +35,29 @@ describe('comments in the Studio assistant', () => {
     });
   });
 
-  test('open comments show who, what and where; "Ask AI" sends it pointing at the same thing and closes it', async () => {
-    mockAssistant.comments = [{ id: 'c1', text: 'Title too long', author: { id: 'lin', name: 'Lin' }, targets: [{ kind: 'heading', text: 'Street safety' }] }];
-    renderIt();
-    const row = screen.getByTestId('studio-comment');
-    expect(row.textContent).toMatch(/Lin/);
-    expect(row.textContent).toMatch(/Title too long/);
-    expect(row.textContent).toMatch(/Street safety/);
-    fireEvent.click(screen.getByTestId('studio-comment-ai'));
+  test('comments are not shown in the chat, and no "leave a comment" next to the pointed labels', () => {
+    mockAssistant.comments = [{ id: 'c1', text: 'Title too long', targets: [] }];
+    renderIt({ pointed: [{ kind: 'button', text: 'Next' }] });
+    expect(screen.queryByTestId('studio-comment')).toBeNull();
+    expect(screen.queryByTestId('studio-leave-comment')).toBeNull();
+    expect(screen.getByTestId('studio-pointed')).toBeTruthy();
+  });
+
+  test('hands the comments and what to do with them to the study screen', async () => {
+    mockAssistant.comments = [{ id: 'c1', text: 'Title too long', author: { name: 'Lin' }, targets: [{ kind: 'heading', text: 'Street safety' }] }];
+    const onCommentsChange = jest.fn();
+    const commentsApi = { current: null };
+    renderIt({ onCommentsChange, commentsApi });
+    expect(onCommentsChange).toHaveBeenCalledWith(mockAssistant.comments);
+    await commentsApi.current.add('Bigger', [{ kind: 'button', text: 'Next' }]);
+    expect(mockAssistant.handleAddComment).toHaveBeenCalledWith('Bigger', [{ kind: 'button', text: 'Next' }]);
+    commentsApi.current.resolve('c1');
+    expect(mockAssistant.handleResolveComment).toHaveBeenCalledWith('c1', 'resolved');
+    await commentsApi.current.handToAi(mockAssistant.comments[0]);
     expect(mockAssistant.handleResolveComment).toHaveBeenCalledWith('c1', 'ai');
-    await screen.findByTestId('studio-comments');
     const sent = mockAssistant.handleSendMessage.mock.calls[0][0];
     expect(sent.message).toMatch(/^Title too long/);
     expect(sent.message).toMatch(/Street safety/);
     expect(sent.keepTyped).toBe(true);
-  });
-
-  test('"Resolve" closes it without the AI', () => {
-    mockAssistant.comments = [{ id: 'c1', text: 'Fine now', targets: [] }];
-    renderIt();
-    fireEvent.click(screen.getByTestId('studio-comment-resolve'));
-    expect(mockAssistant.handleResolveComment).toHaveBeenCalledWith('c1', 'resolved');
-    expect(mockAssistant.handleSendMessage).not.toHaveBeenCalled();
-  });
-
-  test('with something pointed at and words typed, the words can be left as a comment', async () => {
-    mockAssistant.userMessage = 'Make this bigger';
-    const onPointedChange = jest.fn();
-    const pointed = [{ kind: 'button', text: 'Next' }];
-    renderIt({ pointed, onPointedChange });
-    fireEvent.click(screen.getByTestId('studio-leave-comment'));
-    await screen.findByTestId('studio-pointed');
-    expect(mockAssistant.handleAddComment).toHaveBeenCalledWith('Make this bigger', pointed);
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(mockAssistant.setUserMessage).toHaveBeenCalledWith('');
-    expect(onPointedChange).toHaveBeenCalledWith([]);
-  });
-
-  test('nothing typed: no comment can be left', () => {
-    renderIt({ pointed: [{ kind: 'button', text: 'Next' }] });
-    expect(screen.getByTestId('studio-leave-comment').disabled).toBe(true);
   });
 });

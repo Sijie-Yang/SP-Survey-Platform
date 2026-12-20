@@ -59,6 +59,7 @@ import { loadProjectMetadata } from '../../lib/aiQuestionAnalysisStore';
 import StudioImportFlow, { CopySpecButton } from './StudioImport';
 import StudioMediaTab from './StudioMediaTab';
 import StudioAssistant from './StudioAssistant';
+import StudioComments from './StudioComments';
 import ProjectCollaboratorsBar from '../admin/ProjectCollaboratorsBar';
 import StudioLinkCard from './StudioLinkCard';
 import { imageDrawPlan } from '../../lib/imageDrawPlan';
@@ -282,6 +283,10 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
   // Someone else has this study open now (the circles beside Settings): the shared AI
   // conversation is then watched, so their messages and the AI's work on them show here.
   const [othersPresent, setOthersPresent] = useState(false);
+  // Comments on the study (kept with the study's conversation by the assistant, shown in their own panel).
+  const [comments, setComments] = useState([]);
+  const commentsApi = useRef(null);
+  const [commentAt, setCommentAt] = useState(null);
   // On a phone the assistant is a tab of its own; on a wide screen it is always beside the tabs.
   useEffect(() => { if (wide && tab === 'ai') setTab('survey'); }, [wide, tab]);
   // "Open preview" under a change the AI saved (the chat sends this; the classic editor opens its own preview).
@@ -642,6 +647,7 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
               saveFills
               onFillSaved={counts.reload}
               onPointSite={pointAi}
+              onCommentSite={aiChat && kind === 'page' && !localMode ? setCommentAt : null}
               siteQuiet
               siteBarEnd={kind === 'page' ? (
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, ml: 'auto' }} data-testid="studio-preview-tools">
@@ -682,6 +688,8 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
       onPointedChange={setPointed}
       onModelAccount={setModelAccount}
       othersPresent={othersPresent}
+      commentsApi={commentsApi}
+      onCommentsChange={setComments}
       bare
       card={!wide}
     />
@@ -751,6 +759,15 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
               accessRole={project.accessRole}
               currentUserId={auth?.user?.id}
               onOthersChange={(people) => setOthersPresent(people.length > 0)}
+            />
+          )}
+          {aiChat && !localMode && (
+            <StudioComments
+              comments={comments}
+              api={commentsApi}
+              picked={commentAt}
+              onPickedDone={() => setCommentAt(null)}
+              onAskedAi={() => { if (!wide) setTab('ai'); }}
             />
           )}
           <Tooltip title={L('Settings', '设置')}>
@@ -880,7 +897,9 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
   const content = (
     <Box sx={{ p: { xs: 2, sm: 3 }, minWidth: 0 }}>
       {alerts}
-      {!wide && tab === 'ai' ? assistant : tabBody}
+      {/* On narrow screens the assistant stays mounted behind the other tabs: it also keeps the comments. */}
+      {!wide && assistant ? <Box hidden={tab !== 'ai'}>{assistant}</Box> : null}
+      {wide || tab !== 'ai' || !assistant ? tabBody : null}
     </Box>
   );
 
