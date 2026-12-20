@@ -220,6 +220,10 @@ export function createSpSchemePageTool({
           code: 'SP_SCHEME_PAGE_PROBLEMS',
           problems: written.check.problems.slice(0, 10),
           note: written.reply,
+          // The change did not fit in the page writer's answers: the same request again would fail the same way.
+          ...(written.check.problems.some((p) => p?.cutOff)
+            ? { advice: 'The change is too big for the page writer to finish in one go. Do not send the same request again. Tell the researcher plainly that nothing was saved because the change was too big, and offer to do it in parts (for example one language, or one screen, at a time); then call this tool with one part.' }
+            : {}),
         };
       }
       // The writer handed the page back as it was: nothing is saved again, and the reply must not claim a change.

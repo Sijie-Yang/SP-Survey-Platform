@@ -70,5 +70,27 @@ export function scriptSyntaxProblems(html) {
       });
     }
   }
+  const cut = unclosedScript(html);
+  if (cut) problems.push(cut);
   return problems;
+}
+
+/**
+ * A page whose last script is never closed: the model's answer stopped before the end of the page
+ * (it ran out of room), so the rest of the code is missing. The loop above only reads closed
+ * scripts, so such a page used to pass (2026-12-20: a page cut off in the middle of a function was
+ * saved, and its preview never got past the loading text).
+ */
+export function unclosedScript(html) {
+  const page = String(html || '');
+  const lastOpen = page.search(/<script\b[^>]*>(?![\s\S]*<script\b)/i);
+  if (lastOpen < 0) return null;
+  if (/<\/script\s*>/i.test(page.slice(lastOpen))) return null;
+  const tail = page.trimEnd().split('\n').slice(-1)[0];
+  return {
+    path: 'index.html',
+    cutOff: true,
+    line: page.split('\n').length,
+    message: `The page is cut off: its last script is never closed and the page ends in the middle of the code (last line: \`${clip(tail)}\`). The answer stopped before the end of the page, so everything after that line is missing and the page would never load.`,
+  };
 }

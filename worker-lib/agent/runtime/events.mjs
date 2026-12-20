@@ -343,6 +343,10 @@ export function eventsToUiMessages(events = []) {
           byteLength: result.receivedShape?.byteLength ?? tool.diagnostics?.byteLength,
           parseError: result.receivedShape?.argsParseError || result.receivedShape?.parseError
             || tool.diagnostics?.parseError,
+          // What the platform's check found: shown to the researcher instead of the call's shape.
+          ...(Array.isArray(result.problems) && result.problems.length
+            ? { problems: result.problems.slice(0, 5).map((p) => String(p?.message || p || '').slice(0, 400)).filter(Boolean) }
+            : {}),
         };
       }
     } else if (ev.type === 'run.status' && ['completed', 'failed', 'cancelled'].includes(ev.payload?.status)) {

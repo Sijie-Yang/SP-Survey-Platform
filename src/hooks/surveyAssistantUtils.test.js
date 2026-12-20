@@ -853,3 +853,13 @@ describe('the data download offered by the AI', () => {
     expect(headline([{ name: 'survey_results_summary', status: 'done', result: { success: true } }, offered], { language: 'zh' })).toBe('数据可以下载了：12 份回答 · 没有改动任何东西');
   });
 });
+
+test('a page the check refused shows what the check found, not the shape of the call', () => {
+  const text = formatToolDiagnostics({
+    code: 'SP_SCHEME_PAGE_PROBLEMS',
+    receivedShape: { operationsType: 'missing', rootType: 'object' },
+    problems: ['The page is cut off.'],
+  });
+  expect(text).toBe('- The page is cut off.');
+  expect(text).not.toMatch(/operationsType/);
+});
