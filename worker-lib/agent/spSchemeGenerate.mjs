@@ -92,6 +92,7 @@ You write the study page for SP-Survey's built-in Assistant. The request below c
 - A slider starts with no answer: show "–" instead of a number and keep the button off until the participant has moved every slider on the screen (the starting point is not a rating). Show the two end labels under every slider.
 - When the page shows images it read with SPSite.getMedia, pass the file it showed with every answer: SPSite.answer(name, value, { trial: i, shown: [file.name] }). Never write your own shuffle or random pick: SPSite.shuffle(list) returns a new list in random order, and SPSite.draw(folder, n) returns n files of a folder in random order with none twice (for several rounds, draw once and cut the list into rounds). Make every random choice once (a draw, an order, which of several tied items to take) and keep the result, with whatever the page stores to go on after a reload: a screen shown again, or the page loaded again, reads the kept result and never chooses again. SPSite.getMedia returns the list at once (no .then).
 - A task over several steps or visits (pick something up, go somewhere, take a photo there, record a route, book a time, come back another day) follows "Tasks over several steps or visits" in section 4: every step answered as soon as it is done, the current step kept in localStorage, the continue link shown, photos through SPSite.saveFile, positions through SPSite.location / watchLocation, shared places through SPSite.shared. Never pretend: no made-up position, no photo that is not uploaded, no booking kept only in the page.
+- Every page gives its contents: SPSite.screens([{ id, title }, …], show) right after onReady (every screen in order, rounds of one task are one entry; show(id) draws that screen with the answers so far, never waits for or records an answer), and SPSite.showing(id) every time a screen is drawn. When you change a page that has none, add them.
 - In the researcher's preview (SPSite.isPreview() is true) nothing stops the researcher: every check (an empty required question, a place, a time slot, an on-site code, a photo) shows its message as a note and the page goes on. Participants are always checked; no skip button or test switch of your own.
 - When you change an existing page, keep every question in the sp-scheme block (name, type, scale, trialCount) and the way each answer is recorded exactly as it is, unless the request asks to change them. If the request does ask, change the question in the sp-scheme block and the page code together so they record the same shape.
 - Name files in "imageNote" and "exampleFiles" as the media library holds them now; never keep older example names once the library has files.
@@ -167,6 +168,23 @@ export function previewProblems(html) {
   }];
 }
 
+/**
+ * A page without its contents (SPSite.screens) or that never says which screen is on show
+ * (SPSite.showing): the preview cannot list or open its screens, and the walk-through cannot
+ * tell where it is.
+ */
+export function contentsProblems(html) {
+  const text = String(html || '');
+  const missing = [];
+  if (!/SPSite\s*\.\s*screens\s*\(/.test(text)) missing.push('SPSite.screens(list, show)');
+  if (!/SPSite\s*\.\s*showing\s*\(/.test(text)) missing.push('SPSite.showing(id)');
+  if (!missing.length) return [];
+  return [{
+    path: 'index.html',
+    message: `The page never calls ${missing.join(' or ')}. Every page gives its contents: right after SPSite.onReady call SPSite.screens([{ id, title }, …], show) with every screen a participant can meet, in order (rounds of one task are one entry), where show(id) draws that screen with the answers so far and never waits for or records an answer; and every time a screen is drawn call SPSite.showing(id) first. The preview lists the screens and opens any of them, and the walk-through opens each one.`,
+  }];
+}
+
 /** Studio's import check on a page, in the JSON-safe summary shape. */
 export function checkGeneratedPage(html) {
   try {
@@ -174,7 +192,7 @@ export function checkGeneratedPage(html) {
     const summary = summarizeSpSchemeImport(prepared);
     // A script with a syntax error never runs: the page is not fine however good its survey JSON is.
     const syntax = scriptSyntaxProblems(html);
-    const blocking = [...syntax, ...previewProblems(html)];
+    const blocking = [...syntax, ...previewProblems(html), ...contentsProblems(html)];
     return blocking.length ? { ...summary, ok: false, ...(syntax.length ? { scriptErrors: syntax.length } : {}), problems: [...blocking, ...(summary.problems || [])] } : summary;
   } catch (error) {
     return { ok: false, asIs: true, problems: [{ path: '', message: error?.message || String(error) }] };

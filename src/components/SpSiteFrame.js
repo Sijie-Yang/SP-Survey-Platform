@@ -25,6 +25,9 @@ export default function SpSiteFrame({
   onState,
   onRefused,
   onPage,
+  // The page's contents (SPSite.screens): its list of screens, and the one on show now (SPSite.showing).
+  onScreens,
+  onShowing,
   media = null,
   title = 'Survey',
   allowedHosts = [],
@@ -48,8 +51,9 @@ export default function SpSiteFrame({
   // When the page started or last recorded an answer: the start of the next round.
   const lastEventAt = useRef(null);
   const latest = useRef({});
-  latest.current = { questions, survey, onAnswer, onComplete, onProblem, onCapture, onState, onRefused, onPicked, onPickCancelled, onPage, media, requireAnswers };
+  latest.current = { questions, survey, onAnswer, onComplete, onProblem, onCapture, onState, onRefused, onPicked, onPickCancelled, onPage, onScreens, onShowing, media, requireAnswers };
   const skips = useRef({ seq: 0, pending: {} });
+  const shows = useRef({ seq: 0, pending: {} });
   const ownServices = useMemo(() => (services ? null : createMemoryServices()), [services]);
   useEffect(() => () => ownServices?.dispose(), [ownServices]);
   const servicesRef = useRef(null);
@@ -77,6 +81,15 @@ export default function SpSiteFrame({
         const timer = setTimeout(() => { delete skips.current.pending[requestId]; resolve({ moved: false, timeout: true }); }, 60000);
         skips.current.pending[requestId] = (result) => { clearTimeout(timer); resolve(result); };
         frame.postMessage({ source: 'sp-site-host', type: 'preview-skip', requestId }, '*');
+      }),
+      // Open one screen of the page's contents by its id: resolves { ok, error }.
+      showScreen: (id) => new Promise((resolve) => {
+        const frame = frameRef.current?.contentWindow;
+        if (!frame) { resolve({ ok: false, error: 'no page' }); return; }
+        const requestId = ++shows.current.seq;
+        const timer = setTimeout(() => { delete shows.current.pending[requestId]; resolve({ ok: false, error: 'The page did not answer.' }); }, 10000);
+        shows.current.pending[requestId] = (result) => { clearTimeout(timer); resolve(result); };
+        frame.postMessage({ source: 'sp-site-host', type: 'show-screen', requestId, id: String(id) }, '*');
       }),
       // Pointing on or off: while on, the next click in the page is reported (onPicked) instead of acted on.
       pick: (on) => {
@@ -113,6 +126,21 @@ export default function SpSiteFrame({
         const done = skips.current.pending[data.requestId];
         delete skips.current.pending[data.requestId];
         done?.({ moved: Boolean(data.moved), step: data.step || null });
+        return;
+      }
+      if (data.type === 'screens') {
+        const list = (Array.isArray(data.list) ? data.list : []).map((item) => ({ id: String(item?.id || ''), title: String(item?.title || item?.id || '') })).filter((item) => item.id);
+        latest.current.onScreens?.(list, data.canShow !== false);
+        return;
+      }
+      if (data.type === 'showing') {
+        latest.current.onShowing?.(String(data.id || ''));
+        return;
+      }
+      if (data.type === 'show-screen-done') {
+        const done = shows.current.pending[data.requestId];
+        delete shows.current.pending[data.requestId];
+        done?.({ ok: data.ok === true, error: String(data.error || '') });
         return;
       }
       if (data.type === 'picked') {

@@ -126,7 +126,7 @@ test('what the walk asks of the AI: check when it cannot be sure, fix when it is
   expect(walkRequestKind(stuckAt({ kind: 'long' }))).toBe('check');
   expect(walkRequestKind({ ran: true, finished: true, steps: 9, neverRecorded: ['q2'] })).toBe('check');
   expect(walkRequestKind({ ran: true, finished: true, steps: 9, imagesGiven: 4, imagesSeen: 0 })).toBe('check');
-  for (const kind of ['loop', 'mismatch', 'broken', 'early_end', 'repeats', 'overwrites', 'few_files', 'refused']) expect(walkRequestKind(stuckAt({ kind }))).toBe('fix');
+  for (const kind of ['loop', 'mismatch', 'broken', 'early_end', 'repeats', 'overwrites', 'few_files', 'refused', 'unrecorded', 'stays', 'screen_broken']) expect(walkRequestKind(stuckAt({ kind }))).toBe('fix');
   // An answer under a name no question declares is certain, whatever the walk called the stop.
   expect(walkRequestKind(stuckAt({ kind: 'halt', error: 'Unknown question "group"' }))).toBe('fix');
   // Every "check" message ends by allowing no change; no "fix" message does.
@@ -282,6 +282,64 @@ test('a path that ends the survey with required questions unanswered is an error
   expect(onAskAi).toHaveBeenCalledTimes(1);
   expect(onAskAi.mock.calls[0][0]).toMatch(/SPSite\.complete\(\{ screenedOut: true \}\)/);
   expect(onAskAi.mock.calls[0][0]).toMatch(/ratings, age/);
+});
+
+test('a submit refused every time for a question the page never records is an error with its name, not "still going"', async () => {
+  const onAskAi = jest.fn();
+  // As on production (2026-12-20): a language the participant kept as it was was never recorded; the walk
+  // reached the submit again and again and used to report only "pressed 150 times".
+  const refused = { ran: true, finished: false, steps: 14, problems: [], stuck: { kind: 'unrecorded', screen: 'Step 6 · Return', button: 'Submit', answered: ['consent', 'return_time'], missing: ['language'], error: 'SPSite.complete() was refused: required questions are unanswered: language' } };
+  render(<RegionProvider><StudioWalkCheck project={project} config={config(new Date().toISOString())} walk={async () => refused} onAskAi={onAskAi} /></RegionProvider>);
+  await afterWalk();
+  const alert = await screen.findByTestId('studio-walk-stuck');
+  expect(alert).toHaveTextContent('Participants cannot submit');
+  expect(alert).toHaveTextContent('never recorded these required questions (language)');
+  expect(screen.queryByTestId('studio-walk-long')).toBeNull();
+  expect(onAskAi).toHaveBeenCalledTimes(1);
+  const asked = onAskAi.mock.calls[0][0];
+  expect(asked).toMatch(/never recorded on the way: language/);
+  expect(asked).toMatch(/also when the participant keeps what is already selected/);
+  expect(asked).not.toMatch(/screenedOut/);
+});
+
+test('a screen of the contents where the page stays is named with its place and what the page says', async () => {
+  const onAskAi = jest.fn();
+  const stays = { ran: true, finished: false, steps: 15, problems: [], contents: { total: 8, titles: [], broken: [] }, stuck: { kind: 'stays', screen: 'Step 5', screenTitle: 'Step 5 · Confirm the place', position: 6, total: 8, button: 'Next', answered: ['consent'], message: 'Too far from the street (2422 m).', aiTried: true, error: '' } };
+  render(<RegionProvider><StudioWalkCheck project={project} config={config(new Date().toISOString())} walk={async () => stays} onAskAi={onAskAi} /></RegionProvider>);
+  await afterWalk();
+  const alert = await screen.findByTestId('studio-walk-stuck');
+  expect(alert).toHaveTextContent('The page stops at one screen');
+  expect(alert).toHaveTextContent('"Step 5 · Confirm the place" (screen 6 of 8 in the contents)');
+  expect(alert).toHaveTextContent('Too far from the street (2422 m).');
+  expect(alert).toHaveTextContent('The platform and an AI model both tried.');
+  expect(onAskAi).toHaveBeenCalledTimes(1);
+  expect(onAskAi.mock.calls[0][0]).toMatch(/In the preview nothing may stop the researcher/);
+});
+
+test('screens of the contents that do not open are listed with their error', async () => {
+  const onAskAi = jest.fn();
+  const broken = { ran: true, finished: false, steps: 9, problems: [], contents: { total: 3, titles: [], broken: [{ id: 'b', title: 'Ratings', error: 'no showing()' }] }, stuck: { kind: 'screen_broken', screen: 'Ratings', broken: [{ id: 'b', title: 'Ratings', error: 'no showing()' }], button: '', answered: [], error: 'no showing()' } };
+  render(<RegionProvider><StudioWalkCheck project={project} config={config(new Date().toISOString())} walk={async () => broken} onAskAi={onAskAi} /></RegionProvider>);
+  await afterWalk();
+  const alert = await screen.findByTestId('studio-walk-stuck');
+  expect(alert).toHaveTextContent('Some screens do not open');
+  expect(alert).toHaveTextContent('"Ratings" (no showing())');
+  expect(onAskAi.mock.calls[0][0]).toMatch(/SPSite\.showing\(id\) with that same id/);
+});
+
+test('a pass says what was checked; a page without contents is offered them', async () => {
+  const onAskAi = jest.fn();
+  const passed = { ran: true, finished: true, steps: 20, problems: [], contents: { total: 7, titles: [], broken: [] }, aiHelped: ['Draw the route'] };
+  const { unmount } = render(<RegionProvider><StudioWalkCheck project={project} config={config(new Date().toISOString())} walk={async () => passed} onAskAi={onAskAi} /></RegionProvider>);
+  await afterWalk();
+  expect(await screen.findByTestId('studio-walk-ok')).toHaveTextContent('all 7 screens of the contents open');
+  expect(screen.getByTestId('studio-walk-ai-helped')).toHaveTextContent('Draw the route');
+  unmount();
+  const old = { ran: true, finished: true, steps: 20, problems: [], noContents: true };
+  render(<RegionProvider><StudioWalkCheck project={{ ...project, id: 'p-no-contents' }} config={config('2026-01-01T00:00:00Z')} walk={async () => old} onAskAi={onAskAi} /></RegionProvider>);
+  await afterWalk();
+  fireEvent.click(await screen.findByTestId('studio-walk-add-contents'));
+  expect(onAskAi.mock.calls.at(-1)[0]).toMatch(/SPSite\.screens\(\[\{ id, title \}, …\], show\)/);
 });
 
 test('a required question the page recorded empty: the AI is asked to show its options, not to drop "required"', async () => {

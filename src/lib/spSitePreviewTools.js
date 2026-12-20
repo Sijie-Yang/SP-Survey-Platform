@@ -716,6 +716,101 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
     return '';
   }
 
+  // ---- A screen told in words, and steps done on it ------------------------------
+  // For a screen the helper cannot work by itself (a map, a drawing, a drag board): what is on it, every
+  // control numbered, so a model can say what a participant would do; then those steps are done here.
+  var described = [];
+  function fileFor(el) {
+    try {
+      var raw = atob(PREVIEW_PNG), bytes = new Uint8Array(raw.length);
+      for (var i = 0; i < raw.length; i += 1) bytes[i] = raw.charCodeAt(i);
+      var dt = new DataTransfer();
+      dt.items.add(new File([bytes], 'preview.png', { type: 'image/png' }));
+      el.files = dt.files;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    } catch (e) { return false; }
+  }
+  function pageMessage() {
+    return all('.error,.err,.warn,.warning,.alert,[role=alert],[aria-live]').map(label).filter(Boolean).join(' | ').slice(0, 400);
+  }
+  function describe() {
+    var seen = [];
+    var list = all('input,select,textarea,button,[role=button],[role=radio],[role=option],[role=slider],[role=checkbox],[draggable=true],canvas,svg,img,a[href="#"],label,div,span,li,td').filter(function (el) {
+      if (el.type === 'hidden') return false;
+      if (el.closest('svg') && el.tagName.toLowerCase() !== 'svg') return false;
+      var tag = el.tagName;
+      if (/^(INPUT|SELECT|TEXTAREA|BUTTON|CANVAS)$/.test(tag) || el.getAttribute('role') || el.getAttribute('draggable') === 'true') return true;
+      var s = window.getComputedStyle(el);
+      return /pointer|grab|move|crosshair/.test(s.cursor) || s.touchAction === 'none';
+    });
+    // Hidden file boxes behind a "take photo" button count too.
+    Array.prototype.slice.call(document.querySelectorAll('input[type=file]')).forEach(function (el) { if (list.indexOf(el) < 0 && !el.disabled) list.push(el); });
+    // The outermost clickable of each nested pair, except form fields, which are always kept.
+    list = list.filter(function (el) {
+      if (/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName)) return true;
+      return !list.some(function (o) { return o !== el && o.contains(el) && !/^(INPUT|SELECT|TEXTAREA)$/.test(o.tagName); });
+    }).slice(0, 80);
+    described = list;
+    list.forEach(function (el, i) {
+      var r = el.getBoundingClientRect();
+      var item = { n: i, tag: el.tagName.toLowerCase(), label: label(el).slice(0, 80) };
+      if (el.type) item.type = el.type;
+      if (el.id) item.id = el.id.slice(0, 40);
+      if (el.type === 'checkbox' || el.type === 'radio') item.checked = !!el.checked;
+      else if (el.value != null && el.tagName !== 'BUTTON' && typeof el.value === 'string') item.value = el.value.slice(0, 40);
+      if (el.tagName === 'SELECT') item.options = Array.prototype.map.call(el.options, function (o) { return o.value; }).slice(0, 20);
+      if (el.disabled) item.disabled = true;
+      if (el.type === 'file' && el.files && el.files.length) item.hasFile = true;
+      item.box = [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)];
+      seen.push(item);
+    });
+    var heads = all('h1,h2,h3,h4,legend');
+    return {
+      screen: heads.length ? label(heads[0]).slice(0, 120) : '',
+      text: String(document.body ? document.body.innerText || '' : '').replace(/[ \t]+/g, ' ').replace(/\n{2,}/g, '\n').trim().slice(0, 2500),
+      message: pageMessage(),
+      controls: seen,
+    };
+  }
+  // Steps: { do: 'click' | 'type' | 'choose' | 'drag' | 'draw' | 'file' | 'wait', n, text, value, to, dx, dy, ms }.
+  async function doSteps(steps) {
+    var base = signature();
+    var done = 0;
+    for (var i = 0; i < steps.length && i < 30; i += 1) {
+      var st = steps[i] || {};
+      var el = described[Number(st.n)];
+      if (st.do === 'wait') { await fastForward(signature(), Math.min(15 * 60 * 1000, Number(st.ms) || 3000)); done += 1; continue; }
+      if (!el || !document.contains(el)) continue;
+      var r = el.getBoundingClientRect();
+      if (st.do === 'click') {
+        if ((el.type === 'checkbox' || el.type === 'radio') && !visible(el) && el.closest('label')) el.closest('label').click(); else press(el);
+      } else if (st.do === 'type' || st.do === 'choose') {
+        setValue(el, String(st.text != null ? st.text : st.value != null ? st.value : ''));
+      } else if (st.do === 'file') {
+        if (!fileFor(el)) continue;
+      } else if (st.do === 'drag' || st.do === 'draw') {
+        var x = r.left + r.width * (st.do === 'draw' ? 0.3 : 0.5), y = r.top + r.height * (st.do === 'draw' ? 0.3 : 0.5);
+        var to = described[Number(st.to)];
+        var tr = to && document.contains(to) ? to.getBoundingClientRect() : null;
+        var x2 = tr ? tr.left + tr.width / 2 : x + r.width * (Number(st.dx) || 0.3);
+        var y2 = tr ? tr.top + tr.height / 2 : y + r.height * (Number(st.dy) || 0.3);
+        pointer(el, 'down', x, y);
+        for (var k = 1; k <= 6; k += 1) pointer(tr ? to : el, 'move', x + ((x2 - x) * k) / 6, y + ((y2 - y) * k) / 6);
+        pointer(tr ? to : el, 'up', x2, y2);
+        if (st.do === 'draw' || /crosshair/.test(window.getComputedStyle(el).cursor)) {
+          try { el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: x2, clientY: y2, button: 0 })); } catch (e) { /* old browser */ }
+        }
+      } else continue;
+      done += 1;
+      await replies();
+      await wait(30);
+    }
+    var moved = await settle(base);
+    return { moved: moved || signature() !== base, done: done };
+  }
+
   // ---- One skip ----------------------------------------------------------------
   var busy = false;
   // Two elements of one screen with the same id, where the page's own code looks that id up: getElementById
@@ -835,7 +930,27 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
 
   window.addEventListener('message', function (e) {
     var d = e.data;
-    if (e.source !== window.parent || !d || d.source !== 'sp-site-host' || d.type !== 'preview-skip') return;
+    if (e.source !== window.parent || !d || d.source !== 'sp-site-host') return;
+    if (d.type === 'preview-describe') {
+      var told = { screen: '', text: '', message: '', controls: [] };
+      try { told = describe(); } catch (err) { told.message = String(err && err.message || err); }
+      window.parent.postMessage({ source: 'sp-site', type: 'preview-describe-done', requestId: d.requestId, screen: told.screen, text: told.text, message: told.message, controls: told.controls }, '*');
+      return;
+    }
+    if (d.type === 'preview-act') {
+      var acts = Array.isArray(d.steps) ? d.steps : [];
+      (busy ? Promise.resolve({ moved: false, done: 0, busy: true }) : (busy = true, doSteps(acts).catch(function (err) { return { moved: false, done: 0, error: String(err && err.message || err) }; }).then(function (r) { busy = false; return r; })))
+        .then(function (r) { return r.moved ? pastShortPause().then(function () { return r; }) : r; })
+        .then(function (r) {
+          window.parent.postMessage({ source: 'sp-site', type: 'preview-act-done', requestId: d.requestId, moved: !!r.moved, done: r.done || 0, message: pageMessage(), error: r.error || '' }, '*');
+        });
+      return;
+    }
+    if (d.type === 'screen-message') {
+      window.parent.postMessage({ source: 'sp-site', type: 'screen-message-done', requestId: d.requestId, message: pageMessage() }, '*');
+      return;
+    }
+    if (d.type !== 'preview-skip') return;
     skip().then(function (r) {
       return r.moved ? pastShortPause().then(function () { return r; }) : r;
     }).then(function (r) {
