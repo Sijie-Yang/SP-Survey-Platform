@@ -239,6 +239,11 @@ function requireAgentScope(auth, scope) {
 }
 
 /** Token endpoint errors in the OAuth 2.0 shape (RFC 6749 §5.2): { error, error_description }. */
+/** GET /api/agent/sessions/:id (not …/:id/inbox, which has its own route and used to get the whole session). */
+export function isSessionRead(pathname) {
+  return pathname.startsWith('/api/agent/sessions/') && !pathname.endsWith('/inbox');
+}
+
 export function oauthErrorResponse(error) {
   const code = error?.oauthError || (error?.status >= 500 ? 'server_error' : 'invalid_request');
   return new Response(JSON.stringify({
@@ -669,7 +674,7 @@ export async function handleAgentAndMcpRoutes(request, env, ctx = null) {
       });
       return jsonResponse({ success: true, sessions });
     }
-    if (pathname.startsWith('/api/agent/sessions/') && request.method === 'GET') {
+    if (isSessionRead(pathname) && request.method === 'GET') {
       if (auth.kind !== 'supabase') return errorResponse(Object.assign(new Error('Forbidden'), { status: 403 }));
       const sessionId = decodeURIComponent(pathname.slice('/api/agent/sessions/'.length).split('/')[0]);
       const session = await getSession(env, auth.userId, sessionId);
