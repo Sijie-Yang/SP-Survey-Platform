@@ -31,6 +31,7 @@ import { useAgentRuntime } from './runtime/flags.mjs';
 import { queuedPayload, startDesignerRun, startNextQueued } from './runtime/designerChat.mjs';
 import { authorOf } from './runtime/projectAccess.mjs';
 import { addStudyComment, openComments, resolveStudyComment } from './runtime/studyComments.mjs';
+import { inviteToStudy } from './runtime/studyInvite.mjs';
 import {
   applyAssistantModeToTools,
   assistantModeFromEvents,
@@ -724,6 +725,20 @@ export async function handleAgentAndMcpRoutes(request, env, ctx = null) {
         comments: openComments(allEvents),
         nextCursor: allEvents.at(-1)?.seq || after,
       });
+    }
+    // Invite someone to a study by email (owner only); they are told by email.
+    const inviteRoute = pathname.match(/^\/api\/agent\/projects\/([^/]+)\/invite$/);
+    if (inviteRoute && request.method === 'POST') {
+      if (auth.kind !== 'supabase') return errorResponse(Object.assign(new Error('Forbidden'), { status: 403 }));
+      const body = await request.json().catch(() => ({}));
+      return jsonResponse(await inviteToStudy(env, {
+        projectId: decodeURIComponent(inviteRoute[1]),
+        email: body?.email,
+        user: auth.user,
+        accessToken: auth.accessToken,
+        inviter: authorOf(auth.user)?.name || '',
+        origin: new URL(request.url).origin,
+      }));
     }
     // Comments on a study (pointing at its page), shared by everyone on the study.
     const commentRoute = pathname.match(/^\/api\/agent\/projects\/([^/]+)\/comments(?:\/([^/]+)\/resolve)?$/);

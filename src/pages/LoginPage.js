@@ -100,9 +100,15 @@ export default function LoginPage() {
         await login(email, password);
         navigate(afterSignInPath(searchParams.get('next')));
       } else {
-        await register(email, password);
-        setInfo(t.loginRegisterSuccess);
-        setTab(0);
+        // Sign-up needs no e-mail check (Supabase "Confirm email" is off on purpose): the new
+        // account is signed in at once and goes on. Only a server that does ask for one gets the note.
+        const created = await register(email, password);
+        if (created?.session) {
+          navigate(afterSignInPath(searchParams.get('next')));
+        } else {
+          setInfo(t.loginRegisterSuccess);
+          setTab(0);
+        }
       }
     } catch (err) {
       setError(err.message || t.loginErrorGeneric);
@@ -191,7 +197,12 @@ export default function LoginPage() {
 
           {settingNewPassword ? (
             <Box component="form" onSubmit={handleNewPassword} sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-              <Typography variant="subtitle1" fontWeight={700}>{t.loginNewPasswordTitle}</Typography>
+              <Typography variant="subtitle1" fontWeight={700}>
+                {/* Someone invited to a study by email lands here first: their account is new. */}
+                {searchParams.get('invited') === '1'
+                  ? uiPair(language, 'You were invited to a study. Choose a password, then it opens.', '你收到了一个研究的邀请。先设一个密码，然后就会打开这个研究。')
+                  : t.loginNewPasswordTitle}
+              </Typography>
               <TextField
                 label={t.loginNewPassword}
                 type="password"
@@ -276,8 +287,9 @@ export default function LoginPage() {
                   onClick={() => { setMode('forgot'); setError(''); setInfo(''); }}>
                   {t.loginForgot}
                 </Link>
-                {/* Only for older accounts that still wait for a confirmation e-mail: not shown while signing up. */}
-                {tab === 0 && (
+                {/* Only when signing in was refused because the account still waits for a confirmation
+                    e-mail (sign-up sends none, so this is rare): otherwise it reads as if one were needed. */}
+                {tab === 0 && /not confirmed/i.test(error) && (
                   <Link component="button" type="button" variant="body2" onClick={handleResend} disabled={loading}>
                     {t.loginResend}
                   </Link>
