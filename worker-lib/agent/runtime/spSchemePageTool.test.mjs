@@ -138,6 +138,7 @@ describe('SP-Scheme assistant mode', () => {
     assert.equal(out.libraryFiles, 1);
     assert.equal(out.note, 'Changed the title.');
     assert.equal(out.changed, 'page_changed');
+    assert.match(out.pageCheck, /complete \(not cut off\).*stored values of existing options are unchanged.*do not call this tool again/);
     assert.equal(out.draftUpdatedAt, '2026-11-25T00:01:00Z');
     assert.ok(out.surveyConfig);
     assert.equal(saved.length, 1);
