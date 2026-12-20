@@ -88,6 +88,10 @@ export default function StudioVersionsDialog({ open, projectId, liveVersion, has
                   </Typography>
                   <Typography variant="caption" color="text.secondary">{when(v.publishedAt, L('en-US', 'zh-CN'))}</Typography>
                 </Box>
+                {live && hasChanges && v.restorable && (
+                  // The draft has changes participants do not see (an AI change gone wrong, say): back to what they see.
+                  <Button size="small" variant="outlined" onClick={() => setAsking(v.version)} data-testid="studio-version-discard">{L('Discard draft changes', '丢弃草稿改动')}</Button>
+                )}
                 {!live && (v.restorable ? (
                   <Button size="small" variant="outlined" onClick={() => setAsking(v.version)}>{L('Restore', '恢复')}</Button>
                 ) : (
@@ -103,8 +107,19 @@ export default function StudioVersionsDialog({ open, projectId, liveVersion, has
       </Dialog>
 
       <Dialog open={open && asking !== null} onClose={() => { if (!restoring) setAsking(null); }} maxWidth="xs" fullWidth>
-        <DialogTitle sx={{ fontWeight: 700 }}>{L(`Restore v${asking}?`, `恢复 v${asking}？`)}</DialogTitle>
+        <DialogTitle sx={{ fontWeight: 700 }}>
+          {asking === liveVersion
+            ? L(`Go back to v${asking}?`, `草稿回到 v${asking}？`)
+            : L(`Restore v${asking}?`, `恢复 v${asking}？`)}
+        </DialogTitle>
         <DialogContent data-testid="studio-restore-confirm">
+          {asking === liveVersion ? (
+            <Typography variant="body2" component="ul" sx={{ pl: 2.5, m: 0, '& li': { mb: 0.75 } }}>
+              <li>{L(`The draft becomes v${asking} again, the version participants see. The changes you have not published are thrown away.`, `草稿换回 v${asking}，也就是参与者正在用的版本。还没发布的修改会被丢掉。`)}</li>
+              <li>{L('Participants see no difference: it is kept as a new version with the same content.', '参与者看到的内容不变：它会以相同内容记成一个新版本。')}</li>
+              <li>{L('Responses you have received and the other versions stay.', '已经收到的回答和其他版本都会保留。')}</li>
+            </Typography>
+          ) : (
           <Typography variant="body2" component="ul" sx={{ pl: 2.5, m: 0, '& li': { mb: 0.75 } }}>
             <li>{L(`v${asking} is published again as a new version. New participants get it right away.`, `v${asking} 会重新发布成一个新版本，新参与者马上看到它。`)}</li>
             <li>
@@ -114,12 +129,15 @@ export default function StudioVersionsDialog({ open, projectId, liveVersion, has
             </li>
             <li>{L('Responses you have received and the other versions stay.', '已经收到的回答和其他版本都会保留。')}</li>
           </Typography>
+          )}
           {error && <Alert severity="error" sx={{ mt: 1.5 }}>{error}</Alert>}
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
           <Button onClick={() => setAsking(null)} color="inherit" disabled={restoring}>{L('Cancel', '取消')}</Button>
           <Button variant="contained" onClick={restore} disabled={restoring} data-testid="studio-restore-go">
-            {restoring ? L('Restoring…', '正在恢复…') : L('Restore and publish', '恢复并发布')}
+            {restoring
+              ? L('Restoring…', '正在恢复…')
+              : (asking === liveVersion ? L('Discard changes', '丢弃改动') : L('Restore and publish', '恢复并发布'))}
           </Button>
         </DialogActions>
       </Dialog>

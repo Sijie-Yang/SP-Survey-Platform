@@ -65,4 +65,12 @@ describe('syntax check of a page\'s scripts', () => {
     const [problem] = scriptSyntaxProblems(page('<script>\nfunction start() {\n  go();\n</script>'));
     assert.match(problem.message, /syntax error/);
   });
+
+  it('a page that ends inside a script (the answer stopped early) is reported as cut off', () => {
+    const [problem] = scriptSyntaxProblems('<!doctype html><html><body><script>var a = 1;</script><script>\nfunction firstUnfinished() {\n  if (!val(\'day\') ||');
+    assert.equal(problem.cutOff, true);
+    assert.match(problem.message, /The page is cut off/);
+    assert.match(problem.message, /if \(!val\('day'\) \|\|/);
+    assert.deepEqual(scriptSyntaxProblems('<!doctype html><html><body><script>var a = 1;</script></body></html>'), []);
+  });
 });

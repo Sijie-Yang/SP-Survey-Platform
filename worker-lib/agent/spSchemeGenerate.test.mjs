@@ -8,6 +8,7 @@ import {
   extractUnusedMedia,
   imageFactsNeedCheck,
   pageImageFacts,
+  renamedChoiceValues,
   unaskedFixedFiles,
   writeSpSchemePage,
 } from './spSchemeGenerate.mjs';
@@ -426,5 +427,69 @@ describe('a page that fixes files the media library does not hold', () => {
   it('a fixed file the library holds raises nothing', () => {
     const pool = [{ name: 'street_01.jpg', url: 'https://m/u/p/streets/street_01.jpg', folder: 'streets' }];
     assert.deepEqual(pageImageFacts(FIXED, pool).namedMissing, []);
+  });
+});
+
+describe('an answer that runs out of room', () => {
+  const WITH_DAY = (value) => GOOD.replace('"elements": [', `"elements": [{"type":"radiogroup","name":"day","title":"Day","choices":[{"value":"${value}","text":"22 Dec"}]},`);
+  // A whole page cut off in the middle of its last script, as DeepSeek returned on 2026-12-20.
+  const CUT = GOOD.slice(0, GOOD.lastIndexOf('</script>') - 40);
+  const block = (search, replace) => `<<<<<<< SEARCH\n${search}\n=======\n${replace}\n>>>>>>> REPLACE`;
+
+  function chatWith(answers) {
+    const calls = [];
+    const chat = async (options) => {
+      calls.push({ ...options, messages: [...options.messages] });
+      return answers[Math.min(calls.length - 1, answers.length - 1)];
+    };
+    return { chat, calls };
+  }
+
+  it('the check refuses a page that stops inside a script', () => {
+    const summary = checkGeneratedPage(CUT);
+    assert.equal(summary.ok, false);
+    assert.ok(summary.problems.some((p) => /The page is cut off/.test(p.message)));
+  });
+
+  it('changes the page with blocks when the whole page was cut off, instead of asking for it whole again', async () => {
+    const { chat, calls } = chatWith([
+      { content: fenced(CUT, 'Made it three languages.'), stopReason: 'length' },
+      { content: `Added a language note.\n${block('<title>', '<title>Lang · ')}`, stopReason: 'stop' },
+      { content: 'OK', stopReason: 'stop' },
+    ]);
+    const out = await writeSpSchemePage({ chat, route: ROUTE, request: 'Add English and Dutch', currentHtml: GOOD });
+    assert.equal(out.passed, true);
+    assert.equal(out.cutOffWholePage, true);
+    assert.ok(out.html.includes('<title>Lang · '));
+    assert.match(calls[1].messages[0].content, /change it with SEARCH\/REPLACE blocks/);
+    // The first answer is not sent back for a repair of the whole page.
+    assert.ok(!calls.slice(1).some((c) => c.messages.some((m) => m.role === 'assistant' && m.content.includes(CUT.slice(-30)))));
+  });
+
+  it('asks for the rest when a block answer is cut off, keeping the blocks already applied', async () => {
+    const big = GOOD + '\n'.repeat(1) + `<!-- ${'x'.repeat(81000)} -->`;
+    const { chat, calls } = chatWith([
+      { content: `Part one.\n${block('<title>', '<title>A · ')}\n<<<<<<< SEARCH\n</bo`, stopReason: 'length' },
+      { content: `Part two.\n${block('<title>A · ', '<title>A · B · ')}`, stopReason: 'stop' },
+      { content: 'OK', stopReason: 'stop' },
+    ]);
+    const out = await writeSpSchemePage({ chat, route: ROUTE, request: 'Translate', currentHtml: big });
+    assert.equal(out.passed, true);
+    assert.ok(out.html.includes('<title>A · B · '));
+    assert.match(calls[1].messages.at(-1).content, /cut off before it ended/);
+  });
+
+  it('does not let a change rename the stored value of an existing option', async () => {
+    assert.equal(renamedChoiceValues(WITH_DAY('12-22'), WITH_DAY('2025-12-22')).length, 1);
+    assert.equal(renamedChoiceValues(WITH_DAY('12-22'), WITH_DAY('12-22')).length, 0);
+    const { chat, calls } = chatWith([
+      { content: fenced(WITH_DAY('2025-12-22')), stopReason: 'stop' },
+      { content: fenced(WITH_DAY('12-22')), stopReason: 'stop' },
+      { content: 'OK', stopReason: 'stop' },
+    ]);
+    const out = await writeSpSchemePage({ chat, route: ROUTE, request: 'Add Dutch', currentHtml: WITH_DAY('12-22') });
+    assert.equal(out.passed, true);
+    assert.ok(out.html.includes('"value":"12-22"'));
+    assert.match(calls[1].messages.at(-1).content, /Question "day" stores different values now: "12-22" became "2025-12-22"/);
   });
 });

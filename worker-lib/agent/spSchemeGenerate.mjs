@@ -37,7 +37,7 @@ import { buildSpSchemeText, normalizeExampleFiles, normalizeUnusedMedia, readSpS
 import { prepareSpSchemeUpload, summarizeSpSchemeImport } from '../../src/lib/spSchemeImport.js';
 import { mediaLibraryBrief, mediaLibraryFiles, mediaLibraryText, pageMediaGaps } from '../../src/lib/spSchemeMediaBrief.js';
 import { imageDrawPlan, imageDrawPlanLines } from '../../src/lib/imageDrawPlan.js';
-import { scriptSyntaxProblems } from './pageScriptSyntax.mjs';
+import { scriptSyntaxProblems, unclosedScript } from './pageScriptSyntax.mjs';
 import { applyEditBlocks, heldDataText, holdPageData, parseEditBlocks, restorePageData } from './spSchemeLargePage.mjs';
 import { cleanPointed, pointedText } from './pointedTargets.mjs';
 import { extractEmbeddedScheme, pagePicksFilesByName, pageReadsAnswers, SITE_RESUME_WARNING } from '../../src/lib/spSiteCore.js';
@@ -47,6 +47,8 @@ export const MAX_CURRENT_HTML_CHARS = 200000;
 /** A page longer than this is changed with SEARCH/REPLACE blocks instead of being written again. */
 export const EDIT_MODE_CHARS = 80000;
 export const MAX_REPAIR_ROUNDS = 2;
+/** Extra rounds, outside the repair budget, for block answers that were cut off before they ended. */
+export const MAX_CONTINUE_ROUNDS = 4;
 const MAX_REPLY_CHARS = 1200;
 const MAX_OUTPUT_TOKENS = 32000;
 const SUPERSEDED_PENALTY = 50;
@@ -89,7 +91,7 @@ You write the study page for SP-Survey's built-in Assistant. The request below c
 - Declare every answer with the platform's own question types so Results can chart it: a rating scale is "rating" with "rateMin" and "rateMax" (never "min"/"max") and the two end labels in "minRateDescription"/"maxRateDescription"; several scales about the same picture are one "rating" question per scale (same trialCount), not one question holding them all. Use "custom" only when no type in section 3 fits.
 - A slider starts with no answer: show "–" instead of a number and keep the button off until the participant has moved every slider on the screen (the starting point is not a rating). Show the two end labels under every slider.
 - When the page shows images it read with SPSite.getMedia, pass the file it showed with every answer: SPSite.answer(name, value, { trial: i, shown: [file.name] }). Never write your own shuffle or random pick: SPSite.shuffle(list) returns a new list in random order, and SPSite.draw(folder, n) returns n files of a folder in random order with none twice (for several rounds, draw once and cut the list into rounds). Make every random choice once (a draw, an order, which of several tied items to take) and keep the result, with whatever the page stores to go on after a reload: a screen shown again, or the page loaded again, reads the kept result and never chooses again. SPSite.getMedia returns the list at once (no .then).
-- A task over several steps or visits (pick something up, go somewhere, take a photo there, record a route, book a time, come back another day) follows "Tasks over several steps or visits" in section 4: every step answered as soon as it is done, the current step kept in localStorage, the continue link shown, photos through SPSite.saveFile, positions through SPSite.location / watchLocation, shared places through SPSite.shared. Never pretend: no made-up position, no photo that is not uploaded, no booking kept only in the page.
+- A task over several steps or visits (pick something up, go somewhere, take a photo there, record a route, book a time, come back another day) follows "Tasks over several steps or visits" in section 4: every step answered as soon as it is done, the current step kept in localStorage, the continue link shown, photos through SPSite.saveFile, positions through SPSite.location / watchLocation (a check against a known place passes it as near: { lat, lng }, so the researcher's preview can go through that step), shared places through SPSite.shared. Never pretend: no made-up position, no photo that is not uploaded, no booking kept only in the page.
 - When you change an existing page, keep every question in the sp-scheme block (name, type, scale, trialCount) and the way each answer is recorded exactly as it is, unless the request asks to change them. If the request does ask, change the question in the sp-scheme block and the page code together so they record the same shape.
 - Name files in "imageNote" and "exampleFiles" as the media library holds them now; never keep older example names once the library has files.
 - If the researcher pasted an existing survey, keep its questions and wording and fit it to SP-Scheme.`;
@@ -395,13 +397,16 @@ function resumeMessage() {
  * page is then changed with SEARCH/REPLACE blocks whatever its size, and the model is told where
  * the platform found each of them in the code.
  */
-export async function writeSpSchemePage({ chat, route, request, currentHtml = '', mediaLibrary = null, mediaPrefix = null, sampleLibrary = null, onProgress = null, pointed = null }) {
+export async function writeSpSchemePage(options) {
+  const { chat, route, request, currentHtml = '', mediaLibrary = null, mediaPrefix = null, sampleLibrary = null, onProgress = null, pointed = null } = options;
+  // Changed with blocks from the start: the whole page was asked for before and the answer was cut off.
+  const forceBlocks = Boolean(options.blocks);
   // How far the writer has got, for the researcher: which round and why, how much of the page is written.
   const report = (payload) => {
     if (typeof onProgress !== 'function') return;
     try { onProgress({ phase: 'writing', ...payload }); } catch { /* progress never stops the writer */ }
   };
-  let why = 'write';
+  let why = forceBlocks ? 'blocks' : 'write';
   // How many problems the platform's check found in the round before (a repair round says so).
   let found = 0;
   const text = String(request || '').trim();
@@ -411,7 +416,7 @@ export async function writeSpSchemePage({ chat, route, request, currentHtml = ''
   // A large page: its data is set aside and the model changes the rest with SEARCH/REPLACE blocks.
   const pointedList = html0 ? cleanPointed(pointed) : [];
   const tooLong = html0.length > EDIT_MODE_CHARS;
-  const large = tooLong || pointedList.length ? holdPageData(html0.replace(/\r\n?/g, '\n')) : null;
+  const large = tooLong || pointedList.length || forceBlocks ? holdPageData(html0.replace(/\r\n?/g, '\n')) : null;
   // Found in the page as the model is shown it, so the line numbers are the ones it sees.
   const pointedNote = pointedList.length ? pointedText(large.page, pointedList) : '';
   // A pointed change leaves the rest of the page alone: how the page gets its images and whether it goes
@@ -458,7 +463,7 @@ export async function writeSpSchemePage({ chat, route, request, currentHtml = ''
   let askedToFitLibrary = false;
 
   const messages = [
-    { role: 'system', content: buildSpSchemeText() + BUILT_IN_RULES + (large ? (tooLong ? EDIT_INTRO_LARGE : EDIT_INTRO_POINTED) + EDIT_RULES : '') },
+    { role: 'system', content: buildSpSchemeText() + BUILT_IN_RULES + (large ? (tooLong || forceBlocks ? EDIT_INTRO_LARGE : EDIT_INTRO_POINTED) + EDIT_RULES : '') },
     { role: 'user', content: buildFirstMessage({ request: text, currentHtml: large ? large.page : html0, libraryText, heldText: large ? heldDataText(large.held) : '', edit: Boolean(large), pointed: pointedNote }) },
   ];
   let best = null;
@@ -471,8 +476,9 @@ export async function writeSpSchemePage({ chat, route, request, currentHtml = ''
   let askedToResume = false;
   let unusedAnswer = null;
   let unapplied = null;
-  // The refresh round and the image-facts round are outside the repair budget.
-  const lastRound = () => MAX_REPAIR_ROUNDS + (askedImageFacts ? 1 : 0) + (askedToResume ? 1 : 0);
+  let continued = 0;
+  // The refresh round, the image-facts round and the rounds that carry on a cut-off answer are outside the repair budget.
+  const lastRound = () => MAX_REPAIR_ROUNDS + (askedImageFacts ? 1 : 0) + (askedToResume ? 1 : 0) + continued;
   for (let round = 0; round <= lastRound(); round += 1) {
     rounds += 1;
     const roundWhy = why;
@@ -489,6 +495,16 @@ export async function writeSpSchemePage({ chat, route, request, currentHtml = ''
         : {}),
     });
     const answer = String(result?.content || '');
+    // The model ran out of room before its answer ended (the provider says so, or the page stops inside a script).
+    const ranOut = result?.stopReason === 'length';
+    if (!large && html0 && (ranOut || unclosedScript(extractHtml(answer)))) {
+      // The whole page does not fit in one answer: write the change again as SEARCH/REPLACE blocks,
+      // which need room only for what changes. Seen 2026-12-20: a 56,000-character page made
+      // three-language was cut off in every round, and the same repair asked for the whole page again.
+      report({ round, why: 'blocks', chars: 0 });
+      const again = await writeSpSchemePage({ ...options, blocks: true });
+      return { ...again, rounds: rounds + again.rounds, cutOffWholePage: true };
+    }
     const taken = takePage(answer);
     const html = taken.html;
     if (round === 0) reply = extractReply(answer);
@@ -498,9 +514,16 @@ export async function writeSpSchemePage({ chat, route, request, currentHtml = ''
     // A corrected page after the image facts: the model itself found the earlier one wrong.
     if (awaitingFactsAnswer && best) best.score += SUPERSEDED_PENALTY;
     awaitingFactsAnswer = false;
-    const summary = html
+    let summary = html
       ? checkGeneratedPage(html)
       : { ok: false, asIs: true, problems: taken.problems || [{ path: '', message: large ? 'The answer did not contain SEARCH/REPLACE blocks.' : 'The answer did not contain an HTML page.' }] };
+    // Platform checks of a change, beside the import check: stored values renamed, blocks cut off.
+    const more = [
+      ...(html && html0 ? renamedChoiceValues(html0, html) : []),
+      ...(large && ranOut ? [cutOffBlocksProblem()] : []),
+    ];
+    if (more.length) summary = { ...summary, ok: false, problems: [...(summary.problems || []), ...more] };
+    if (large && ranOut && continued < MAX_CONTINUE_ROUNDS) continued += 1;
     const gaps = gapsOf(html);
     const resumes = Boolean(html) && pageReadsAnswers(html);
     const score = pageScore(summary) + gaps.length + (resumes ? 0 : 0.5);
@@ -537,7 +560,8 @@ export async function writeSpSchemePage({ chat, route, request, currentHtml = ''
       messages.push(ask(imageFactsMessage(facts, `${text}\n${large ? large.page : html0}`)));
     } else {
       repairs += 1;
-      why = 'repair';
+      // An answer cut off before it ended: the next round writes the rest (outside the repair budget).
+      why = large && ranOut ? 'continue' : 'repair';
       found = fixes.length;
       messages.push(ask(problemsMessage(fixes)));
     }
@@ -568,7 +592,7 @@ export async function writeSpSchemePage({ chat, route, request, currentHtml = ''
     repairs,
     imageCheck,
     // A large page: changed with blocks (how many were applied), its data set aside meanwhile (how many pieces).
-    ...(large && tooLong ? { largePage: { blocks: blocksApplied, dataKept: large.held.length, dataChars: large.held.reduce((sum, piece) => sum + piece.text.length, 0) } } : {}),
+    ...(large && (tooLong || forceBlocks) ? { largePage: { blocks: blocksApplied, dataKept: large.held.length, dataChars: large.held.reduce((sum, piece) => sum + piece.text.length, 0) } } : {}),
     // Changed with blocks (a large page, or one the researcher pointed at): how many were applied (0: the model sent the whole page after all).
     ...(large ? { blockEdit: { blocks: blocksApplied } } : {}),
     passed: Boolean(best.summary.ok && !best.summary.asIs),
@@ -594,4 +618,58 @@ export async function writeSpSchemePage({ chat, route, request, currentHtml = ''
       exampleFiles: imageFacts?.exampleFiles || [],
     },
   };
+}
+
+/** A block answer that stopped before it ended: the complete blocks are applied, the rest is asked for. */
+function cutOffBlocksProblem() {
+  return {
+    path: 'index.html',
+    cutOff: true,
+    message: 'Your answer was cut off before it ended (it ran out of room). The blocks that were complete are applied and stay applied; the last, unfinished one was dropped. Send the rest of the change as SEARCH/REPLACE blocks against the page as it is now, fewer at a time if needed.',
+  };
+}
+
+function choiceValuesByQuestion(html) {
+  const scheme = extractEmbeddedScheme(html);
+  const survey = scheme && !scheme.__invalid ? (scheme.survey || scheme) : null;
+  const out = new Map();
+  const walk = (elements) => {
+    for (const q of Array.isArray(elements) ? elements : []) {
+      if (!q || typeof q !== 'object') continue;
+      if (q.name && Array.isArray(q.choices) && q.choices.length) {
+        out.set(String(q.name), q.choices.map((c) => String(c && typeof c === 'object' ? (c.value ?? c.text ?? '') : c)));
+      }
+      walk(q.elements);
+      walk(q.templateElements);
+    }
+  };
+  for (const page of Array.isArray(survey?.pages) ? survey.pages : []) walk(page?.elements);
+  walk(survey?.elements);
+  return out;
+}
+
+/**
+ * Questions of the current page whose stored choice values the changed page renames (some old
+ * values are gone and new ones stand in their place). Answers already given carry the old values,
+ * so they would no longer match, and a time slot someone holds would be lost. Adding or removing
+ * an option is fine; only its shown text may change. Seen 2026-12-20: adding two languages turned
+ * the day "12-22" into "2025-12-22" (with the wrong year), unasked.
+ */
+export function renamedChoiceValues(currentHtml, nextHtml) {
+  const before = choiceValuesByQuestion(currentHtml);
+  const after = choiceValuesByQuestion(nextHtml);
+  const problems = [];
+  for (const [name, oldValues] of before) {
+    const newValues = after.get(name);
+    if (!newValues) continue;
+    const gone = oldValues.filter((v) => !newValues.includes(v));
+    const added = newValues.filter((v) => !oldValues.includes(v));
+    if (!gone.length || !added.length) continue;
+    const show = (list) => list.slice(0, 4).map((v) => `"${v}"`).join(', ') + (list.length > 4 ? ', …' : '');
+    problems.push({
+      path: `questions.${name}`,
+      message: `Question "${name}" stores different values now: ${show(gone)} became ${show(added)}. Answers already given (and places people hold) carry the old values and would no longer match. Keep every existing value exactly as it was and change only the text shown for it (translations go in the shown text, never in the value); the page's code must keep saving and comparing the old values too.`,
+    });
+  }
+  return problems;
 }

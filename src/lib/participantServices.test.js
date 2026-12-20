@@ -213,6 +213,38 @@ describe('the page asks, the platform answers', () => {
     services.dispose();
   });
 
+  test('a place check: the preview and the walk-through get the place, a participant never', async () => {
+    const near = { lat: 1.3133, lng: 103.7647 };
+    const preview = createMemoryServices({ preview: true, nav: null, doc: null });
+    expect((await ask(preview, { op: 'location', args: { near } })).result).toMatchObject({ ok: true, lat: 1.3133, lng: 103.7647, preview: true });
+    // No place named: the researcher's own browser, as before.
+    expect((await ask(preview, { op: 'location', args: {} })).result).toEqual({ ok: false, error: 'unsupported' });
+    // A bad place is no place.
+    expect((await ask(preview, { op: 'location', args: { near: { lat: 'x', lng: 200 } } })).result).toEqual({ ok: false, error: 'unsupported' });
+    preview.dispose();
+    const walk = createMemoryServices({ fakeLocation: true, nav: null, doc: null });
+    expect((await ask(walk, { op: 'location', args: { near } })).result).toMatchObject({ lat: 1.3133, lng: 103.7647, preview: true });
+    walk.dispose();
+    // A participant's page in a study that keeps no progress uses memory services without preview.
+    const participant = createMemoryServices({ nav: null, doc: null });
+    expect((await ask(participant, { op: 'location', args: { near } })).result).toEqual({ ok: false, error: 'unsupported' });
+    participant.dispose();
+  });
+
+  test('a route in the preview starts at the named place and moves on', async () => {
+    jest.useFakeTimers();
+    const services = createMemoryServices({ preview: true, nav: null, doc: null });
+    const points = [];
+    services.watchLocation(1, (p) => points.push(p), { near: { lat: 1.3, lng: 103.7 } });
+    jest.advanceTimersByTime(10000);
+    services.stopWatch(1);
+    jest.advanceTimersByTime(10000);
+    expect(points.map((p) => p.lat)).toEqual([1.3, 1.3001, 1.3002]);
+    expect(points.every((p) => p.preview === true && p.lng === 103.7)).toBe(true);
+    services.dispose();
+    jest.useRealTimers();
+  });
+
   test('a preview keeps a file in memory and answers with its id', async () => {
     const services = createMemoryServices({ nav: null, doc: null });
     const file = new Blob(['x'], { type: 'image/png' });
