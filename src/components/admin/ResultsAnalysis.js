@@ -1,7 +1,7 @@
 import ChoiceOutcomeSummary from './ChoiceOutcomeSummary';
 import { isChineseLanguage, uiPair } from '../../lib/uiLanguages';
 import { readAllResponsePages } from '../../lib/responsePagination';
-import { recordedRevisionSelection, recordedSurveyConfig, revisionNewestVersion, revisionVersionLabels, severalVersions, togetherVersions } from '../../lib/recordedSurvey';
+import { recordedRevisionSelection, recordedSurveyConfig, revisionNewestVersion, revisionVersionLabels, severalVersions, togetherVersions, withLiveTitles } from '../../lib/recordedSurvey';
 import { responseWithinDateRange } from '../../lib/responseIdentity';
 import { dimensionDisplayName, sliderScale } from '../../lib/sliderScale';
 import { allocationStatus } from '../../lib/allocationStats';
@@ -2754,6 +2754,9 @@ function readIncludePracticeFromConfig(surveyConfig) {
 export default function ResultsAnalysis({
   currentProject,
   surveyConfig: currentSurveyConfig,
+  // The version the link gives now (Studio knows it). Where it is known, questions carry its titles
+  // unless the researcher picks one version; where not, the draft stands in for its button.
+  liveSurveyConfig = null,
   adminMode = false,
   onOpenMedia,
   onScopeChange,
@@ -2827,7 +2830,16 @@ export default function ResultsAnalysis({
   // Newest published version first, named by the versions (v1, v2…) that used it.
   const revisionOptions = useMemo(() => [...new Set(versionRows.map(r => r.survey_metadata?.survey_revision || 'historical_unknown'))]
     .sort((a, b) => revisionNewestVersion(responses, b) - revisionNewestVersion(responses, a)), [versionRows, responses]);
-  const revisionLabels = useMemo(() => revisionVersionLabels(responses, { beforeRelease: uiPair(language, 'Before publishing', '发布前') }), [responses, language]);
+  const recordedLabels = useMemo(() => revisionVersionLabels(responses, { beforeRelease: uiPair(language, 'Before publishing', '发布前') }), [responses, language]);
+  // The version the link gives now has a button of its own even before anyone answered it ("v8 · 0").
+  // Pressed, it shows that version's questions with no answers yet.
+  const liveVersion = Number(currentProject?.publishedVersion ?? currentProject?.published_version) || 0;
+  const liveHas = useMemo(() => versionRows.some(row => Number(row.survey_metadata?.published_version) === liveVersion), [versionRows, liveVersion]);
+  const liveEmptyId = liveVersion > 0 && !liveHas && dataSource !== 'silicon' ? `live_v${liveVersion}` : '';
+  const livePicked = Boolean(liveEmptyId) && !showsTestFills && requestedRevision === liveEmptyId;
+  const knownLive = [liveSurveyConfig, currentProject?._releaseState?.survey_config_published].find(c => c && Array.isArray(c.pages)) || null;
+  const liveConfig = knownLive || currentSurveyConfig;
+  const revisionLabels = useMemo(() => (liveEmptyId ? { ...recordedLabels, [liveEmptyId]: `v${liveVersion}` } : recordedLabels), [recordedLabels, liveEmptyId, liveVersion]);
   // Responses from several versions open together (mergedVersions.js): questions
   // with the same answer format are one question, the others are shown per version.
   // The versions looked at: all of them unless some are picked; two or more are put together.
@@ -2837,9 +2849,11 @@ export default function ResultsAnalysis({
     const picked = revisionOptions.filter(id => (together ? together.includes(id) : id === requestedRevision));
     return picked.length ? picked : revisionOptions;
   }, [showsTestFills, revisionOptions, requestedRevision]);
-  const togetherIds = !showsTestFills && shownVersions.length > 1 ? shownVersions : null;
+  const togetherIds = !showsTestFills && !livePicked && shownVersions.length > 1 ? shownVersions : null;
   const allVersions = Boolean(togetherIds) && togetherIds.length === revisionOptions.length;
-  const revisionFilter = showsTestFills || togetherIds ? '' : recordedRevisionSelection(versionRows, revisionOptions.length > 1 ? shownVersions[0] : requestedRevision);
+  const revisionFilter = livePicked ? liveEmptyId : showsTestFills || togetherIds ? '' : recordedRevisionSelection(versionRows, revisionOptions.length > 1 ? shownVersions[0] : requestedRevision);
+  // No version picked on purpose: the questions carry the titles the link gives now.
+  const liveTitles = Boolean(knownLive) && !showsTestFills && !livePicked && (!requestedRevision || requestedRevision === ALL_VERSIONS);
   // What the analysis scope and the exports record as the version.
   const scopeRevision = togetherIds ? (allVersions ? ALL_VERSIONS : severalVersions(togetherIds)) : revisionFilter || null;
   // Questions shown per version that the researcher put together (kept in this browser).
@@ -2854,14 +2868,16 @@ export default function ResultsAnalysis({
     { nameOf: versionName, join: joinedQuestions },
   ) : null), [togetherIds, versionRows, currentSurveyConfig, versionName, joinedQuestions]);
   // A page written in two languages declares its texts as { en, zh }: every screen and export below reads one string, in the researcher's language.
-  const surveyConfig = useMemo(
-    () => plainSurveyTexts(mergedVersions
+  const surveyConfig = useMemo(() => {
+    if (livePicked) return plainSurveyTexts(liveConfig, language);
+    const recorded = mergedVersions
       ? mergedVersions.config
       : showsTestFills
         ? recordedSurveyConfig(responses, currentSurveyConfig, testFillRevision)
-        : recordedSurveyConfig(versionRows, currentSurveyConfig, revisionFilter), language),
-    [mergedVersions, revisionFilter, showsTestFills, testFillRevision, responses, versionRows, currentSurveyConfig, language],
-  );
+        : recordedSurveyConfig(versionRows, currentSurveyConfig, revisionFilter);
+    const newestShown = togetherIds ? togetherIds[0] : revisionFilter || revisionOptions[0];
+    return plainSurveyTexts(liveTitles ? withLiveTitles(recorded, liveConfig, newestShown ? versionName(newestShown) : '') : recorded, language);
+  }, [livePicked, liveConfig, liveTitles, togetherIds, revisionOptions, versionName, mergedVersions, revisionFilter, showsTestFills, testFillRevision, responses, versionRows, currentSurveyConfig, language]);
   const [recordPage, setRecordPage] = useState(0);
   const [recordsPerPage, setRecordsPerPage] = useState(25);
   const [includePractice, setIncludePractice] = useState(() => readIncludePracticeFromConfig(surveyConfig));
@@ -2928,7 +2944,7 @@ export default function ResultsAnalysis({
   // A press on a version button: from "All" it shows that version alone; after that a press adds or removes one.
   const handleVersionPress = id => {
     if (dataSource === 'practice') setDataSource('human');
-    if (showsTestFills || allVersions || revisionOptions.length < 2) { setRevisionFilter(id); return; }
+    if (id === liveEmptyId || livePicked || showsTestFills || allVersions || revisionOptions.length < 2) { setRevisionFilter(id); return; }
     const next = shownVersions.includes(id) ? shownVersions.filter(item => item !== id) : revisionOptions.filter(item => item === id || shownVersions.includes(item));
     if (!next.length || next.length === revisionOptions.length) setRevisionFilter(ALL_VERSIONS);
     else setRevisionFilter(next.length === 1 ? next[0] : severalVersions(next));
@@ -3148,17 +3164,15 @@ export default function ResultsAnalysis({
   }, [scopeRows, revisionFilter, togetherIds, allVersions]);
   // One line under the version buttons: what is shown now and what a press does.
   // The version the link gives now, and where a new fill counts. Said even when only one version has responses.
-  const liveVersion = Number(currentProject?.publishedVersion ?? currentProject?.published_version) || 0;
   const linkHint = useMemo(() => {
     if (showsTestFills || dataSource !== 'human') return '';
     if (!liveVersion) return adminMode || !currentProject ? '' : uiPair(language, 'Not published yet: the link shows the draft and responses count as "Before publishing".', '还没发布：链接显示草稿，回答算“发布前”。');
-    const liveHas = versionRows.some(row => Number(row.survey_metadata?.published_version) === liveVersion);
     return uiPair(
       language,
       `The link gives v${liveVersion}; new responses count as v${liveVersion}${liveHas ? '.' : ' (none yet).'}`,
       `链接现在是 v${liveVersion}，新回答算 v${liveVersion}${liveHas ? '。' : '（还没有回答）。'}`,
     );
-  }, [showsTestFills, dataSource, liveVersion, versionRows, language, adminMode, currentProject]);
+  }, [showsTestFills, dataSource, liveVersion, liveHas, language, adminMode, currentProject]);
   const versionHint = useMemo(() => {
     if (showsTestFills || revisionOptions.length < 2) return '';
     const zh = isChineseLanguage(language);
@@ -3657,10 +3671,10 @@ export default function ResultsAnalysis({
             extraHint={savesProgress && withInProgress && dataSource === 'human' && progressRows.length ? uiPair(language, `Charts also count what ${progressRows.length} not yet submitted ${progressRows.length === 1 ? 'has' : 'have'} answered.`, `图表也算上 ${progressRows.length} 位未提交者已填的答案。`) : ''}
             t={t}
             tf={tf}
-            options={revisionOptions}
+            options={liveEmptyId ? [liveEmptyId, ...revisionOptions] : revisionOptions}
             labels={revisionLabels}
             counts={revisionCounts}
-            value={showsTestFills ? [] : shownVersions}
+            value={showsTestFills ? [] : livePicked ? [liveEmptyId] : shownVersions}
             onChange={handleVersionPress}
             all={revisionOptions.length > 1 ? {
               shown: allVersions,

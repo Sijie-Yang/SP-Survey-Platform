@@ -717,6 +717,7 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
         <StudioResultsTab
           project={project}
           config={config}
+          liveConfig={release?.config || null}
           counts={counts}
           published={localMode || status.state !== 'draft'}
           onTryFill={linkShowsSamples ? tryFill : null}

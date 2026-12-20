@@ -48,3 +48,43 @@ test('a study area already stored on the response is not replaced', () => {
   const current = { pages: [{ elements: [{ name: 'liked_areas', type: 'mapannotation', studyAreas: currentAreas }] }] };
   expect(recordedSurveyConfig(responses, current).pages[0].elements[0].studyAreas).toEqual(recorded);
 });
+
+describe('withLiveTitles', () => {
+  const { withLiveTitles } = require('./recordedSurvey');
+  const recorded = { pages: [{ name: 'r', elements: [
+    { name: 'lang', type: 'radiogroup', title: '语言 / Language' },
+    { name: 'age', type: 'text', title: 'Age' },
+    { name: 'safe', type: 'rating', title: 'Safe?' },
+    { name: 'box', type: 'panel', elements: [{ name: 'note', type: 'comment', title: 'Notes' }] },
+  ] }] };
+  const live = { pages: [{ name: 'p', elements: [
+    { name: 'lang', type: 'radiogroup', title: 'Language / 语言' },
+    { name: 'age', type: 'text', title: 'Age' },
+    { name: 'safe', type: 'boolean', title: 'Is it safe?' },
+    { name: 'box', type: 'panel', elements: [{ name: 'note', type: 'comment', title: { en: 'Anything else?', zh: '还有吗？' } }] },
+  ] }] };
+
+  test('same name and type take the title the link gives now; the recorded wording is named', () => {
+    const out = withLiveTitles(recorded, live, 'v7');
+    const [lang, age, safe, box] = out.pages[0].elements;
+    expect(lang.title).toBe('Language / 语言');
+    expect(lang.spOtherWordings).toEqual([{ version: 'v7', title: '语言 / Language' }]);
+    expect(age).toBe(recorded.pages[0].elements[1]);
+    // Another type: the answers do not mean the same, the recorded question stays as it was.
+    expect(safe).toBe(recorded.pages[0].elements[2]);
+    expect(box.elements[0].title).toEqual({ en: 'Anything else?', zh: '还有吗？' });
+    expect(recorded.pages[0].elements[0].title).toBe('语言 / Language');
+  });
+
+  test('nothing to change: the same object back', () => {
+    expect(withLiveTitles(recorded, recorded, 'v7')).toBe(recorded);
+    expect(withLiveTitles(recorded, null, 'v7')).toBe(recorded);
+    expect(withLiveTitles(recorded, { pages: [] }, 'v7')).toBe(recorded);
+  });
+
+  test('a wording already listed is not listed twice, and the shown one is not listed', () => {
+    const merged = { pages: [{ name: 'r', elements: [{ name: 'lang', type: 'radiogroup', title: 'B', spOtherWordings: [{ version: 'v1', title: 'Language / 语言' }] }] }] };
+    const out = withLiveTitles(merged, live, 'v7');
+    expect(out.pages[0].elements[0].spOtherWordings).toEqual([{ version: 'v7', title: 'B' }]);
+  });
+});
