@@ -738,6 +738,7 @@ export async function handleAgentAndMcpRoutes(request, env, ctx = null) {
         accessToken: auth.accessToken,
         inviter: authorOf(auth.user)?.name || '',
         origin: new URL(request.url).origin,
+        language: body?.language,
       }));
     }
     // Comments on a study (pointing at its page), shared by everyone on the study.

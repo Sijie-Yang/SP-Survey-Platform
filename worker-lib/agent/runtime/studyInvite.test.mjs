@@ -48,8 +48,8 @@ describe('invite to a study by email', () => {
     assert.equal(sent.init.headers.Authorization, 'Bearer re_test');
     assert.deepEqual(sent.body.to, ['lin@example.com']);
     assert.match(sent.body.from, /no-reply@sp-survey\.org/);
-    assert.match(sent.body.subject, /Peter/);
-    assert.match(sent.body.subject, /街景安全感/);
+    assert.equal(sent.body.subject, 'Peter invited you to “街景安全感”');
+    assert.doesNotMatch(sent.body.subject, /["]/);
     assert.match(sent.body.html, /https:\/\/sp-survey\.org\/studio\/proj_1/);
   });
 
@@ -104,12 +104,15 @@ describe('invite to a study by email', () => {
     assert.equal(auth.calls.length, 0);
   });
 
-  it('the email text escapes names and carries both languages', () => {
-    const mail = inviteEmail({ inviter: '<b>x</b>', study: 'A & B', link: 'https://sp-survey.org/studio/p' });
-    assert.match(mail.html, /&lt;b&gt;x&lt;\/b&gt;/);
-    assert.match(mail.html, /A &amp; B/);
-    assert.match(mail.text, /邀请你/);
-    assert.match(mail.text, /invited you/);
+  it('the email is in the inviter\'s language only, names escaped', () => {
+    const zh = inviteEmail({ inviter: '测试A', study: '[测试] 邀请邮件', link: 'https://sp-survey.org/studio/p', language: 'zh' });
+    assert.equal(zh.subject, '测试A 邀请你一起编辑「[测试] 邀请邮件」');
+    assert.doesNotMatch(zh.text + zh.html, /invited you/);
+    const en = inviteEmail({ inviter: '<b>x</b>', study: 'A & B', link: 'https://sp-survey.org/studio/p', language: 'en' });
+    assert.match(en.html, /&lt;b&gt;x&lt;\/b&gt;/);
+    assert.match(en.html, /A &amp; B/);
+    assert.doesNotMatch(en.text + en.html + en.subject, /邀请/);
+    assert.match(inviteEmail({ inviter: 'P', study: 'S', link: 'l', language: 'ja' }).subject, /invited you/);
     assert.equal(cleanInviteEmail(' A@B.co '), 'a@b.co');
     assert.equal(cleanInviteEmail('a@b'), '');
   });
