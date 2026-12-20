@@ -308,6 +308,11 @@ export function shouldShowToolDiagnostics(name, diagnostics = {}) {
 }
 export function formatToolDiagnostics(diagnostics = {}) {
   if (!diagnostics || typeof diagnostics !== 'object') return '';
+  // The platform's check found problems in what the tool made: those are the details worth reading.
+  // The shape of the call (operationsType=missing …) says nothing about them and only misleads.
+  if (Array.isArray(diagnostics.problems) && diagnostics.problems.length) {
+    return diagnostics.problems.map(problem => `- ${problem}`).join('\n');
+  }
   const shape = diagnostics.receivedShape && typeof diagnostics.receivedShape === 'object' ? diagnostics.receivedShape : null;
   return [diagnostics.code && `code=${diagnostics.code}`, diagnostics.path && `path=${diagnostics.path}`, diagnostics.stopReason && `stopReason=${diagnostics.stopReason}`, diagnostics.rawArgsComplete !== undefined && diagnostics.rawArgsComplete !== null ? `rawArgsComplete=${diagnostics.rawArgsComplete}` : '', diagnostics.argumentOrigin && `argumentOrigin=${diagnostics.argumentOrigin}`, diagnostics.byteLength != null && `byteLength=${diagnostics.byteLength}`, diagnostics.parseError && `parseError=${diagnostics.parseError}`, shape?.rootType && `rootType=${shape.rootType}`, Array.isArray(shape?.keys) && `keys=${shape.keys.join(',')}`, shape?.operationsType && `operationsType=${shape.operationsType}`, shape?.operationsLength != null && `operationsLength=${shape.operationsLength}`, Array.isArray(shape?.ops) && `ops=${shape.ops.join(',')}`, shape?.surveyConfigType && `surveyConfigType=${shape.surveyConfigType}`, shape?.hasTopLevelSurveyConfig != null && `hasTopLevelSurveyConfig=${shape.hasTopLevelSurveyConfig}`, shape?.pageCount != null && `pageCount=${shape.pageCount}`, shape?.wrappedIn && `wrappedIn=${shape.wrappedIn}`].filter(Boolean).join('\n');
 }
