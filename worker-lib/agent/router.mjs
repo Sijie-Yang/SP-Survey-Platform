@@ -23,6 +23,7 @@ import {
 import { handleAgentChat } from './chatHandler.mjs';
 import { handleSurveyTranslate } from './translate.mjs';
 import { handleResultsAiAnalysis } from './resultsAiAnalysis.mjs';
+import { handleWalkStep } from './walkStep.mjs';
 import { handleSpSchemeFetchPage } from './spSchemeFetchPage.mjs';
 import { switchSpSchemeEditor } from './spSchemeSwitch.mjs';
 import { handleGuestEvent, handleGuestGenerate } from './guestGenerate.mjs';
@@ -647,6 +648,14 @@ export async function handleAgentAndMcpRoutes(request, env, ctx = null) {
       }
       const body = await request.json();
       return jsonResponse(await handleResultsAiAnalysis(env, auth.userId, body));
+    }
+
+    if (pathname === '/api/agent/walk-step' && request.method === 'POST') {
+      if (auth.kind !== 'supabase') {
+        return errorResponse(Object.assign(new Error('The walk-through requires a browser session'), { status: 403 }));
+      }
+      const body = await request.json();
+      return jsonResponse(await handleWalkStep(env, auth.userId, body));
     }
 
     if (pathname === '/api/agent/sp-scheme/switch' && request.method === 'POST') {

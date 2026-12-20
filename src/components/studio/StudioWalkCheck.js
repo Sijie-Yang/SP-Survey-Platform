@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Alert, AlertTitle, Box, Button, CircularProgress, Typography } from '@mui/material';
 import { AutoAwesome, CheckCircleOutline } from '@mui/icons-material';
 import { walkStudyPage } from '../../lib/spSiteWalk';
+import { askWalkStep } from '../../lib/agentApi';
 import { useL } from './studioUi';
 
 // One walk per page and library, kept for the session (a walk takes a few seconds).
@@ -87,7 +88,19 @@ export function undeclaredAnswerName(stuck) {
 // early_end: on another path the page ends the survey with required questions unanswered (the page said so itself).
 // repeats: the page can be finished, but with every round it stores all earlier rounds again (seen in what it sent).
 // overwrites: the page can be finished, but a question that holds one answer is answered again on screen after screen.
-const DEAD_KINDS = new Set(['loop', 'mismatch', 'broken', 'early_end', 'repeats', 'overwrites']);
+// unrecorded: the page reaches its submit and it is refused every time: required questions it never records.
+// stays: with the page's contents the walk knows the screen: answered, pressed on, and the page stays there.
+// screen_broken: a screen of the page's contents does not open.
+const DEAD_KINDS = new Set(['loop', 'mismatch', 'broken', 'early_end', 'repeats', 'overwrites', 'unrecorded', 'stays', 'screen_broken']);
+
+// What the page is asked to add when it gives no contents (SPSite.screens / SPSite.showing).
+export function contentsRequest(L) {
+  return L(
+    'Give the page its contents: right after SPSite.onReady call SPSite.screens([{ id, title }, …], show) with every screen a participant can meet, in order (the rounds of one task are one entry, the end screen too), where show(id) draws that screen with the answers so far and never waits for or records an answer; and every time a screen is drawn, by show or by the page\'s own buttons, call SPSite.showing(id) first. The preview then lists the screens and opens any of them. Change nothing else.',
+    '请给页面加上目录：在 SPSite.onReady 之后马上调用 SPSite.screens([{ id, title }, …], show)，按顺序列出参与者会看到的每一屏（同一个任务的多轮算一屏，结束屏也要列），show(id) 用已有的答案画出那一屏，不等待作答、也不记录答案；每次画出任何一屏（不论是 show 还是页面自己的按钮），先调用 SPSite.showing(id)。这样预览就能列出各屏、跳到任意一屏。其他内容不要改。',
+  );
+}
+const whereIn = (stuck, L) => (stuck.position && stuck.total ? L(` (screen ${stuck.position} of ${stuck.total} in the contents)`, `（目录第 ${stuck.position} 屏 / 共 ${stuck.total} 屏）`) : '');
 
 /**
  * What a refused value says to do, by the kind of refusal. The declaration is
@@ -207,6 +220,12 @@ export function walkRequestKind(result) {
 
 /** What the walk found, as the message the researcher sends to the AI (their language). */
 export function walkFixRequest(result, L) {
+  const text = walkFixText(result, L);
+  // A page without contents: whatever else is asked, it gets them too (the next walk can then say where it is).
+  return result?.noContents ? `${text} ${L('Also: ', '另外：')}${contentsRequest(L)}` : text;
+}
+
+function walkFixText(result, L) {
   if (walkMissedQuestions(result).length) {
     const names = walkMissedQuestions(result).join(L(', ', '、'));
     const thrown = (result.scriptErrors || []).length
@@ -266,6 +285,29 @@ export function walkFixRequest(result, L) {
     return L(
       `The platform walked through the page several times, with different choices. On one path the page ends the survey (SPSite.complete()) at ${screen} while required questions have no answer (${missing}), so the platform refuses and that participant can never submit. If this path ends the survey early on purpose (the participant does not qualify, or declines), call SPSite.complete({ screenedOut: true }) there: the platform then accepts the response and marks it as screened out. If a missing question is one that only some participants are shown, declare it without isRequired. Change nothing else.`,
       `平台用几组不同的选项把页面各走了一遍。其中一条路上，页面在${screen}就结束问卷（SPSite.complete()），但必答题还没有答（${missing}），平台会拒绝，这位参与者永远交不了卷。如果这条路是有意提前结束（参与者不符合条件，或不同意参加），请在那里调用 SPSite.complete({ screenedOut: true })：平台会收下这份回答并标记为“被筛掉”。如果没答的题只有一部分参与者会看到，请把它声明成非必答（去掉 isRequired）。其他内容不要改。`,
+    );
+  }
+  if (stuck.kind === 'stays') {
+    const title = stuck.screenTitle || stuck.screen || '';
+    const said = stuck.message ? L(` The page shows: "${stuck.message}".`, `页面显示：“${stuck.message}”。`) : '';
+    const tried = stuck.aiTried ? L(' Both the platform and an AI model tried to answer it.', '平台和 AI 模型都试着答过这一屏。') : '';
+    return L(
+      `The platform walked through the page as a participant. At the screen "${title}"${whereIn(stuck, L)} the page stays: once the screen was answered, pressing its way forward does not lead on.${said}${tried} In the preview nothing may stop the researcher (SPSite.isPreview() is true there): every check shows what it found as a note and lets them go on. If a participant who answers this screen could not go on either, fix that too. Change nothing else.`,
+      `平台像参与者一样把页面走了一遍。走到「${title}」${whereIn(stuck, L)}时页面停住了：这一屏答完后，按前进也不往下走。${said}${tried}预览里（SPSite.isPreview() 为 true）任何检查都不能拦住研究者：检查结果作为提示显示，然后放行。如果参与者答完这一屏也走不下去，一并修好。其他内容不要改。`,
+    );
+  }
+  if (stuck.kind === 'screen_broken') {
+    const list = (stuck.broken || []).slice(0, 6).map((b) => `"${b.title}" (${b.error})`).join(L('; ', '；'));
+    return L(
+      `The platform opened every screen of the page's contents (SPSite.screens) once. These do not open: ${list}. show(id) must draw that screen without an error, and the page must then call SPSite.showing(id) with that same id. Change nothing else.`,
+      `平台按页面目录（SPSite.screens）把每一屏打开了一遍。这几屏打不开：${list}。show(id) 必须能无错误地画出那一屏，画完后页面要用同一个 id 调用 SPSite.showing(id)。其他内容不要改。`,
+    );
+  }
+  if (stuck.kind === 'unrecorded') {
+    const missing = (stuck.missing || []).join(L(', ', '、'));
+    return L(
+      `The platform walked through the page to its submit at ${screen}, and SPSite.complete() was refused every time because these required questions were never recorded on the way: ${missing}. A participant who leaves them as they are (for example keeps the language or choice the page starts with) can never submit. Please make the page record them on the way, also when the participant keeps what is already selected (record the value they go on with). Declare one without isRequired only if it may really stay empty. Change nothing else.`,
+      `平台把页面一路走到了${screen}的提交，但 SPSite.complete() 每次都被拒绝，因为这几道必答题一路上从来没有被记录：${missing}。参与者如果不去动它们（比如保持页面一开始的语言或选项），就永远交不了卷。请让页面在途中把它们记录下来，参与者保持原样直接往下走时也要记录（记下他们继续时的那个值）。只有真的允许留空时，才把它改成非必答（去掉 isRequired）。其他内容不要改。`,
     );
   }
   if (stuck.kind === 'repeats') {
@@ -380,7 +422,11 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
       const { config: c, project: p } = latest.current;
       const prefix = p?.userId ? `${p.userId}/${p.id}/` : null;
       let found;
-      try { found = await walk(c, p?.preloadedImages || [], prefix); } catch { found = { ran: false, finished: false, steps: 0, stuck: null, problems: [] }; }
+      // A screen the walk cannot work by itself is worked by the study's model (only where the AI is on).
+      const aiStep = latest.current.onAskAi
+        ? (screen) => askWalkStep({ ...screen, projectId: p?.id || null }).then((reply) => (Array.isArray(reply?.steps) ? reply.steps : [])).catch(() => [])
+        : null;
+      try { found = await walk(c, p?.preloadedImages || [], prefix, aiStep ? { aiStep } : {}); } catch { found = { ran: false, finished: false, steps: 0, stuck: null, problems: [] }; }
       walked.set(key, found);
       walking.delete(key);
       if (!live) return;
@@ -475,8 +521,21 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
       <Box sx={{ mb: 1.5 }}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, color: 'success.main' }} data-testid="studio-walk-ok">
           <CheckCircleOutline fontSize="small" />
-          <Typography variant="body2">{L(`Walk-through passed: the platform pressed through ${result.steps} steps and reached the end.`, `自动试走通过：平台点了 ${result.steps} 步，走到了提交。`)}</Typography>
+          <Typography variant="body2">{result.contents
+            ? L(`Walk-through passed: all ${result.contents.total} screens of the contents open, and answering as a participant reached the submit, which the platform accepted.`, `自动试走通过：目录里 ${result.contents.total} 屏都能打开，像参与者一样答下来能交卷，平台收下了。`)
+            : L(`Walk-through passed: the platform pressed through ${result.steps} steps and reached the end.`, `自动试走通过：平台点了 ${result.steps} 步，走到了提交。`)}</Typography>
         </Box>
+        {(result.aiHelped || []).length > 0 && (
+          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.25, ml: 3.25 }} data-testid="studio-walk-ai-helped">
+            {L(`An AI model worked these screens for the walk-through: ${result.aiHelped.join(', ')}.`, `这几屏程序不会做，由 AI 模型代为操作：${result.aiHelped.join('、')}。`)}
+          </Typography>
+        )}
+        {result.noContents && (
+          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.25, ml: 3.25 }} data-testid="studio-walk-no-contents">
+            {L('This page has no contents yet, so the preview cannot list or open its screens. ', '这个页面还没有目录，预览没法列出各屏、跳到某一屏。')}
+            {onAskAi && <Button size="small" sx={{ py: 0, minWidth: 0, textTransform: 'none' }} onClick={() => onAskAi(contentsRequest(L))} data-testid="studio-walk-add-contents">{L('Let AI add them', '让 AI 补上目录')}</Button>}
+          </Typography>
+        )}
         {counts.length > 0 && (
           <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.25, ml: 3.25 }} data-testid="studio-walk-counts">
             {L(
@@ -595,7 +654,7 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
   }
   return (
     <Alert severity="error" sx={{ mb: 1.5 }} data-testid="studio-walk-stuck">
-      <AlertTitle>{stuck.kind === 'early_end' ? (stuck.silent ? L('Some participants\' answers are not saved', '有一部分参与者的回答存不下来') : L('Some participants cannot submit', '有一部分参与者交不了卷')) : L('This page cannot be finished', '这个页面走不到最后')}</AlertTitle>
+      <AlertTitle>{stuck.kind === 'stays' ? L('The page stops at one screen', '页面停在了一屏') : stuck.kind === 'screen_broken' ? L('Some screens do not open', '有几屏打不开') : stuck.kind === 'unrecorded' ? L('Participants cannot submit', '参与者交不了卷') : stuck.kind === 'early_end' ? (stuck.silent ? L('Some participants\' answers are not saved', '有一部分参与者的回答存不下来') : L('Some participants cannot submit', '有一部分参与者交不了卷')) : L('This page cannot be finished', '这个页面走不到最后')}</AlertTitle>
       {stuck.kind === 'mismatch' && undeclared && L(
         `The automatic walk-through stops at ${screen}: the page records an answer named "${undeclared}", but no question with that name is declared, so the platform refuses it and the page does not go on. Every participant would be stuck here.`,
         `自动试走停在${screen}：页面在这里记录了一个名叫“${undeclared}”的答案，但问卷里没有声明这道题，平台不接受，页面就走不下去。每位参与者都会卡在这里。`,
@@ -631,6 +690,18 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
       {stuck.kind === 'early_end' && !stuck.recovered && !stuck.silent && (stuck.refused || []).length > 0 && L(
         `The page recorded ${stuck.refused.map((item) => item.name).join(', ')} on the way, but the platform refused those answers${stuck.refused[0].message ? ` ("${stuck.refused[0].message}")` : ''} and the page went on all the same. At ${screen} these required questions are still unanswered, so participants could never submit.`,
         `页面在途中记录了 ${stuck.refused.map((item) => item.name).join('、')}，但平台拒绝了这些答案${stuck.refused[0].message ? `（“${stuck.refused[0].message}”）` : ''}，页面却照样往下走了。到${screen}时这些必答题仍然没有答案，参与者永远交不了卷。`,
+      )}
+      {stuck.kind === 'stays' && L(
+        `The walk-through stops at "${stuck.screenTitle || stuck.screen}"${whereIn(stuck, L)}: once it is answered, pressing on does not lead on${stuck.message ? `, and the page shows "${stuck.message}"` : ''}.${stuck.aiTried ? ' The platform and an AI model both tried.' : ''} In the preview every check should let you through.`,
+        `自动试走停在「${stuck.screenTitle || stuck.screen}」${whereIn(stuck, L)}：这一屏答完后按前进，页面不往下走${stuck.message ? `，页面显示“${stuck.message}”` : ''}。${stuck.aiTried ? '平台和 AI 模型都试过了。' : ''}预览里任何检查都应当放行。`,
+      )}
+      {stuck.kind === 'screen_broken' && L(
+        `These screens of the page's contents do not open: ${(stuck.broken || []).slice(0, 4).map((b) => `"${b.title}" (${b.error})`).join('; ')}.`,
+        `页面目录里这几屏打不开：${(stuck.broken || []).slice(0, 4).map((b) => `「${b.title}」（${b.error}）`).join('；')}。`,
+      )}
+      {stuck.kind === 'unrecorded' && L(
+        `The automatic walk-through reached the submit at ${screen}, but the platform refused it every time: the page never recorded these required questions (${(stuck.missing || []).join(', ')}). Participants who leave them as they are would be stuck at the submit.`,
+        `自动试走走到了${screen}的提交，但每次提交都被平台拒绝：页面一路上从没有记录这几道必答题（${(stuck.missing || []).join('、')}）。不去动它们的参与者会卡在提交这一步。`,
       )}
       {stuck.kind === 'loop' && L(
         `The automatic walk-through stops at ${screen}${stuck.button ? `: after pressing "${stuck.button}" the page stays on this screen` : ': the page stays on this screen'}, so nothing after it can be reached. Participants would be stuck here too.`,

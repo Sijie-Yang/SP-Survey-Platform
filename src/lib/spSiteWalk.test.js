@@ -1,4 +1,4 @@
-import { recordCountsOf, walkBoot, walkJudge, walkPlaceholder, walkStudyPage } from './spSiteWalk';
+import { withScreens, recordCountsOf, walkBoot, walkJudge, walkPlaceholder, walkStudyPage } from './spSiteWalk';
 
 const random = { imageSelectionMode: 'huggingface_random', randomImageSelection: true };
 const file = (folder, name) => ({ url: `https://media.example/u1/p1/${folder ? `${folder}/` : ''}${name}`, name, folder });
@@ -414,5 +414,32 @@ describe('stress test, round 5: what one walk stored', () => {
     const result = await walkStudyPage(config, [], 'u1/p1/', { walker });
     expect(result.finished).toBe(true);
     expect(result.recordCounts).toEqual({ memory_rating: 4 });
+  });
+});
+
+describe('withScreens: what opening every screen of the contents adds', () => {
+  const ok = { ran: true, finished: true, steps: 9, stuck: null, problems: [], recordedNames: ['a'] };
+  const opened = (broken = []) => ({ ran: true, contents: { list: [{ id: 's1', title: 'Start' }, { id: 's2', title: 'Rate' }], broken } });
+
+  test('a page without contents is said to have none; the walk stays as it was', () => {
+    expect(withScreens(ok, { ran: true, contents: { list: null, broken: [] } })).toEqual({ ...ok, noContents: true });
+    expect(withScreens(ok, null)).toMatchObject({ finished: true, noContents: true });
+  });
+
+  test('every screen opens: the walk keeps its verdict and carries the contents', () => {
+    expect(withScreens(ok, opened())).toMatchObject({ finished: true, contents: { total: 2, titles: ['Start', 'Rate'], broken: [] } });
+  });
+
+  test('a screen that does not open is a fault, unless the walk found a certain one already', () => {
+    const broken = [{ id: 's2', title: 'Rate', error: 'TypeError: x is undefined' }];
+    expect(withScreens(ok, opened(broken))).toMatchObject({ finished: false, stuck: { kind: 'screen_broken', screen: 'Rate', broken } });
+    const certain = { ...ok, finished: false, stuck: { kind: 'unrecorded', missing: ['language'] } };
+    expect(withScreens(certain, opened(broken)).stuck.kind).toBe('unrecorded');
+    const vague = { ...ok, finished: false, stuck: { kind: 'stays', screen: 'Start' } };
+    expect(withScreens(vague, opened(broken)).stuck.kind).toBe('screen_broken');
+  });
+
+  test('a walk that did not run is left alone', () => {
+    expect(withScreens({ ran: false, reason: 'no page' }, opened())).toEqual({ ran: false, reason: 'no page' });
   });
 });

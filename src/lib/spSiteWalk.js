@@ -194,6 +194,9 @@ export function recordCountsOf(answers, questions = []) {
   return counts;
 }
 
+// Presses on one screen of the contents with nothing new recorded before the walk says the page stays there.
+const STAY_LIMIT = 8;
+
 const noWalk = (reason) => ({ ran: false, finished: false, steps: 0, stuck: null, problems: [], imagesSeen: 0, reason });
 
 /**
@@ -212,10 +215,14 @@ const noWalk = (reason) => ({ ran: false, finished: false, steps: 0, stuck: null
  *             still be fine: a screen the helper cannot work);
  *   imagesSeen = how many of the placeholder pictures were on screen after some press.
  *   long    = still going after maxSteps / maxMs (not judged).
+ *   unrecorded = the page reached its submit three times and SPSite.complete() was refused each time for the
+ *             same required questions, which the page never recorded at all (`missing`): no participant who
+ *             goes the same way can hand in (a value the participant keeps as it is, never recorded).
  * `onPress` is told every press (for looking into a walk).
  */
 export function walkSite(html, {
   questions = [], media = {}, survey = {}, allowedHosts = [], maxSteps = 150, maxMs = 60000, repeatLimit = 15, onPress = null, alt = false, edge = false, lenient = false, signal = null,
+  contentsOnly = false, aiStep = null, aiTries = 2, aiMax = 6,
 } = {}) {
   // A walk nobody waits for any more (its result is no longer needed): not started.
   if (signal?.aborted) return Promise.resolve(noWalk('stopped'));
@@ -246,10 +253,24 @@ export function walkSite(html, {
     let completeRefusal = '';
     let acceptedAtRefusal = -1;
     let completeCalls = 0;
+    // Submits refused for the same required questions, none of which the page ever recorded: the page reaches
+    // its submit again and again and can never hand it in (seen on production, 2026-12-20: a language the
+    // participant keeps as it is was never recorded, and the walk pressed on until its limit, "still going").
+    let refusedFor = '';
+    let refusedTimes = 0;
     // A submit the platform refused although the participant was already past the unanswered questions
     // (the page skipped them on this path): kept even when the page then sends the participant back.
     let skippedRequired = null;
     let last = { screen: '', button: '' };
+    // The page's contents (SPSite.screens) and the screen it says is on show (SPSite.showing).
+    let contents = null;
+    let showing = '';
+    const sawShowing = [];
+    // Screens a model was asked to work, and the time spent waiting for it (not counted against maxMs).
+    const aiAsked = new Map();
+    let aiUsed = 0;
+    let aiMs = 0;
+    const aiHelped = [];
     // What was on screen after the last press (answers aside), and how many presses there were.
     let lastState = '';
     let presses = 0;
@@ -279,7 +300,16 @@ export function walkSite(html, {
       if (event.source !== frame.contentWindow || !data || data.source !== 'sp-site') return;
       heard = true;
       if (answerServiceRequest(data, { services, reply: (message) => post(JSON.parse(JSON.stringify(message))) })) return;
-      if (data.type === 'preview-started') {
+      if (data.type === 'screens') {
+        contents = (Array.isArray(data.list) ? data.list : []).map((item) => ({ id: String(item?.id || ''), title: String(item?.title || item?.id || '') })).filter((item) => item.id);
+      } else if (data.type === 'showing') {
+        showing = String(data.id || '');
+        if (sawShowing.length < 2000) sawShowing.push(showing);
+      } else if (['show-screen-done', 'preview-describe-done', 'preview-act-done', 'screen-message-done'].includes(data.type)) {
+        const done = pending[data.requestId];
+        delete pending[data.requestId];
+        done?.(data);
+      } else if (data.type === 'preview-started') {
         started = true;
       } else if (data.type === 'hello') {
         post({ type: 'init', questions, survey: { ...survey, preview: true }, answers, media });
@@ -342,6 +372,10 @@ export function walkSite(html, {
           if (behind.length) skippedRequired = { missing: behind, screen: last.screen, answered: Object.keys(answers) };
         }
         if (missing.length) {
+          const neverAnswered = missing.filter((name) => !recordedMarks.has(name));
+          const same = neverAnswered.length === missing.length ? missing.join('|') : '';
+          refusedTimes = same && same === refusedFor ? refusedTimes + 1 : (same ? 1 : 0);
+          refusedFor = same;
           refusal = `SPSite.complete() was refused: required questions are unanswered: ${missing.join(', ')}`;
           completeRefusal = refusal;
           acceptedAtRefusal = accepted;
@@ -367,6 +401,71 @@ export function walkSite(html, {
       pending[requestId] = (result) => { clearTimeout(timer); done(result); };
       post({ type: 'preview-skip', requestId });
     });
+    // One question to the helper in the page; null when it does not answer in time.
+    const request = (type, extra = {}, ms = 10000) => new Promise((done) => {
+      const requestId = ++seq;
+      const timer = setTimeout(() => { delete pending[requestId]; done(null); }, ms);
+      pending[requestId] = (result) => { clearTimeout(timer); done(result); };
+      post({ type, requestId, ...extra });
+    });
+    const titleOf = (id) => (contents || []).find((item) => item.id === id)?.title || '';
+    // Where the walk is, by the page's contents: { screenId, screenTitle, position, total }.
+    const place = () => {
+      if (!contents || !contents.length || !showing) return {};
+      const at = contents.findIndex((item) => item.id === showing);
+      return { screenId: showing, screenTitle: titleOf(showing), ...(at >= 0 ? { position: at + 1 } : {}), total: contents.length };
+    };
+    // A screen the helper could not work: a model is told what is on it and says what a participant
+    // would do; those steps are done in the page. true when that moved the page on or recorded an answer.
+    const askModel = async () => {
+      if (typeof aiStep !== 'function' || aiUsed >= aiMax) return false;
+      const look = await request('preview-describe', {}, 8000);
+      if (!look) return false;
+      const key = showing || look.screen || '';
+      const tries = aiAsked.get(key) || 0;
+      if (tries >= aiTries) return false;
+      aiAsked.set(key, tries + 1);
+      aiUsed += 1;
+      const unanswered = questions
+        .filter((q) => q.kind !== 'display' && !recordedMarks.has(q.name))
+        .slice(0, 15)
+        .map((q) => ({ name: q.name, title: String(q.title || '').slice(0, 160), kind: q.kind, required: Boolean(q.required), ...(Array.isArray(q.choices) && q.choices.length ? { choices: q.choices.slice(0, 15).map((c) => String(c?.value ?? c)) } : {}) }));
+      const t0 = Date.now();
+      let steps = [];
+      try {
+        steps = await aiStep({ screen: look.screen || titleOf(showing), screenTitle: titleOf(showing), text: look.text, message: look.message, controls: look.controls || [], unanswered });
+      } catch { steps = []; }
+      aiMs += Date.now() - t0;
+      if (!Array.isArray(steps) || !steps.length) return false;
+      const acceptedBefore = accepted;
+      const shownBefore = showing;
+      const acted = await request('preview-act', { steps: steps.slice(0, 30) }, 30000);
+      const helped = Boolean(acted && (acted.moved || accepted > acceptedBefore || showing !== shownBefore));
+      if (helped) aiHelped.push(titleOf(shownBefore) || look.screen || '');
+      return helped;
+    };
+    // Every screen of the contents opened once, in order: each must open (its show() runs without an
+    // error and the page then says it shows that screen).
+    const openEveryScreen = async () => {
+      for (let i = 0; i < 20 && !contents; i += 1) await wait(50);
+      if (!contents || !contents.length) return { list: null, broken: [] };
+      const broken = [];
+      for (const item of contents.slice(0, 120)) {
+        const errorsBefore = scriptErrors.length;
+        showing = '';
+        // eslint-disable-next-line no-await-in-loop
+        const reply = await request('show-screen', { id: item.id }, 8000);
+        // eslint-disable-next-line no-await-in-loop
+        await wait(120);
+        let error = '';
+        if (!reply) error = 'no answer';
+        else if (!reply.ok) error = String(reply.error || 'show() failed');
+        else if (scriptErrors.length > errorsBefore) error = scriptErrors[scriptErrors.length - 1];
+        else if (showing !== item.id) error = showing ? `showing("${showing}")` : 'no showing()';
+        if (error) broken.push({ id: item.id, title: item.title, error: error.slice(0, 300) });
+      }
+      return { list: contents, broken };
+    };
     const run = async () => {
       // The time limit counts only time with the tab in view: a browser slows the timers of a tab in the
       // background to about one a second, and a page that is fine was reported as "still going".
@@ -393,12 +492,19 @@ export function walkSite(html, {
       }
       if (closed) return;
       await wait(100);
+      if (contentsOnly) {
+        const opened = await openEveryScreen();
+        close({ ran: true, finished: false, steps: 0, stuck: null, contents: opened, scriptErrors: scriptErrors.slice(0, 5) });
+        return;
+      }
       let steps = 0;
       let stuck = null;
-      const judge = walkJudge(repeatLimit);
-      const at = (kind, error = '') => ({ kind, screen: last.screen, button: last.button, answered: Object.keys(answers), error });
+      let judge = walkJudge(repeatLimit);
+      let sameShown = 0;
+      let lastShown = '';
+      const at = (kind, error = '') => ({ kind, screen: last.screen, button: last.button, answered: Object.keys(answers), error, ...place() });
       while (!finished) {
-        if (steps >= maxSteps || tick() > maxMs) { stuck = at('long'); break; }
+        if (steps >= maxSteps || tick() - aiMs > maxMs) { stuck = at('long'); break; }
         const acceptedBefore = accepted;
         refusal = '';
         freshThisPress = false;
@@ -417,8 +523,29 @@ export function walkSite(html, {
         const press = { moved: result.moved, recorded: accepted > acceptedBefore, refused: Boolean(refusal), state: `${result.state}|${JSON.stringify(answers)}`, screen: lastState, fresh: freshThisPress, words: String(result.words || ''), waiting: Boolean(result.waiting) };
         const judged = judge(press);
         // same: stopped by itself on a screen that stays as it is; told apart from a screen with nothing to press.
-        const kind = judged === 'same' ? 'halt' : judged;
+        let kind = judged === 'same' ? 'halt' : judged;
+        // With contents the walk knows the screen: the same one press after press, nothing new recorded
+        // (a round of a repeated task is new), and the page has not gone on: it stays there.
+        if (contents && contents.length && showing) {
+          sameShown = showing === lastShown && !freshThisPress ? sameShown + 1 : 0;
+          lastShown = showing;
+          if (!kind && sameShown >= STAY_LIMIT) kind = 'stays';
+        }
+        // Nothing moved on a screen of the contents: said as "stays at this screen", with what the page shows there.
+        if (kind === 'halt' && contents && contents.length && showing && !result.bare) kind = 'stays';
+        // The third refused submit for the same never-recorded questions: no press can change that.
+        if (!finished && refusedTimes >= 3) kind = 'unrecorded';
         onPress?.({ ...press, screen: result.screen, button: result.button, kind });
+        if (kind === 'unrecorded') {
+          stuck = { ...at('unrecorded', completeRefusal), missing: refusedFor.split('|') };
+          break;
+        }
+        // A screen the helper cannot work (a map, a drawing, a drag board, a box it did not fill): a model
+        // works it once or twice before the walk calls it a stop. Not for what the page itself refused.
+        if (kind && ['halt', 'same', 'loop', 'refused', 'stays'].includes(kind) && !certainRefusal(kind, refusal) && !earlyMissing) {
+          // eslint-disable-next-line no-await-in-loop
+          if (await askModel()) { judge = walkJudge(repeatLimit); sameShown = 0; continue; }
+        }
         if (kind) {
           // The page ended the survey here and stays: required questions have no answer on this path.
           // (Also a page that ends by itself, once, on an end screen with nothing to press: nothing was recorded since.)
@@ -434,8 +561,14 @@ export function walkSite(html, {
       // A page whose script failed before it recorded anything did not really start ("Loading…"):
       // broken, whatever the helper saw. Later errors can come from the helper's own fast presses.
       if (!finished && stuck && stuck.kind !== 'long' && stuck.kind !== 'mismatch' && stuck.kind !== 'early_end' && scriptErrors.length && accepted === 0) stuck = { ...stuck, kind: 'broken', error: scriptErrors[0] };
+      // What the page shows as its own message where the walk stopped ("Please upload a photo first").
+      if (!finished && stuck && !stuck.message) {
+        const said = await request('screen-message', {}, 3000);
+        if (said?.message) stuck = { ...stuck, message: String(said.message).slice(0, 300) };
+      }
+      if (!finished && stuck && aiAsked.size) stuck = { ...stuck, aiTried: true };
       close({
-        ran: true, finished, steps, stuck: finished ? null : stuck, imagesSeen: seenPics.size, recordedNames: Object.keys(answers), recordCounts: recordCountsOf(answers, questions), scriptErrors: scriptErrors.slice(0, 5), screenedOut: finished && screenedOut, skippedRequired: finished && !screenedOut ? skippedRequired : null, repeatedRounds: questionsWithRepeatedRounds(answers),
+        ran: true, finished, steps, stuck: finished ? null : stuck, hasContents: Boolean(contents && contents.length), aiHelped: aiHelped.slice(0, 10), imagesSeen: seenPics.size, recordedNames: Object.keys(answers), recordCounts: recordCountsOf(answers, questions), scriptErrors: scriptErrors.slice(0, 5), screenedOut: finished && screenedOut, skippedRequired: finished && !screenedOut ? skippedRequired : null, repeatedRounds: questionsWithRepeatedRounds(answers),
         // Recorded again on two or more other screens: every earlier answer of these questions was replaced.
         overwritten: [...overwrites.entries()].filter(([name, times]) => times >= 2 && !resent.has(name)).map(([name]) => name),
         mismatches,
@@ -480,7 +613,7 @@ export function walkSite(html, {
  * and the same walks with stand-in files added do not, the page needs more
  * files than the library has: `stuck.kind = 'few_files'` (with the folders' counts).
  */
-export async function walkStudyPage(config, pool = [], projectPrefix = null, { walker = walkSite, ...options } = {}) {
+export async function walkStudyPage(config, pool = [], projectPrefix = null, { walker = walkSite, contentsWalker = walkSite, ...options } = {}) {
   const html = config?.spSite?.html;
   if (!html) return noWalk('no page');
   const padded = walkBoot(config, pool, projectPrefix);
@@ -557,7 +690,8 @@ export async function walkStudyPage(config, pool = [], projectPrefix = null, { w
     const stop = typeof AbortController === 'function' ? new AbortController() : null;
     const signal = stop?.signal || null;
     const start = (extra) => { const walk = run(boot, { ...extra, signal }); walk.catch(() => null); return walk; };
-    const walks = [start({}), start({ alt: true, maxMs: shortMs }), start({ edge: true, maxMs: shortMs })];
+    // Only the main walk may ask a model to work a screen; the other two are quick checks of other paths.
+    const walks = [start({}), start({ alt: true, maxMs: shortMs, aiStep: null }), start({ edge: true, maxMs: shortMs, aiStep: null })];
     try {
       const first = sentBack(await walks[0]);
       // Simply stuck (or nothing to walk): reported as it is.
@@ -581,16 +715,45 @@ export async function walkStudyPage(config, pool = [], projectPrefix = null, { w
       stop?.abort();
     }
   };
-  if (!padded.padded) return storedTwice(await allMismatches(await both(padded), padded));
+  // Every screen of the page's contents opened once, next to the walks.
+  const contentsWalk = contentsWalker(html, {
+    questions: padded.questions,
+    media: padded.media,
+    survey: { title: config.title || '', description: config.description || '', language: config.locale || '' },
+    allowedHosts: config.spSite.allowedHosts || [],
+    contentsOnly: true,
+  }).catch(() => null);
+  const withContents = async (found) => withScreens(found, await contentsWalk);
+  if (!padded.padded) return withContents(storedTwice(await allMismatches(await both(padded), padded)));
   const real = walkBoot(config, pool, projectPrefix, { pad: false });
   const onReal = await both(real);
   const plainStuck = (result) => result.ran && !result.finished && !['early_end', 'screened'].includes(result.stuck?.kind);
-  if (!plainStuck(onReal)) return storedTwice(onReal);
+  if (!plainStuck(onReal)) return withContents(storedTwice(onReal));
   const onPadded = await both(padded);
   if (onPadded.ran && !plainStuck(onPadded) && !['long', 'loop'].includes(onReal.stuck.kind)) {
     const folders = Object.entries(real.media || {}).filter(([folder]) => folder !== '__page_files__')
       .map(([folder, items]) => ({ folder, count: Array.isArray(items) ? items.length : 0 }));
-    return { ...onReal, stuck: { ...onReal.stuck, kind: 'few_files', was: onReal.stuck.kind, folders } };
+    return withContents({ ...onReal, stuck: { ...onReal.stuck, kind: 'few_files', was: onReal.stuck.kind, folders } });
   }
-  return storedTwice(await allMismatches(onPadded, padded));
+  return withContents(storedTwice(await allMismatches(onPadded, padded)));
+}
+
+// Kinds that name a certain fault of the page: kept over a screen of the contents that does not open.
+const CERTAIN_KINDS = new Set(['mismatch', 'broken', 'early_end', 'repeats', 'overwrites', 'unrecorded', 'few_files']);
+
+/**
+ * A walk's result with what opening every screen of the page's contents found: `contents`
+ * ({ total, broken }) or `noContents: true` for a page that gives none. A screen that does not
+ * open is a fault of its own (`stuck.kind = 'screen_broken'`), unless the walk already found
+ * a certain one.
+ */
+export function withScreens(found, opened) {
+  if (!found?.ran) return found;
+  const list = opened?.contents?.list;
+  if (!Array.isArray(list) || !list.length) return { ...found, noContents: true };
+  const broken = Array.isArray(opened.contents.broken) ? opened.contents.broken : [];
+  const result = { ...found, contents: { total: list.length, titles: list.map((item) => item.title).slice(0, 60), broken } };
+  if (!broken.length) return result;
+  if (!found.finished && CERTAIN_KINDS.has(found.stuck?.kind)) return result;
+  return { ...result, finished: false, stuck: { kind: 'screen_broken', broken, screen: broken[0].title, button: '', answered: found.stuck?.answered || found.recordedNames || [], error: broken[0].error } };
 }

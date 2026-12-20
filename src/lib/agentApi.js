@@ -103,6 +103,14 @@ export async function writeQuestionAnalysis(body) {
   });
 }
 
+/** The walk-through's helper for one screen it cannot work itself: the steps a participant would take. */
+export async function askWalkStep(body) {
+  return agentFetch('/api/agent/walk-step', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+}
+
 /** Fetch a published survey page on the server (no CORS), with its same-site scripts inlined. */
 export async function fetchSurveyPage(url) {
   return agentFetch('/api/agent/sp-scheme/fetch-page', {

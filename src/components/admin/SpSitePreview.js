@@ -1,6 +1,6 @@
 import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Box, Button, Tooltip, Typography } from '@mui/material';
-import { AdsClick, SkipNext } from '@mui/icons-material';
+import { Alert, Box, Button, Menu, MenuItem, Tooltip, Typography } from '@mui/material';
+import { AdsClick, Check, ListAlt, SkipNext } from '@mui/icons-material';
 import SpSiteFrame from '../SpSiteFrame';
 import { buildSiteQuestions, siteMatchLevel, siteMediaFolders, sitePreviewMediaFolders } from '../../lib/spSite';
 import { completionCodeOn, studyCompletionCode } from '../../lib/completionCode';
@@ -60,9 +60,39 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
   const runRef = useRef(0);
   runRef.current = run;
 
-  // One press = the next screen: the helper inside the page fills what is
-  // empty, presses its forward button and fast-forwards timers.
+  // The page's contents (SPSite.screens) and the screen on show (SPSite.showing). With contents,
+  // "next screen" opens the next one in the list and nothing is filled in for the researcher.
+  const [screens, setScreens] = useState([]);
+  const [current, setCurrent] = useState('');
+  const currentRef = useRef('');
+  currentRef.current = current;
+  const [contentsAt, setContentsAt] = useState(null);
+  const openScreen = async (id) => {
+    if (!control.current?.showScreen) return;
+    const startedIn = runRef.current;
+    setSkipNote('');
+    setUsedSkip(true);
+    const result = await control.current.showScreen(id);
+    if (runRef.current !== startedIn) return;
+    if (!result?.ok) {
+      const title = screens.find((item) => item.id === id)?.title || id;
+      setSkipNote(L(`The page could not open "${title}": ${result?.error || 'no answer'}`, `页面打不开「${title}」：${result?.error || '没有回应'}`));
+      return;
+    }
+    // A page that draws the screen without saying so still moved there.
+    setCurrent(id);
+  };
+
+  // One press = the next screen. With contents: the next screen in the list. Without (pages made
+  // before contents were asked for): the helper inside the page fills what is empty, presses its
+  // forward button and fast-forwards timers.
   const skip = async () => {
+    if (screens.length) {
+      const at = screens.findIndex((item) => item.id === currentRef.current);
+      if (at >= screens.length - 1) { setSkipNote(L('This is the last screen.', '已经是最后一屏了。')); return; }
+      await openScreen(screens[at + 1].id);
+      return;
+    }
     if (!control.current || skipping) return;
     const startedIn = runRef.current;
     setSkipping(true);
@@ -120,10 +150,18 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
     setSkipNote('');
     setSkipping(false);
     setUsedSkip(false);
+    setScreens([]);
+    setCurrent('');
+    setContentsAt(null);
     setRun((n) => n + 1);
   };
 
-  const skipHelp = quiet
+  const shownAt = screens.findIndex((item) => item.id === current);
+  const whereNote = shownAt >= 0
+    ? <span data-testid="sp-site-preview-where">{L(`Screen ${shownAt + 1} of ${screens.length}: ${screens[shownAt].title}`, `第 ${shownAt + 1} 屏 / 共 ${screens.length} 屏：${screens[shownAt].title}`)}</span>
+    : '';
+  const contentsHelp = L('Opens the next screen of the page\'s contents. Nothing is filled in for you: answer what you like, and the page\'s own buttons work as in the survey.', '打开目录里的下一屏，不会替你填任何答案：想答就自己答，页面自己的按钮和正式问卷一样。');
+  const skipHelp = screens.length ? contentsHelp : quiet
     ? (saveFill
       ? L('Preview only: skips this screen without answering or waiting. A finished preview is kept as a test fill, never part of the results; the survey link runs as a real survey.', '仅预览：不用作答、不用等计时，直接跳到下一屏。预览填完会存为试填，不计入结果；调查链接仍按正式调查运行。')
       : L('Preview only: skips this screen without answering or waiting. Nothing you enter here is saved as a response; the survey link runs as a real survey.', '仅预览：不用作答、不用等计时，直接跳到下一屏。在这里填的内容不会算作回答，调查链接仍按正式调查运行。'))
@@ -188,6 +226,27 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
             </Button>
           </span>
         </Tooltip>
+        {screens.length > 0 && (
+          <>
+            <Button size="small" variant="outlined" startIcon={<ListAlt />} onClick={(event) => setContentsAt(event.currentTarget)} disabled={pointing} data-testid="sp-site-preview-contents">
+              {L('Contents', '目录')}
+            </Button>
+            <Menu anchorEl={contentsAt} open={Boolean(contentsAt)} onClose={() => setContentsAt(null)}>
+              {screens.map((item, i) => (
+                <MenuItem
+                  key={item.id}
+                  dense
+                  selected={item.id === current}
+                  onClick={() => { setContentsAt(null); openScreen(item.id); }}
+                  data-testid="sp-site-preview-contents-item"
+                >
+                  <Box component="span" sx={{ width: 22, display: 'inline-flex', color: 'primary.main' }}>{item.id === current ? <Check fontSize="small" /> : null}</Box>
+                  {`${i + 1}. ${item.title}`}
+                </MenuItem>
+              ))}
+            </Menu>
+          </>
+        )}
         <Button size="small" onClick={restart}>{L('Restart', '重新开始')}</Button>
         {onPoint && (
           <Tooltip title={pointing ? '' : L('Click what you want changed on the page, then tell the AI how', '点一下页面上想改的地方，再告诉 AI 怎么改')}>
@@ -205,7 +264,7 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
           </Tooltip>
         )}
         <Typography variant="caption" color={pointing ? 'error.main' : (skipNote ? 'warning.main' : 'text.secondary')} sx={{ flex: 1, minWidth: quiet ? 0 : 200, fontWeight: pointing ? 600 : 400, ...(quiet ? { flexBasis: { xs: '100%', sm: 0 }, order: { xs: 5, sm: 0 } } : {}) }} data-testid="sp-site-preview-skipnote">
-          {pointing ? L('Now click what you want changed on the page below. Esc cancels.', '现在点一下页面上想改的地方，按 Esc 取消。') : skipNote || fillNote || (quiet ? sampleNote : skipHelp)}
+          {pointing ? L('Now click what you want changed on the page below. Esc cancels.', '现在点一下页面上想改的地方，按 Esc 取消。') : skipNote || fillNote || (quiet && sampleNote) || whereNote || (quiet ? '' : skipHelp)}
         </Typography>
         {barEnd}
       </Box>
@@ -246,6 +305,8 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
           // A preview never stops the researcher: the page may finish with questions left empty.
           requireAnswers={false}
           controlRef={control}
+          onScreens={(list) => setScreens(list)}
+          onShowing={(id) => setCurrent(id)}
           onPicked={(target) => { if (!pointing) return; setPointing(false); onPoint?.(target); }}
           onPickCancelled={() => setPointing(false)}
           html={config.spSite.html}

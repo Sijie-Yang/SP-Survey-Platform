@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { buildExampleSite } from '../../src/lib/spScheme.js';
 import {
   previewProblems,
+  contentsProblems,
   checkGeneratedPage,
   extractHtml,
   extractReply,
@@ -120,6 +121,19 @@ describe('SP-Scheme page writer', () => {
     assert.match(stuck[0].message, /SPSite\.isPreview\(\)/);
     assert.equal(previewProblems('<script>SPSite.shared.claim("slots", "a"); if (SPSite.isPreview()) note();</script>').length, 0);
     assert.equal(previewProblems('<script>SPSite.onReady(function (ctx) { var pv = ctx.preview; SPSite.location(); });</script>').length, 0);
+  });
+
+  it('a page must give its contents (SPSite.screens) and say which screen is on show (SPSite.showing)', () => {
+    const none = contentsProblems('<script>SPSite.answer("a", 1)</script>');
+    assert.equal(none.length, 1);
+    assert.match(none[0].message, /SPSite\.screens\(list, show\) or SPSite\.showing\(id\)/);
+    assert.match(contentsProblems('<script>SPSite.screens([], show);</script>')[0].message, /never calls SPSite\.showing\(id\)\./);
+    assert.equal(contentsProblems('<script>SPSite.screens([{ id: "a" }], show); SPSite.showing("a");</script>').length, 0);
+    // The spec's own example page gives its contents.
+    assert.equal(contentsProblems(buildExampleSite()).length, 0);
+    const check = checkGeneratedPage(buildExampleSite().replace(/SPSite\.showing\(ids\[n\]\);/, ''));
+    assert.equal(check.ok, false);
+    assert.match(check.problems[0].message, /SPSite\.showing\(id\)/);
   });
 
   it('never passes a page whose script has a syntax error, and hands the line back', async () => {

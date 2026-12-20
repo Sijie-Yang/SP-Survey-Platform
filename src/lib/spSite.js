@@ -764,6 +764,7 @@ export const SP_SITE_SDK_SOURCE = `
   var allowedHosts = (boot && boot.allowedHosts) || [];
   var submitHandlers = [], submitQueue = [];
   function post(msg) { window.parent.postMessage(Object.assign({ source: 'sp-site' }, msg), '*'); }
+  var screenShow = null;
   // The text on screen and the page's lang: the platform's thank-you screen and completion
   // code follow the language this participant was reading (a page may offer several).
   function pageLanguage() {
@@ -1332,6 +1333,14 @@ export const SP_SITE_SDK_SOURCE = `
       indexMedia();
       ready = true;
       whenDom(fire);
+    } else if (d.type === 'show-screen') {
+      // The preview's contents (目录) or the walk-through asks for one screen by its id.
+      var shownOk = false, shownError = '';
+      if (!screenShow) shownError = 'The page has not given its screens (SPSite.screens).';
+      else {
+        try { screenShow(String(d.id || '')); shownOk = true; } catch (err) { shownError = String(err && err.message || err); console.error(err); }
+      }
+      post({ type: 'show-screen-done', requestId: d.requestId, id: String(d.id || ''), ok: shownOk, error: shownError });
     } else if (d.type === 'location-point' && watchers[d.id]) {
       try { watchers[d.id](d.point); } catch (err) { console.error(err); }
     } else if (d.type === 'result' && pending[d.requestId]) {
@@ -1351,6 +1360,20 @@ export const SP_SITE_SDK_SOURCE = `
     getQuestion: function (name) { for (var i = 0; i < questions.length; i += 1) if (questions[i].name === name) return questions[i]; return null; },
     getSurvey: function () { return survey; },
     isPreview: function () { return survey.preview === true; },
+    // The page's contents: every screen a participant can meet, in order ({ id, title }; rounds of one task are one
+    // screen), and a function that draws the screen with that id. The preview lists them (目录) and its "next
+    // screen" goes to the next one; the walk-through opens each one. Draw it with whatever answers there are.
+    screens: function (list, show) {
+      screenShow = typeof show === 'function' ? show : null;
+      var clean = [];
+      (Array.isArray(list) ? list : []).forEach(function (item) {
+        var id = item && item.id != null ? String(item.id) : '';
+        if (id && clean.length < 200) clean.push({ id: id.slice(0, 80), title: String(item.title || id).replace(/\\s+/g, ' ').slice(0, 120) });
+      });
+      post({ type: 'screens', list: clean, canShow: !!screenShow });
+    },
+    // Say which screen is on show now (its id from SPSite.screens), each time one is drawn.
+    showing: function (id) { post({ type: 'showing', id: String(id == null ? '' : id).slice(0, 80) }); },
     getAnswers: function () { return answers; },
     getData: function (name) {
       // The study's own data files (config.json, a CSV) that came with the page.
