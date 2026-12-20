@@ -71,7 +71,7 @@ const answersOf = (draft) => {
 
 /**
  * One entry per participant who saved progress, joined with what the responses table says:
- * { participant_id, status: 'finished' | 'in_progress', is_test, started_at, updated_at,
+ * { participant_id, status: 'finished' | 'in_progress' | 'opened' (saved nothing yet), is_test, started_at, updated_at,
  *   finished_at, answers, lists: { name: [{ ...item, at }] }, files: [...], history: [...],
  *   shared: [{ table, cell, note, at }] }.
  * `rows` are the loaded responses: a participant there counts as finished even when the
@@ -108,8 +108,20 @@ export function progressPeople(data, rows = []) {
   });
   people.forEach((one) => {
     if (one.finished_at || finishedIds.has(one.participant_id)) one.status = 'finished';
+    else if (onlyOpened(one)) one.status = 'opened';
   });
   return [...people.values()].sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')));
+}
+
+/**
+ * Opened the link and saved nothing: no answer, list item, file, changed answer or shared place.
+ * Shown apart as "只打开过" (status 'opened'), never counted as doing the task.
+ */
+export function onlyOpened(one) {
+  return Boolean(one)
+    && !Object.keys(one.answers || {}).length
+    && !Object.values(one.lists || {}).some((items) => items.length)
+    && !(one.files || []).length && !(one.history || []).length && !(one.shared || []).length;
 }
 
 /** Shared tables as { table, cells: [{ cell, holders: [{ participant_id, note, at }] }] }. */

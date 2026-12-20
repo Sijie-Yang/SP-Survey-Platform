@@ -3615,7 +3615,7 @@ export default function ResultsAnalysis({
   const canMakePanel = view === 'questions' && !loading && !analysisProgress && Boolean(readyQuestionCards) && Boolean(surveyConfig) && allQuestions.length > 0 && !siteConverted && answerableQuestions.length > 0;
   const progressPeople = (studyProgress.people || []).filter(one => !one.is_test);
   const progressCounts = savesProgress && studyProgress.data && !studyProgress.data.missing
-    ? { going: progressPeople.filter(one => one.status !== 'finished').length, done: progressPeople.filter(one => one.status === 'finished').length }
+    ? { going: progressPeople.filter(one => one.status === 'in_progress').length, done: progressPeople.filter(one => one.status === 'finished').length }
     : null;
   return <ImageResolverContext.Provider value={imageNameToUrl}>
     <Box>

@@ -131,3 +131,18 @@ describe('inProgressRows', () => {
     expect(rows[0].responses.gps_track.answer).toEqual({ pointCount: 14 });
   });
 });
+
+test('someone who only opened the link and saved nothing is "opened", not doing the task', () => {
+  const { progressPeople } = require('./studyProgress');
+  const people = progressPeople({
+    progress: [
+      { participant_id: 'a', draft: { surveyData: {} }, created_at: '2026-12-19T08:00:00Z', updated_at: '2026-12-19T08:00:00Z' },
+      { participant_id: 'b', draft: { surveyData: { street: 'x' } }, created_at: '2026-12-19T08:00:00Z', updated_at: '2026-12-19T08:01:00Z' },
+      { participant_id: 'c', draft: { surveyData: {} }, created_at: '2026-12-19T08:00:00Z', updated_at: '2026-12-19T08:00:00Z' },
+    ],
+    records: [{ participant_id: 'c', list: 'track', item: { lat: 1, lng: 2 }, recorded_at: '2026-12-19T08:02:00Z' }],
+    cells: [],
+  });
+  const status = Object.fromEntries(people.map((p) => [p.participant_id, p.status]));
+  expect(status).toEqual({ a: 'opened', b: 'in_progress', c: 'in_progress' });
+});
