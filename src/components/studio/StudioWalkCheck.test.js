@@ -333,7 +333,9 @@ test('a pass says what was checked; a page without contents is offered them', as
   const { unmount } = render(<RegionProvider><StudioWalkCheck project={project} config={config(new Date().toISOString())} walk={async () => passed} onAskAi={onAskAi} /></RegionProvider>);
   await afterWalk();
   expect(await screen.findByTestId('studio-walk-ok')).toHaveTextContent('all 7 screens of the contents open');
-  expect(screen.getByTestId('studio-walk-ai-helped')).toHaveTextContent('Draw the route');
+  // The details sit behind the (i) at the end of the one line.
+  fireEvent.mouseOver(screen.getByTestId('studio-walk-details'));
+  expect(await screen.findByTestId('studio-walk-ai-helped')).toHaveTextContent('Draw the route');
   unmount();
   const old = { ran: true, finished: true, steps: 20, problems: [], noContents: true };
   render(<RegionProvider><StudioWalkCheck project={{ ...project, id: 'p-no-contents' }} config={config('2026-01-01T00:00:00Z')} walk={async () => old} onAskAi={onAskAi} /></RegionProvider>);
@@ -509,7 +511,9 @@ test('questions no walk recorded, with no other sign of trouble: the walk passes
   show({ walk, onAskAi, config: config(new Date().toISOString()) });
   await afterWalk();
   expect(await screen.findByTestId('studio-walk-ok')).toBeInTheDocument();
-  expect(screen.getByTestId('studio-walk-unmet-soft')).toHaveTextContent('Not met on the way: coherence, complexity, mystery.');
+  // The details sit behind the (i) at the end of the one line.
+  fireEvent.mouseOver(screen.getByTestId('studio-walk-details'));
+  expect(await screen.findByTestId('studio-walk-unmet-soft')).toHaveTextContent('Not met on the way: coherence, complexity, mystery.');
   expect(screen.queryByTestId('studio-walk-unmet')).toBeNull();
   expect(onAskAi).not.toHaveBeenCalled();
   // One of several conditions is the usual reason: publishing does not ask.
@@ -564,7 +568,9 @@ test('a walk that passed says how many records it stored for the questions asked
   show({ walk, onAskAi, config: config(new Date().toISOString()) });
   await afterWalk();
   expect(await screen.findByTestId('studio-walk-ok')).toBeInTheDocument();
-  expect(screen.getByTestId('studio-walk-counts')).toHaveTextContent('Records stored by one walk: memory_rating 4, pair_compare 4.');
+  // The details sit behind the (i) at the end of the one line.
+  fireEvent.mouseOver(screen.getByTestId('studio-walk-details'));
+  expect(await screen.findByTestId('studio-walk-counts')).toHaveTextContent('Records stored by one walk: memory_rating 4, pair_compare 4.');
   expect(onAskAi).not.toHaveBeenCalled();
 });
 
