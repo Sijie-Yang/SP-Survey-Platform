@@ -25,9 +25,17 @@ test('Studio drops that notice and says in one line when sample images are shown
 });
 
 test('quiet (Studio): one bar, the sample-images note sits in it and the extra buttons at its end', () => {
-  render(<SpSitePreview config={config} previewLibrary hideImportNotice quiet barEnd={<button type="button">Phone</button>} />);
+  const withImages = { pages: [], spSite: { html: '<script>SPSite.getMedia("streets")</script>', id: 's2' } };
+  const { rerender } = render(<SpSitePreview config={withImages} previewLibrary hideImportNotice quiet barEnd={<button type="button">Phone</button>} />);
   const bar = screen.getByTestId('sp-site-preview-skipbar');
   expect(bar).toContainElement(screen.getByTestId('sp-site-sample-images'));
+  // One short line, the whole sentence on hover.
+  expect(screen.getByTestId('sp-site-sample-images')).toHaveTextContent('Sample images: upload your own');
+  expect(screen.getByTestId('sp-site-preview-skipnote')).toHaveAttribute('title', "Shown with the platform's sample images. Upload your own.");
+  // A page that shows no pictures (a field task taking photos) is not told about sample images.
+  rerender(<SpSitePreview config={config} previewLibrary hideImportNotice quiet barEnd={<button type="button">Phone</button>} />);
+  expect(screen.queryByTestId('sp-site-sample-images')).toBeNull();
+  rerender(<SpSitePreview config={withImages} previewLibrary hideImportNotice quiet barEnd={<button type="button">Phone</button>} />);
   expect(bar).toContainElement(screen.getByRole('button', { name: 'Phone' }));
   expect(screen.getByTestId('sp-site-preview-skipnote')).not.toHaveTextContent('Preview only');
   expect(screen.queryByRole('alert')).toBeNull();
