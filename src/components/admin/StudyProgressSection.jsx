@@ -6,10 +6,11 @@
  * researcher asks for any other view (a map of routes, photos by step…).
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Box, Button, Chip, Collapse, FormControlLabel, Switch, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material';
+import { Alert, Box, Button, Chip, Collapse, FormControlLabel, Switch, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, Link, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material';
 import { ExpandLess, ExpandMore, Refresh } from '@mui/icons-material';
 import { supabase } from '../../lib/supabase';
-import { loadStudyProgress, progressPeople, releaseSharedCell, sharedTables } from '../../lib/studyProgress';
+import { MARKS_LIST, loadStudyProgress, progressPeople, releaseSharedCell, sharedTables } from '../../lib/studyProgress';
+import { participantFileUrl } from '../../lib/participantFileView';
 import { PhotoRow } from './ProgressBlocks';
 
 /** How often the open Results page reads the progress again (ms). */
@@ -64,9 +65,48 @@ const when = (iso, zh) => {
 const shortId = (id) => (String(id).length > 14 ? `${String(id).slice(0, 6)}…${String(id).slice(-4)}` : String(id));
 const noteText = (note) => (note == null ? '' : typeof note === 'object' && !Array.isArray(note) ? Object.entries(note).map(([k, v]) => `${k}: ${typeof v === 'object' ? JSON.stringify(v) : v}`).join(' · ') : typeof note === 'object' ? JSON.stringify(note) : String(note));
 
+const isPicture = (f) => /^image\//i.test(String(f?.type || '')) || (!f?.type && /\.(jpe?g|png|webp|gif|heic)$/i.test(String(f?.name || '')));
+const sizeText = (bytes) => {
+  const n = Number(bytes) || 0;
+  return n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
+};
+
+/** One line per list; the time marks a lab study keeps (SPSite.mark) are named as such. */
+export function listSummary(name, items, zh) {
+  if (name === MARKS_LIST) {
+    const syncs = items.filter((m) => m?.mark === 'sync').length;
+    return zh ? `时间标记 ${items.length} 个（同步闪 ${syncs} 次）` : `${items.length} time marks (${syncs} sync flash${syncs === 1 ? '' : 'es'})`;
+  }
+  return zh ? `${name} ${items.length} 条` : `${name} ${items.length}`;
+}
+
+/** A file that is not a picture (a device's export): its name, size and a download link; fetched only when pressed. */
+function FileLink({ projectId, file, zh }) {
+  const [state, setState] = useState('');
+  const download = async (e) => {
+    e.preventDefault();
+    setState('busy');
+    try {
+      const url = await participantFileUrl(projectId, file.id);
+      const a = document.createElement('a');
+      a.href = url; a.download = file.name || 'file';
+      document.body.appendChild(a); a.click(); a.remove();
+      setState('');
+    } catch (err) {
+      setState(zh ? `下载失败：${err.message}` : `Download failed: ${err.message}`);
+    }
+  };
+  return <Typography variant="body2" data-testid="participant-file-link">
+    <Link href="#" onClick={download}>{file.name || file.id}</Link>
+    <Box component="span" sx={{ color: 'text.secondary' }}>{` · ${sizeText(file.size)}${file.label ? ` · ${file.label}` : ''}${state === 'busy' ? (zh ? ' · 正在下载…' : ' · downloading…') : state ? ` · ${state}` : ''}`}</Box>
+  </Typography>;
+}
+
 function PersonRow({ one, projectId, zh }) {
   const [open, setOpen] = useState(false);
   const listNames = Object.keys(one.lists);
+  const photos = one.files.filter(isPicture);
+  const otherFiles = one.files.filter((f) => !isPicture(f));
   return <>
     <TableRow hover data-testid="progress-person">
       <TableCell sx={{ width: 36, p: 0.5 }}><IconButton size="small" onClick={() => setOpen((v) => !v)} aria-label={zh ? '展开' : 'Expand'}>{open ? <ExpandLess fontSize="small" /> : <ExpandMore fontSize="small" />}</IconButton></TableCell>
@@ -84,12 +124,15 @@ function PersonRow({ one, projectId, zh }) {
         <Collapse in={open} unmountOnExit>
           <Box sx={{ py: 1.5 }}>
             {listNames.length > 0 && <Typography variant="body2" sx={{ mb: 1 }}>
-              {zh ? '记录：' : 'Lists: '}{listNames.map((k) => `${k} ${one.lists[k].length} ${zh ? '条' : ''}`).join('，')}
+              {zh ? '记录：' : 'Lists: '}{listNames.map((k) => listSummary(k, one.lists[k], zh)).join(zh ? '，' : ', ')}
             </Typography>}
             {one.history.length > 0 && <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
               {zh ? `改过 ${one.history.length} 次答案（每次改之前的值都留着，在导出里）。` : `${one.history.length} answer changes (each earlier value is kept, see the export).`}
             </Typography>}
-            {one.files.length > 0 && <PhotoRow projectId={projectId} size={110} items={one.files.map((f) => ({ file: f.id, label: [f.label, when(f.at, zh)].filter(Boolean).join(' · ') }))} />}
+            {photos.length > 0 && <PhotoRow projectId={projectId} size={110} items={photos.map((f) => ({ file: f.id, label: [f.label, when(f.at, zh)].filter(Boolean).join(' · ') }))} />}
+            {otherFiles.length > 0 && <Box sx={{ mt: photos.length ? 1 : 0, display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+              {otherFiles.map((f) => <FileLink key={f.id} projectId={projectId} file={f} zh={zh} />)}
+            </Box>}
             {!listNames.length && !one.files.length && !one.history.length && <Typography variant="body2" color="text.secondary">{zh ? '只有答案，没有别的记录。' : 'Answers only, nothing else recorded.'}</Typography>}
           </Box>
         </Collapse>

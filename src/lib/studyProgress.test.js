@@ -52,6 +52,21 @@ test('export holds one file per kind of record', () => {
   expect(files[1].content.trim().split('\r\n')).toHaveLength(3);
 });
 
+test('time marks from SPSite.mark go to their own marks.csv, not lists.csv', () => {
+  const withMarks = { ...data, records: [...data.records,
+    { id: 6, participant_id: 'p1', list: 'marks', item: { mark: 'sync', clock_ms: 1797800000000.5, t_ms: 812.3, screen: 'start' }, recorded_at: '2026-12-19T01:30:00Z' },
+    { id: 7, participant_id: 'p1', list: 'marks', item: { mark: 'image_on', clock_ms: 1797800004000.1, t_ms: 4811.9, screen: 'rate', name: 'a.jpg', trial: 2 }, recorded_at: '2026-12-19T01:30:04Z' },
+  ] };
+  const people = progressPeople(withMarks);
+  expect(people.find((p) => p.participant_id === 'p1').lists.marks).toHaveLength(2);
+  const files = progressExportFiles(people, sharedTables(data.cells));
+  const marks = files.find((f) => f.path === 'progress/marks.csv').content.trim().split('\r\n');
+  expect(marks[0]).toBe('participant_id,mark,clock_ms,t_ms,time,screen,name,info');
+  expect(marks[1]).toBe('p1,sync,1797800000000.5,812.3,2026-12-19T01:30:00Z,start,,');
+  expect(marks[2]).toBe('p1,image_on,1797800004000.1,4811.9,2026-12-19T01:30:04Z,rate,a.jpg,"{""trial"":2}"');
+  expect(files.find((f) => f.path === 'progress/lists.csv').content).not.toMatch(/image_on/);
+});
+
 test('loading reads pages and says when the tables are missing', async () => {
   const chain = (rows) => { const q = { select: () => q, eq: () => q, order: () => q, range: async () => ({ data: rows, error: null }) }; return q; };
   const ok = await loadStudyProgress({ from: (t) => chain(t === 'shared_cells' ? data.cells : t === 'participant_records' ? data.records : data.progress) }, 'proj');

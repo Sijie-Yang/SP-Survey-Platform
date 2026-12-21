@@ -765,6 +765,7 @@ export const SP_SITE_SDK_SOURCE = `
   var submitHandlers = [], submitQueue = [];
   function post(msg) { window.parent.postMessage(Object.assign({ source: 'sp-site' }, msg), '*'); }
   var screenShow = null;
+  var showingNow = '';
   // The text on screen and the page's lang: the platform's thank-you screen and completion
   // code follow the language this participant was reading (a page may offer several).
   function pageLanguage() {
@@ -1373,7 +1374,7 @@ export const SP_SITE_SDK_SOURCE = `
       post({ type: 'screens', list: clean, canShow: !!screenShow });
     },
     // Say which screen is on show now (its id from SPSite.screens), each time one is drawn.
-    showing: function (id) { post({ type: 'showing', id: String(id == null ? '' : id).slice(0, 80) }); },
+    showing: function (id) { showingNow = String(id == null ? '' : id).slice(0, 80); post({ type: 'showing', id: showingNow }); },
     getAnswers: function () { return answers; },
     getData: function (name) {
       // The study's own data files (config.json, a CSV) that came with the page.
@@ -1470,6 +1471,71 @@ export const SP_SITE_SDK_SOURCE = `
     },
     // A list that only grows, kept on the platform (a GPS track, a log). Kept on the phone first, so no signal loses nothing.
     addRecord: function (list, item) { return svc('record', { list: String(list || ''), item: item, at: new Date().toISOString() }); },
+    // A time mark for lab devices (eye tracker, EEG, heart rate, a headset): when something was on screen. Call it
+    // right after the screen changes; the time is that of the frame that shows the change (to about one frame).
+    // Kept in the list "marks" as { mark, clock_ms (ms since 1970, the computer's clock), t_ms (ms since the page
+    // opened), screen, ...info }. { now: true } in info takes the time at once (a key press).
+    mark: function (name, info) {
+      var extra = info && typeof info === 'object' ? info : {};
+      var now = extra.now === true;
+      return new Promise(function (resolve) {
+        var settled = false;
+        function stamp(t) {
+          if (settled) return; settled = true;
+          var at = typeof t === 'number' ? t : performance.now();
+          var origin = performance.timeOrigin || (Date.now() - performance.now());
+          var item = {};
+          Object.keys(extra).forEach(function (k) { if (k !== 'now') item[k] = extra[k]; });
+          item.mark = String(name == null ? '' : name).slice(0, 80);
+          item.clock_ms = Math.round((origin + at) * 10) / 10;
+          item.t_ms = Math.round(at * 10) / 10;
+          if (showingNow && item.screen == null) item.screen = showingNow;
+          svc('record', { list: 'marks', item: item, at: new Date(item.clock_ms).toISOString() }).then(function (r) {
+            resolve(Object.assign({}, r, { clock_ms: item.clock_ms, t_ms: item.t_ms }));
+          });
+        }
+        // The next frame is the one that paints what the page just changed; a hidden tab paints no frame.
+        if (now || typeof requestAnimationFrame !== 'function') stamp();
+        else { requestAnimationFrame(function (t) { stamp(t); }); laterTimer(function () { stamp(); }, 100); }
+      });
+    },
+    // Lines a lab device up with the page: a white square flashes in a screen corner with a short beep, and the
+    // mark "sync" is kept at the frame it appears. The device (a scene camera, a light sensor on the corner, a
+    // microphone) records the same moment. Call it from a button press (browsers only beep after one).
+    syncFlash: function (o) {
+      o = o || {};
+      var size = Math.max(20, Math.min(200, Number(o.size) || 80));
+      var corner = /^(top|bottom)-(left|right)$/.test(String(o.corner || '')) ? String(o.corner) : 'bottom-left';
+      var box = document.createElement('div');
+      box.setAttribute('aria-hidden', 'true');
+      box.setAttribute('data-sp-sync', '');
+      box.style.cssText = 'position:fixed;z-index:2147483647;pointer-events:none;width:' + size + 'px;height:' + size + 'px;background:#000;'
+        + corner.split('-').map(function (side) { return side + ':0;'; }).join('');
+      document.body.appendChild(box);
+      return new Promise(function (resolve) {
+        var flashed = false;
+        function flash() {
+          if (flashed) return; flashed = true;
+          box.style.background = '#fff';
+          if (o.beep !== false) {
+            try {
+              var AC = window.AudioContext || window.webkitAudioContext;
+              var ac = new AC(); var osc = ac.createOscillator(); var gain = ac.createGain();
+              osc.frequency.value = 1000; gain.gain.value = 0.2; osc.connect(gain); gain.connect(ac.destination);
+              osc.start(); osc.stop(ac.currentTime + 0.1);
+              laterTimer(function () { try { ac.close(); } catch (e) { /* closed already */ } }, 400);
+            } catch (e) { /* no sound here: the square is enough */ }
+          }
+          var marked = window.SPSite.mark('sync', o.info && typeof o.info === 'object' ? o.info : {});
+          laterTimer(function () { if (box.parentNode) box.parentNode.removeChild(box); }, Math.max(50, Number(o.ms) || 200));
+          marked.then(resolve);
+        }
+        // One dark frame first, so a light sensor sees the change from black to white.
+        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(function () { requestAnimationFrame(flash); });
+        else flash();
+        laterTimer(flash, 200);
+      });
+    },
     // This participant's rows of one list, oldest first: [{ item, at }].
     getRecords: function (list) {
       return svc('records', { list: String(list || '') }, 60000).then(function (r) { return r && Array.isArray(r.items) ? r.items : []; });

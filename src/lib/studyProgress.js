@@ -11,6 +11,9 @@
 
 
 const PAGE = 1000;
+
+/** The list SPSite.mark keeps its time marks in (lab devices: eye tracker, EEG, headset). */
+export const MARKS_LIST = 'marks';
 const MAX_RECORDS = 50000;
 
 const INTERNAL_KEYS = new Set(['__sp_page_text', '__sp_requests']);
@@ -196,9 +199,14 @@ export function progressExportFiles(people, tables) {
   const peopleCsv = csv(['participant_id', 'status', 'test', 'page', 'started_at', 'updated_at', 'finished_at', 'answers'],
     people.map((p) => [p.participant_id, p.status, p.is_test ? 'yes' : '', p.page ?? '', p.started_at, p.updated_at, p.finished_at, p.answers]));
   const listRows = [];
+  const markRows = [];
   people.forEach((p) => Object.entries(p.lists).forEach(([name, items]) => items.forEach((item) => {
     const { at, ...rest } = item;
-    listRows.push([p.participant_id, name, at, rest]);
+    if (name === MARKS_LIST) {
+      // SPSite.mark: one row per mark, the times as their own columns, to line a lab device's data up.
+      const { mark, clock_ms: clockMs, t_ms: tMs, screen, name: fileName, ...info } = rest;
+      markRows.push([p.participant_id, mark ?? '', clockMs ?? '', tMs ?? '', at, screen ?? '', fileName ?? '', Object.keys(info).length ? info : '']);
+    } else listRows.push([p.participant_id, name, at, rest]);
   })));
   const fileRows = [];
   people.forEach((p) => p.files.forEach((f) => fileRows.push([p.participant_id, f.id, f.name, f.label || '', f.type, f.size, f.at])));
@@ -209,6 +217,7 @@ export function progressExportFiles(people, tables) {
   return [
     { path: 'progress/participants.csv', content: peopleCsv },
     { path: 'progress/lists.csv', content: csv(['participant_id', 'list', 'at', 'item'], listRows) },
+    ...(markRows.length ? [{ path: 'progress/marks.csv', content: csv(['participant_id', 'mark', 'clock_ms', 't_ms', 'time', 'screen', 'name', 'info'], markRows) }] : []),
     { path: 'progress/files.csv', content: csv(['participant_id', 'file_id', 'name', 'label', 'type', 'size', 'at'], fileRows) },
     { path: 'progress/answer_changes.csv', content: csv(['participant_id', 'at', 'key', 'before', 'after'], historyRows) },
     { path: 'progress/shared_cells.csv', content: csv(['table', 'cell', 'participant_id', 'note', 'claimed_at'], sharedRows) },

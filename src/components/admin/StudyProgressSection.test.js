@@ -1,6 +1,6 @@
 import React from 'react';
 import { act, render, screen } from '@testing-library/react';
-import { useStudyProgress } from './StudyProgressSection';
+import { listSummary, useStudyProgress } from './StudyProgressSection';
 import { loadStudyProgress } from '../../lib/studyProgress';
 
 jest.mock('../../lib/supabase', () => ({ supabase: {} }));
@@ -42,4 +42,11 @@ test('a read that finds nothing new keeps the same list (panels are not drawn ag
   await act(async () => { jest.advanceTimersByTime(3000); });
   expect(loadStudyProgress.mock.calls.length).toBeGreaterThanOrEqual(3);
   expect(seen[seen.length - 1]).toBe(first);
+});
+
+test('time marks from a lab study are named as such, other lists by their name', () => {
+  const marks = [{ mark: 'sync' }, { mark: 'image_on' }, { mark: 'image_off' }];
+  expect(listSummary('marks', marks, true)).toBe('时间标记 3 个（同步闪 1 次）');
+  expect(listSummary('marks', marks, false)).toBe('3 time marks (1 sync flash)');
+  expect(listSummary('track', [{}, {}], true)).toBe('track 2 条');
 });

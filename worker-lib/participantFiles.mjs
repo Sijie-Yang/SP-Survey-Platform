@@ -13,7 +13,7 @@
  */
 
 export const PARTICIPANT_FILE_PREFIX = '_participant-files/';
-export const PARTICIPANT_FILE_MAX_BYTES = 15 * 1024 * 1024;
+export const PARTICIPANT_FILE_MAX_BYTES = 50 * 1024 * 1024;
 export const PARTICIPANT_FILE_MAX_COUNT = 500;
 
 const HEADER = {

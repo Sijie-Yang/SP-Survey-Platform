@@ -29,7 +29,7 @@ const FLUSH_EVERY_MS = 10000;
 const FLUSH_BATCH = 200;
 const IMAGE_SHRINK_ABOVE_BYTES = 2.5 * 1024 * 1024;
 const IMAGE_MAX_SIDE = 2560;
-const FILE_MAX_BYTES = 15 * 1024 * 1024;
+const FILE_MAX_BYTES = 50 * 1024 * 1024;
 
 /** A new secret for one participant: 32 random bytes as hex. */
 export function newProgressToken() {
@@ -52,7 +52,7 @@ export function continueLinkFor(href, token) {
 }
 
 /** The page asks for these; a page using any of them keeps its progress on the platform. */
-const PROGRESS_FEATURES_RE = /SPSite\s*\.\s*(saveFile|addRecord|getRecords|shared|getContinueLink)\b/;
+const PROGRESS_FEATURES_RE = /SPSite\s*\.\s*(saveFile|addRecord|getRecords|shared|getContinueLink|mark|syncFlash)\b/;
 
 /**
  * Whether this study keeps each participant's progress on the platform while they work
