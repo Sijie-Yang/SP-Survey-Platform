@@ -33,7 +33,7 @@ import {
   questionTitle,
   readSavedPanels,
 } from '../../src/lib/analysisPanels.js';
-import { loadResultsView } from './resultsHandlers.mjs';
+import { loadRecordedDigest, loadResultsView } from './resultsHandlers.mjs';
 import { handleResultsAiAnalysis } from './resultsAiAnalysis.mjs';
 import { getSkill } from './skillHandlers.mjs';
 
@@ -194,6 +194,8 @@ async function changeMetadata(env, ctx, projectId, change) {
 function defaultIo(env, ctx) {
   return {
     loadView: (projectId, filters = {}) => loadResultsView(env, ctx, projectId, filters),
+    // What the page recorded along the way (eye tracking, lists, marks), counted; the study's owner was checked by loadView.
+    recorded: (projectId, surveyConfig, tests) => loadRecordedDigest(env, projectId, surveyConfig, { tests }),
     // The same model call as the button: the researcher's own Assistant model, or the platform's free one.
     analyse: (body) => handleResultsAiAnalysis(env, ctx.userId, body),
     readMetadata: (projectId) => readMetadata(env, ctx, projectId),
@@ -214,6 +216,7 @@ function testFillIo(io, seen) {
     ...io,
     loadView: async (projectId) => {
       const view = await io.loadView(projectId);
+      seen.surveyConfig = view.surveyConfig;
       if (view.rows.length) return view;
       const tests = await io.loadView(projectId, { dataSource: 'practice' });
       if (!tests?.rows?.length) return view;
@@ -223,9 +226,14 @@ function testFillIo(io, seen) {
   };
 }
 
-function withTestFillNote(out, seen) {
-  if (!seen.testFills || !out || typeof out !== 'object') return out;
-  return { ...out, testFills: seen.testFills, note: `${TEST_FILL_NOTE} ${out.note || ''}`.trim() };
+/** The result as the model gets it: says when it stands on test fills, and what the page recorded besides the answers. */
+async function withStudyNotes(out, seen, io, projectId) {
+  if (!out || typeof out !== 'object') return out;
+  let next = out;
+  if (seen.testFills) next = { ...next, testFills: seen.testFills, note: `${TEST_FILL_NOTE} ${next.note || ''}`.trim() };
+  const recorded = seen.surveyConfig && io.recorded ? await Promise.resolve(io.recorded(projectId, seen.surveyConfig, Boolean(seen.testFills))).catch(() => null) : null;
+  if (recorded) next = { ...next, recorded, note: `${next.note || ''} ${recorded.note}`.trim() };
+  return next;
 }
 
 const TEST_FILL_NOTE = 'There are no responses yet: this was worked out on the test fill(s) made through the link on the platform\'s sample pictures, which the Results page shows as a preview (switch to "practice and test fills"). Real responses will be analysed the same way.';
@@ -683,11 +691,11 @@ export function createResultsAnalysisTools({ env, ctx, projectIdOf, language = '
  */
 export async function generateQuestionAnalysisForProject(env, ctx, projectId, args = {}, io = defaultIo(env, ctx)) {
   const seen = { testFills: 0 };
-  return withTestFillNote(await generateQuestionAnalysisOnView(env, ctx, projectId, args, testFillIo(io, seen)), seen);
+  return withStudyNotes(await generateQuestionAnalysisOnView(env, ctx, projectId, args, testFillIo(io, seen)), seen, io, projectId);
 }
 
 /** "Analysis panel" for picked questions (on the test fills while there are no responses yet). */
 export async function addAnalysisPanelForProject(env, ctx, projectId, args = {}, io = defaultIo(env, ctx), options = {}) {
   const seen = { testFills: 0 };
-  return withTestFillNote(await addAnalysisPanelOnView(env, ctx, projectId, args, testFillIo(io, seen), options), seen);
+  return withStudyNotes(await addAnalysisPanelOnView(env, ctx, projectId, args, testFillIo(io, seen), options), seen, io, projectId);
 }
