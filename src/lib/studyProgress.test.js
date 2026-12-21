@@ -67,6 +67,16 @@ test('time marks from SPSite.mark go to their own marks.csv, not lists.csv', () 
   expect(files.find((f) => f.path === 'progress/lists.csv').content).not.toMatch(/image_on/);
 });
 
+test('webcam gaze points go to gaze.csv, one row per point', () => {
+  const withGaze = { ...data, records: [...data.records,
+    { id: 8, participant_id: 'p1', list: 'gaze', item: { name: 'a.jpg', screen: 'rate', points: [[1200, 0.25, 0.5], [1300, 0.3, 0.52]], outside: 1 }, recorded_at: '2026-12-21T01:30:00Z' },
+  ] };
+  const files = progressExportFiles(progressPeople(withGaze), sharedTables(data.cells));
+  const gaze = files.find((f) => f.path === 'progress/gaze.csv').content.trim().split('\r\n');
+  expect(gaze).toEqual(['participant_id,name,screen,t_ms,x,y', 'p1,a.jpg,rate,1200,0.25,0.5', 'p1,a.jpg,rate,1300,0.3,0.52']);
+  expect(files.find((f) => f.path === 'progress/lists.csv').content).not.toMatch(/a\.jpg/);
+});
+
 test('loading reads pages and says when the tables are missing', async () => {
   const chain = (rows) => { const q = { select: () => q, eq: () => q, order: () => q, range: async () => ({ data: rows, error: null }) }; return q; };
   const ok = await loadStudyProgress({ from: (t) => chain(t === 'shared_cells' ? data.cells : t === 'participant_records' ? data.records : data.progress) }, 'proj');

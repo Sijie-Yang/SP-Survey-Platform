@@ -14,6 +14,8 @@ const PAGE = 1000;
 
 /** The list SPSite.mark keeps its time marks in (lab devices: eye tracker, EEG, headset). */
 export const MARKS_LIST = 'marks';
+/** SPSite.gaze keeps each tracked element's points ([t_ms, x, y], shares of the element) in this list. */
+export const GAZE_LIST = 'gaze';
 const MAX_RECORDS = 50000;
 
 const INTERNAL_KEYS = new Set(['__sp_page_text', '__sp_requests']);
@@ -200,12 +202,18 @@ export function progressExportFiles(people, tables) {
     people.map((p) => [p.participant_id, p.status, p.is_test ? 'yes' : '', p.page ?? '', p.started_at, p.updated_at, p.finished_at, p.answers]));
   const listRows = [];
   const markRows = [];
+  const gazeRows = [];
   people.forEach((p) => Object.entries(p.lists).forEach(([name, items]) => items.forEach((item) => {
     const { at, ...rest } = item;
     if (name === MARKS_LIST) {
       // SPSite.mark: one row per mark, the times as their own columns, to line a lab device's data up.
       const { mark, clock_ms: clockMs, t_ms: tMs, screen, name: fileName, ...info } = rest;
       markRows.push([p.participant_id, mark ?? '', clockMs ?? '', tMs ?? '', at, screen ?? '', fileName ?? '', Object.keys(info).length ? info : '']);
+    } else if (name === GAZE_LIST && Array.isArray(rest.points)) {
+      // SPSite.gaze: one row per point, x and y as shares of the element (0 = left/top, 1 = right/bottom).
+      rest.points.forEach((pt) => {
+        if (Array.isArray(pt)) gazeRows.push([p.participant_id, rest.name ?? '', rest.screen ?? '', pt[0], pt[1], pt[2]]);
+      });
     } else listRows.push([p.participant_id, name, at, rest]);
   })));
   const fileRows = [];
@@ -218,6 +226,7 @@ export function progressExportFiles(people, tables) {
     { path: 'progress/participants.csv', content: peopleCsv },
     { path: 'progress/lists.csv', content: csv(['participant_id', 'list', 'at', 'item'], listRows) },
     ...(markRows.length ? [{ path: 'progress/marks.csv', content: csv(['participant_id', 'mark', 'clock_ms', 't_ms', 'time', 'screen', 'name', 'info'], markRows) }] : []),
+    ...(gazeRows.length ? [{ path: 'progress/gaze.csv', content: csv(['participant_id', 'name', 'screen', 't_ms', 'x', 'y'], gazeRows) }] : []),
     { path: 'progress/files.csv', content: csv(['participant_id', 'file_id', 'name', 'label', 'type', 'size', 'at'], fileRows) },
     { path: 'progress/answer_changes.csv', content: csv(['participant_id', 'at', 'key', 'before', 'after'], historyRows) },
     { path: 'progress/shared_cells.csv', content: csv(['table', 'cell', 'participant_id', 'note', 'claimed_at'], sharedRows) },

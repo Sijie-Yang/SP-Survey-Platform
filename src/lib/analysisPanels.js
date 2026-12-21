@@ -356,7 +356,10 @@ export function panelAskRecords(picked, rows, { people = null } = {}) {
 const PROGRESS_FIELDS = `Every record also has:
   status: "finished" or "in_progress" (people still doing the task are included, with what they saved so far)
   started_at, updated_at: ISO times
-  lists: { listName: [items] } what the page added along the way (each item has "at", its time; a position has lat, lng)
+  lists: { listName: [items] } what the page added along the way (each item has "at", its time; a position has lat, lng;
+    lists.marks: time marks { mark, name, clock_ms, t_ms, screen } for a lab device;
+    lists.gaze: webcam eye tracking, one item per image shown { name, screen, points: [[t_ms, x, y]] } with x, y as shares
+    of the image: show them on the pictures with a "points" block, points: [{ image: name, x, y, rater: participant_id }])
   files: [{ id, name, type, size, label, at }] photos and files the participant sent (show them with a "gallery" block: items: [{ file: id, label }])
   shared: [{ table, cell, note, at }] places this participant holds in the study's shared tables now`;
 

@@ -49,3 +49,13 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## MediaPipe Tasks Vision (webcam eye tracking)
+
+Copyright 2023 The MediaPipe Authors
+
+Source: https://github.com/google-ai-edge/mediapipe (npm @mediapipe/tasks-vision 1.5.0;
+the WebAssembly files and the face_landmarker.task model are served from
+public/vendor/mediapipe/1.5.0/)
+
+License: Apache License 2.0 (copy in public/vendor/mediapipe/1.5.0/LICENSE)

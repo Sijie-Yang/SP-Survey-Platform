@@ -1303,6 +1303,36 @@ export const SP_SITE_SDK_SOURCE = `
   // (src/lib/participantServices.js). Every call answers, at the latest after a while with
   // { ok: false, error: 'timeout' }, so a page never waits for ever.
   var watchers = {}, watchSeq = 0;
+  // Eye tracking (SPSite.gaze): the platform sends each guess of where the eyes are, in this page's pixels.
+  var gazeTrackers = [], gazeOn = false;
+  function gazePoint(d) {
+    var origin = performance.timeOrigin || (Date.now() - performance.now());
+    var t = Math.round(Number(d.clock_ms) - origin);
+    gazeTrackers.forEach(function (g) {
+      if (!g.el || !g.el.isConnected) return;
+      var r = g.el.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      var x = (Number(d.x) - r.left) / r.width, y = (Number(d.y) - r.top) / r.height;
+      if (!(x >= 0 && x <= 1 && y >= 0 && y <= 1)) { g.outside += 1; return; }
+      var bucket = Math.floor(t / 100);
+      if (bucket === g.bucket) return;
+      g.bucket = bucket;
+      g.points.push([t, Math.round(x * 1000) / 1000, Math.round(y * 1000) / 1000]);
+    });
+  }
+  function gazeSave(g) {
+    // Nothing seen (no calibration, the camera off): nothing to keep.
+    if (!g.points.length && !g.outside) return Promise.resolve({ ok: true, points: 0 });
+    var jobs = [];
+    for (var i = 0; i < g.points.length || i === 0; i += 400) {
+      var part = g.points.slice(i, i + 400);
+      jobs.push(svc('record', { list: 'gaze', item: { name: g.name, screen: g.screen, points: part, outside: i === 0 ? g.outside : 0 }, at: new Date().toISOString() }));
+    }
+    return Promise.all(jobs).then(function (rs) {
+      var bad = rs.filter(function (r) { return !r || !r.ok; })[0];
+      return bad || { ok: true, points: g.points.length };
+    });
+  }
   function svc(op, args, ms) {
     var timer;
     return Promise.race([
@@ -1342,6 +1372,8 @@ export const SP_SITE_SDK_SOURCE = `
         try { screenShow(String(d.id || '')); shownOk = true; } catch (err) { shownError = String(err && err.message || err); console.error(err); }
       }
       post({ type: 'show-screen-done', requestId: d.requestId, id: String(d.id || ''), ok: shownOk, error: shownError });
+    } else if (d.type === 'gaze-point') {
+      gazePoint(d);
     } else if (d.type === 'location-point' && watchers[d.id]) {
       try { watchers[d.id](d.point); } catch (err) { console.error(err); }
     } else if (d.type === 'result' && pending[d.requestId]) {
@@ -1535,6 +1567,36 @@ export const SP_SITE_SDK_SOURCE = `
         else flash();
         laterTimer(flash, 200);
       });
+    },
+    // Webcam eye tracking. The platform opens the camera and shows its own set-up (9 dots to look at, then 4
+    // to check); the page only gets places on the screen. calibrate() → { ok, accuracy (mean error as a share of
+    // the screen width), error: 'denied' | 'no_camera' | 'no_face' | 'poor' | 'skipped' | 'load_failed' | 'unsupported' }.
+    // track(element, { name }) keeps where on that element (an image) the eyes are, as shares of its width and
+    // height, about 10 times a second; .stop() saves them in the list "gaze": { name, screen, points: [[t_ms, x, y]] }.
+    gaze: {
+      calibrate: function () {
+        return svc('gaze-calibrate', { lang: pageLanguage().lang }, 300000).then(function (r) {
+          window.SPSite.mark('gaze_calibration', { ok: !!(r && r.ok), accuracy: r && r.accuracy != null ? r.accuracy : null, error: r && r.error ? String(r.error) : null, now: true });
+          return r;
+        });
+      },
+      track: function (el, o) {
+        o = o || {};
+        var g = { el: el, name: String(o.name == null ? '' : o.name).slice(0, 200), screen: showingNow, points: [], outside: 0, bucket: null };
+        gazeTrackers.push(g);
+        if (!gazeOn) { gazeOn = true; svc('gaze-start', {}); }
+        var stopped = null;
+        return {
+          stop: function () {
+            if (stopped) return stopped;
+            gazeTrackers = gazeTrackers.filter(function (x) { return x !== g; });
+            if (!gazeTrackers.length && gazeOn) { gazeOn = false; svc('gaze-stop', {}); }
+            stopped = gazeSave(g);
+            return stopped;
+          }
+        };
+      },
+      end: function () { gazeTrackers = []; gazeOn = false; return svc('gaze-end', {}); }
     },
     // This participant's rows of one list, oldest first: [{ item, at }].
     getRecords: function (list) {

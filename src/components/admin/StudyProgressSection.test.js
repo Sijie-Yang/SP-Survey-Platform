@@ -49,4 +49,7 @@ test('time marks from a lab study are named as such, other lists by their name',
   expect(listSummary('marks', marks, true)).toBe('时间标记 3 个（同步闪 1 次）');
   expect(listSummary('marks', marks, false)).toBe('3 time marks (1 sync flash)');
   expect(listSummary('track', [{}, {}], true)).toBe('track 2 条');
+  const gaze = [{ name: 'a.jpg', screen: 'rate', points: [[1, 0.1, 0.2], [2, 0.1, 0.2]] }, { name: 'a.jpg', screen: 'rate', points: [[3, 0.1, 0.2]] }, { name: 'b.jpg', screen: 'rate', points: [] }];
+  expect(listSummary('gaze', gaze, true)).toBe('注视记录 2 段（3 个点）');
+  expect(listSummary('gaze', gaze, false)).toBe('2 gaze recordings (3 points)');
 });

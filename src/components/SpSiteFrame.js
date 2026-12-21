@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import { applySiteAnswer, missingRequired, prepareSiteDocument } from '../lib/spSite';
 import { createMemoryServices } from '../lib/participantServices';
 import { answerServiceRequest } from '../lib/spSiteServicesHost';
+import { createGazeHost } from '../lib/gazeHost';
 
 /**
  * Hosts an LLM-designed survey site (SP-Scheme) in a sandboxed iframe.
@@ -58,6 +59,23 @@ export default function SpSiteFrame({
   useEffect(() => () => ownServices?.dispose(), [ownServices]);
   const servicesRef = useRef(null);
   servicesRef.current = services || ownServices;
+  // Eye tracking (SPSite.gaze): the camera is opened here, only when the page asks, and closed with the page.
+  const gazeRef = useRef(null);
+  const gazeFor = useRef(null);
+  if (!gazeFor.current) {
+    gazeFor.current = {
+      host: () => { if (!gazeRef.current) gazeRef.current = createGazeHost(); return gazeRef.current; },
+      calibrate: (args) => gazeFor.current.host().calibrate(args),
+      // The host's guesses are in this window's pixels; the page wants its own.
+      start: (onPoint) => gazeFor.current.host().start((p) => {
+        const r = frameRef.current?.getBoundingClientRect?.() || { left: 0, top: 0 };
+        onPoint({ x: p.x - r.left, y: p.y - r.top, clock_ms: p.clock_ms });
+      }),
+      stop: () => (gazeRef.current ? gazeRef.current.stop() : { ok: true }),
+      end: () => { gazeRef.current?.dispose(); gazeRef.current = null; return { ok: true }; },
+    };
+  }
+  useEffect(() => () => { gazeRef.current?.dispose(); gazeRef.current = null; }, []);
   // Questions and answers are embedded as boot data so the page can read them
   // synchronously; the key keeps the iframe from reloading on equal props.
   const bootKey = JSON.stringify({ questions, survey, answers: initialAnswers, allowedHosts, media, state: initialState || undefined });
@@ -121,7 +139,7 @@ export default function SpSiteFrame({
         });
         return;
       }
-      if (answerServiceRequest(data, { services: servicesRef.current, reply: (message) => reply(frame, message) })) return;
+      if (answerServiceRequest(data, { services: servicesRef.current, gaze: gazeFor.current, reply: (message) => reply(frame, message) })) return;
       if (data.type === 'preview-skip-done') {
         const done = skips.current.pending[data.requestId];
         delete skips.current.pending[data.requestId];
