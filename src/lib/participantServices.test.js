@@ -11,6 +11,8 @@ describe('which studies keep progress on the platform', () => {
   test('a page using a stored ability does; an ordinary page does not', () => {
     expect(studySavesProgress({ spSite: { html: '<script>SPSite.saveFile(f)</script>' } })).toBe(true);
     expect(studySavesProgress({ spSite: { html: '<script>SPSite.shared.claim("a","b")</script>' } })).toBe(true);
+    expect(studySavesProgress({ spSite: { html: '<script>SPSite.mark("image_on", { name: f.name })</script>' } })).toBe(true);
+    expect(studySavesProgress({ spSite: { html: '<script>SPSite.syncFlash()</script>' } })).toBe(true);
     expect(studySavesProgress({ spSite: { html: '<script>SPSite.answer("q", 1)</script>' } })).toBe(false);
     expect(studySavesProgress({ spSite: { html: '<script>SPSite.location()</script>' } })).toBe(false);
     expect(studySavesProgress({ saveProgress: true, spSite: { html: '' } })).toBe(true);
