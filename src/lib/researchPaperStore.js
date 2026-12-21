@@ -351,6 +351,16 @@ export async function listPublicResearchPapers({ pageSize = 1000 } = {}) {
   }
 }
 
+/** How many approved papers the public library lists (0 when it cannot be read). */
+export async function countPublicResearchPapers() {
+  if (!supabase) return 0;
+  const { count, error } = await supabase
+    .from('research_papers')
+    .select('id', { count: 'exact', head: true })
+    .eq('status', 'approved');
+  return error ? 0 : (count || 0);
+}
+
 const abstractCache = new Map();
 
 /** One approved paper's abstract, fetched once per paper ('' when none). */
