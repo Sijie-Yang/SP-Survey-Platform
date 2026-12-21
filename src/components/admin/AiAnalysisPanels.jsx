@@ -45,6 +45,12 @@ function PanelView({ panel, questions, rows, people, site, pageHtmlOf, zh, busy,
   const title = picked.picked.length ? picked.picked.map(questionTitle).join(' + ') : (zh ? '题目已不在问卷里' : 'Questions no longer in the survey');
   const result = state.result;
   const askFailure = (panel.failed || []).find((f) => f.name === PANEL_ASK);
+  // The pictures the pages showed, for what the model drew from the people's own records (e.g. gaze points).
+  const allMedia = useMemo(() => {
+    const out = new Map();
+    (result?.sections || []).forEach((section) => { if (section.media?.forEach) section.media.forEach((url, name) => { if (!out.has(name)) out.set(name, url); }); });
+    return out;
+  }, [result]);
   return <Accordion expanded={expanded} onChange={(_, open) => onToggle(open)} disableGutters variant="outlined" data-testid="ai-panel" sx={{ mb: 1.5, '&:before': { display: 'none' } }}>
     <AccordionSummary expandIcon={<ExpandMore />}>
       <Box sx={{ minWidth: 0 }}>
@@ -131,7 +137,7 @@ function PanelView({ panel, questions, rows, people, site, pageHtmlOf, zh, busy,
           </Alert>
           {result.extra.error
             ? <Alert severity="warning" sx={{ mb: 2 }}>{zh ? `这段代码在现在的回答上没有跑通：${result.extra.error}。点“重新生成”再试一次。` : `The code did not run on the current responses: ${result.extra.error}. Use "Regenerate" to try again.`}</Alert>
-            : <AiAnalysisBlocks blocks={result.extra.blocks} />}
+            : <AiAnalysisBlocks blocks={result.extra.blocks} media={allMedia} />}
         </Box>}
         {!panel.extra && askFailure && <Alert severity="info" sx={{ mt: 1.5 }} data-testid="ai-panel-ask-failed">
           {zh

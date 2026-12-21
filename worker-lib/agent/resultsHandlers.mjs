@@ -626,7 +626,7 @@ export async function summarizeResponses(env, ctx, projectId, filters = {}) {
     const preview = await summarizeResponses(env, ctx, projectId, { ...filters, dataSource: 'practice' });
     preview.n_test_fills = testFills;
     preview.showing = 'test_fills';
-    preview.note = `No responses yet. These numbers are from ${testFills} test fill(s) made through the link on the platform's sample pictures: the Results page shows them as a preview of the analysis (question cards, AI analyses, analysis panels, eye-tracking attention maps). They are not responses, are never counted or downloaded, and the analysis will look the same on real responses. Say "test fill", not "no submissions". ${payload.note}`;
+    preview.note = `No responses yet. These numbers are from ${testFills} test fill(s) made through the link on the platform's sample pictures: the Results page shows them as a preview of the analysis (question cards, AI analyses, analysis panels, eye-tracking attention maps). They are not responses and are never counted or downloaded, but their data is real: the Results page draws it now (an analysis panel shows this test fill's own eye-tracking points on the pictures, for example), and real responses will be analysed the same way. Tell the researcher what the test fill already shows on the Results page; do not say there is nothing to see, and do not make uploading images a condition for seeing the analysis. ${payload.note}`;
     return preview;
   }
   return payload;
