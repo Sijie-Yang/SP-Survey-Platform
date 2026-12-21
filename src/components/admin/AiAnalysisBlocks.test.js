@@ -41,3 +41,20 @@ test('the same file name in two folders: each is named with its folder and drawn
   expect(screen.getByTestId('ai-points').textContent).toMatch(/day\/s06\.jpg · 2 points.*night\/s06\.jpg · 1 point/);
   expect(screen.getAllByRole('img').map((img) => img.getAttribute('src'))).toEqual([day, night]);
 });
+
+// Peter 2026-12-22: a test fill on the sample pictures recorded gaze on street_2.jpg, street_3.jpg (the
+// samples repeated under numbered names); only the un-numbered one showed its picture.
+test('a sample picture repeated under a numbered name shows the sample', () => {
+  const url = 'https://media.sp-survey.org/skill-preview/4973_103.87_1.37.jpg';
+  const library = new Map([['4973_103.87_1.37.jpg', url]]);
+  show(block([{ image: '4973_103.87_1.37_2.jpg', x: 0.5, y: 0.5 }, { image: '4973_103.87_1.37_3.jpg', x: 0.2, y: 0.2 }]), library);
+  const imgs = screen.getAllByRole('img');
+  expect(imgs.map((i) => i.getAttribute('src'))).toEqual([url, url]);
+  expect(screen.getByTestId('ai-points').textContent).not.toMatch(/not in the media library/);
+});
+
+test('a numbered name that is in the library itself is not swapped for another', () => {
+  const library = new Map([['street.jpg', 'https://m/street.jpg'], ['street_2.jpg', 'https://m/street_2.jpg']]);
+  show(block([{ image: 'street_2.jpg', x: 0.5, y: 0.5 }]), library);
+  expect(screen.getByRole('img').getAttribute('src')).toBe('https://m/street_2.jpg');
+});

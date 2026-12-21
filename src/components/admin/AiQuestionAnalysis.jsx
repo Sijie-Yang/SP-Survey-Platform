@@ -46,7 +46,11 @@ function useLenientResolver(extra) {
     // Pages often name an image without its extension ("IMG0395").
     const byStem = new Map();
     byName.forEach((url, name) => { const stem = name.replace(/\.[a-z0-9]+$/i, ''); if (!byStem.has(stem)) byStem.set(stem, url); });
-    return { get: (key) => map?.get?.(key) || byName.get(baseName(key)) || byStem.get(baseName(key).replace(/\.[a-z0-9]+$/i, '')) || null };
+    const find = (key) => map?.get?.(key) || byName.get(baseName(key)) || byStem.get(baseName(key).replace(/\.[a-z0-9]+$/i, '')) || null;
+    // Before the study has its own images, the platform's sample pictures are repeated under numbered names
+    // (street.jpg, street_2.jpg, street_3.jpg: standInNames in spSite.js); a numbered name shows its sample.
+    const sample = (key) => { const m = /^(.*)_(\d+)(\.[a-z0-9]+)?$/i.exec(baseName(key)); return m && Number(m[2]) >= 2 ? find(`${m[1]}${m[3] || ''}`) : null; };
+    return { get: (key) => find(key) || sample(key) };
   }, [map, extra]);
 }
 
