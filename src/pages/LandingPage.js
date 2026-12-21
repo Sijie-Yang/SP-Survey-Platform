@@ -28,6 +28,7 @@ import {
 import { fairDefaultOrder } from '../lib/fairOrder';
 import { templateSource } from '../lib/templateFacets';
 import { labelWidthUnits } from '../components/library/DownloadListButton';
+import { countPublicResearchPapers } from '../lib/researchPaperStore';
 
 const CLAMP = (lines) => ({
   display: '-webkit-box',
@@ -96,6 +97,7 @@ export default function LandingPage() {
   const { templates, loading: loadingTemplates } = useTemplateLibrary();
   const [onlineLiveCount, setOnlineLiveCount] = useState(0);
   const [benchSummary, setBenchSummary] = useState(null);
+  const [paperCount, setPaperCount] = useState(0);
   const heroBgRef = useRef(null);
   const [openedAt] = useState(() => new Date());
   const heroContentRef = useRef(null);
@@ -116,6 +118,7 @@ export default function LandingPage() {
         }
       })
       .catch(() => setBenchSummary(null));
+    countPublicResearchPapers().then(setPaperCount).catch(() => setPaperCount(0));
   }, []);
 
   useEffect(() => {
@@ -167,9 +170,19 @@ export default function LandingPage() {
   const homeTemplates = libraryTemplates.filter((tpl) => tpl.show_on_landing !== false).slice(0, HOME_TEMPLATE_COUNT);
   const homeSchemes = homeSchemeExamples(schemeExamples);
 
+  // The library buttons say how many entries each list holds, read live
+  // (Peter 2026-12-21); the template button opens the whole list, so the number matches.
+  const isEnglish = String(language || '').startsWith('en');
+  const countText = (n) => new Intl.NumberFormat(language || 'en').format(n);
+  // Same set as the "All" tab of /templates (filterTemplates there): every template but the demos.
+  const templateCount = loadingTemplates ? 0 : templates.filter((tpl) => templateSource(tpl) !== 'demo').length;
   const heroLibraries = [
-    ['/templates', <Collections key="i" />, String(language || '').startsWith('en') ? 'Template library' : t.navTemplates],
-    ['/papers', <LibraryBooks key="i" />, String(language || '').startsWith('en') ? 'Paper library' : t.navPaperLibrary],
+    ['/templates?source=all', <Collections key="i" />, templateCount
+      ? tf(t.landBrowseTemplates || 'Browse {n} templates', { n: countText(templateCount) })
+      : (isEnglish ? 'Template library' : t.navTemplates)],
+    ['/papers', <LibraryBooks key="i" />, paperCount
+      ? tf(t.landBrowsePapers || 'Browse {n} papers', { n: countText(paperCount) })
+      : (isEnglish ? 'Paper library' : t.navPaperLibrary)],
   ];
   const wideLibraries = heroLibraries.some(([, , label]) => labelWidthUnits(label) > 16);
 
@@ -388,7 +401,7 @@ export default function LandingPage() {
                   href={to}
                   onClick={(e) => { e.preventDefault(); navigate(to); }}
                   startIcon={icon}
-                  data-testid={`hero-link-${to.slice(1)}`}
+                  data-testid={`hero-link-${to.split('?')[0].slice(1)}`}
                   sx={{
                     ...heroButtonSx(1 + i),
                     // A long name (some languages) would break in half a row: each library gets its own row.
@@ -526,13 +539,6 @@ export default function LandingPage() {
                 </Box>
               ))}
             </Box>
-            {schemeExamples.length > homeSchemes.length && (
-              <Box sx={{ textAlign: 'center', mt: 4 }}>
-                <Button variant="outlined" onClick={() => navigate('/templates?source=ai')}>
-                  {tf(t.landSchemeViewAll || 'View all {n} SP-Scheme examples →', { n: schemeExamples.length })}
-                </Button>
-              </Box>
-            )}
           </Container>
         </Box>
       )}
@@ -562,10 +568,10 @@ export default function LandingPage() {
         )}
 
         <Box sx={{ textAlign: 'center', mt: 4 }}>
-          <Button variant="contained" size="large" onClick={() => navigate('/templates')} sx={{ fontWeight: 700 }}>
+          <Button variant="contained" size="large" onClick={() => navigate('/templates?source=all')} sx={{ fontWeight: 700 }}>
             {loadingTemplates
               ? (t.landViewAllTemplatesShort || 'View all templates →')
-              : tf(t.landViewAllTemplates || 'View all {n} templates →', { n: templates.length })}
+              : tf(t.landViewAllTemplates || 'View all {n} templates →', { n: countText(templateCount) })}
           </Button>
         </Box>
       </Container>
