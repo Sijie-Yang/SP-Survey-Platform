@@ -560,11 +560,13 @@ export function walkSite(html, {
         // With contents the walk knows the screen: the same one press after press, nothing new recorded
         // (a round of a repeated task is new), and the page has not gone on: it stays there. A press that
         // shows new words on that screen (a ranking of 48 states filled one tap at a time, pictures shown
-        // one after another) or lands while the page waits for its own timer is not counted.
+        // one after another) or lands while the page waits for its own timer is not counted, and new words
+        // start the count again (a timed screen that shows each picture in turn, 15 s apiece).
         if (contents && contents.length && showing) {
           const words = String(result.words || '');
           if (showing !== lastShown || freshThisPress) { sameShown = 0; wordsSeen.clear(); }
           else if (wordsSeen.has(words) && !result.waiting) sameShown += 1;
+          else if (!wordsSeen.has(words)) sameShown = 0;
           wordsSeen.add(words);
           lastShown = showing;
           if (!kind && sameShown >= STAY_LIMIT) kind = 'stays';
