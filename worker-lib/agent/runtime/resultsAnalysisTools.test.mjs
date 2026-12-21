@@ -27,6 +27,7 @@ import { resolveModelRoute } from './registry.mjs';
 import { evaluateAnalysis, readSavedAnalyses, buildAnalysisRecords } from '../../../src/lib/aiQuestionAnalysis.js';
 import { evaluatePanel, readSavedPanels, PANEL_MAX_SAVED } from '../../../src/lib/analysisPanels.js';
 import { baseEnv, fakeSupabase, projectRow } from '../../mcp/fakePlatform.testkit.mjs';
+import { summarizeResponses } from '../resultsHandlers.mjs';
 
 const IMAGES = ['a.jpg', 'b.jpg', 'c.jpg', 'd.jpg'];
 
@@ -694,5 +695,77 @@ describe('digest of an analysis for the model', () => {
     const all = digestBlocks(blocks, { left: { count: 0 } });
     assert.equal(all.length, 4);
     assert.equal(all[1].rows.length, 10);
+  });
+});
+
+// Peter 2026-12-22: a study with only a test fill (link filled on the sample pictures) showed that fill on
+// the Results page, but the Assistant said "0 responses" and would not make an analysis.
+describe('a study with only test fills', () => {
+  function testFillIo(view) {
+    const empty = { ...view, rows: [] };
+    const { io, calls } = fakeIo(view);
+    const asked = [];
+    io.loadView = async (_id, filters = {}) => {
+      asked.push(filters.dataSource || 'human');
+      return filters.dataSource === 'practice' ? { ...view, project: view.project } : { ...empty, project: view.project };
+    };
+    return { io, calls, asked };
+  }
+
+  it('makes the analysis on the test fills and says they are test fills', async () => {
+    const view = study({ rows: 1 });
+    const { io, asked } = testFillIo(view);
+    const out = await generateQuestionAnalysisForProject({}, { userId: 'u1' }, 'proj_1', { questionName: 'street_task' }, io);
+    assert.equal(out.saved, true);
+    assert.equal(out.testFills, 1);
+    assert.match(out.note, /test fill/);
+    assert.deepEqual(asked, ['human', 'practice']);
+  });
+
+  it('makes a panel on the test fills', async () => {
+    const view = study({ rows: 1 });
+    const { io } = testFillIo(view);
+    const out = await addAnalysisPanelForProject({}, { userId: 'u1' }, 'proj_1', { questionNames: ['comfort', 'gender'] }, io);
+    assert.equal(out.saved, true);
+    assert.equal(out.testFills, 1);
+    assert.match(out.note, /^There are no responses yet: this was worked out on the test fill/);
+  });
+
+  it('uses real responses when there are any, and says nothing about test fills', async () => {
+    const view = study({ rows: 3 });
+    const { io } = fakeIo(view);
+    const out = await addAnalysisPanelForProject({}, { userId: 'u1' }, 'proj_1', { questionNames: ['comfort', 'gender'] }, io);
+    assert.equal(out.saved, true);
+    assert.equal(out.testFills, undefined);
+  });
+});
+
+describe('only a test fill stored (in-memory database)', () => {
+  it('the summary and the tools read the test fill and call it one', async () => {
+    const view = study({ rows: 1 });
+    const stored = view.rows.map((row) => ({ ...row, project_id: 'proj_1_abc', survey_metadata: { survey_revision: 'rev1', practice_mode: true, practice_reason: 'preview_media_library', preview_media_library: true } }));
+    const db = fakeSupabase({ projects: [projectRow({ survey_config_draft: view.surveyConfig })], responses: stored });
+    try {
+      const env = baseEnv();
+      const ctx = { accessToken: null, userId: 'u1', serviceRole: true };
+      const summary = await summarizeResponses(env, ctx, 'proj_1_abc', {});
+      assert.equal(summary.showing, 'test_fills');
+      assert.equal(summary.n_test_fills, 1);
+      assert.match(summary.note, /test fill/);
+      assert.ok(summary.questions.some((q) => q.name === 'comfort' && q.n_answered === 1), JSON.stringify(summary.questions));
+      // Asked for real responses on purpose: the answer stays the real (empty) one.
+      const human = await summarizeResponses(env, ctx, 'proj_1_abc', { dataSource: 'human' });
+      assert.equal(human.showing, undefined);
+      assert.equal(human.n_test_fills, 1);
+      assert.equal(human.n_in_export, 0);
+
+      const tools = createResultsAnalysisTools({ env, ctx, projectIdOf: () => 'proj_1_abc', io: { analyse: async () => ({ provider: 'test', model: 'stand-in', plan: PLAN }) } });
+      const byName = Object.fromEntries(tools.map((tool) => [tool.name, tool]));
+      const panel = await byName[ADD_PANEL_TOOL].execute({ questionNames: ['comfort', 'gender'] });
+      assert.equal(panel.saved, true, JSON.stringify(panel).slice(0, 400));
+      assert.equal(panel.testFills, 1);
+    } finally {
+      db.restore();
+    }
   });
 });

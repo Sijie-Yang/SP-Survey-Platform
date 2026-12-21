@@ -193,7 +193,7 @@ async function changeMetadata(env, ctx, projectId, change) {
 
 function defaultIo(env, ctx) {
   return {
-    loadView: (projectId) => loadResultsView(env, ctx, projectId),
+    loadView: (projectId, filters = {}) => loadResultsView(env, ctx, projectId, filters),
     // The same model call as the button: the researcher's own Assistant model, or the platform's free one.
     analyse: (body) => handleResultsAiAnalysis(env, ctx.userId, body),
     readMetadata: (projectId) => readMetadata(env, ctx, projectId),
@@ -204,6 +204,31 @@ function defaultIo(env, ctx) {
     },
   };
 }
+
+/**
+ * The responses to analyse. No responses yet but test fills on the sample pictures: those, as the Results
+ * page shows them, so an analysis can be made and checked before real data comes in.
+ */
+function testFillIo(io, seen) {
+  return {
+    ...io,
+    loadView: async (projectId) => {
+      const view = await io.loadView(projectId);
+      if (view.rows.length) return view;
+      const tests = await io.loadView(projectId, { dataSource: 'practice' });
+      if (!tests?.rows?.length) return view;
+      seen.testFills = tests.rows.length;
+      return tests;
+    },
+  };
+}
+
+function withTestFillNote(out, seen) {
+  if (!seen.testFills || !out || typeof out !== 'object') return out;
+  return { ...out, testFills: seen.testFills, note: `${TEST_FILL_NOTE} ${out.note || ''}`.trim() };
+}
+
+const TEST_FILL_NOTE = 'There are no responses yet: this was worked out on the test fill(s) made through the link on the platform\'s sample pictures, which the Results page shows as a preview (switch to "practice and test fills"). Real responses will be analysed the same way.';
 
 /** The page code the model reads field meanings from: the task's own HTML for a custom task, else the study's page. */
 function pageHtmlFor(view, io) {
@@ -251,7 +276,7 @@ function findQuestion(view, name) {
  * @param {object} ctx { accessToken, userId, serviceRole }
  * @param {{ questionName: string, notes?: string, regenerate?: boolean }} args
  */
-export async function generateQuestionAnalysisForProject(env, ctx, projectId, args = {}, io = defaultIo(env, ctx)) {
+async function generateQuestionAnalysisOnView(env, ctx, projectId, args = {}, io = defaultIo(env, ctx)) {
   const view = await io.loadView(projectId);
   const question = findQuestion(view, args.questionName);
   const title = questionTitle(question);
@@ -275,7 +300,7 @@ export async function generateQuestionAnalysisForProject(env, ctx, projectId, ar
       responses: view.rows.length,
       note: view.rows.length
         ? `None of the ${view.rows.length} responses holds an answer to "${question.name}", so there is nothing to analyse yet.`
-        : 'The study has no responses yet (test fills on sample pictures do not count), so there is nothing to analyse. Nothing was saved.',
+        : 'The study has no responses yet and no test fills yet, so there is nothing to analyse. Nothing was saved.',
     };
   }
   const htmlOf = pageHtmlFor(view, io);
@@ -400,7 +425,7 @@ function comparisonNote(roles) {
  * "Analysis panel" for picked questions.
  * @param {{ questionNames: string[], notes?: string }} args
  */
-export async function addAnalysisPanelForProject(env, ctx, projectId, args = {}, io = defaultIo(env, ctx), { zh = true } = {}) {
+async function addAnalysisPanelOnView(env, ctx, projectId, args = {}, io = defaultIo(env, ctx), { zh = true } = {}) {
   const names = [...new Set((Array.isArray(args.questionNames) ? args.questionNames : [args.questionNames]).map((n) => String(n || '').trim()).filter(Boolean))];
   if (!names.length) throw fail('questionNames is required: the names of the questions to analyse together.', 'INVALID_TOOL_ARGUMENTS', { retryAction: 'repair_args' });
   if (names.length > PANEL_MAX_QUESTIONS) throw fail(`A panel takes at most ${PANEL_MAX_QUESTIONS} questions; ${names.length} were given.`, 'INVALID_TOOL_ARGUMENTS', { retryAction: 'repair_args' });
@@ -422,7 +447,7 @@ export async function addAnalysisPanelForProject(env, ctx, projectId, args = {},
       summary: 'No responses yet',
       saved: false,
       noAnswers: true,
-      note: 'The study has no responses yet (test fills on sample pictures do not count), so a panel would be empty. Nothing was saved.',
+      note: 'The study has no responses yet and no test fills yet, so a panel would be empty. Nothing was saved.',
     };
   }
   const htmlOf = pageHtmlFor(view, io);
@@ -649,4 +674,20 @@ export function createResultsAnalysisTools({ env, ctx, projectIdOf, language = '
       execute: (args) => removeAnalysisForProject(env, ctx, scoped(args), args, { ...defaultIo(env, ctx), ...(io || {}) }),
     },
   ];
+}
+
+/**
+ * "Generate analysis" for one question (on the test fills while there are no responses yet).
+ * @param {object} ctx { accessToken, userId, serviceRole }
+ * @param {{ questionName: string, notes?: string, regenerate?: boolean }} args
+ */
+export async function generateQuestionAnalysisForProject(env, ctx, projectId, args = {}, io = defaultIo(env, ctx)) {
+  const seen = { testFills: 0 };
+  return withTestFillNote(await generateQuestionAnalysisOnView(env, ctx, projectId, args, testFillIo(io, seen)), seen);
+}
+
+/** "Analysis panel" for picked questions (on the test fills while there are no responses yet). */
+export async function addAnalysisPanelForProject(env, ctx, projectId, args = {}, io = defaultIo(env, ctx), options = {}) {
+  const seen = { testFills: 0 };
+  return withTestFillNote(await addAnalysisPanelOnView(env, ctx, projectId, args, testFillIo(io, seen), options), seen);
 }
