@@ -619,6 +619,16 @@ export async function summarizeResponses(env, ctx, projectId, filters = {}) {
     summary_rows: payload.question?.questionName === item.name ? (payload.question.metrics || []) : undefined,
   }));
   payload.note = 'Platform-computed metrics. Do not invent statistics. Use view=question for full rows.';
+  const testFills = all.filter(isTestFill).length;
+  if (testFills) payload.n_test_fills = testFills;
+  // No responses yet but test fills: the Results page shows those as a preview, so the summary does too.
+  if (testFills && !filters.dataSource && !payload.n_in_export && opts.dataSource !== 'practice') {
+    const preview = await summarizeResponses(env, ctx, projectId, { ...filters, dataSource: 'practice' });
+    preview.n_test_fills = testFills;
+    preview.showing = 'test_fills';
+    preview.note = `No responses yet. These numbers are from ${testFills} test fill(s) made through the link on the platform's sample pictures: the Results page shows them as a preview of the analysis (question cards, AI analyses, analysis panels, eye-tracking attention maps). They are not responses, are never counted or downloaded, and the analysis will look the same on real responses. Say "test fill", not "no submissions". ${payload.note}`;
+    return preview;
+  }
   return payload;
 }
 

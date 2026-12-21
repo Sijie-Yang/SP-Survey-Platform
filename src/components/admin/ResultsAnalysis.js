@@ -3480,6 +3480,9 @@ export default function ResultsAnalysis({
   const panelPageHtml = useCallback((question) => analysisPageHtml(question, surveyConfig), [surveyConfig]);
   // Kept as one object until the progress really changes: the panels draw again when it does.
   const panelPeople = useMemo(() => (savesProgress && studyProgress.data && !studyProgress.data.missing ? studyProgress.people.filter(p => !p.is_test) : null), [savesProgress, studyProgress.data, studyProgress.people]);
+  // What the panels read: under "practice and test fills" the test fills' own records too (their eye tracking,
+  // marks, files), so a panel drawn on a test fill shows what it will show on real responses.
+  const panelPeopleShown = useMemo(() => (showsTestFills && savesProgress && studyProgress.data && !studyProgress.data.missing ? studyProgress.people : panelPeople), [showsTestFills, savesProgress, studyProgress.data, studyProgress.people, panelPeople]);
   // Someone finished since the responses were read: read them again, so their answers show up too.
   const finishedSeen = useRef(null);
   const finishedNow = panelPeople ? panelPeople.filter(p => p.status === 'finished').length : null;
@@ -3502,7 +3505,7 @@ export default function ResultsAnalysis({
       if (run.ok) files.push(...aiAnalysisExportFiles(question, saved, run.error ? run.platformBlocks : run.blocks));
     }
     for (let i = 0; i < savedPanels.length; i += 1) {
-      const evaluated = await evaluatePanel(savedPanels[i], { questions: answerableQuestions, rows: shownResponses, site: siteConverted, pageHtmlOf: panelPageHtml, runner: runAnalysisInSandbox, people: panelPeople });
+      const evaluated = await evaluatePanel(savedPanels[i], { questions: answerableQuestions, rows: shownResponses, site: siteConverted, pageHtmlOf: panelPageHtml, runner: runAnalysisInSandbox, people: panelPeopleShown });
       files.push(...panelExportFiles(savedPanels[i], evaluated, i));
     }
     // What participants saved along the way: progress, lists, files sent, answer changes, shared places.
@@ -4121,7 +4124,7 @@ export default function ResultsAnalysis({
       {view === 'questions' && !loading && !analysisProgress && readyQuestionCards && surveyConfig && allQuestions.length > 0 && <>
 
           {!siteConverted && answerableQuestions.length > 0 && <ParticipantFilesContext.Provider value={currentProject?.id || ''}>
-            <AiAnalysisPanels folded making={panelOpen} onMakingChange={setPanelOpen} questions={answerableQuestions} rows={shownResponses} people={panelPeople} panels={savedPanels} onChange={handleChangePanels} pageHtmlOf={panelPageHtml} numberOf={panelNumberOf} />
+            <AiAnalysisPanels folded making={panelOpen} onMakingChange={setPanelOpen} questions={answerableQuestions} rows={shownResponses} people={panelPeopleShown} panels={savedPanels} onChange={handleChangePanels} pageHtmlOf={panelPageHtml} numberOf={panelNumberOf} />
           </ParticipantFilesContext.Provider>}
 
           {compactLayout ? <TextField select size="small" label={t.resultsSelectQuestion} value={selectedQuestion?.name || ''} onChange={e => setSelectedQuestionName(e.target.value)} SelectProps={{
