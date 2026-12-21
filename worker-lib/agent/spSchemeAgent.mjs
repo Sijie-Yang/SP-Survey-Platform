@@ -565,6 +565,9 @@ export async function importSpScheme(env, ctx, args = {}, request) {
     if (nextConfig.spSite && !plan && !nextConfig.spSite.mediaFolders?.length && baseConfig.spSite?.mediaFolders?.length) {
       nextConfig.spSite.mediaFolders = [...baseConfig.spSite.mediaFolders];
     }
+    // Written by the built-in AI (sp_scheme_write_page): Studio may then ask it to fix a dead end
+    // on its own. A page the researcher uploaded never carries this, so it is never sent to the AI unasked.
+    if (nextConfig.spSite && args.writtenBy === 'assistant') nextConfig.spSite.writtenBy = 'assistant';
     const draftBody = { surveyConfig: nextConfig, expectedDraftUpdatedAt: expected, writer: { tool: 'sp_scheme_import' } };
     // The library may not have changed since it was read (updated_at), or
     // another writer's library change would be lost.

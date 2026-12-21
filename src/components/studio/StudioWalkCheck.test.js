@@ -7,7 +7,7 @@ import { isWalkCheckMessage } from '../../../worker-lib/admin/projectInspect.mjs
 
 const L = (en) => en;
 const page = '<!doctype html><html><body><script type="application/json" id="sp-scheme">{}</script></body></html>';
-const config = (importedAt = '2026-11-01T00:00:00Z') => ({ pages: [], spSite: { html: page, id: 'site-1', importedAt } });
+const config = (importedAt = '2026-11-01T00:00:00Z') => ({ pages: [], spSite: { html: page, id: 'site-1', importedAt, writtenBy: 'assistant' } });
 const project = { id: 'p1', userId: 'u1', preloadedImages: [] };
 const loop = {
   ran: true, finished: false, steps: 18, problems: [],
@@ -56,7 +56,7 @@ test('a dead end names the screen and the button, and one click asks the AI to f
 
 test('a dead end in a page the AI wrote a moment ago is sent back to the AI by itself, at most twice', async () => {
   const onAskAi = jest.fn();
-  const fresh = (id) => ({ pages: [], spSite: { html: page, id, importedAt: new Date().toISOString() } });
+  const fresh = (id) => ({ pages: [], spSite: { html: page, id, importedAt: new Date().toISOString(), writtenBy: 'assistant' } });
   const open = (id) => render(<RegionProvider><StudioWalkCheck project={project} config={fresh(id)} walk={async () => loop} onAskAi={onAskAi} /></RegionProvider>);
   const { unmount } = open('site-1');
   await afterWalk();
@@ -79,6 +79,16 @@ test('a dead end in a page the AI wrote a moment ago is sent back to the AI by i
   expect(screen.getByTestId('studio-walk-still')).toBeInTheDocument();
   expect(screen.getByTestId('studio-walk-fix')).toHaveTextContent('Ask the AI once more');
   expect(onAskAi).toHaveBeenCalledTimes(2);
+});
+
+test('a dead end in a page the researcher uploaded is never sent to the AI by itself, only by the button', async () => {
+  const onAskAi = jest.fn();
+  const uploaded = { pages: [], spSite: { html: page, id: 'own-1', importedAt: new Date().toISOString() } };
+  render(<RegionProvider><StudioWalkCheck project={{ ...project, id: 'proj_uploaded' }} config={uploaded} walk={async () => loop} onAskAi={onAskAi} /></RegionProvider>);
+  await afterWalk();
+  expect(await screen.findByTestId('studio-walk-fix')).toBeInTheDocument();
+  expect(screen.queryByTestId('studio-walk-auto')).not.toBeInTheDocument();
+  expect(onAskAi).not.toHaveBeenCalled();
 });
 
 test('a screen the walk cannot work is a soft note, never an error and never sent by itself', async () => {

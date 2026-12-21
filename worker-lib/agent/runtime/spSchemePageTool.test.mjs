@@ -145,6 +145,8 @@ describe('SP-Scheme assistant mode', () => {
     assert.equal(saved[0].args.projectId, 'proj_1');
     assert.equal(saved[0].args.html, GOOD);
     assert.equal(saved[0].args.expectedDraftUpdatedAt, '2026-11-25T00:00:00Z');
+    // Marked as written by the built-in AI: Studio may send its dead ends back to it, never a researcher's upload.
+    assert.equal(saved[0].args.writtenBy, 'assistant');
     assert.equal(saved[0].ctx.accessToken, 'token');
     // How the saved page gets its images, read from the page, and the page's own note on it.
     assert.match(out.imagePlan[0], /"safety_duel".*draws 2 images at random/);

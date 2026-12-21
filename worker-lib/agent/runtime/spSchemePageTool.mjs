@@ -248,6 +248,7 @@ export function createSpSchemePageTool({
         projectId,
         html: written.html,
         expectedDraftUpdatedAt: row.draft_updated_at || undefined,
+        writtenBy: 'assistant',
       }, request);
       if (!imported?.imported) {
         return {
