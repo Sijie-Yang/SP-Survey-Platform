@@ -1407,9 +1407,11 @@ export default function useSurveyAssistant({
         }
         // The researcher's model account refused (no credit, wrong key): said in plain words, with the way out.
         const account = stopped ? null : modelAccountForFailure(result, routeProvider, routeModel);
+        // The study was changed elsewhere (an upload, another tab) while the AI was saving: said plainly.
+        const conflict = !stopped && result.code === 'DRAFT_WRITE_CONFLICT';
         conversationHistoryRef.current?.addMessage('assistant', declined === 'survey_publish' ? uiPair(language, 'OK, not published. Tell me when you want it published.', '好，先不发布。想发布的时候再跟我说。') : declined === 'survey_delete_media' ? uiPair(language, 'OK, nothing was deleted. The image library is as it was.', '好，没有删除，图片库保持原样。') : declined === 'survey_restore_version' ? uiPair(language, 'OK, nothing was restored. The study is as it was.', '好，没有恢复，问卷保持原样。') : stopped ? uiPair(language, 'Stopped.', '已停止。') : account ? modelAccountText(account, (en, zh) => uiPair(language, en, zh), {
           hasFree: assistantModelOptions.some(option => option.shared)
-        }) : `❌ Error: ${result.error}`, {
+        }) : conflict ? uiPair(language, 'The study was changed while the AI was saving (for example an upload or another tab), so the AI changed nothing. Send your request again once you are done.', '问卷在 AI 保存时被改动了（比如上传了文件，或在另一个窗口里改过），所以 AI 没有改动任何内容。等你改完后再发一次请求就行。') : `❌ Error: ${result.error}`, {
           actionType: stopped ? 'cancelled' : 'error',
           error: !stopped,
           ...(declined ? {

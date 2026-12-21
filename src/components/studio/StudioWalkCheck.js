@@ -438,7 +438,10 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
       setResult(found);
       setStillThere(notFixedYet(p?.id, key, found));
       // The AI wrote this page a moment ago and it is a dead end: ask it to fix it, once.
-      const fresh = Date.now() - Date.parse(c?.spSite?.importedAt || 0) < AUTO_FIX_WINDOW_MS;
+      // Never for a page the researcher uploaded: seen on production (2026-12-20), a researcher
+      // uploading their own page again and again got an AI request after every upload and had to stop each.
+      const fresh = c?.spSite?.writtenBy === 'assistant'
+        && Date.now() - Date.parse(c?.spSite?.importedAt || 0) < AUTO_FIX_WINDOW_MS;
       // Only going in circles is certain; a refusal or a halt can also be a screen the helper cannot work.
       const dead = found.ran && !found.finished && DEAD_KINDS.has(found.stuck?.kind);
       if (dead && fresh && latest.current.onAskAi && autoFixCount(p.id) < AUTO_FIX_MAX) {
