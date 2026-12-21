@@ -558,9 +558,14 @@ export function walkSite(html, {
         // same: stopped by itself on a screen that stays as it is; told apart from a screen with nothing to press.
         let kind = judged === 'same' ? 'halt' : judged;
         // With contents the walk knows the screen: the same one press after press, nothing new recorded
-        // (a round of a repeated task is new), and the page has not gone on: it stays there.
+        // (a round of a repeated task is new), and the page has not gone on: it stays there. A press that
+        // shows new words on that screen (a ranking of 48 states filled one tap at a time, pictures shown
+        // one after another) or lands while the page waits for its own timer is not counted.
         if (contents && contents.length && showing) {
-          sameShown = showing === lastShown && !freshThisPress ? sameShown + 1 : 0;
+          const words = String(result.words || '');
+          if (showing !== lastShown || freshThisPress) { sameShown = 0; wordsSeen.clear(); }
+          else if (wordsSeen.has(words) && !result.waiting) sameShown += 1;
+          wordsSeen.add(words);
           lastShown = showing;
           if (!kind && sameShown >= STAY_LIMIT) kind = 'stays';
         } else {
