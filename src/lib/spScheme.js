@@ -182,6 +182,7 @@ export const SP_SITE_PREVIEW_SHIM = `${SITE_SHIM_START}
     getRecords: function (list) { return done((previewRecords[list] || []).slice()); },
     mark: function (n, info) { var c = Date.now(); (previewRecords.marks = previewRecords.marks || []).push({ item: Object.assign({}, info, { mark: String(n), clock_ms: c }), at: new Date(c).toISOString() }); return done({ ok: true, clock_ms: c }); },
     syncFlash: function () { return window.SPSite.mark('sync'); },
+    gaze: { calibrate: function () { return done({ ok: true, preview: true }); }, track: function () { return { stop: function () { return done({ ok: true }); } }; }, end: function () { return done({ ok: true }); } },
     shared: {
       list: function (table) { return done(sharedState(table)); },
       claim: function (table, cell, o) {
@@ -611,6 +612,10 @@ SPSite.isPreview();                            // true in the researcher's previ
 // Only for studies with a lab device (eye tracker, EEG, heart rate, a VR headset; see "Lab devices" below):
 SPSite.mark('image_on', { name: file.name });  // a time mark at the frame that shows the change: Promise of { ok, clock_ms, t_ms }
 SPSite.syncFlash();                            // white square in a corner + short beep, marked "sync", to line the device up
+// Only for eye tracking with the participant's own webcam (see "Webcam eye tracking" below):
+SPSite.gaze.calibrate();                       // the platform's camera set-up: Promise of { ok, accuracy, error }
+var g = SPSite.gaze.track(img, { name: file.name });  // where on this image the eyes are; g.stop() saves it (Promise)
+SPSite.gaze.end();                             // camera off
 \`\`\`
 
 A question object: \`{ name, type, kind, answerShape, title, description, required, trialCount, media: [{ url, name, type }], choices: [{ value, text, imageUrl? }], trials: [{ media, choices }] /* when trialCount > 1 */ }\` plus, by kind, \`min/max\`, \`rateMin/rateMax/rateValues/minLabel/maxLabel\`, \`labelTrue/labelFalse\`, \`dimensions: [{ id, label, left, right, min, max, step }]\`, \`rows/columns\`, \`budget\`, \`tools/labels/minShapes/maxShapes\`. \`media[].type\` is \`image\`, \`video\` or \`audio\`.
@@ -639,6 +644,10 @@ A question object: \`{ name, type, kind, answerShape, title, description, requir
   - **Mark what is shown.** Right after a stimulus appears call \`SPSite.mark('image_on', { name: file.name })\` and when it goes \`SPSite.mark('image_off', { name: file.name })\`; marks for other moments (\`video_on\`, \`rating_on\`, \`break\`) the same way. Marks are kept in the list \`marks\` with the time of the frame that showed the change (\`clock_ms\`, \`t_ms\`) and the screen id; they do not replace answers (record what was shown and rated with \`SPSite.answer\` as always). Do not use \`marks\` as a list name of your own.
   - **The device's file.** When the researcher wants it, a last screen for the experimenter: a file box (no \`capture\`, any file type) whose file goes to \`SPSite.saveFile(file, { label: 'device' })\`, shown as "Uploading…" and then its name; up to 50 MB (a bigger file: zip it, or keep it in the lab, since the participant number already links it). Optional: the study can end without it.
   - Mark timing is about one screen frame (16 ms). Precise EEG timing (event-related potentials) needs a light sensor taped over the flashing corner; the page cannot do better by itself.
+- **Webcam eye tracking** (no lab device: the participant's own camera, on a computer). Only when the researcher asks for eye tracking, gaze or attention on the images without a lab eye tracker.
+  - Before the first image, a screen that says the camera is used only to estimate where on the screen they look, that no video is recorded or sent, and that they should sit facing the screen with light on their face; its button calls \`SPSite.gaze.calibrate()\`. The platform then shows its own set-up (the camera picture, 9 dots to look at, 4 to check) over your page; do not draw dots or ask for the camera yourself. On \`ok: false\` (\`denied\`, \`no_camera\`, \`no_face\`, \`poor\` = the check dots were missed by more than a quarter of the screen, \`skipped\`) say so plainly with a "try again" button and let the participant go on without eye tracking (the rest of the study still counts). \`accuracy\` is the mean error as a share of the screen width (0.05 is good, 0.15 rough); it is kept as the mark \`gaze_calibration\`. A long study calibrates again halfway.
+  - For each image: right after it is shown, \`var g = SPSite.gaze.track(img, { name: file.name })\`; when it goes, \`g.stop()\` (wait for its Promise before drawing the next image). Points are saved in the list \`gaze\` as shares of the image (0 to 1 from its top left), about 10 a second, so Results can draw them on the picture. Show the image at a fixed size with nothing over it while it is tracked. After the last image call \`SPSite.gaze.end()\` to turn the camera off.
+  - Webcam accuracy is about a fist's width on the screen: enough to see which part of a picture people look at, not small details. Phones are not suited (say so on the first screen). Do not use \`gaze\` as a list name of your own.
 - **A place on an image is a share of the image.** When the participant clicks or marks a spot on a picture, record \`{ x, y }\` as the share of the image's width and height as it is shown (0 to 1 from its top left corner: \`(event.clientX - rect.left) / rect.width\`), with the file's \`name\` in \`shown\`. Pixels mean nothing on another screen; with shares the platform can draw every participant's spot on the picture in Results.
 
 Runtime limits on the platform (the page runs full-screen in a sandboxed frame):

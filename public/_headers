@@ -2,3 +2,7 @@
 # revalidating every chunk on each visit.
 /static/*
   Cache-Control: public, max-age=31536000, immutable
+
+# Eye tracking (MediaPipe face landmarks, Apache-2.0): files never change under a version folder.
+/vendor/mediapipe/*
+  Cache-Control: public, max-age=31536000, immutable

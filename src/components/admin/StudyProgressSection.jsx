@@ -9,7 +9,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, Box, Button, Chip, Collapse, FormControlLabel, Switch, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, Link, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material';
 import { ExpandLess, ExpandMore, Refresh } from '@mui/icons-material';
 import { supabase } from '../../lib/supabase';
-import { MARKS_LIST, loadStudyProgress, progressPeople, releaseSharedCell, sharedTables } from '../../lib/studyProgress';
+import { GAZE_LIST, MARKS_LIST, loadStudyProgress, progressPeople, releaseSharedCell, sharedTables } from '../../lib/studyProgress';
 import { participantFileUrl } from '../../lib/participantFileView';
 import { PhotoRow } from './ProgressBlocks';
 
@@ -76,6 +76,11 @@ export function listSummary(name, items, zh) {
   if (name === MARKS_LIST) {
     const syncs = items.filter((m) => m?.mark === 'sync').length;
     return zh ? `时间标记 ${items.length} 个（同步闪 ${syncs} 次）` : `${items.length} time marks (${syncs} sync flash${syncs === 1 ? '' : 'es'})`;
+  }
+  if (name === GAZE_LIST) {
+    const points = items.reduce((n, g) => n + (Array.isArray(g?.points) ? g.points.length : 0), 0);
+    const parts = new Set(items.map((g) => `${g?.name ?? ''}|${g?.screen ?? ''}`)).size;
+    return zh ? `注视记录 ${parts} 段（${points} 个点）` : `${parts} gaze recording${parts === 1 ? '' : 's'} (${points} points)`;
   }
   return zh ? `${name} ${items.length} 条` : `${name} ${items.length}`;
 }

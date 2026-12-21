@@ -52,7 +52,7 @@ export function continueLinkFor(href, token) {
 }
 
 /** The page asks for these; a page using any of them keeps its progress on the platform. */
-const PROGRESS_FEATURES_RE = /SPSite\s*\.\s*(saveFile|addRecord|getRecords|shared|getContinueLink|mark|syncFlash)\b/;
+const PROGRESS_FEATURES_RE = /SPSite\s*\.\s*(saveFile|addRecord|getRecords|shared|getContinueLink|mark|syncFlash|gaze)\b/;
 
 /**
  * Whether this study keeps each participant's progress on the platform while they work

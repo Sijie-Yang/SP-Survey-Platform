@@ -9,14 +9,27 @@
  * Answer one { type: 'svc' } message from the page. `reply(message)` posts to the page.
  * Returns true when the message was one of these.
  */
-export function answerServiceRequest(data, { services, reply }) {
+export function answerServiceRequest(data, { services, reply, gaze = null }) {
   if (!data || data.type !== 'svc') return false;
   const args = data.args && typeof data.args === 'object' ? data.args : {};
   const answer = (result) => {
     if (data.requestId) reply({ type: 'result', requestId: data.requestId, result: result || { ok: false, error: 'no_answer' } });
   };
-  if (!services) { answer({ ok: false, error: 'unsupported' }); return true; }
   const op = String(data.op || '');
+  // Eye tracking: `gaze` = { calibrate(args), start(onPoint), stop(), end() } where the platform can open the
+  // camera (the participant link and the preview). Without it (the walk-through) every step passes, unseen.
+  if (op.startsWith('gaze-')) {
+    const run = gaze ? {
+      'gaze-calibrate': () => gaze.calibrate(args),
+      'gaze-start': () => gaze.start((point) => reply({ type: 'gaze-point', ...point })),
+      'gaze-stop': () => gaze.stop(),
+      'gaze-end': () => gaze.end(),
+    }[op] : () => (op === 'gaze-calibrate' ? { ok: true, preview: true, accuracy: null } : { ok: true, preview: true });
+    if (!run) { answer({ ok: false, error: 'unknown_request' }); return true; }
+    Promise.resolve().then(run).then(answer, (err) => answer({ ok: false, error: 'failed', message: String(err?.message || err).slice(0, 300) }));
+    return true;
+  }
+  if (!services) { answer({ ok: false, error: 'unsupported' }); return true; }
   if (op === 'watch') {
     const id = Number(args.id) || 0;
     services.watchLocation(id, (point) => reply({ type: 'location-point', id, point }), args);

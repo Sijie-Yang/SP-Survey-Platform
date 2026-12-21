@@ -13,6 +13,7 @@ describe('which studies keep progress on the platform', () => {
     expect(studySavesProgress({ spSite: { html: '<script>SPSite.shared.claim("a","b")</script>' } })).toBe(true);
     expect(studySavesProgress({ spSite: { html: '<script>SPSite.mark("image_on", { name: f.name })</script>' } })).toBe(true);
     expect(studySavesProgress({ spSite: { html: '<script>SPSite.syncFlash()</script>' } })).toBe(true);
+    expect(studySavesProgress({ spSite: { html: '<script>var g = SPSite.gaze.track(img, { name: f.name })</script>' } })).toBe(true);
     expect(studySavesProgress({ spSite: { html: '<script>SPSite.answer("q", 1)</script>' } })).toBe(false);
     expect(studySavesProgress({ spSite: { html: '<script>SPSite.location()</script>' } })).toBe(false);
     expect(studySavesProgress({ saveProgress: true, spSite: { html: '' } })).toBe(true);
@@ -231,5 +232,25 @@ describe('the page asks, the platform answers', () => {
     expect((await ask(services, { op: 'nothing' })).result.error).toBe('unknown_request');
     expect(answerServiceRequest({ type: 'answer' }, { services, reply: () => {} })).toBe(false);
     services.dispose();
+  });
+});
+
+describe('eye tracking requests', () => {
+  const ask = (op, gaze) => new Promise((resolve) => {
+    answerServiceRequest({ type: 'svc', op, requestId: 'r1', args: {} }, { services: null, gaze, reply: (m) => { if (m.type === 'result') resolve(m.result); } });
+  });
+  test('without a camera host (the walk-through) every step passes as preview', async () => {
+    expect(await ask('gaze-calibrate', null)).toEqual({ ok: true, preview: true, accuracy: null });
+    expect(await ask('gaze-start', null)).toEqual({ ok: true, preview: true });
+  });
+  test('with a camera host the request goes to it and points come back as messages', async () => {
+    const sent = [];
+    const gaze = { calibrate: async () => ({ ok: true, accuracy: 0.06 }), start: (onPoint) => { onPoint({ x: 10, y: 20, clock_ms: 5 }); return { ok: true }; }, stop: () => ({ ok: true }), end: () => ({ ok: true }) };
+    expect(await ask('gaze-calibrate', gaze)).toEqual({ ok: true, accuracy: 0.06 });
+    await new Promise((resolve) => {
+      answerServiceRequest({ type: 'svc', op: 'gaze-start', requestId: 'r2', args: {} }, { services: null, gaze, reply: (m) => { sent.push(m); if (m.type === 'result') resolve(); } });
+    });
+    expect(sent[0]).toEqual({ type: 'gaze-point', x: 10, y: 20, clock_ms: 5 });
+    expect(await ask('gaze-nope', gaze)).toEqual({ ok: false, error: 'unknown_request' });
   });
 });
