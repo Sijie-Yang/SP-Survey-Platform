@@ -2,6 +2,7 @@ import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Box, Button, Menu, MenuItem, Tooltip, Typography } from '@mui/material';
 import { AdsClick, ChatBubbleOutline, Check, ListAlt, SkipNext } from '@mui/icons-material';
 import SpSiteFrame from '../SpSiteFrame';
+import { createMemoryServices } from '../../lib/participantServices';
 import { buildSiteQuestions, siteMatchLevel, siteMediaFolders, sitePreviewMediaFolders } from '../../lib/spSite';
 import { completionCodeOn, studyCompletionCode } from '../../lib/completionCode';
 import { applyPageState, captureRecord, pageSaysFinished } from '../SpSiteSurvey';
@@ -126,6 +127,12 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
     return () => window.removeEventListener('keydown', onKey);
   }, [pointing]);
 
+  // What the page records along the way in this run (lists, eye tracking, time marks): kept in memory, and
+  // saved with the test fill when the run is finished, so Results can draw them from a preview fill too.
+  const services = useMemo(() => createMemoryServices(), [run]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => services.dispose(), [services]);
+  const servicesRef = useRef(services);
+  servicesRef.current = services;
   // A finished preview run is kept as a test fill (previewFills.js), once per run.
   const [fillState, setFillState] = useState('');
   const savedRunRef = useRef(-1);
@@ -139,7 +146,7 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
     savedRunRef.current = run;
     const startedIn = run;
     setFillState('saving');
-    Promise.resolve(saveFill({ responses: answersRef.current, skipped: usedSkipRef.current }))
+    Promise.resolve(saveFill({ responses: answersRef.current, skipped: usedSkipRef.current, records: servicesRef.current?.peek?.().records || [] }))
       .then((result) => { if (runRef.current === startedIn) setFillState(result?.success ? 'saved' : 'failed'); })
       .catch(() => { if (runRef.current === startedIn) setFillState('failed'); });
   }, [completed, saveFill, run]);
@@ -347,6 +354,7 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
             else onPoint?.(target);
           }}
           onPickCancelled={() => setPointFor('')}
+          services={services}
           html={config.spSite.html}
           allowedHosts={config.spSite.allowedHosts || []}
           questions={questions}

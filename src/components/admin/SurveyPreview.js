@@ -603,8 +603,8 @@ export default function SurveyPreview({
   const onFillSavedRef = useRef(onFillSaved);
   onFillSavedRef.current = onFillSaved;
   const fillSaver = useMemo(() => (fillProjectId
-    ? async ({ responses, skipped }) => {
-      const result = await savePreviewFill({ projectId: fillProjectId, config: configRef.current, resolvedConfig: processedConfig, responses, skipped, draftUpdatedAt: fillDraftAt });
+    ? async ({ responses, skipped, records = [] }) => {
+      const result = await savePreviewFill({ projectId: fillProjectId, config: configRef.current, resolvedConfig: processedConfig, responses, skipped, records, draftUpdatedAt: fillDraftAt });
       if (result?.success) onFillSavedRef.current?.();
       return result;
     }

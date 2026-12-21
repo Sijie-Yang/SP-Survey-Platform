@@ -108,7 +108,7 @@ test('a finished preview is saved once as a test fill and the bar says so; a res
   await waitFor(() => expect(screen.getByTestId('sp-site-fill-state')).toHaveTextContent('Saved as a test fill'));
   act(() => frameProps.onComplete());
   expect(saveFill).toHaveBeenCalledTimes(1);
-  expect(saveFill).toHaveBeenCalledWith({ responses: { age: '30' }, skipped: false });
+  expect(saveFill).toHaveBeenCalledWith({ responses: { age: '30' }, skipped: false, records: [] });
 });
 
 test('without answers or without saveFill nothing is saved', () => {

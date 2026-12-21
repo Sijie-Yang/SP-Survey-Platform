@@ -19,6 +19,8 @@ import {
 } from '../../src/lib/questionSummaryExport.js';
 import { createAnalysisScope, toToolFilters } from '../../src/lib/analysisScope.js';
 import { isTestFill, rowIsResult } from '../../src/lib/practiceRows.js';
+import { studySavesProgress } from '../../src/lib/participantServices.js';
+import { recordedDigest } from './recordedDigest.mjs';
 import { linkSameScreenMedia, storedResponseRow } from '../../src/lib/sameScreenMedia.js';
 import { buildDatasetPackageFiles, datasetFolderName, readDatasetMeta } from '../../src/lib/datasetPackage.js';
 import {
@@ -60,6 +62,34 @@ function versionView(all, draft, opts, { keepUnset = false } = {}) {
   }
   if (!keepUnset) opts.surveyRevision = recordedRevisionSelection(all, opts.surveyRevision);
   return { surveyConfig: recordedSurveyConfig(all, draft, opts.surveyRevision), rows: all };
+}
+
+const RECORDED_ROWS_LIMIT = 20000;
+
+/**
+ * What the study's page recorded along the way (lists, eye tracking, marks, files), counted: see
+ * recordedDigest.mjs. null when the page keeps no such records or none exist. `tests`: the test fills'.
+ * Called only after the study's owner was checked. Never throws: the summary does not depend on it.
+ */
+export async function loadRecordedDigest(env, projectId, surveyConfig, { tests = false } = {}) {
+  if (!studySavesProgress(surveyConfig)) return null;
+  try {
+    const read = (table, select, order, limit) => supabaseRest(env, {
+      path: `/rest/v1/${table}`,
+      serviceRole: true,
+      query: `?project_id=eq.${encodeURIComponent(projectId)}&select=${select}&order=${order}&limit=${limit}`,
+    });
+    const [progress, records] = await Promise.all([
+      read('participant_progress', 'participant_id,is_test,created_at,updated_at,completed_at', 'updated_at.desc', 5000),
+      read('participant_records', 'id,participant_id,list,item,recorded_at,created_at', 'id.asc', RECORDED_ROWS_LIMIT),
+    ]);
+    const list = (rows) => (Array.isArray(rows) ? rows : []);
+    const digest = recordedDigest({ progress: list(progress), records: list(records) }, { tests });
+    if (digest && list(records).length >= RECORDED_ROWS_LIMIT) digest.truncated = true;
+    return digest;
+  } catch {
+    return null;
+  }
 }
 
 export function parseResultsQuery(raw = {}) {
@@ -621,12 +651,17 @@ export async function summarizeResponses(env, ctx, projectId, filters = {}) {
   payload.note = 'Platform-computed metrics. Do not invent statistics. Use view=question for full rows.';
   const testFills = all.filter(isTestFill).length;
   if (testFills) payload.n_test_fills = testFills;
+  if (!filters.questionName && opts.dataSource !== 'silicon' && !filters.skipRecorded) {
+    const recorded = await loadRecordedDigest(env, projectId, draftConfig(project), { tests: opts.dataSource === 'practice' });
+    if (recorded) { payload.recorded = recorded; payload.note = `${payload.note} ${recorded.note}`; }
+  }
   // No responses yet but test fills: the Results page shows those as a preview, so the summary does too.
   if (testFills && !filters.dataSource && !payload.n_in_export && opts.dataSource !== 'practice') {
     const preview = await summarizeResponses(env, ctx, projectId, { ...filters, dataSource: 'practice' });
+    const recordedNote = preview.recorded?.note ? ` ${preview.recorded.note}` : '';
     preview.n_test_fills = testFills;
     preview.showing = 'test_fills';
-    preview.note = `No responses yet. These numbers are from ${testFills} test fill(s) made through the link on the platform's sample pictures: the Results page shows them as a preview of the analysis (question cards, AI analyses, analysis panels, eye-tracking attention maps). They are not responses and are never counted or downloaded, but their data is real: the Results page draws it now (an analysis panel shows this test fill's own eye-tracking points on the pictures, for example), and real responses will be analysed the same way. Tell the researcher what the test fill already shows on the Results page; do not say there is nothing to see, and do not make uploading images a condition for seeing the analysis. ${payload.note}`;
+    preview.note = `No responses yet. These numbers are from ${testFills} test fill(s) made through the link on the platform's sample pictures: the Results page shows them as a preview of the analysis (question cards, AI analyses, analysis panels, eye-tracking attention maps). They are not responses and are never counted or downloaded, but their data is real: the Results page draws it now (an analysis panel shows this test fill's own eye-tracking points on the pictures, for example), and real responses will be analysed the same way. Tell the researcher what the test fill already shows on the Results page; do not say there is nothing to see, and do not make uploading images a condition for seeing the analysis. ${payload.note}${recordedNote}`;
     return preview;
   }
   return payload;

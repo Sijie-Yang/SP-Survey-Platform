@@ -3482,7 +3482,7 @@ export default function ResultsAnalysis({
   const panelPeople = useMemo(() => (savesProgress && studyProgress.data && !studyProgress.data.missing ? studyProgress.people.filter(p => !p.is_test) : null), [savesProgress, studyProgress.data, studyProgress.people]);
   // What the panels read: under "practice and test fills" the test fills' own records too (their eye tracking,
   // marks, files), so a panel drawn on a test fill shows what it will show on real responses.
-  const panelPeopleShown = useMemo(() => (showsTestFills && savesProgress && studyProgress.data && !studyProgress.data.missing ? studyProgress.people : panelPeople), [showsTestFills, savesProgress, studyProgress.data, studyProgress.people, panelPeople]);
+  const panelPeopleShown = useMemo(() => (showsTestFills && savesProgress && studyProgress.data && !studyProgress.data.missing ? studyProgress.people.filter(p => p.is_test) : panelPeople), [showsTestFills, savesProgress, studyProgress.data, studyProgress.people, panelPeople]);
   // Someone finished since the responses were read: read them again, so their answers show up too.
   const finishedSeen = useRef(null);
   const finishedNow = panelPeople ? panelPeople.filter(p => p.status === 'finished').length : null;

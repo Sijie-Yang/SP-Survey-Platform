@@ -769,3 +769,46 @@ describe('only a test fill stored (in-memory database)', () => {
     }
   });
 });
+
+describe('what the page recorded along the way', () => {
+  const data = {
+    progress: [{ participant_id: 'px', is_test: true }, { participant_id: 'p1', is_test: false }],
+    records: [
+      { id: 1, participant_id: 'px', list: 'gaze', item: { name: 'a.jpg', screen: 'viewing', points: [[0, 0.1, 0.2], [100, 0.3, 0.4]] } },
+      { id: 2, participant_id: 'px', list: 'gaze', item: { name: 'b_2.jpg', points: [[0, 0.5, 0.5]] } },
+      { id: 3, participant_id: 'px', list: 'marks', item: { mark: 'image_on' } },
+      { id: 4, participant_id: 'p1', list: 'track', item: { lat: 1.3, lng: 103.8 } },
+      { id: 5, participant_id: 'p1', list: '_files', item: { id: 'f1', name: 'photo.jpg' } },
+    ],
+  };
+
+  it('counts the test fills\' eye-tracking points by picture, apart from real participants', async () => {
+    const { recordedDigest } = await import('../recordedDigest.mjs');
+    const tests = recordedDigest(data, { tests: true });
+    assert.equal(tests.of, 'test_fills');
+    assert.equal(tests.lists.gaze.points, 3);
+    assert.equal(tests.lists.gaze.pictures, 2);
+    assert.deepEqual(tests.lists.gaze.byPicture[0], { name: 'a.jpg', points: 2, people: 1 });
+    assert.equal(tests.lists.marks.items, 1);
+    assert.match(tests.note, /3 gaze points on 2 picture\(s\) from 1 test fill/);
+    assert.match(tests.note, /sample pictures/);
+    const real = recordedDigest(data, { tests: false });
+    assert.equal(real.lists.gaze, undefined);
+    assert.equal(real.lists.track.items, 1);
+    assert.equal(real.files, 1);
+    assert.equal(recordedDigest({ progress: [], records: [] }), null);
+  });
+
+  it('is told to the model with an analysis made on a test fill', async () => {
+    const { recordedDigest } = await import('../recordedDigest.mjs');
+    const view = study({ rows: 1 });
+    const { io } = fakeIo(view);
+    const base = io.loadView;
+    io.loadView = async (_id, filters = {}) => (filters.dataSource === 'practice' ? base() : { ...(await base()), rows: [] });
+    io.recorded = async (_id, _config, tests) => recordedDigest(data, { tests });
+    const out = await addAnalysisPanelForProject({}, { userId: 'u1' }, 'proj_1', { questionNames: ['comfort', 'gender'] }, io);
+    assert.equal(out.testFills, 1);
+    assert.equal(out.recorded.lists.gaze.points, 3);
+    assert.match(out.note, /attention map/);
+  });
+});
