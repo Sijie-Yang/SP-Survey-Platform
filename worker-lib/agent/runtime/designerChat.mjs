@@ -19,6 +19,7 @@ import { COPY_NOT_DONE_NOTE, COPY_STUDY_RULE, COPY_STUDY_TOOL } from '../studyCo
 import { DATA_DOWNLOAD_NOT_DONE_NOTE, DATA_DOWNLOAD_RULE, DATA_DOWNLOAD_TOOL } from '../dataDownload.mjs';
 import { TASK_PROGRESS_RULE, TASK_PROGRESS_TOOL } from '../taskProgress.mjs';
 import { RECRUITMENT_NOT_DONE_NOTE, RECRUITMENT_RULE, RECRUITMENT_TOOL, RECRUITMENT_TOOLS, repairPlatformLinks } from '../recruitmentActions.mjs';
+import { recordedReminder, recordedReplyNote, replyLeavesOutRecorded } from '../recordedDigest.mjs';
 import { ANALYSIS_NOT_MADE_NOTE, RESULTS_ACTIONS_RULE, RESULTS_ANALYSIS_TOOLS, createResultsAnalysisTools } from '../resultsAnalysisTools.mjs';
 import { loadStudyInfo } from './studyState.mjs';
 import { studyIsOnePage } from '../projectLifecycle.mjs';
@@ -337,6 +338,16 @@ export function notDoneReminder({ intent = {}, hasAnalysisTools = false, hasStud
     if (wantsData && !succeeded.includes(DATA_DOWNLOAD_TOOL)) return DATA_DOWNLOAD_NOT_DONE_NOTE;
     if (wantsPublish && !succeeded.includes(PUBLISH_TOOL)) return PUBLISH_NOT_DONE_NOTE;
     return '';
+  };
+}
+
+/** The reminders before a final reply, plus one for a reply that leaves out the points the page recorded. */
+export function withRecordedReminder(recorded, remind = null) {
+  return (content, seen) => {
+    const first = typeof remind === 'function' ? remind(content, seen) : '';
+    if (first) return first;
+    const now = recorded();
+    return replyLeavesOutRecorded(now, content) ? recordedReminder(now) : '';
   };
 }
 
@@ -720,6 +731,7 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
   // library, the platform ends the reply with the facts itself (libraryReplyFacts): which names are
   // missing, and that nothing was deleted or moved.
   let lastLibraryTry = null;
+  let lastRecorded = null;
   const watchedTools = heldTools.map((tool) => (tool.name === MEDIA_DELETE_TOOL || tool.name === MEDIA_ORGANIZE_TOOL
     ? {
       ...tool,
@@ -729,7 +741,16 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
         return out;
       },
     }
-    : tool)).map((tool) => (SURVEY_WRITE_TOOLS.includes(tool.name)
+    : tool)).map((tool) => ({
+    // What the page recorded along the way (eye-tracking points), as a results tool last counted it: a reply
+    // that leaves it out is told once (beforeFinalReply), and the platform adds the fact itself if it still does.
+    ...tool,
+    async execute(args, toolCtx) {
+      const out = await tool.execute(args, toolCtx);
+      if (out && typeof out === 'object' && out.recorded) lastRecorded = out.recorded;
+      return out;
+    },
+  })).map((tool) => (SURVEY_WRITE_TOOLS.includes(tool.name)
     ? {
       ...tool,
       async execute(args, toolCtx) {
@@ -1002,15 +1023,19 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
           : content)
         : null,
       // A Prolific link copied with a brace too many sends no participant ID: the reply carries the exact one.
-      finalReply: (content) => libraryReplyFacts(repairPlatformLinks(content), lastLibraryTry),
+      finalReply: (content) => {
+        const own = libraryReplyFacts(repairPlatformLinks(content), lastLibraryTry);
+        const note = recordedReplyNote(lastRecorded, own);
+        return note ? `${own}\n\n${note}` : own;
+      },
       // Asked for an analysis, to publish, or for a setting, and answered without a single call: told once what was not done.
-      beforeFinalReply: notDoneReminder({
+      beforeFinalReply: withRecordedReminder(() => lastRecorded, notDoneReminder({
         intent,
         hasAnalysisTools: analysisTools.length > 0,
         // (Not from the classic Results tab: there the Assistant may only read and analyse.)
         hasStudyTools: Boolean(registry.get(PUBLISH_TOOL)) && !resultsScope,
         held: () => writesHeld,
-      }),
+      })),
     });
     if (result.awaitingApproval) {
       await updateRunCheckpoint(env, run.id, result.checkpoint, 'awaiting_approval');
