@@ -52,4 +52,7 @@ test('time marks from a lab study are named as such, other lists by their name',
   const gaze = [{ name: 'a.jpg', screen: 'rate', points: [[1, 0.1, 0.2], [2, 0.1, 0.2]] }, { name: 'a.jpg', screen: 'rate', points: [[3, 0.1, 0.2]] }, { name: 'b.jpg', screen: 'rate', points: [] }];
   expect(listSummary('gaze', gaze, true)).toBe('注视记录 2 段（3 个点）');
   expect(listSummary('gaze', gaze, false)).toBe('2 gaze recordings (3 points)');
+  const view = [{ name: 'p.jpg', screen: 'look', mode: 'vr', points: [[1, 0.5, 0.5]] }, { name: 'q.jpg', screen: 'look', mode: 'screen', points: [[1, 0.5, 0.5], [2, 0.4, 0.5]] }];
+  expect(listSummary('view', view, true)).toBe('全景观看 2 张（3 个朝向点，用了头显）');
+  expect(listSummary('view', view.slice(1), false)).toBe('1 panorama viewed (2 direction points)');
 });

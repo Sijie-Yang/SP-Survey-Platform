@@ -3,6 +3,7 @@ import { applySiteAnswer, missingRequired, prepareSiteDocument } from '../lib/sp
 import { createMemoryServices } from '../lib/participantServices';
 import { answerServiceRequest } from '../lib/spSiteServicesHost';
 import { createGazeHost } from '../lib/gazeHost';
+import { createPanoHost } from '../lib/panoViewer';
 
 /**
  * Hosts an LLM-designed survey site (SP-Scheme) in a sandboxed iframe.
@@ -76,6 +77,13 @@ export default function SpSiteFrame({
     };
   }
   useEffect(() => () => { gazeRef.current?.dispose(); gazeRef.current = null; }, []);
+  // 360° panoramas (SPSite.vr): shown full screen here, where the phone's sensor and a headset can be used.
+  const panoRef = useRef(null);
+  const panoFor = useRef(null);
+  if (!panoFor.current) {
+    panoFor.current = { show: (args) => { if (!panoRef.current) panoRef.current = createPanoHost(); return panoRef.current.show(args); } };
+  }
+  useEffect(() => () => { panoRef.current?.dispose(); panoRef.current = null; }, []);
   // Questions and answers are embedded as boot data so the page can read them
   // synchronously; the key keeps the iframe from reloading on equal props.
   const bootKey = JSON.stringify({ questions, survey, answers: initialAnswers, allowedHosts, media, state: initialState || undefined });
@@ -139,7 +147,7 @@ export default function SpSiteFrame({
         });
         return;
       }
-      if (answerServiceRequest(data, { services: servicesRef.current, gaze: gazeFor.current, reply: (message) => reply(frame, message) })) return;
+      if (answerServiceRequest(data, { services: servicesRef.current, gaze: gazeFor.current, pano: panoFor.current, reply: (message) => reply(frame, message) })) return;
       if (data.type === 'preview-skip-done') {
         const done = skips.current.pending[data.requestId];
         delete skips.current.pending[data.requestId];
