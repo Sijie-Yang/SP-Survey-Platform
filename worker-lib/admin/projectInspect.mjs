@@ -494,3 +494,152 @@ export async function inspectProject(env, args = {}, { summarize, list, compactS
   }
   throw fail('part must be overview, content, page, media, responses or assistant.');
 }
+
+/** Every account (id, email, created_at) through the Auth admin API, page by page. */
+async function listAccounts(env, max = 20000) {
+  const out = [];
+  const perPage = 1000;
+  for (let page = 1; out.length < max; page += 1) {
+    // eslint-disable-next-line no-await-in-loop
+    const reply = await supabaseRest(env, { path: '/auth/v1/admin/users', serviceRole: true, query: `?page=${page}&per_page=${perPage}` });
+    const users = Array.isArray(reply?.users) ? reply.users : (Array.isArray(reply) ? reply : []);
+    users.forEach((u) => out.push({ id: u.id, email: u.email || null, createdAt: u.created_at || null }));
+    if (users.length < perPage) break;
+  }
+  return out;
+}
+
+/**
+ * Who used the platform in the last N days, one entry per account: new sign-ups,
+ * projects created or published, real responses and test fills received, Assistant
+ * runs. Reads whole tables for the window (no "latest 300 projects" cap), so a
+ * busy admin or template account cannot push other users out. Platform admins are
+ * left out unless includeAdmins; `exclude` leaves out more accounts by user id,
+ * an id prefix (8+ characters) or email. Counts only: no answers, no page content.
+ */
+export async function userActivity(env, args = {}) {
+  const days = int(args.days, 1, 1, 30);
+  const since = new Date(Date.now() - days * DAY_MS).toISOString();
+  const sinceQ = encodeURIComponent(since);
+  const excludeList = (Array.isArray(args.exclude) ? args.exclude : [])
+    .map((v) => String(v || '').trim().toLowerCase())
+    .filter((v) => v.includes('@') || v.length >= 8);
+
+  const [accounts, admins, newProjects, runs, responses, publishes] = await Promise.all([
+    listAccounts(env),
+    rest(env, 'admins', '?select=user_id'),
+    restAll(env, 'projects', `?created_at=gte.${sinceQ}&select=id,user_id,name,created_at,published_version&order=created_at.desc`, 20000),
+    restAll(env, 'ai_runs', `?created_at=gte.${sinceQ}&select=project_id,user_id,status,created_at&order=created_at.desc`, 20000),
+    restAll(env, 'survey_responses', `?created_at=gte.${sinceQ}&select=project_id,created_at,survey_metadata->practice_mode,survey_metadata->practice_reason&order=created_at.desc`, 50000),
+    restAll(env, 'project_config_versions', `?published_at=gte.${sinceQ}&select=project_id,published_by,published_at&order=published_at.desc`, 20000).catch(() => []),
+  ]);
+
+  const adminIds = new Set(admins.map((a) => a.user_id));
+  const accountById = new Map(accounts.map((a) => [a.id, a]));
+  const isExcluded = (userId) => {
+    if (!userId) return true;
+    if (!args.includeAdmins && adminIds.has(userId)) return true;
+    const email = String(accountById.get(userId)?.email || '').toLowerCase();
+    return excludeList.some((v) => (v.includes('@') ? v === email : String(userId).toLowerCase().startsWith(v)));
+  };
+
+  // Owner and name of every project touched in the window.
+  const projectInfo = new Map(newProjects.map((p) => [p.id, p]));
+  const missing = [...new Set([...runs, ...responses, ...publishes].map((r) => r.project_id))].filter((id) => id && !projectInfo.has(id));
+  if (missing.length) {
+    (await restIn(env, 'projects', 'id', missing, '&select=id,user_id,name,created_at,published_version'))
+      .forEach((p) => projectInfo.set(p.id, p));
+  }
+
+  const users = new Map();
+  const userEntry = (userId) => {
+    if (!users.has(userId)) {
+      const acct = accountById.get(userId) || {};
+      users.set(userId, {
+        userId,
+        email: acct.email || null,
+        signedUpAt: acct.createdAt || null,
+        newSignUp: Boolean(acct.createdAt && acct.createdAt >= since),
+        projects: new Map(),
+      });
+    }
+    return users.get(userId);
+  };
+  const projectEntry = (projectId) => {
+    const p = projectInfo.get(projectId);
+    if (!p || isExcluded(p.user_id)) return null;
+    const user = userEntry(p.user_id);
+    if (!user.projects.has(projectId)) {
+      user.projects.set(projectId, {
+        projectId,
+        name: clip(p.name, 80),
+        createdInWindow: Boolean(p.created_at && p.created_at >= since),
+        publishedVersion: p.published_version ?? null,
+        publishedInWindow: 0,
+        realResponses: 0,
+        testFills: 0,
+        practice: 0,
+        lastResponseAt: null,
+        aiRuns: 0,
+        aiFailed: 0,
+      });
+    }
+    return user.projects.get(projectId);
+  };
+
+  accounts.forEach((a) => { if (a.createdAt && a.createdAt >= since && !isExcluded(a.id)) userEntry(a.id); });
+  newProjects.forEach((p) => projectEntry(p.id));
+  publishes.forEach((v) => { const e = projectEntry(v.project_id); if (e) e.publishedInWindow += 1; });
+  responses.forEach((r) => {
+    const e = projectEntry(r.project_id);
+    if (!e) return;
+    if (r.practice_mode === true) {
+      if (r.practice_reason === 'preview_media_library') e.testFills += 1;
+      else e.practice += 1;
+      return;
+    }
+    e.realResponses += 1;
+    if (!e.lastResponseAt || String(r.created_at) > e.lastResponseAt) e.lastResponseAt = r.created_at;
+  });
+  let runsNoProject = 0;
+  runs.forEach((r) => {
+    const e = r.project_id ? projectEntry(r.project_id) : null;
+    if (e) {
+      e.aiRuns += 1;
+      if (r.status === 'failed') e.aiFailed += 1;
+    } else if (!r.project_id && !isExcluded(r.user_id)) {
+      runsNoProject += 1;
+      userEntry(r.user_id);
+    }
+  });
+
+  const list = [...users.values()].map((u) => ({ ...u, projects: [...u.projects.values()] }))
+    .sort((a, b) => (b.newSignUp - a.newSignUp) || (b.projects.length - a.projects.length) || String(b.signedUpAt).localeCompare(String(a.signedUpAt)));
+  const sum = (key) => list.reduce((n, u) => n + u.projects.reduce((m, p) => m + p[key], 0), 0);
+  const excludedRuns = runs.filter((r) => {
+    const owner = r.project_id ? projectInfo.get(r.project_id)?.user_id : r.user_id;
+    return isExcluded(owner);
+  }).length;
+
+  return {
+    window: { days, since },
+    totals: {
+      activeUsers: list.length,
+      newSignUps: list.filter((u) => u.newSignUp).length,
+      newProjects: list.reduce((n, u) => n + u.projects.filter((p) => p.createdInWindow).length, 0),
+      publishes: sum('publishedInWindow'),
+      realResponses: sum('realResponses'),
+      testFills: sum('testFills'),
+      aiRuns: sum('aiRuns') + runsNoProject,
+      aiFailed: sum('aiFailed'),
+    },
+    leftOut: {
+      admins: args.includeAdmins ? 0 : adminIds.size,
+      exclude: excludeList.length,
+      aiRunsOfLeftOutAccounts: excludedRuns,
+      allAiRuns: runs.length,
+    },
+    users: list,
+    note: 'Counts only, no answers. Partial (unsubmitted) answers are not stored. Next: admin_project_inspect with a projectId.',
+  };
+}
