@@ -9,7 +9,7 @@
  * Answer one { type: 'svc' } message from the page. `reply(message)` posts to the page.
  * Returns true when the message was one of these.
  */
-export function answerServiceRequest(data, { services, reply, gaze = null }) {
+export function answerServiceRequest(data, { services, reply, gaze = null, pano = null }) {
   if (!data || data.type !== 'svc') return false;
   const args = data.args && typeof data.args === 'object' ? data.args : {};
   const answer = (result) => {
@@ -26,6 +26,13 @@ export function answerServiceRequest(data, { services, reply, gaze = null }) {
       'gaze-end': () => gaze.end(),
     }[op] : () => (op === 'gaze-calibrate' ? { ok: true, preview: true, accuracy: null } : { ok: true, preview: true });
     if (!run) { answer({ ok: false, error: 'unknown_request' }); return true; }
+    Promise.resolve().then(run).then(answer, (err) => answer({ ok: false, error: 'failed', message: String(err?.message || err).slice(0, 300) }));
+    return true;
+  }
+  // A 360° panorama shown full screen by the platform (`pano` = { show(args) }). Without it (the walk-through)
+  // the panorama counts as seen at once, with nothing recorded.
+  if (op === 'vr-show') {
+    const run = pano ? () => pano.show(args) : () => ({ ok: true, preview: true, mode: 'screen', seconds: 0, points: [] });
     Promise.resolve().then(run).then(answer, (err) => answer({ ok: false, error: 'failed', message: String(err?.message || err).slice(0, 300) }));
     return true;
   }

@@ -16,6 +16,8 @@ const PAGE = 1000;
 export const MARKS_LIST = 'marks';
 /** SPSite.gaze keeps each tracked element's points ([t_ms, x, y], shares of the element) in this list. */
 export const GAZE_LIST = 'gaze';
+/** SPSite.vr keeps where people looked in each panorama ([t_ms, x, y], shares of the panorama) in this list. */
+export const VIEW_LIST = 'view';
 const MAX_RECORDS = 50000;
 
 const INTERNAL_KEYS = new Set(['__sp_page_text', '__sp_requests']);
@@ -203,6 +205,7 @@ export function progressExportFiles(people, tables) {
   const listRows = [];
   const markRows = [];
   const gazeRows = [];
+  const viewRows = [];
   people.forEach((p) => Object.entries(p.lists).forEach(([name, items]) => items.forEach((item) => {
     const { at, ...rest } = item;
     if (name === MARKS_LIST) {
@@ -213,6 +216,11 @@ export function progressExportFiles(people, tables) {
       // SPSite.gaze: one row per point, x and y as shares of the element (0 = left/top, 1 = right/bottom).
       rest.points.forEach((pt) => {
         if (Array.isArray(pt)) gazeRows.push([p.participant_id, rest.name ?? '', rest.screen ?? '', pt[0], pt[1], pt[2]]);
+      });
+    } else if (name === VIEW_LIST && Array.isArray(rest.points)) {
+      // SPSite.vr: one row per point, x and y as shares of the panorama (0.5, 0.5 = its middle at the horizon).
+      rest.points.forEach((pt) => {
+        if (Array.isArray(pt)) viewRows.push([p.participant_id, rest.name ?? '', rest.screen ?? '', rest.mode ?? '', pt[0], pt[1], pt[2]]);
       });
     } else listRows.push([p.participant_id, name, at, rest]);
   })));
@@ -227,6 +235,7 @@ export function progressExportFiles(people, tables) {
     { path: 'progress/lists.csv', content: csv(['participant_id', 'list', 'at', 'item'], listRows) },
     ...(markRows.length ? [{ path: 'progress/marks.csv', content: csv(['participant_id', 'mark', 'clock_ms', 't_ms', 'time', 'screen', 'name', 'info'], markRows) }] : []),
     ...(gazeRows.length ? [{ path: 'progress/gaze.csv', content: csv(['participant_id', 'name', 'screen', 't_ms', 'x', 'y'], gazeRows) }] : []),
+    ...(viewRows.length ? [{ path: 'progress/view.csv', content: csv(['participant_id', 'name', 'screen', 'mode', 't_ms', 'x', 'y'], viewRows) }] : []),
     { path: 'progress/files.csv', content: csv(['participant_id', 'file_id', 'name', 'label', 'type', 'size', 'at'], fileRows) },
     { path: 'progress/answer_changes.csv', content: csv(['participant_id', 'at', 'key', 'before', 'after'], historyRows) },
     { path: 'progress/shared_cells.csv', content: csv(['table', 'cell', 'participant_id', 'note', 'claimed_at'], sharedRows) },

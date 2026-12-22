@@ -1333,6 +1333,18 @@ export const SP_SITE_SDK_SOURCE = `
       return bad || { ok: true, points: g.points.length };
     });
   }
+  // 360° panoramas (SPSite.vr): where the participant looked, kept in the list "view" like gaze points.
+  function viewSave(v, points) {
+    if (!points.length) return Promise.resolve({ ok: true, points: 0 });
+    var jobs = [];
+    for (var i = 0; i < points.length; i += 400) {
+      jobs.push(svc('record', { list: 'view', item: { name: v.name, screen: v.screen, mode: v.mode, seconds: i === 0 ? v.seconds : null, points: points.slice(i, i + 400) }, at: new Date().toISOString() }));
+    }
+    return Promise.all(jobs).then(function (rs) {
+      var bad = rs.filter(function (r) { return !r || !r.ok; })[0];
+      return bad || { ok: true, points: points.length };
+    });
+  }
   function svc(op, args, ms) {
     var timer;
     return Promise.race([
@@ -1567,6 +1579,33 @@ export const SP_SITE_SDK_SOURCE = `
         else flash();
         laterTimer(flash, 200);
       });
+    },
+    // A 360° panorama (an equirectangular picture, 2:1), shown full screen by the platform: drag or arrow keys on a
+    // computer, "turn the phone" on a phone, "Enter VR" in a headset's browser (WebXR). show(file, { name, seconds })
+    // resolves when the participant presses Done (or after "seconds"): { ok, mode: 'screen' | 'phone' | 'vr',
+    // seconds, points } and keeps where they looked in the list "view": { name, screen, mode, points: [[t_ms, x, y]] }
+    // (x, y shares of the panorama: 0.5, 0.5 is the middle of the picture at the horizon), about 10 a second.
+    vr: {
+      show: function (file, o) {
+        o = o || {};
+        var url = typeof file === 'string' ? file : (file && file.url) || '';
+        var name = String(o.name != null ? o.name : (file && file.name) || url.split('/').pop() || '').slice(0, 200);
+        var screen = showingNow;
+        var secs = Number(o.seconds) > 0 ? Number(o.seconds) : null;
+        return svc('vr-show', { url: url, seconds: secs, lang: pageLanguage().lang, preview: survey.preview === true }, ((secs || 1800) + 60) * 1000).then(function (r) {
+          if (!r || !r.ok) return r || { ok: false, error: 'no_answer' };
+          var origin = performance.timeOrigin || (Date.now() - performance.now());
+          var points = (Array.isArray(r.points) ? r.points : []).map(function (p) {
+            return [Math.round(Number(p[0]) - origin), Number(p[1]), Number(p[2])];
+          }).filter(function (p) { return isFinite(p[0]) && isFinite(p[1]) && isFinite(p[2]); });
+          return viewSave({ name: name, screen: screen, mode: r.mode || 'screen', seconds: r.seconds }, points).then(function (saved) {
+            var out = { ok: true, mode: r.mode || 'screen', seconds: r.seconds != null ? r.seconds : null, points: points.length };
+            if (r.preview) out.preview = true;
+            if (saved && !saved.ok) { out.saved = false; out.error = saved.error; }
+            return out;
+          });
+        });
+      }
     },
     // Webcam eye tracking. The platform opens the camera and shows its own set-up (9 dots to look at, then 4
     // to check); the page only gets places on the screen. calibrate() → { ok, accuracy (mean error as a share of

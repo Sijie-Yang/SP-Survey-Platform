@@ -359,7 +359,9 @@ const PROGRESS_FIELDS = `Every record also has:
   lists: { listName: [items] } what the page added along the way (each item has "at", its time; a position has lat, lng;
     lists.marks: time marks { mark, name, clock_ms, t_ms, screen } for a lab device;
     lists.gaze: webcam eye tracking, one item per image shown { name, screen, points: [[t_ms, x, y]] } with x, y as shares
-    of the image: show them on the pictures with a "points" block, points: [{ image: name, x, y, rater: participant_id }])
+    of the image: show them on the pictures with a "points" block, points: [{ image: name, x, y, rater: participant_id }];
+    lists.view: where people looked in a 360° panorama, one item per panorama { name, screen, mode, seconds, points: [[t_ms, x, y]] }
+    with x, y as shares of the panorama picture (0.5, 0.5 = its middle at the horizon): drawn the same way with a "points" block)
   files: [{ id, name, type, size, label, at }] photos and files the participant sent (show them with a "gallery" block: items: [{ file: id, label }])
   shared: [{ table, cell, note, at }] places this participant holds in the study's shared tables now`;
 

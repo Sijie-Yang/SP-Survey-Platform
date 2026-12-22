@@ -9,7 +9,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, Box, Button, Chip, Collapse, FormControlLabel, Switch, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, Link, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material';
 import { ExpandLess, ExpandMore, Refresh } from '@mui/icons-material';
 import { supabase } from '../../lib/supabase';
-import { GAZE_LIST, MARKS_LIST, loadStudyProgress, progressPeople, releaseSharedCell, sharedTables } from '../../lib/studyProgress';
+import { GAZE_LIST, MARKS_LIST, VIEW_LIST, loadStudyProgress, progressPeople, releaseSharedCell, sharedTables } from '../../lib/studyProgress';
 import { participantFileUrl } from '../../lib/participantFileView';
 import { PhotoRow } from './ProgressBlocks';
 
@@ -81,6 +81,12 @@ export function listSummary(name, items, zh) {
     const points = items.reduce((n, g) => n + (Array.isArray(g?.points) ? g.points.length : 0), 0);
     const parts = new Set(items.map((g) => `${g?.name ?? ''}|${g?.screen ?? ''}`)).size;
     return zh ? `注视记录 ${parts} 段（${points} 个点）` : `${parts} gaze recording${parts === 1 ? '' : 's'} (${points} points)`;
+  }
+  if (name === VIEW_LIST) {
+    const points = items.reduce((n, g) => n + (Array.isArray(g?.points) ? g.points.length : 0), 0);
+    const parts = new Set(items.map((g) => `${g?.name ?? ''}|${g?.screen ?? ''}`)).size;
+    const vr = items.some((g) => g?.mode === 'vr');
+    return zh ? `全景观看 ${parts} 张（${points} 个朝向点${vr ? '，用了头显' : ''}）` : `${parts} panorama${parts === 1 ? '' : 's'} viewed (${points} direction points${vr ? ', in a headset' : ''})`;
   }
   return zh ? `${name} ${items.length} 条` : `${name} ${items.length}`;
 }
