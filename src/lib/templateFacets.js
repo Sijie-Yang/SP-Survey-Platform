@@ -36,8 +36,8 @@ export const FACET_DIMENSIONS = [
   {
     key: 'source', en: 'Source', zh: '来源', single: true, templatesOnly: true, values: [
       { id: 'paper', en: "Paper replication", zh: "论文复现" },
-      { id: 'ai', en: "AI-generated", zh: "AI 生成" },
-      { id: 'demo', en: "Demo", zh: "演示" },
+      // AI-generated and Demo are one tab, "Demo" (Peter 2026-12-22); old source:ai tags read as demo.
+      { id: 'demo', en: "Demo", zh: "Demo" },
     ],
   },
   {
@@ -151,6 +151,7 @@ export const TEMPLATE_DIMENSIONS = FACET_DIMENSIONS.filter((d) => !d.papersOnly)
  * and tools that still send old ids are accepted and saved as the new ones.
  */
 export const LEGACY_TAGS = {
+  'source:ai': ['source:demo'],
   'concept:aesthetics': ['concept:beauty'],
   'concept:likability': ['concept:preference'],
   'concept:live_nearby': ['concept:preference'],
@@ -406,16 +407,22 @@ export function dimensionLabel(key, zh) {
 
 /**
  * Source when no source: tag is set yet, from the old category field:
- * AI Template / Urban Theory / SP-Scheme → ai; Demo / Platform / Custom → demo.
+ * Demo / Platform / Custom / AI Template / Urban Theory / SP-Scheme → demo.
  */
 export function templateSource(tpl) {
   const tagged = parseFacets(tpl?.tags).source?.[0];
   if (tagged) return tagged;
   const raw = String(tpl?.rawCategory || tpl?.category || '').toLowerCase();
-  if (/sp[\s_-]?scheme/i.test(`${tpl?.name || ''} ${tpl?.id || ''}`)) return 'ai';
-  if (/\bai\b/.test(raw) || raw.includes('urban theory')) return 'ai';
+  if (/sp[\s_-]?scheme/i.test(`${tpl?.name || ''} ${tpl?.id || ''}`)) return 'demo';
+  if (/\bai\b/.test(raw) || raw.includes('urban theory')) return 'demo';
   if (raw.includes('demo') || raw.includes('platform') || raw.includes('custom')) return 'demo';
   return 'paper';
+}
+
+/** Templates made by the platform team show one author name, "SP-Survey" (Peter 2026-12-22). */
+export function templateAuthorName(author) {
+  const name = String(author ?? '').trim();
+  return /^(admin|sp[\s_-]?survey(?:[\s_-]?platform)?)$/i.test(name) ? 'SP-Survey' : author;
 }
 
 /** Values present across a list of templates for one dimension, most used first. */

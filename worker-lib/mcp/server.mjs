@@ -267,7 +267,7 @@ const TOOLS = [
     name: 'template_tags',
     description:
       'PLATFORM ADMINS ONLY. Read or set the classification tags of published templates, used by the /templates filters. '
-      + 'Dimensions (each answers one question): source (paper | ai | demo, one); concept = what participants judge or feel; scene = the kind of place; '
+      + 'Dimensions (each answers one question): source (paper | demo, one; demo also covers the AI-generated templates, old id ai is saved as demo); concept = what participants judge or feel; scene = the kind of place; '
       + 'modality = the material shown or played; task = how they answer; setting = online | lab | vr | in_situ; participants = who they are; '
       + 'sample (one of lt100 | 100to300 | 300to500 | 500to1000 | gt1000, people not images); country and city (free text) = where the experiment was run, '
       + 'that is where participants took part, not where the images are from. Call it without templates to get the allowed ids of every dimension. Ids of the earlier vocabulary are still accepted and saved as the new ones. '

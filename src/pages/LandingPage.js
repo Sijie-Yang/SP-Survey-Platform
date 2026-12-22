@@ -174,8 +174,8 @@ export default function LandingPage() {
   // (Peter 2026-12-21); the template button opens the whole list, so the number matches.
   const isEnglish = String(language || '').startsWith('en');
   const countText = (n) => new Intl.NumberFormat(language || 'en').format(n);
-  // Same set as the "All" tab of /templates (filterTemplates there): every template but the demos.
-  const templateCount = loadingTemplates ? 0 : templates.filter((tpl) => templateSource(tpl) !== 'demo').length;
+  // Same set as the "All" tab of /templates (filterTemplates there): every template, Demo included.
+  const templateCount = loadingTemplates ? 0 : templates.length;
   const heroLibraries = [
     ['/templates?source=all', <Collections key="i" />, templateCount
       ? tf(t.landBrowseTemplates || 'Browse {n} templates', { n: countText(templateCount) })
