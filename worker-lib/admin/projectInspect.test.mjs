@@ -1,3 +1,4 @@
+/* global globalThis */
 /**
  * Admin read-only tools: admin_find_problems and admin_project_inspect.
  */
@@ -134,5 +135,76 @@ describe('admin read-only tools', () => {
     assert.ok(isWalkCheckMessage('平台的自动试走卡在「打分」这一屏'));
     assert.ok(isWalkCheckMessage('平台自动把页面走了一遍，没能走到提交。'));
     assert.ok(!isWalkCheckMessage('Please make the images bigger'));
+  });
+
+  it('user activity: every account of the window by user, admins and excluded accounts left out, counts only', async () => {
+    const hoursAgo = (n) => new Date(Date.now() - n * 3600000).toISOString();
+    // The admin's many fresh projects must not push others out (no 300-project cap).
+    const busy = Array.from({ length: 350 }, (_, i) => projectRow({ id: `proj_admin_${i}`, user_id: 'admin-1', name: `Template ${i}`, created_at: hoursAgo(2), updated_at: hoursAgo(1) }));
+    db = fakeSupabase({
+      projects: [
+        ...busy,
+        projectRow({ id: 'proj_new_1', user_id: 'newbie-0001', name: 'First study', created_at: hoursAgo(3), updated_at: hoursAgo(3), published_version: 1 }),
+        projectRow({ id: 'proj_old_1', user_id: 'oldie-00001', name: 'Old study', created_at: daysAgo(20), updated_at: daysAgo(10), published_version: 4 }),
+        projectRow({ id: 'proj_mine_1', user_id: 'peteralt-123', name: 'My test', created_at: hoursAgo(5), updated_at: hoursAgo(5) }),
+      ],
+      admins: [{ user_id: 'admin-1' }],
+      responses: [
+        { id: 'r1', project_id: 'proj_old_1', created_at: hoursAgo(4), responses: { q1: 'secret answer' }, survey_metadata: {} },
+        { id: 'r2', project_id: 'proj_old_1', created_at: daysAgo(3), responses: { q1: 2 }, survey_metadata: {} },
+        { id: 'r3', project_id: 'proj_new_1', created_at: hoursAgo(2), responses: { q1: 1 }, survey_metadata: { practice_mode: true, practice_reason: 'preview_media_library' } },
+      ],
+      extraTables: {
+        ai_runs: [
+          { id: 'a1', project_id: 'proj_new_1', user_id: 'newbie-0001', status: 'completed', created_at: hoursAgo(3) },
+          { id: 'a2', project_id: 'proj_new_1', user_id: 'newbie-0001', status: 'failed', created_at: hoursAgo(2) },
+          { id: 'a3', project_id: 'proj_admin_1', user_id: 'admin-1', status: 'completed', created_at: hoursAgo(1) },
+        ],
+        audit_events: [],
+        project_config_versions: [{ project_id: 'proj_new_1', version: 1, published_by: 'newbie-0001', published_at: hoursAgo(2) }],
+      },
+    });
+    const accounts = [
+      { id: 'admin-1', email: 'admin@example.com', created_at: daysAgo(300) },
+      { id: 'newbie-0001', email: 'new@example.com', created_at: hoursAgo(4) },
+      { id: 'lurker-0001', email: 'lurker@example.com', created_at: hoursAgo(6) },
+      { id: 'oldie-00001', email: 'old@example.com', created_at: daysAgo(60) },
+      { id: 'peteralt-123', email: 'Alt@Example.com', created_at: daysAgo(30) },
+    ];
+    const inner = globalThis.fetch;
+    globalThis.fetch = async (input, init) => {
+      const url = new URL(String(input));
+      if (url.pathname === '/auth/v1/admin/users') return new Response(JSON.stringify({ users: accounts }), { status: 200, headers: { 'content-type': 'application/json' } });
+      return inner(input, init);
+    };
+    const res = await callTool(baseEnv(), 'admin_user_activity', { days: 1, exclude: ['alt@example.com'] }, { userId: 'admin-1' });
+    globalThis.fetch = inner;
+    assert.equal(res.isError, false, JSON.stringify(res.body));
+    const byId = Object.fromEntries(res.body.users.map((u) => [u.userId, u]));
+    assert.deepEqual(Object.keys(byId).sort(), ['lurker-0001', 'newbie-0001', 'oldie-00001']);
+    assert.equal(byId['lurker-0001'].newSignUp, true);
+    assert.deepEqual(byId['lurker-0001'].projects, []);
+    const first = byId['newbie-0001'].projects[0];
+    assert.equal(first.createdInWindow, true);
+    assert.equal(first.publishedInWindow, 1);
+    assert.equal(first.testFills, 1);
+    assert.equal(first.realResponses, 0);
+    assert.equal(first.aiRuns, 2);
+    assert.equal(first.aiFailed, 1);
+    const old = byId['oldie-00001'];
+    assert.equal(old.newSignUp, false);
+    assert.equal(old.projects[0].realResponses, 1, 'only the response inside the window');
+    assert.equal(res.body.totals.newSignUps, 2);
+    assert.equal(res.body.totals.newProjects, 1);
+    assert.equal(res.body.leftOut.aiRunsOfLeftOutAccounts, 1);
+    assert.equal(res.body.leftOut.allAiRuns, 3);
+    assert.ok(!JSON.stringify(res.body).includes('secret answer'), 'no answers');
+    assert.equal(db.tables.audit_events.length, 1);
+    const writes = db.calls.filter((c) => c.method !== 'GET' && c.path.startsWith('/rest/v1/'));
+    assert.deepEqual(writes.map((c) => c.path), ['/rest/v1/audit_events']);
+
+    // Refused to non-admins.
+    const refused = await callTool(baseEnv(), 'admin_user_activity', {}, { userId: 'someone' });
+    assert.equal(refused.body.code, 'ADMIN_ONLY');
   });
 });
