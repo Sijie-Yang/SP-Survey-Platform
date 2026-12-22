@@ -3,6 +3,7 @@ import { Box, Button, Chip, Stack, Typography } from '@mui/material';
 import { Link as RouterLink } from 'react-router-dom';
 import { eraOf } from '../../pages/paperTemplateDocs';
 import { STUDY_NOTES } from '../../pages/studyNotes';
+import { sceneDocId } from '../../pages/sceneNotes';
 import { facetLabel, parseFacets } from '../../lib/templateFacets';
 import { useTemplateLibrary } from '../templates/TemplateLibrary';
 
@@ -80,7 +81,7 @@ export default function StudyPage({ doc, language }) {
     <Stack direction="row" flexWrap="wrap" gap={1.5} sx={{ mt: 3 }}>
       <Button variant="contained" component={RouterLink} to={`/templates?preview=${doc.id}`}>{zh ? '预览模板' : 'Preview the template'}</Button>
       <Button variant="outlined" component={RouterLink} to={`/studio?template=${doc.id}`}>{zh ? '用这个模板' : 'Use this template'}</Button>
-      <Button component={RouterLink} to={`/docs/paper-templates#${doc.scene}`}>{zh ? `${facetLabel('scene', doc.scene, true)}的其他代表研究 →` : `Other key studies: ${facetLabel('scene', doc.scene, false)} →`}</Button>
+      <Button component={RouterLink} to={`/docs/${sceneDocId(doc.scene)}`}>{zh ? `${facetLabel('scene', doc.scene, true)}的其他代表研究 →` : `Other key studies: ${facetLabel('scene', doc.scene, false)} →`}</Button>
     </Stack>
   </>;
 }

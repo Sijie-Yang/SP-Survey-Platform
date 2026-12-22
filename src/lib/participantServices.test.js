@@ -14,6 +14,7 @@ describe('which studies keep progress on the platform', () => {
     expect(studySavesProgress({ spSite: { html: '<script>SPSite.mark("image_on", { name: f.name })</script>' } })).toBe(true);
     expect(studySavesProgress({ spSite: { html: '<script>SPSite.syncFlash()</script>' } })).toBe(true);
     expect(studySavesProgress({ spSite: { html: '<script>var g = SPSite.gaze.track(img, { name: f.name })</script>' } })).toBe(true);
+    expect(studySavesProgress({ spSite: { html: '<script>SPSite.vr.show(file, { name: file.name })</script>' } })).toBe(true);
     expect(studySavesProgress({ spSite: { html: '<script>SPSite.answer("q", 1)</script>' } })).toBe(false);
     expect(studySavesProgress({ spSite: { html: '<script>SPSite.location()</script>' } })).toBe(false);
     expect(studySavesProgress({ saveProgress: true, spSite: { html: '' } })).toBe(true);
@@ -252,5 +253,18 @@ describe('eye tracking requests', () => {
     });
     expect(sent[0]).toEqual({ type: 'gaze-point', x: 10, y: 20, clock_ms: 5 });
     expect(await ask('gaze-nope', gaze)).toEqual({ ok: false, error: 'unknown_request' });
+  });
+});
+
+describe('360 panorama requests', () => {
+  const ask = (pano) => new Promise((resolve) => {
+    answerServiceRequest({ type: 'svc', op: 'vr-show', requestId: 'r1', args: { url: 'https://x/p.jpg' } }, { services: null, pano, reply: (m) => { if (m.type === 'result') resolve(m.result); } });
+  });
+  test('the walk-through (no viewer) counts the panorama as seen at once', async () => {
+    expect(await ask(null)).toEqual({ ok: true, preview: true, mode: 'screen', seconds: 0, points: [] });
+  });
+  test('the viewer gets the request', async () => {
+    const pano = { show: async (args) => ({ ok: true, mode: 'vr', seconds: 3, points: [[1, 0.5, 0.5]], url: args.url }) };
+    expect(await ask(pano)).toMatchObject({ ok: true, mode: 'vr', url: 'https://x/p.jpg' });
   });
 });

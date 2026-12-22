@@ -1,5 +1,6 @@
 import { DOC_GROUPS, DOC_REDIRECTS, DOC_TOPICS, docTopic } from './docsTopics';
-import { DOC_SCENES, PAPER_TEMPLATE_DOCS, paperTemplateDoc } from './paperTemplateDocs';
+import { DOC_SCENES, PAPER_TEMPLATE_DOCS, eraOf, paperTemplateDoc } from './paperTemplateDocs';
+import { SCENE_NOTES, sceneDocId, sceneFromDocId } from './sceneNotes';
 import { builtinWikiSource, wikiDocuments } from '../lib/wikiSource';
 
 test('every page belongs to a listed group and has both languages', () => {
@@ -26,9 +27,19 @@ test('related links and stage links lead to pages that exist', () => {
     for (const id of topic.related) expect([topic.id, id, !!known(id)]).toEqual([topic.id, id, true]);
     for (const section of topic.sections) for (const link of section.links || []) {
       if (link.to.startsWith('/docs/')) expect([link.to, !!known(link.to.slice(6))]).toEqual([link.to, true]);
-      else expect(link.to).toMatch(/^\/templates\?preview=\d{4}-[a-z0-9-]+$/);
+      else expect(link.to).toMatch(/^\/(templates\?preview=\d{4}-[a-z0-9-]+|studio|templates)$/);
     }
   }
+});
+test('every scene has a page that covers each stage its studies fall in', () => {
+  for (const scene of DOC_SCENES) {
+    const notes = SCENE_NOTES[scene];
+    expect(sceneFromDocId(sceneDocId(scene))).toBe(scene);
+    for (const text of [notes.lead, notes.takeaway]) { expect(text.en).toBeTruthy(); expect(text.zh).toMatch(/[\u4e00-\u9fff]/); }
+    const stages = [...new Set(PAPER_TEMPLATE_DOCS.filter(d => d.scene === scene).map(d => eraOf(d.year).id))];
+    expect(Object.keys(notes.eras).sort()).toEqual(stages.sort());
+  }
+  expect(sceneFromDocId('scene-moon')).toBeNull();
 });
 test('each paper case has one of the six scenes', () => {
   for (const doc of PAPER_TEMPLATE_DOCS) expect(DOC_SCENES).toContain(doc.scene);

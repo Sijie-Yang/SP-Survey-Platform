@@ -61,3 +61,9 @@ Moderation and author lists display the latest 200 matching requests. Notificati
 `src/pages/paperTemplateDocs.js` holds the studies SP-Wiki introduces: 43, grouped by scene and read in order of time. A study is listed when it started something others followed, is widely built on, or covers a period or a method nothing else on the list covers; `why` says so in one line and is shown on the scene index and on the study's page. Citations are in `paperTemplateCitations.js` (taken from Crossref or the publication itself). A study with an entry in `researchGuides.js` opens its illustrated guide; any other opens a short study page that links to its template in the library.
 
 `src/pages/studyNotes.js` holds, for each study without a long guide, what the study did and how its template rebuilds it. Pictures are in `public/docs/studies/`: `<id>-template.jpg` is a screenshot of the template's preview on the live site, and `<id>-paper.jpg` is a figure from the paper, with its source in the caption: an open licence is named, and any other figure is marked as shown to explain the study (Peter, 2026-12-22).
+
+## Scene pages
+
+Each of the six scenes has a page at `/docs/scene-<scene>` (`scene-street`, `scene-public-space`, `scene-nature`, `scene-building`, `scene-indoor`, `scene-window-view`). The text is in `src/pages/sceneNotes.js`: a lead, one paragraph per stage that connects the studies of that stage, and a note for planning a study of the scene. The study cards come from `paperTemplateDocs.js`, and the "how studies of this scene are usually run" tags with their numbers are read from the live template library. A scene must have a paragraph for every stage its studies fall in (tested).
+
+The page "Run a study in Studio" (`platform-workflow` in `docsTopics.js`) follows the Studio screens; when a Studio label changes, change it there too.

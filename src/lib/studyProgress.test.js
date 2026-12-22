@@ -77,6 +77,15 @@ test('webcam gaze points go to gaze.csv, one row per point', () => {
   expect(files.find((f) => f.path === 'progress/lists.csv').content).not.toMatch(/a\.jpg/);
 });
 
+test('panorama directions go to view.csv, one row per point', () => {
+  const withView = { ...data, records: [...data.records,
+    { id: 9, participant_id: 'p1', list: 'view', item: { name: 'pano.jpg', screen: 'look', mode: 'vr', seconds: 12.5, points: [[500, 0.5, 0.5], [600, 0.25, 0.4]] }, recorded_at: '2026-12-22T01:30:00Z' },
+  ] };
+  const files = progressExportFiles(progressPeople(withView), sharedTables(data.cells));
+  expect(files.find((f) => f.path === 'progress/view.csv').content.trim().split('\r\n')).toEqual(['participant_id,name,screen,mode,t_ms,x,y', 'p1,pano.jpg,look,vr,500,0.5,0.5', 'p1,pano.jpg,look,vr,600,0.25,0.4']);
+  expect(files.find((f) => f.path === 'progress/lists.csv').content).not.toMatch(/pano\.jpg/);
+});
+
 test('loading reads pages and says when the tables are missing', async () => {
   const chain = (rows) => { const q = { select: () => q, eq: () => q, order: () => q, range: async () => ({ data: rows, error: null }) }; return q; };
   const ok = await loadStudyProgress({ from: (t) => chain(t === 'shared_cells' ? data.cells : t === 'participant_records' ? data.records : data.progress) }, 'proj');
