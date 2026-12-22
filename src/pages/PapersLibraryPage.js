@@ -4,7 +4,7 @@ import {
   Alert, Box, Button, Chip, CircularProgress, Container, IconButton,
   Paper, Stack, TextField, Tooltip, Typography, useMediaQuery,
 } from '@mui/material';
-import { Clear, OpenInNew, Search, ViewQuilt } from '@mui/icons-material';
+import { Clear, OpenInNew, Search } from '@mui/icons-material';
 import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-dom';
 import ShareLinkButton from '../components/library/ShareLinkButton';
 import { paperShareUrl, templateLibraryPath } from '../lib/libraryLinks';
@@ -117,15 +117,14 @@ function TemplateChip({ templateId, paper }) {
       size="small"
       color="success"
       variant="outlined"
-      icon={<ViewQuilt fontSize="small" />}
-      label={uiPair(language, 'Open template', '打开模板')}
+      label={templateId}
       title={uiPair(language, `Open this paper's survey template (${templateId})`, `打开这篇论文的问卷模板（${templateId}）`)}
       component={RouterLink}
       to={templateLibraryPath(templateId)}
       clickable
       onClick={() => recordPaperEvent(paper, 'template')}
       data-testid="paper-template-link"
-      sx={{ maxWidth: '100%', fontWeight: 600, '& .MuiChip-label': { overflow: 'hidden', textOverflow: 'ellipsis' } }}
+      sx={{ maxWidth: '100%', '& .MuiChip-label': { overflow: 'hidden', textOverflow: 'ellipsis' } }}
     />
   );
 }
@@ -137,7 +136,13 @@ function PaperShareButton({ paper }) {
     <ShareLinkButton
       url={paperShareUrl(paper.id)}
       title={paper.title}
-      what={uiPair(language, 'Copy a link to this paper', '复制这篇论文的分享链接')}
+      what={uiPair(language, 'Share: copy the link, or a QR picture for WeChat', '分享：复制链接，或生成发微信用的二维码图')}
+      heading={uiPair(language, 'Share paper', '分享论文')}
+      poster={{
+        byline: [(paper.authors || []).slice(0, 3).join(', ') + ((paper.authors || []).length > 3 ? ' et al.' : ''), paper.year, paper.venue].filter(Boolean).join(' · '),
+        badge: uiPair(language, 'SP-Survey paper library', 'SP-Survey 论文库'),
+      }}
+      fileName="paper"
       data-testid="paper-share"
     />
   );

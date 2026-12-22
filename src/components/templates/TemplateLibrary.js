@@ -331,6 +331,16 @@ export function useTemplateSurvey(templateId, active = true) {
   return { config, preloadedImages, name, loading, error };
 }
 
+/** What the share picture of a template says (src/lib/sharePoster.js). */
+export function templatePoster(zh, { byline = '', imageUrl = '' } = {}) {
+  return {
+    byline,
+    imageUrl,
+    badge: zh ? 'SP-Survey 模板 · 扫码试做，回答不会被记录' : 'SP-Survey template · try it, answers are not recorded',
+    scanLabel: zh ? '扫码试做' : 'Scan to try it',
+  };
+}
+
 /**
  * The template's try link: open it full page (as a participant, nothing recorded) or share it.
  */
@@ -353,7 +363,10 @@ function TryLinkButtons({ templateId, title, zh, compact = false }) {
       <ShareLinkButton
         url={templateTryUrl(templateId)}
         title={title}
-        what={zh ? '复制试做链接：别人打开就能从头做一遍，回答不会被记录' : 'Copy the try link: anyone can do it from the start; answers are not recorded'}
+        what={zh ? '分享：复制试做链接，或生成发微信用的二维码图' : 'Share: copy the try link, or a QR picture for WeChat'}
+        heading={zh ? '分享模板' : 'Share template'}
+        poster={templatePoster(zh)}
+        fileName={`template-${templateId}`}
         data-testid="template-share"
       />
     </Stack>
@@ -743,7 +756,10 @@ export function TemplateRow({ template, onUse, onFacet, activeConcept, highlight
           <ShareLinkButton
             url={templateTryUrl(template.id)}
             title={title}
-            what={zh ? '复制试做链接：别人打开就能从头做一遍，回答不会被记录' : 'Copy the try link: anyone can do it from the start; answers are not recorded'}
+            what={zh ? '分享：复制试做链接，或生成发微信用的二维码图' : 'Share: copy the try link, or a QR picture for WeChat'}
+            heading={zh ? '分享模板' : 'Share template'}
+            poster={templatePoster(zh, { byline: [byline, paper?.venue].filter(Boolean).join(' · '), imageUrl: thumb })}
+            fileName={`template-${template.id}`}
             sx={iconSx}
             data-testid="template-share"
           />

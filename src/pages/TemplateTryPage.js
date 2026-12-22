@@ -9,7 +9,7 @@ import { supabase } from '../lib/supabase';
 import { templateUsePath } from '../lib/researcherEntry';
 import { templateLibraryPath, templateTryUrl } from '../lib/libraryLinks';
 import { recordLibraryEvent } from '../lib/libraryUsage';
-import { useTemplateSurvey } from '../components/templates/TemplateLibrary';
+import { templatePoster, useTemplateSurvey } from '../components/templates/TemplateLibrary';
 import ShareLinkButton from '../components/library/ShareLinkButton';
 
 // SurveyJS is heavy; the page loads it after the bar is on screen.
@@ -93,7 +93,10 @@ export default function TemplateTryPage() {
         <ShareLinkButton
           url={templateTryUrl(templateId)}
           title={title}
-          what={L('Copy this link: anyone can do it from the start; answers are not recorded', '复制这个链接：别人打开就能从头做一遍，回答不会被记录')}
+          what={L('Share: copy the try link, or a QR picture for WeChat', '分享：复制试做链接，或生成发微信用的二维码图')}
+          heading={L('Share template', '分享模板')}
+          poster={templatePoster(String(language || '').startsWith('zh'), { imageUrl: (preloadedImages.find((img) => !img?.type || img.type === 'image') || {}).url || '' })}
+          fileName={`template-${templateId}`}
           data-testid="template-share"
         />
         <Button size="small" variant="contained" onClick={use} sx={{ flexShrink: 0, whiteSpace: 'nowrap' }} data-testid="template-try-use">
