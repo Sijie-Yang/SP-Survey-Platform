@@ -11,8 +11,10 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import { CheckCircle, ContentCopy, GroupAddOutlined, QrCode2 } from '@mui/icons-material';
+import { CheckCircle, ContentCopy, GroupAddOutlined, ImageOutlined, QrCode2 } from '@mui/icons-material';
 import SurveyQrCode from '../admin/SurveyQrCode';
+import SharePosterDialog from '../library/SharePosterDialog';
+import { plainSurveyText } from '../../lib/sharePosterText';
 import RecruitmentSettings from '../admin/RecruitmentSettings';
 import RecruitmentLinks from '../admin/RecruitmentLinks';
 import CustomSurveyLink from '../admin/CustomSurveyLink';
@@ -136,9 +138,29 @@ export default function StudioLinkCard({ project, config, status, localMode = fa
           <SurveyQrCode surveyUrl={url} projectId={project.id} projectName={project.name} />
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
+          {/* WeChat shows no card for a pasted link: a picture with the title and this QR code does the job. */}
+          <Button startIcon={<ImageOutlined />} onClick={() => setDialog('poster')} sx={{ mr: 'auto' }} data-testid="studio-share-poster">
+            {L('Share picture for WeChat', '生成分享图（发微信用）')}
+          </Button>
           <Button onClick={() => setDialog('')}>{L('Done', '完成')}</Button>
         </DialogActions>
       </Dialog>
+
+      {dialog === 'poster' && (
+        <SharePosterDialog
+          open
+          onClose={() => setDialog('')}
+          url={url}
+          heading={L('Share the survey', '分享调查')}
+          fileName={`survey-${String(project.id || 'link').replace(/[^\w-]/g, '_')}`}
+          poster={{
+            title: plainSurveyText(config?.title) || project.name || '',
+            byline: plainSurveyText(config?.description),
+            imageUrl: ((project.preloadedImages || []).find((img) => !img?.type || img.type === 'image') || {}).url || '',
+            scanLabel: L('Scan to take part', '扫码参与'),
+          }}
+        />
+      )}
 
       <Dialog open={dialog === 'more'} onClose={() => setDialog('')} maxWidth="sm" fullWidth>
         <DialogTitle sx={{ fontWeight: 700 }}>{L('Recruitment and short link', '招募与短链接')}</DialogTitle>
