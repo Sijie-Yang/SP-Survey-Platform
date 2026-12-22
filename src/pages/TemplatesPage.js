@@ -27,7 +27,9 @@ import { fairDefaultOrder } from '../lib/fairOrder';
 export const PAGE_SIZE = 50;
 
 /** Source buttons; "all" leaves out demos, which have their own button. */
-export const SOURCES = ['all', 'paper', 'ai', 'demo'];
+export const SOURCES = ['all', 'paper', 'demo'];
+/** Old links (?source=ai) open the tab that tab became. */
+const OLD_SOURCES = { ai: 'demo' };
 /** The tab /templates opens on when the address names none: paper replications (Peter 2026-12-17). */
 export const DEFAULT_SOURCE = 'paper';
 /** Dimensions offered as dropdown filters, in this order. */
@@ -45,7 +47,8 @@ export function currentFilterValue(key, value) {
  * every dropdown that is set must match one of the template's values.
  */
 export function filterTemplates(templates, filters = {}) {
-  const source = SOURCES.includes(filters.source) ? filters.source : 'all';
+  const asked = OLD_SOURCES[filters.source] || filters.source;
+  const source = SOURCES.includes(asked) ? asked : 'all';
   return templates.filter((tpl) => {
     if (!matchesTemplateSearch(tpl, filters.q)) return false;
     const src = templateSource(tpl);
@@ -184,6 +187,7 @@ export default function TemplatesPage() {
   const filters = Object.fromEntries(['source', 'q', ...FILTER_DIMENSIONS].map((k) => [
     k, FILTER_DIMENSIONS.includes(k) ? currentFilterValue(k, params.get(k)) : (params.get(k) || ''),
   ]));
+  if (OLD_SOURCES[filters.source]) filters.source = OLD_SOURCES[filters.source];
   if (!SOURCES.includes(filters.source)) filters.source = DEFAULT_SOURCE;
 
   // The row to point out: the template a link opened, or the one last previewed

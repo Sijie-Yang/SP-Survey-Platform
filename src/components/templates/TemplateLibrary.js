@@ -11,7 +11,7 @@ import {
 import TemplateChangeRequestDialog from './TemplateChangeRequestDialog';
 import TemplateDownloadDialog from './TemplateDownloadDialog';
 import { recordLibraryEvent, recordPaperEvent } from '../../lib/libraryUsage';
-import { facetLabel, parseFacets, templateSource } from '../../lib/templateFacets';
+import { facetLabel, parseFacets, templateAuthorName, templateSource } from '../../lib/templateFacets';
 import { supabase } from '../../lib/supabase';
 import { stripOwnResponseSupabase } from '../../lib/ownResponseSupabase';
 import { projectTemplates } from '../../lib/projectTemplates';
@@ -89,7 +89,7 @@ function getStaticTemplates() {
     id: tpl.id,
     name: tpl.name,
     description: tpl.description,
-    author: tpl.author,
+    author: templateAuthorName(tpl.author),
     year: tpl.year,
     category: normalizeCategory(tpl.category),
     paper_url: null,
@@ -213,7 +213,7 @@ async function loadTemplates() {
             id: tpl.id,
             name: tpl.name,
             description: tpl.description,
-            author: tpl.author,
+            author: templateAuthorName(tpl.author),
             year: tpl.year,
             category: normalizeCategory(tpl.category),
             paper_url: tpl.paper_url,
@@ -573,7 +573,7 @@ export function TemplateRow({ template, onUse, onFacet, activeConcept, highlight
   const [requestOpen, setRequestOpen] = useState(false);
   const [downloadOpen, setDownloadOpen] = useState(false);
   const source = templateSource(template);
-  const typeColor = source === 'ai' ? 'secondary.main' : source === 'demo' ? 'text.disabled' : 'success.dark';
+  const typeColor = source === 'demo' ? 'secondary.main' : 'success.dark';
   const typeLabel = facetLabel('source', source, zh);
   const facets = parseFacets(template.tags);
   // Shown under the title, each one a filter link: how it asks, what it shows, what it measures.

@@ -26,16 +26,18 @@ test('source buttons and dropdowns filter the library; demos only under Demo', (
     { id: 'e', name: 'Cats', year: 2026, rawCategory: 'Demo', tags: ['task:pairwise'] },
   ];
   const ids = (f) => filterTemplates(tagged, f).map((t) => t.id);
-  expect(ids({})).toEqual(['a', 'b', 'c', 'd']);
+  // AI-generated and Demo are one tab, Demo (Peter 2026-12-22); an old ?source=ai link opens it
+  expect(ids({})).toEqual(['a', 'b']);
   expect(ids({ source: 'paper' })).toEqual(['a', 'b']);
-  expect(ids({ source: 'ai' })).toEqual(['c', 'd']);
-  expect(ids({ source: 'demo' })).toEqual(['e']);
+  expect(ids({ source: 'demo' })).toEqual(['c', 'd', 'e']);
+  expect(ids({ source: 'ai' })).toEqual(['c', 'd', 'e']);
   expect(ids({ task: 'pairwise' })).toEqual(['a']);
   expect(ids({ source: 'demo', task: 'pairwise' })).toEqual(['e']);
   expect(ids({ concept: 'greenery', task: 'pairwise' })).toEqual([]);
   expect(ids({ country: 'USA' })).toEqual(['a']);
   // a template still tagged with an old id is found under today's id, and old links keep working
-  expect(ids({ source: 'ai', task: 'rating' })).toEqual(['d']);
+  expect(ids({ source: 'demo', task: 'rating' })).toEqual(['d']);
+  expect(filterTemplates([{ id: 'f', tags: ['source:ai'] }], { source: 'demo' }).map((t) => t.id)).toEqual(['f']);
   expect(currentFilterValue('task', 'multi_rating')).toBe('rating');
   expect(currentFilterValue('task', 'custom_page')).toBe('');
   expect(currentFilterValue('concept', 'safety')).toBe('safety');
@@ -102,7 +104,7 @@ test('a linked template is shown without filters that could hide it; a demo on t
   expect(addressShowing(paper).toString()).toBe('preview=a');
   expect(addressShowing(demo).toString()).toBe('preview=e&source=demo');
   const ai = { id: 'c', name: 'SP-Scheme Night', rawCategory: 'AI', tags: [] };
-  expect(addressShowing(ai).toString()).toBe('preview=c&source=ai');
+  expect(addressShowing(ai).toString()).toBe('preview=c&source=demo');
   const filtersOf = (tpl) => Object.fromEntries([...addressShowing(tpl)].filter(([k]) => k !== 'preview'));
   expect(filterTemplates([paper, demo], filtersOf(paper)).map((t) => t.id)).toContain('a');
   expect(filterTemplates([paper, demo], filtersOf(demo)).map((t) => t.id)).toContain('e');
