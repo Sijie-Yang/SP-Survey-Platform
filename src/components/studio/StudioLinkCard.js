@@ -11,8 +11,9 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import { CheckCircle, ContentCopy, GroupAddOutlined, ImageOutlined, QrCode2 } from '@mui/icons-material';
-import SurveyQrCode from '../admin/SurveyQrCode';
+import { CheckCircle, ContentCopy, GroupAddOutlined, QrCode2 } from '@mui/icons-material';
+import QRCode from 'qrcode';
+import { markGuideProgress } from '../../lib/adminGuide';
 import SharePosterDialog from '../library/SharePosterDialog';
 import { plainSurveyText } from '../../lib/sharePosterText';
 import RecruitmentSettings from '../admin/RecruitmentSettings';
@@ -52,6 +53,20 @@ export default function StudioLinkCard({ project, config, status, localMode = fa
       setTimeout(() => setCopied(false), 1500);
     } catch {
       // The link stays selectable on screen.
+    }
+  };
+
+  // The plain QR code as a PNG (for print), below the share picture.
+  const downloadQr = async () => {
+    try {
+      const png = await QRCode.toDataURL(url, { type: 'image/png', width: 1024, margin: 4, errorCorrectionLevel: 'M' });
+      const a = document.createElement('a');
+      a.href = png;
+      a.download = `survey-${String(project.id || 'link').replace(/[^\w-]/g, '_')}-qr.png`;
+      a.click();
+      markGuideProgress(project.id, 'shared');
+    } catch {
+      // The share picture above holds the same QR code.
     }
   };
 
@@ -101,8 +116,8 @@ export default function StudioLinkCard({ project, config, status, localMode = fa
                   {copied ? <CheckCircle color="success" fontSize="small" /> : <ContentCopy fontSize="small" />}
                 </IconButton>
               </Tooltip>
-              <Tooltip title={L('QR code', '二维码')}>
-                <IconButton size="small" onClick={() => setDialog('qr')} aria-label={L('QR code', '二维码')}>
+              <Tooltip title={L('Share picture and QR code', '分享图和二维码')}>
+                <IconButton size="small" onClick={() => setDialog('poster')} aria-label={L('QR code', '二维码')} data-testid="studio-share-poster">
                   <QrCode2 fontSize="small" />
                 </IconButton>
               </Tooltip>
@@ -132,20 +147,6 @@ export default function StudioLinkCard({ project, config, status, localMode = fa
         </StudioBarNote>
       )}
 
-      <Dialog open={dialog === 'qr'} onClose={() => setDialog('')} maxWidth="xs" fullWidth>
-        <DialogTitle sx={{ fontWeight: 700 }}>{L('QR code', '二维码')}</DialogTitle>
-        <DialogContent>
-          <SurveyQrCode surveyUrl={url} projectId={project.id} projectName={project.name} />
-        </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2 }}>
-          {/* WeChat shows no card for a pasted link: a picture with the title and this QR code does the job. */}
-          <Button startIcon={<ImageOutlined />} onClick={() => setDialog('poster')} sx={{ mr: 'auto' }} data-testid="studio-share-poster">
-            {L('Share picture for WeChat', '生成分享图（发微信用）')}
-          </Button>
-          <Button onClick={() => setDialog('')}>{L('Done', '完成')}</Button>
-        </DialogActions>
-      </Dialog>
-
       {dialog === 'poster' && (
         <SharePosterDialog
           open
@@ -153,6 +154,11 @@ export default function StudioLinkCard({ project, config, status, localMode = fa
           url={url}
           heading={L('Share the survey', '分享调查')}
           fileName={`survey-${String(project.id || 'link').replace(/[^\w-]/g, '_')}`}
+          extraActions={(
+            <Button size="small" variant="outlined" startIcon={<QrCode2 />} onClick={downloadQr} data-testid="studio-qr-download">
+              {L('QR code only', '只下载二维码')}
+            </Button>
+          )}
           poster={{
             title: plainSurveyText(config?.title) || project.name || '',
             byline: plainSurveyText(config?.description),
