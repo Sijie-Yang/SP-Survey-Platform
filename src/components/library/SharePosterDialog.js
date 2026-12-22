@@ -12,7 +12,7 @@ import { canvasToBlob, drawSharePoster } from '../../lib/sharePoster';
  * with a QR code (WeChat and other apps that show no card for a pasted link).
  * `poster`: { title, byline, badge, imageUrl, scanLabel } for the picture.
  */
-export default function SharePosterDialog({ open, onClose, url, poster, heading, fileName = 'sp-survey-share' }) {
+export default function SharePosterDialog({ open, onClose, url, poster, heading, fileName = 'sp-survey-share', extraActions = null }) {
   const { language } = useRegion();
   const L = (en, zh) => uiPair(language, en, zh);
   const [copied, setCopied] = useState('');
@@ -115,6 +115,7 @@ export default function SharePosterDialog({ open, onClose, url, poster, heading,
               {L('Copy picture', '复制图片')}
             </Button>
           )}
+          {extraActions}
         </Stack>
         <Button onClick={onClose}>{L('Done', '完成')}</Button>
       </DialogActions>

@@ -344,7 +344,7 @@ export function templatePoster(zh, { byline = '', imageUrl = '' } = {}) {
 /**
  * The template's try link: open it full page (as a participant, nothing recorded) or share it.
  */
-function TryLinkButtons({ templateId, title, zh, compact = false }) {
+function TryLinkButtons({ templateId, title, zh, compact = false, byline = '', imageUrl = '' }) {
   const label = zh ? '全屏试做' : 'Try full page';
   const tip = zh ? '像参与者一样从头做一遍，回答不会被记录' : 'Do it from the start as a participant; answers are not recorded';
   return (
@@ -365,7 +365,7 @@ function TryLinkButtons({ templateId, title, zh, compact = false }) {
         title={title}
         what={zh ? '分享：复制试做链接，或生成发微信用的二维码图' : 'Share: copy the try link, or a QR picture for WeChat'}
         heading={zh ? '分享模板' : 'Share template'}
-        poster={templatePoster(zh)}
+        poster={templatePoster(zh, { byline, imageUrl })}
         fileName={`template-${templateId}`}
         data-testid="template-share"
       />
@@ -373,10 +373,22 @@ function TryLinkButtons({ templateId, title, zh, compact = false }) {
   );
 }
 
-export function TemplatePreviewDialog({ templateId, templateName, open, onClose }) {
+/** Authors · year · journal of a library template (its paper when it has one). */
+export function templateByline(template) {
+  if (!template) return '';
+  const paper = template.paper;
+  const names = paper ? (shortAuthors(paper.authors) || template.author) : template.author;
+  return [names, paper?.year || template.year, paper?.venue].filter(Boolean).join(' · ');
+}
+
+/** `template` (the library entry, optional) gives the share picture its authors, journal and cover. */
+export function TemplatePreviewDialog({ templateId, templateName, open, onClose, template = null }) {
   const { t, language } = useRegion();
   const zh = String(language || '').startsWith('zh');
   const { config, preloadedImages, loading, error } = useTemplateSurvey(templateId, open);
+  const shareByline = templateByline(template);
+  const firstImage = (preloadedImages.find((img) => !img?.type || img.type === 'image') || {}).url || '';
+  const shareImage = template?.thumbnail_url || (template?.coverCandidates || [])[0] || firstImage;
 
   // Phones: the preview takes the whole screen, with a one-line title and a close button.
   const phone = useMediaQuery('(max-width: 599.95px)');
@@ -389,7 +401,7 @@ export function TemplatePreviewDialog({ templateId, templateName, open, onClose 
           <Typography variant="subtitle1" fontWeight={700} noWrap sx={{ flex: 1, minWidth: 0 }}>
             {tf(t.landPreviewTitle, { name: templateName })}
           </Typography>
-          <TryLinkButtons templateId={templateId} title={templateName} zh={zh} compact />
+          <TryLinkButtons templateId={templateId} title={templateName} zh={zh} compact byline={shareByline} imageUrl={shareImage} />
           <IconButton onClick={onClose} aria-label={t.landClose} edge="end">
             <Close />
           </IconButton>
@@ -400,7 +412,7 @@ export function TemplatePreviewDialog({ templateId, templateName, open, onClose 
             {tf(t.landPreviewTitle, { name: templateName })}
             <Typography variant="caption" color="text.secondary" sx={{ ml: 1 }}>{t.landReadOnly}</Typography>
           </Box>
-          <TryLinkButtons templateId={templateId} title={templateName} zh={zh} />
+          <TryLinkButtons templateId={templateId} title={templateName} zh={zh} byline={shareByline} imageUrl={shareImage} />
         </DialogTitle>
       )}
       <DialogContent sx={{ p: 0, overflow: 'auto', display: 'flex', flexDirection: 'column' }}>
@@ -512,6 +524,7 @@ export function SchemeExampleCard({ template, onUse }) {
       </Card>
 
       <TemplatePreviewDialog
+        template={template}
         templateId={template.id}
         templateName={title}
         open={previewOpen}
@@ -617,6 +630,7 @@ export function TemplateCard({ template, onUse }) {
       </Card>
 
       <TemplatePreviewDialog
+        template={template}
         templateId={template.id}
         templateName={templateDisplayName(template)}
         open={previewOpen}
@@ -758,7 +772,7 @@ export function TemplateRow({ template, onUse, onFacet, activeConcept, highlight
             title={title}
             what={zh ? '分享：复制试做链接，或生成发微信用的二维码图' : 'Share: copy the try link, or a QR picture for WeChat'}
             heading={zh ? '分享模板' : 'Share template'}
-            poster={templatePoster(zh, { byline: [byline, paper?.venue].filter(Boolean).join(' · '), imageUrl: thumb })}
+            poster={templatePoster(zh, { byline: templateByline(template), imageUrl: thumb })}
             fileName={`template-${template.id}`}
             sx={iconSx}
             data-testid="template-share"
@@ -780,6 +794,7 @@ export function TemplateRow({ template, onUse, onFacet, activeConcept, highlight
       </Box>
 
       <TemplatePreviewDialog
+        template={template}
         templateId={template.id}
         templateName={title}
         open={previewOpen}

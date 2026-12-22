@@ -413,7 +413,7 @@ export default function TemplatesPage() {
       </Container>
 
       {linked && (
-        <TemplatePreviewDialog templateId={linked.id} templateName={templateDisplayName(linked)} open onClose={closeLinked} />
+        <TemplatePreviewDialog template={linked} templateId={linked.id} templateName={templateDisplayName(linked)} open onClose={closeLinked} />
       )}
 
       <PublicFooter />

@@ -9,7 +9,7 @@ import { supabase } from '../lib/supabase';
 import { templateUsePath } from '../lib/researcherEntry';
 import { templateLibraryPath, templateTryUrl } from '../lib/libraryLinks';
 import { recordLibraryEvent } from '../lib/libraryUsage';
-import { templatePoster, useTemplateSurvey } from '../components/templates/TemplateLibrary';
+import { shortAuthors, templatePoster, useTemplateSurvey } from '../components/templates/TemplateLibrary';
 import ShareLinkButton from '../components/library/ShareLinkButton';
 
 // SurveyJS is heavy; the page loads it after the bar is on screen.
@@ -17,23 +17,23 @@ const SurveyPreview = lazy(() => import('../components/admin/SurveyPreview'));
 
 const BAR_H = 48;
 
-/** The paper behind the template, for the page's name (same rule as the library rows). */
-function useTemplatePaperTitle(templateId) {
-  const [title, setTitle] = useState('');
+/** The paper behind the template, for the page's name (same rule as the library rows) and the share picture. */
+function useTemplatePaper(templateId) {
+  const [paper, setPaper] = useState(null);
   useEffect(() => {
     if (!supabase || !templateId) return undefined;
     let cancelled = false;
     Promise.resolve(supabase
       .from('research_papers')
-      .select('title')
+      .select('title, authors, year, venue')
       .eq('status', 'approved')
       .eq('template_id', templateId)
       .limit(1))
-      .then(({ data }) => { if (!cancelled && data?.[0]?.title) setTitle(data[0].title); })
+      .then(({ data }) => { if (!cancelled && data?.[0]?.title) setPaper(data[0]); })
       .catch(() => {});
     return () => { cancelled = true; };
   }, [templateId]);
-  return title;
+  return paper;
 }
 
 /**
@@ -48,8 +48,9 @@ export default function TemplateTryPage() {
   const { language } = useRegion();
   const L = (en, zh) => uiPair(language, en, zh);
   const { config, preloadedImages, name, loading, error } = useTemplateSurvey(templateId, true);
-  const paperTitle = useTemplatePaperTitle(templateId);
-  const title = paperTitle || name || templateId;
+  const paper = useTemplatePaper(templateId);
+  const title = paper?.title || name || templateId;
+  const byline = paper ? [shortAuthors(paper.authors), paper.year, paper.venue].filter(Boolean).join(' · ') : '';
 
   useEffect(() => {
     if (title) document.title = `${title} · SP-Survey`;
@@ -95,7 +96,7 @@ export default function TemplateTryPage() {
           title={title}
           what={L('Share: copy the try link, or a QR picture for WeChat', '分享：复制试做链接，或生成发微信用的二维码图')}
           heading={L('Share template', '分享模板')}
-          poster={templatePoster(String(language || '').startsWith('zh'), { imageUrl: (preloadedImages.find((img) => !img?.type || img.type === 'image') || {}).url || '' })}
+          poster={templatePoster(String(language || '').startsWith('zh'), { byline, imageUrl: (preloadedImages.find((img) => !img?.type || img.type === 'image') || {}).url || '' })}
           fileName={`template-${templateId}`}
           data-testid="template-share"
         />
