@@ -6,6 +6,7 @@ import { DOC_GROUPS, DOC_TOPICS } from '../../pages/docsTopics';
 import { DOC_SCENES, PAPER_TEMPLATE_DOCS } from '../../pages/paperTemplateDocs';
 import { facetLabel } from '../../lib/templateFacets';
 import { textOf } from './DocsTopicArticle';
+import { sceneDocId } from '../../pages/sceneNotes';
 
 /**
  * Four sections: start here, the research line (studies by scene), tags and
@@ -23,6 +24,7 @@ export function docsNavigation(language, communityPages = []) {
     { id: 'research', title: zh ? '研究脉络' : 'Research line', href: '/docs/paper-templates', children: [
       leaf('research-home', zh ? '按场景看代表研究' : 'Studies by scene', '/docs/paper-templates'),
       ...DOC_SCENES.map(scene => ({ id: `scene-${scene}`, title: facetLabel('scene', scene, zh), children: [
+        leaf(`scene-${scene}-overview`, zh ? '这条线的来龙去脉' : 'How this line developed', `/docs/${sceneDocId(scene)}`),
         ...PAPER_TEMPLATE_DOCS.filter(d => d.scene === scene).map(paper),
         leaf(`scene-${scene}-library`, zh ? '模板库里的全部研究 →' : 'All studies in the library →', `/templates?scene=${scene}`),
       ] })),
