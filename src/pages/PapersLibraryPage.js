@@ -4,8 +4,10 @@ import {
   Alert, Box, Button, Chip, CircularProgress, Container, IconButton,
   Paper, Stack, TextField, Tooltip, Typography, useMediaQuery,
 } from '@mui/material';
-import { Clear, OpenInNew, Search } from '@mui/icons-material';
-import { Link as RouterLink, useNavigate } from 'react-router-dom';
+import { Clear, OpenInNew, Search, ViewQuilt } from '@mui/icons-material';
+import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-dom';
+import ShareLinkButton from '../components/library/ShareLinkButton';
+import { paperShareUrl, templateLibraryPath } from '../lib/libraryLinks';
 import { uiPair } from '../lib/uiLanguages';
 import PublicHeader, { PublicFooter } from '../components/layout/PublicHeader';
 import { getPublicPaperAbstract, listPublicResearchPapers } from '../lib/researchPaperStore';
@@ -22,7 +24,6 @@ import AddPaperButton from '../components/papers/AddPaperButton';
 import DownloadListButton, { LIBRARY_ACTIONS_SX, libraryActionSx } from '../components/library/DownloadListButton';
 import { downloadCsv, papersListCsv } from '../lib/libraryListCsv';
 import { tf } from '../contexts/adminI18n';
-import { paperTemplateDoc } from './paperTemplateDocs';
 import { recordPaperEvent } from '../lib/libraryUsage';
 import { fairDefaultOrder } from '../lib/fairOrder';
 
@@ -30,7 +31,7 @@ const ROW_H = 56;
 // Phones: one card per paper (full title, then year · authors, then template + link).
 const CARD_H = 110;
 const PHONE_QUERY = '(max-width: 599.95px)';
-const COLS = '52px minmax(0, 1fr) 64px 120px 72px';
+const COLS = '52px minmax(0, 1fr) 64px 120px 104px';
 
 function sourceLabel(s) {
   if (s === 'semantic_scholar') return 'S2';
@@ -104,21 +105,40 @@ async function loadShortlistFallback() {
   return (payload.papers || []).map((p, i) => normalizePaper(p, i));
 }
 
+/**
+ * The paper's template: a clear link to it in the template library, where its row is
+ * marked and its preview opens (try link, share, use and download are there).
+ */
 function TemplateChip({ templateId, paper }) {
+  const { language } = useRegion();
   if (!templateId) return <Typography variant="caption" color="text.disabled">—</Typography>;
-  const hasDoc = !!paperTemplateDoc(templateId);
   return (
     <Chip
       size="small"
       color="success"
       variant="outlined"
-      label={templateId}
-      title={`Linked survey template: ${templateId}`}
-      component={hasDoc ? 'a' : 'div'}
-      href={hasDoc ? `/docs/${templateId}` : undefined}
-      clickable={hasDoc}
-      onClick={hasDoc ? () => recordPaperEvent(paper, 'template') : undefined}
-      sx={{ maxWidth: '100%', '& .MuiChip-label': { overflow: 'hidden', textOverflow: 'ellipsis' } }}
+      icon={<ViewQuilt fontSize="small" />}
+      label={uiPair(language, 'Open template', '打开模板')}
+      title={uiPair(language, `Open this paper's survey template (${templateId})`, `打开这篇论文的问卷模板（${templateId}）`)}
+      component={RouterLink}
+      to={templateLibraryPath(templateId)}
+      clickable
+      onClick={() => recordPaperEvent(paper, 'template')}
+      data-testid="paper-template-link"
+      sx={{ maxWidth: '100%', fontWeight: 600, '& .MuiChip-label': { overflow: 'hidden', textOverflow: 'ellipsis' } }}
+    />
+  );
+}
+
+function PaperShareButton({ paper }) {
+  const { language } = useRegion();
+  if (!paper?.id || String(paper.id).startsWith('paper-')) return null;
+  return (
+    <ShareLinkButton
+      url={paperShareUrl(paper.id)}
+      title={paper.title}
+      what={uiPair(language, 'Copy a link to this paper', '复制这篇论文的分享链接')}
+      data-testid="paper-share"
     />
   );
 }
@@ -169,6 +189,7 @@ function PapersCardList({ rows }) {
                   <Box sx={{ minWidth: 0, flex: 1 }}>
                     {paper.template_id && <TemplateChip templateId={paper.template_id} paper={paper} />}
                   </Box>
+                  <PaperShareButton paper={paper} />
                   <PaperCiteButton paper={paper} />
                   {href && (
                     <Button
@@ -288,6 +309,7 @@ function PapersTable({ rows }) {
                   <TemplateChip templateId={paper.template_id} paper={paper} />
                 </Box>
                 <Box display="flex" justifyContent="flex-end" alignItems="center">
+                  <PaperShareButton paper={paper} />
                   <PaperCiteButton paper={paper} />
                   {href ? (
                     <Tooltip title={t.papersOpen}>
@@ -333,6 +355,14 @@ export default function PapersLibraryPage() {
   /** all | with | without — filter by linked survey template */
   const [templateFilter, setTemplateFilter] = useState('all');
   const searchRef = useRef(null);
+  // A shared paper link (/papers?paper=<id>) shows that paper only, until its chip is closed.
+  const [params, setParams] = useSearchParams();
+  const sharedPaperId = params.get('paper') || '';
+  const clearSharedPaper = useCallback(() => {
+    const next = new URLSearchParams(params);
+    next.delete('paper');
+    setParams(next, { replace: true });
+  }, [params, setParams]);
 
   useEffect(() => {
     let cancelled = false;
@@ -384,6 +414,12 @@ export default function PapersLibraryPage() {
     return () => { cancelled = true; };
   }, []);
 
+  // Any search or filter means browsing again: the shared paper's view ends.
+  const browsing = Boolean(activeFilter || metaFilters.length || templateFilter !== 'all');
+  useEffect(() => {
+    if (browsing && sharedPaperId) clearSharedPaper();
+  }, [browsing]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const linkedTemplateCount = useMemo(
     () => papers.filter((p) => !!p.template_id).length,
     [papers],
@@ -394,6 +430,7 @@ export default function PapersLibraryPage() {
   // filter shows plain newest first.
   const [openedAt] = useState(() => new Date());
   const filtered = useMemo(() => {
+    if (sharedPaperId) return papers.filter((p) => p.id === sharedPaperId || (p.doi && p.doi === sharedPaperId));
     const q = activeFilter.trim().toLowerCase();
     if (!q && !metaFilters.length && templateFilter === 'all') {
       return fairDefaultOrder(papers, { now: openedAt, idOf: (p) => p.doi || p.id || p.title });
@@ -412,7 +449,7 @@ export default function PapersLibraryPage() {
       ].join(' ').toLowerCase();
       return hay.includes(q);
     });
-  }, [papers, activeFilter, metaFilters, templateFilter, openedAt]);
+  }, [papers, activeFilter, metaFilters, templateFilter, openedAt, sharedPaperId]);
 
   const runSearch = useCallback(() => {
     setActiveFilter((searchRef.current?.value || '').trim());
@@ -525,11 +562,14 @@ export default function PapersLibraryPage() {
           />
         </Stack>
 
-        {(activeFilter || metaFilters.length > 0 || templateFilter !== 'all') && (
+        {(sharedPaperId || activeFilter || metaFilters.length > 0 || templateFilter !== 'all') && (
           <Stack direction="row" spacing={0.75} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mb: 1.5 }}>
             <Typography variant="caption" color="text.secondary" fontWeight={700}>
               {zh ? '当前筛选：' : 'Filters:'}
             </Typography>
+            {sharedPaperId ? (
+              <Chip size="small" color="primary" label={zh ? '分享的这篇论文' : 'Shared paper'} onDelete={clearSharedPaper} data-testid="papers-shared-chip" />
+            ) : null}
             {activeFilter ? (
               <Chip size="small" label={`“${activeFilter}”`} onDelete={clearSearch} />
             ) : null}
@@ -555,7 +595,7 @@ export default function PapersLibraryPage() {
             <Button
               size="small"
               startIcon={<Clear />}
-              onClick={() => { clearSearch(); clearMetaFilters(); setTemplateFilter('all'); }}
+              onClick={() => { clearSearch(); clearMetaFilters(); setTemplateFilter('all'); if (sharedPaperId) clearSharedPaper(); }}
             >
               {zh ? '全部清除' : 'Clear all'}
             </Button>
@@ -579,7 +619,7 @@ export default function PapersLibraryPage() {
               zh={zh}
             />
             <Typography variant="subtitle2" fontWeight={700} sx={{ mb: 0.75 }}>
-              {activeFilter || metaFilters.length || templateFilter !== 'all'
+              {sharedPaperId || activeFilter || metaFilters.length || templateFilter !== 'all'
                 ? tf(t.papersShowing, { shown: filtered.length, total: papers.length })
                 : tf(t.papersCount, { n: filtered.length })}
               {templateFilter === 'with' ? t.papersHasTemplateSuffix : ''}

@@ -30,7 +30,9 @@ const VIEWPORT_WIDTH = { mobile: 390, tablet: 820 };
  * explains "next screen" moves into that button's tooltip and the sample-images
  * note takes its place; `barEnd` is put at the right end of the bar.
  */
-export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = [], previewLibrary = false, viewport = 'desktop', height = '78vh', hideImportNotice = false, onPoint = null, onComment = null, quiet = false, barEnd = null, saveFill = null }) {
+export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = [], previewLibrary = false, viewport = 'desktop', height = '78vh', hideImportNotice = false, onPoint = null, onComment = null, quiet = false, barEnd = null, saveFill = null, participant = false }) {
+  // participant: the page alone, as on a survey link (the template try link, /templates/<id>):
+  // no preview tools, no notices, required answers checked; nothing is saved (saveFill stays null).
   const language = useContext(RegionContext)?.language || 'en';
   const L = (en, zh) => uiPair(language, en, zh);
   // Memoized so media are drawn once per preview run, not on every render.
@@ -196,16 +198,16 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
 
   return (
     <Box data-testid="sp-site-preview">
-      {quiet && sampleNote && (
+      {!participant && quiet && sampleNote && (
         // Its own line under the walk-through's: the bar has no room for it beside its buttons.
         <Typography variant="caption" color="warning.dark" component="div" noWrap sx={{ mb: 0.75 }}>{sampleNote}</Typography>
       )}
-      {hideImportNotice && previewLibrary && !quiet && (
+      {!participant && hideImportNotice && previewLibrary && !quiet && (
         <Alert severity="info" sx={{ mb: 1.5 }} data-testid="sp-site-sample-images">
           {L("The preview uses the platform's sample images. Upload your own images.", '预览用的是平台示例图片，请上传自己的图片。')}
         </Alert>
       )}
-      {!hideImportNotice && <Alert severity={!converted && match.level === 'full' ? 'info' : 'warning'} sx={{ mb: 1.5 }} data-testid="sp-site-match">
+      {!participant && !hideImportNotice && <Alert severity={!converted && match.level === 'full' ? 'info' : 'warning'} sx={{ mb: 1.5 }} data-testid="sp-site-match">
         {converted && L(
           'This page was imported as it is (it does not match SP-Scheme). Participants see exactly this page; what it saves and sends is recorded as it is and nothing is analysed, so export the records and analyse them yourself. ' + previewSends.en,
           '这个页面是原样导入的（不符合 SP-Scheme）。参与者看到的就是这个页面；它保存和发出的数据原样记录，平台不做分析，请导出记录后自行分析。' + previewSends.zh,
@@ -227,7 +229,7 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
           '这个页面没有声明任何题目。平台会原样记录页面发出的每个请求并导出，不做任何分析。参与者通过页面下方的提交栏完成，或者页面自己发出“完成”请求时自动完成。',
         )}
       </Alert>}
-      {problems.length > 0 && (
+      {!participant && problems.length > 0 && (
         <Alert severity="warning" sx={{ mb: 1.5 }} data-testid="sp-site-problems">
           <Typography variant="body2" sx={{ fontWeight: 600, mb: 0.5 }}>
             {L(
@@ -240,7 +242,7 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
           </Box>
         </Alert>
       )}
-      <Box sx={{ width, maxWidth: '100%', mx: 'auto', mb: 1, display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }} data-testid="sp-site-preview-skipbar">
+      {!participant && <Box sx={{ width, maxWidth: '100%', mx: 'auto', mb: 1, display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }} data-testid="sp-site-preview-skipbar">
         <Tooltip title={quiet ? skipHelp : ''}>
           <span>
             <Button size="small" variant="contained" startIcon={<SkipNext />} onClick={skip} disabled={skipping || pointing} data-testid="sp-site-preview-skip">
@@ -306,8 +308,8 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
             : pointing ? L('Now click what you want changed on the page below. Esc cancels.', '现在点一下页面上想改的地方，按 Esc 取消。') : skipNote || fillNote || whereNote || (quiet ? '' : skipHelp)}
         </Typography>
         {barEnd}
-      </Box>
-      <Box sx={{ position: 'relative', width, maxWidth: '100%', height, mx: 'auto', border: '1px solid', borderColor: 'divider', borderRadius: 1, overflow: 'hidden' }}>
+      </Box>}
+      <Box sx={{ position: 'relative', width, maxWidth: '100%', height, mx: 'auto', overflow: 'hidden', ...(participant ? {} : { border: '1px solid', borderColor: 'divider', borderRadius: 1 }) }}>
         {completed && !pageStays && (
           // What the survey link shows at this point. Without it the page's own last
           // words stay on screen ("Submitting…", often), and look like a submit that hangs.
@@ -316,7 +318,9 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
             sx={{ position: 'absolute', inset: 0, zIndex: 2, bgcolor: '#fff', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center', p: 3, gap: 1.5, overflow: 'auto' }}
           >
             <Typography variant="caption" sx={{ px: 1.25, py: 0.25, borderRadius: 5, bgcolor: 'grey.100', color: 'text.secondary' }}>
-              {L('Preview: what participants see after submitting', '预览：参与者提交后看到的页面')}
+              {participant
+                ? L('Try-out: your answers were not recorded', '试做：你的回答没有被记录')
+                : L('Preview: what participants see after submitting', '预览：参与者提交后看到的页面')}
             </Typography>
             <Typography variant="h4" sx={{ fontWeight: 600 }}>{L('Thank you!', '感谢参与！')}</Typography>
             <Typography variant="body1">{L('Thank you for completing the survey!', '感谢您完成问卷！')}</Typography>
@@ -327,14 +331,14 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
                   : L('Completion code: one per participant, shown here', '完成码：每位参与者一个，显示在这里')}
               </Typography>
             )}
-            <Typography variant="body2" color="text.secondary" sx={{ maxWidth: 440 }}>
+            {!participant && <Typography variant="body2" color="text.secondary" sx={{ maxWidth: 440 }}>
               {L(
                 'The survey ends here and the answers are submitted. The platform shows this page in place of the survey page, so whatever the page itself says last ("Submitting…") is not seen. ' + previewSends.en,
                 '问卷到这里结束，答案提交成功。平台会用这一页换掉问卷页面，所以页面自己最后那句话（比如“正在提交…”）参与者看不到。' + previewSends.zh,
               )}
-            </Typography>
+            </Typography>}
             <Button size="small" variant="outlined" onClick={restart} data-testid="sp-site-preview-end-restart">
-              {L('Preview again', '重新预览')}
+              {participant ? L('Do it again', '再做一次') : L('Preview again', '重新预览')}
             </Button>
           </Box>
         )}
@@ -342,7 +346,8 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
           key={run}
           previewScript={canPick ? PREVIEW_AND_PICK_SOURCE : SP_SITE_PREVIEW_TOOLS_SOURCE}
           // A preview never stops the researcher: the page may finish with questions left empty.
-          requireAnswers={false}
+          // The try link asks for required answers as the survey link does.
+          requireAnswers={participant}
           controlRef={control}
           onScreens={(list) => setScreens(list)}
           onShowing={(id) => setCurrent(id)}
@@ -376,7 +381,7 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
           title={config.title || 'Survey preview'}
         />
       </Box>
-      <Box sx={{ mt: 1.5, p: 1.5, border: '1px solid', borderColor: 'divider', borderRadius: 1, bgcolor: 'grey.50' }}>
+      {!participant && <Box sx={{ mt: 1.5, p: 1.5, border: '1px solid', borderColor: 'divider', borderRadius: 1, bgcolor: 'grey.50' }}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
           <Typography variant="subtitle2" sx={{ flex: 1 }}>
             {completed
@@ -425,7 +430,7 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
             </Box>
           </Box>
         )}
-      </Box>
+      </Box>}
     </Box>
   );
 }
