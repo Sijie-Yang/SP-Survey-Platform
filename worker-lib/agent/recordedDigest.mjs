@@ -75,3 +75,39 @@ export function recordedDigest(data, { tests = false } = {}) {
     note: `Recorded by the page along the way, besides the answers: ${parts.join('; ')}. These records exist now and are not in the tables of the summary or of a saved analysis. The Results page draws them in an analysis panel whose request asks for it (${lists.gaze?.points ? 'an attention map: the gaze points on each picture' : 'for example a route on a map or the photos'}): that part is drawn in the researcher's browser, so its picture is never in a tool result. When asked whether it can be seen, answer from these counts: yes, in that panel on the Results page${tests ? ' (under "practice and test fills"), on the platform\'s sample pictures, because the study has no images of its own yet' : ''}.`,
   };
 }
+
+/** The lists of a digest whose items carry points on pictures (eye tracking): what an analysis panel draws. */
+function pointLists(recorded) {
+  return Object.entries(recorded?.lists || {}).filter(([, d]) => Number(d?.points) > 0).map(([name, d]) => ({ name, points: d.points, pictures: d.pictures || 0 }));
+}
+
+/** true when a reply leaves out the points the page recorded: it then cannot have told the researcher about them. */
+export function replyLeavesOutRecorded(recorded, text) {
+  const lists = pointLists(recorded);
+  return lists.length > 0 && !lists.some((one) => String(text || '').replace(/[,\s]/g, '').includes(String(one.points)));
+}
+
+/** Said once to the model before a reply that leaves the recorded points out. */
+export function recordedReminder(recorded) {
+  const lists = pointLists(recorded);
+  if (!lists.length) return '';
+  const tests = recorded.of === 'test_fills';
+  const what = lists.map((one) => `${one.points} ${one.name === 'gaze' ? 'gaze points' : `points in list "${one.name}"`} on ${one.pictures} picture(s)`).join('; ');
+  return `Before you reply, a fact from the platform's own records that your reply left out: the page recorded ${what} from ${tests ? 'the test fill(s)' : 'the participants'}. These points exist now, and an analysis panel on the Results page draws them on the pictures now (an attention map)${tests ? ', under "practice and test fills", on the platform\'s sample pictures' : ''}. Write your reply again so that it says this with these numbers. Do not say the map cannot be seen, that there are no points to draw, or that images must be uploaded before it can be seen${tests ? ': uploading is needed for the real data collection, not for seeing this' : ''}.`;
+}
+
+/**
+ * The platform's own line under a reply that still leaves the recorded points out (the model's reply is not
+ * trusted to carry them). '' when there is nothing to add.
+ */
+export function recordedReplyNote(recorded, text) {
+  if (!replyLeavesOutRecorded(recorded, text)) return '';
+  const lists = pointLists(recorded);
+  const tests = recorded.of === 'test_fills';
+  if (/[\u4e00-\u9fff]/.test(String(text || ''))) {
+    const what = lists.map((one) => `${one.points} 个${one.name === 'gaze' ? '注视点' : `“${one.name}”里的点`}，在 ${one.pictures} 张图上`).join('；');
+    return `（平台核对：${tests ? '试填' : '参与者'}填的过程中，页面记下了 ${what}。结果页${tests ? '切到“仅练习和试填”后，' : ''}分析面板现在就能把这些点画在图上（注意力图）${tests ? '，画在平台的示例图片上，不用先上传图片' : ''}。）`;
+  }
+  const what = lists.map((one) => `${one.points} ${one.name === 'gaze' ? 'gaze points' : `points in "${one.name}"`} on ${one.pictures} picture(s)`).join('; ');
+  return `(Platform check: while ${tests ? 'the test fill was' : 'participants were'} filling in, the page recorded ${what}. On the Results page${tests ? ', under "practice and test fills",' : ''} an analysis panel draws these points on the pictures now (an attention map)${tests ? ', on the platform\'s sample pictures; no upload is needed to see it' : ''}.)`;
+}

@@ -812,3 +812,24 @@ describe('what the page recorded along the way', () => {
     assert.match(out.note, /attention map/);
   });
 });
+
+it('a reply that leaves out the recorded gaze points is reminded once and gets the platform line', async () => {
+  const { recordedReminder, recordedReplyNote, replyLeavesOutRecorded } = await import('../recordedDigest.mjs');
+  const { withRecordedReminder } = await import('./designerChat.mjs');
+  const recorded = { of: 'test_fills', people: 1, lists: { gaze: { items: 6, people: 1, points: 193, pictures: 6 }, marks: { items: 1, people: 1 } }, files: 0 };
+  const wrong = '还看不到，请先上传图片。';
+  assert.equal(replyLeavesOutRecorded(recorded, wrong), true);
+  assert.equal(replyLeavesOutRecorded(recorded, '试填记下了 193 个注视点。'), false);
+  assert.equal(replyLeavesOutRecorded({ lists: { marks: { items: 1 } } }, wrong), false);
+  assert.equal(replyLeavesOutRecorded(null, wrong), false);
+  assert.match(recordedReminder(recorded), /193 gaze points on 6 picture/);
+  const zh = recordedReplyNote(recorded, wrong);
+  assert.match(zh, /^（平台核对：试填.*193 个注视点，在 6 张图上.*不用先上传图片/);
+  assert.match(recordedReplyNote(recorded, 'Not yet.'), /^\(Platform check: .*193 gaze points on 6 picture/);
+  assert.equal(recordedReplyNote(recorded, '能看到：193 个注视点。'), '');
+  const remind = withRecordedReminder(() => recorded, () => '');
+  assert.match(remind(wrong, {}), /193 gaze points/);
+  assert.equal(remind('193 个注视点已经画在图上。', {}), '');
+  assert.equal(withRecordedReminder(() => recorded, () => 'first')(wrong, {}), 'first');
+  assert.equal(withRecordedReminder(() => null)(wrong, {}), '');
+});
