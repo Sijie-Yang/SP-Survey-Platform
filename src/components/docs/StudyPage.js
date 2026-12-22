@@ -68,7 +68,7 @@ export default function StudyPage({ doc, language }) {
       <Typography component="h2" variant="h6" fontWeight={700} sx={heading}>{zh ? '研究是怎么做的' : 'What the study did'}</Typography>
       <Typography sx={body}>{zh ? notes.how.zh : notes.how.en}</Typography>
       {notes.figure && <StudyFigure src={`/docs/studies/${doc.id}-paper.jpg`} alt={zh ? `论文插图：${notes.figure.caption.zh}` : `Figure from the paper: ${notes.figure.caption.en}`}
-        caption={zh ? `论文原图（${notes.figure.label}）：${notes.figure.caption.zh} 来源：${doc.shortCitation}，${notes.figure.licence}。` : `From the paper (${notes.figure.label}): ${notes.figure.caption.en} Source: ${doc.shortCitation}, ${notes.figure.licence}.`} />}
+        caption={zh ? `论文原图（${notes.figure.label}）：${notes.figure.caption.zh} 来源：${doc.shortCitation}，${notes.figure.licence.zh || notes.figure.licence}。` : `From the paper (${notes.figure.label}): ${notes.figure.caption.en} Source: ${doc.shortCitation}, ${notes.figure.licence.en || notes.figure.licence}.`} />}
     </>}
     <Typography component="h2" variant="h6" fontWeight={700} sx={heading}>{zh ? '平台上的模板' : 'The template on SP-Survey'}</Typography>
     {notes && <>

@@ -4,11 +4,13 @@
  * how: what the original study asked people to do. template: what the template on
  * SP-Survey keeps and where it differs. Both follow the template's own description
  * in the library, which was written from the paper. figure: a figure from the
- * paper, shown only when the paper's licence allows it (the licence is named).
+ * paper, with its source. An open licence is named; any other figure is marked as quoted to explain the study.
  * The template screenshot of every study is /docs/studies/<id>-template.jpg.
  */
 const note = (how, howZh, template, templateZh, figure) => ({ how: { en: how, zh: howZh }, template: { en: template, zh: templateZh }, figure });
 const fig = (label, en, zh, licence) => ({ label, caption: { en, zh }, licence });
+/** A figure from a paper without an open licence, shown at Peter's decision (2026-12-22) to explain the study, with its source. */
+const QUOTED = { en: 'shown here to explain the study; rights remain with the authors and the publisher', zh: '此处用于介绍该研究，版权归作者和出版方所有' };
 
 export const STUDY_NOTES = {
   // Streets
@@ -16,22 +18,26 @@ export const STUDY_NOTES = {
     'In 1969–70 residents of three similar San Francisco streets with light, moderate and heavy traffic (about 2,000, 8,000 and 16,000 vehicles a day) were interviewed for about an hour each, 12 residents per block. The interview covered five things: traffic hazard; stress, noise and pollution; neighbouring and visiting; privacy and home territory; identity and interest.',
     '1969–70 年，研究者访谈了旧金山三条相似街道上的居民，三条街的车流量分别约为每天 2,000、8,000 和 16,000 辆，每个街段 12 人，每次约一小时。访谈围绕五个方面：交通危险；压力、噪声和污染；邻里往来；私密性和“家的范围”；街道的特色和趣味。',
     'Participants answer the key question of each of the five topics in their own words, mark on a diagram of their street block where they live, where friends and acquaintances live, where people gather and how far their home territory reaches, and draw a map of their street. No images are needed. It is self-administered instead of a face-to-face interview.',
-    '参与者用自己的话回答五个方面各自的核心问题，在街段示意图上标出自己的家、朋友和熟人的家、人们聚集的地方，以及“家的范围”延伸到哪里，最后画一张自己街道的地图。不需要图片。原研究是面对面访谈，这里改为自己填写。'),
+    '参与者用自己的话回答五个方面各自的核心问题，在街段示意图上标出自己的家、朋友和熟人的家、人们聚集的地方，以及“家的范围”延伸到哪里，最后画一张自己街道的地图。不需要图片。原研究是面对面访谈，这里改为自己填写。',
+    fig('Fig. 7', 'Home territory on the three streets: the area each resident marked as their own, from the light-traffic street (top) to the heavy-traffic street (bottom).', '三条街上的“家的范围”：每位居民标出的属于自己的区域，从车流少的街道（上）到车流多的街道（下）。', QUOTED)),
   '2019-yao-human': note(
     'People scored street views of Wuhan from 0 to 100 on six perceptions (safe, lively, beautiful, wealthy, boring, depressing). A model learned from the scores and suggested scores for the next images, which people then corrected, so the two improved each other.',
     '参与者给武汉的街景在六种感知上打 0–100 分（安全、活力、美观、富裕、无聊、压抑）。模型从这些评分中学习，并为后面的图片给出建议分，人再修正，人和模型由此相互改进。',
     'Participants score 30 street views on the six perceptions with sliders. The images are new Baidu street views of Wuhan chosen for the template, not the paper\'s own, and no model suggests scores.',
-    '参与者用滑块给 30 张街景在六种感知上打分。图片是为模板新选的武汉百度街景，不是论文原图；也没有模型给出建议分。'),
+    '参与者用滑块给 30 张街景在六种感知上打分。图片是为模板新选的武汉百度街景，不是论文原图；也没有模型给出建议分。',
+    fig('Fig. 3', 'The scoring loop: the model recommends a score for each street view, the person accepts it or scores again, and the model is retrained on the result.', '评分循环：模型为每张街景给出建议分，人接受或重新打分，模型再用结果重新训练。', QUOTED)),
   '2021-ito-assessing': note(
     'The study built a bikeability index of 34 indicators for Singapore and Tokyo from street view images, OpenStreetMap and other data. For the perception part, 400 random Google Street View images per city were each rated on Amazon Mechanical Turk by at least eight people, from 0 to 10, on seven items: attractiveness for cycling, spaciousness, cleanliness, building design, safety as a cyclist, beauty and attractiveness for living.',
     '研究用街景图像、OpenStreetMap 等数据，为新加坡和东京建立了一个含 34 项指标的骑行友好度指数。感知部分在 Amazon Mechanical Turk 上进行：每个城市随机抽 400 张谷歌街景，每张至少由 8 人在七个项目上打 0–10 分：是否适合骑行、宽敞、整洁、建筑设计、骑行安全、美观、是否适合居住。',
     'Participants see 20 street views drawn at random from 81 (Singapore 39, Tokyo 42) and move seven sliders for each, then answer an attention check and how often they cycle. Items and scale are the paper\'s; the images are new Google Street View views.',
-    '参与者从 81 张街景（新加坡 39、东京 42）中随机看到 20 张，每张拖动七个滑块，最后回答一道注意力检查题和骑行频率。题目和量表与论文一致；图片是新取的谷歌街景。'),
+    '参与者从 81 张街景（新加坡 39、东京 42）中随机看到 20 张，每张拖动七个滑块，最后回答一道注意力检查题和骑行频率。题目和量表与论文一致；图片是新取的谷歌街景。',
+    fig('Fig. 1', 'An urban setting and one of its street-level views, with the elements that matter for cycling.', '一处城市环境和对应的一张街景，以及其中和骑行有关的要素。', QUOTED)),
   '2022-qiu-subjective': note(
     'Designers compared pairs of Shanghai street views on four urban design qualities (enclosure, human scale, complexity, imageability) and on safety. The resulting scores were set beside measures computed from the images to see which explains housing prices better.',
     '设计专业人员成对比较上海街景，评价四种城市设计品质（围合感、人的尺度、复杂性、可意象性）和安全感。得到的分数再和图像算出的客观指标放在一起，比较哪一个更能解释房价。',
     'Raters compare 12 pairs per quality, each with its definition shown, and the platform scores images with TrueSkill. The images are new Baidu street views of Shanghai, not the paper\'s own.',
-    '参与者在每种品质上比较 12 对街景，页面同时给出该品质的定义，平台用 TrueSkill 给图片计分。图片是新取的上海百度街景，不是论文原图。'),
+    '参与者在每种品质上比较 12 对街景，页面同时给出该品质的定义，平台用 TrueSkill 给图片计分。图片是新取的上海百度街景，不是论文原图。',
+    fig('Fig. 4', 'Collecting perceptions: the questions of the online survey, examples of high and low scores, and the distribution of predicted scores.', '收集感知：在线问卷的问题、高分和低分示例，以及预测分数的分布。', QUOTED)),
   '2025-quintana-specs': note(
     'A street view perception survey with 1,000 participants from five countries and 45 nationalities, balanced by demographics. Besides the six usual indicators (safe, lively, wealthy, beautiful, boring, depressing) it added four new ones (live nearby, walk, cycle, green), and asked about gender, age, income, education, race and ethnicity, and personality.',
     '一项街景感知调查，1,000 名参与者来自五个国家、45 种国籍，人口特征保持均衡。除了常用的六个指标（安全、活力、富裕、美观、无聊、压抑），还新增了四个（愿意住在附近、步行、骑行、绿色），并询问了性别、年龄、收入、教育、种族和性格。',
@@ -55,7 +61,8 @@ export const STUDY_NOTES = {
     'People looked at a photograph of a place and rated how accurately each of a list of words describes it, on a scale from 1 (extremely inaccurate) to 8 (extremely accurate). The words fall on two axes, pleasant–unpleasant and arousing–sleepy, which together describe the affective quality of any place.',
     '参与者看一张场所的照片，在 1（极不准确）到 8（极其准确）的量表上，评价一组词各自在多大程度上描述了这个地方。这些词落在两条轴上：愉悦–不愉悦、唤醒–困倦，两条轴合起来可以描述任何场所的情感品质。',
     'As in the paper\'s Study 3, each participant gets one photograph at random from 20 and rates 20 words (10 per axis) with the paper\'s instructions. The photographs are Google Street View views of 20 kinds of place around Vancouver, not the paper\'s prints.',
-    '和论文的研究三一样，每位参与者随机得到 20 张照片中的一张，按论文的指导语评价 20 个词（每条轴 10 个）。照片是温哥华周边 20 种场所的谷歌街景，不是论文原来的照片。'),
+    '和论文的研究三一样，每位参与者随机得到 20 张照片中的一张，按论文的指导语评价 20 个词（每条轴 10 个）。照片是温哥华周边 20 种场所的谷歌街景，不是论文原来的照片。',
+    fig('Fig. 2', 'Eight descriptors of how a place feels, arranged in a circle around the two axes pleasant–unpleasant and arousing–sleepy.', '描述场所感受的八个词，围绕“愉悦–不愉悦”和“唤醒–困倦”两条轴排成一圈。', QUOTED)),
   '2003-saelens-neighborhood': note(
     'The paper introduced the Neighborhood Environment Walkability Scale (NEWS) and tested it with 107 adults from a high-walkability and a low-walkability neighbourhood in San Diego. They filled in NEWS and questions on walking and exercise, wore an accelerometer for 7 days, and filled in NEWS again about a week later.',
     '这篇论文提出了社区环境步行性量表（NEWS），并在圣迭戈一个高步行性社区和一个低步行性社区的 107 名成年人中检验。他们填写 NEWS 以及步行和运动的问题，佩戴加速度计 7 天，约一周后再填一次 NEWS。',
@@ -77,7 +84,8 @@ export const STUDY_NOTES = {
     'An image-based randomised controlled trial run on a tablet outside the LSE Library in London. Photographs of six public spaces were each edited to add or remove one thing: graffiti, a public toilet, or a continuous solid wall. Each person saw one version of each place, chosen at random, and said how safe they would feel walking there alone, from 1 to 10.',
     '一项基于图片的随机对照实验，在伦敦政治经济学院图书馆外用平板电脑进行。六处公共空间的照片各被修改了一处：去掉涂鸦、增加公共厕所，或去掉连续的实墙。每个人在每个地点随机看到其中一个版本，回答独自走在那里会觉得多安全（1–10）。',
     'The same design online: the registration questions, then six places in random order, each shown as the control or the treated image at random. Order and version are recorded with each rating, so effects can be compared by gender. The images are the paper\'s photo-simulations at the size printed in its Figure 1.',
-    '在线上还原同样的设计：先填登记问题，然后六个地点随机排序，每个地点随机显示对照图或改造图。顺序和版本随每个评分一起记录，可以按性别比较效果。图片是论文图 1 中的模拟照片，大小与印刷版相同。'),
+    '在线上还原同样的设计：先填登记问题，然后六个地点随机排序，每个地点随机显示对照图或改造图。顺序和版本随每个评分一起记录，可以按性别比较效果。图片是论文图 1 中的模拟照片，大小与印刷版相同。',
+    fig('Fig. 1', 'The six pairs of photo-simulations: control on the left, treatment on the right, for graffiti, public toilets and solid walls.', '六组模拟照片：左为对照、右为改造，分别针对涂鸦、公共厕所和实墙。', QUOTED)),
 
   // Nature and landscape
   '1976-daniel-scenic': note(
@@ -89,12 +97,14 @@ export const STUDY_NOTES = {
     'A theory paper, not an experiment. Kaplan proposed that directed attention tires with use and recovers in settings with four properties: being away, fascination, extent and compatibility. Natural settings tend to have all four.',
     '这是一篇理论文章，不是实验。Kaplan 提出：定向注意力用久了会疲劳，而在具备四种特性的环境里可以恢复：远离、魅力、延展、相容。自然环境往往四种都具备。',
     'The template turns the four properties into a survey of street scenes: participants study a scene and rate it on being away, fascination, extent and compatibility, then compare scenes for how restorative they are. This application to streets is the template\'s, not the paper\'s.',
-    '模板把这四种特性做成了一份街道场景问卷：参与者观察一个场景，评价它的远离、魅力、延展和相容程度，再比较不同场景的恢复作用。把理论用在街道上是模板的做法，不是论文原有的。'),
+    '模板把这四种特性做成了一份街道场景问卷：参与者观察一个场景，评价它的远离、魅力、延展和相容程度，再比较不同场景的恢复作用。把理论用在街道上是模板的做法，不是论文原有的。',
+    fig('Fig. 1', 'Three ways in which demands, stress and unpleasant stimuli can lead to worse performance, as set out in the paper.', '论文梳理的三条路径：任务要求、压力和令人不适的刺激怎样导致表现变差。', QUOTED)),
   '2003-herzog-searching': note(
     '352 undergraduates saw slides of field and forest settings in group sessions. Each group rated every setting on one variable only: preference, or one of the predictors such as coherence, complexity, mystery and legibility. Settings, not people, were the unit of analysis: the mean ratings of each setting were correlated across variables.',
     '352 名本科生分组观看田野和森林场景的幻灯片。每组只在一个变量上给所有场景打分：偏好，或某个预测因素，例如连贯性、复杂性、神秘性、可读性。分析单位是场景而不是人：把每个场景在各个变量上的平均分做相关。',
     'Each participant sees 40 photographs (15 field, 25 forest) and rates all of them on one of eight variables, assigned at random, with the paper\'s definitions and its five-letter scale. The original slides are not available, so openly licensed photographs with the same mix are used.',
-    '每位参与者看 40 张照片（田野 15 张、森林 25 张），在随机分到的八个变量之一上给全部照片打分，定义和五级字母量表都沿用论文。原始幻灯片无法获得，所以用了类型比例相同的开放授权照片。'),
+    '每位参与者看 40 张照片（田野 15 张、森林 25 张），在随机分到的八个变量之一上给全部照片打分，定义和五级字母量表都沿用论文。原始幻灯片无法获得，所以用了类型比例相同的开放授权照片。',
+    fig('Fig. 1', 'Settings chosen to be high in both coherence and landmarks.', '连贯性和地标程度都高的场景示例。', QUOTED)),
   '2014-berman-natural': note(
     'In one experiment people arranged 15 pictures of small urban parks at a time on a screen by dragging, so that distance showed how different the pictures seemed; the main dimension that came out tracked naturalness. In another, people rated how natural each of 307 images looked from 1 (very manmade) to 7 (very natural). Naturalness went with simple image features such as hue, variation in saturation and the density of straight edges.',
     '在一个实验里，参与者每次把 15 张城市小公园的图片拖到屏幕上摆放，用距离表示图片之间有多不同；得出的主要维度正好对应“自然程度”。在另一个实验里，参与者给 307 张图片的自然程度打分，从 1（非常人工）到 7（非常自然）。自然程度和色相、饱和度变化、直线边缘密度这些简单的图像特征有关。',
@@ -117,7 +127,8 @@ export const STUDY_NOTES = {
     'In a laboratory, 32 students watched blocks of photographs of natural and urban scenery while their brain activity was recorded. Each photograph appeared for 1.2 seconds; some were followed by the question "How relaxing did you find the last image?", answered from 1 to 9. After every block they did a memory task, repeating lists of digits backwards. Natural scenery was rated more relaxing and placed a lower load on attention.',
     '在实验室里，32 名学生观看一组组自然和城市景观的照片，同时记录脑电。每张照片呈现 1.2 秒；部分照片之后会问“你觉得上一张图片有多放松？”，用 1–9 回答。每组结束后做一个记忆任务：倒着复述数字串。自然景观被评为更放松，占用的注意力也更少。',
     'The behavioural part online: four blocks of photographs with the same timing, the relaxation question, and the backward digit task after each block. Brain recording is not included.',
-    '线上还原行为部分：四组照片，呈现时间相同，有放松程度的提问，每组之后做倒背数字任务。不包含脑电记录。'),
+    '线上还原行为部分：四组照片，呈现时间相同，有放松程度的提问，每组之后做倒背数字任务。不包含脑电记录。',
+    fig('Fig. 1', 'The sequence of one trial (a photograph for 1.2 seconds, sometimes followed by the rating question) and examples of the natural and urban photographs.', '一次试验的顺序（照片呈现 1.2 秒，有时接着问评分题），以及自然和城市照片的示例。', QUOTED)),
   '2022-stobbe-birdsongs': note(
     'An online experiment with 295 participants. Each person rated their mood and paranoia, listened through headphones to one of four 6-minute soundscapes chosen at random (traffic noise or birdsong, each with low or high diversity), and rated mood and paranoia again. Birdsong reduced anxiety and paranoia; traffic noise increased depression.',
     '一项 295 人参加的在线实验。每个人先评价自己当下的情绪和偏执感，再戴耳机听随机分到的四段 6 分钟声景之一（交通噪声或鸟鸣，各有低多样性和高多样性两种），然后再评价一次。鸟鸣降低了焦虑和偏执感，交通噪声提高了抑郁感。',
@@ -142,12 +153,14 @@ export const STUDY_NOTES = {
     'The paper designs high-rise apartment blocks in Trondheim whose facades and balcony railings are clad in coloured photovoltaic panels, and weighs daylight, appearance and energy. For appearance, an online survey showed the same building with three colour strategies side by side and asked which design people prefer.',
     '论文为特隆赫姆的高层公寓设计了用彩色光伏板覆盖的立面和阳台栏板，并同时考虑采光、外观和发电。外观部分通过在线问卷完成：把同一栋楼的三种配色方案并排展示，问人们更喜欢哪一种。',
     'The same survey with the paper\'s design images: participants give gender, age and experience with design or colour, then pick the design they prefer in each of four sets.',
-    '同一份问卷，使用论文的设计图：参与者填写性别、年龄和设计或色彩方面的经验，然后在四组方案中各选出更喜欢的一个。'),
+    '同一份问卷，使用论文的设计图：参与者填写性别、年龄和设计或色彩方面的经验，然后在四组方案中各选出更喜欢的一个。',
+    fig('Fig. 26', 'One set from the survey: the same building in a yellowish main hue with the three colour strategies for the balcony railings.', '问卷中的一组：同一栋楼采用偏黄的主色，阳台栏板分别用三种配色方案。', QUOTED)),
   '2024-liang-building': note(
     'The study collected people\'s judgements of building exteriors from street view images and used them to train a model, which then scored more than 250,000 building images from Singapore, San Francisco and Amsterdam.',
     '研究用街景图像收集人们对建筑外观的评价，并用这些评价训练模型，再给新加坡、旧金山和阿姆斯特丹的 25 万多张建筑图片打分。',
     'Participants compare two facades at a time and click the one that fits the question better, for qualities such as complex, original, ordered, pleasing and boring.',
-    '参与者每次比较两张建筑立面，点击更符合问题的一张，问题涉及复杂、独特、有序、悦目、无聊等品质。'),
+    '参与者每次比较两张建筑立面，点击更符合问题的一张，问题涉及复杂、独特、有序、悦目、无聊等品质。',
+    fig('Fig. 3', 'The two kinds of question on the survey platform: comparing two facades, and rating the architectural style of one facade.', '问卷平台上的两类问题：比较两张立面，以及评价一张立面的建筑风格。', QUOTED)),
 
   // Interiors
   '2014-von-furnishing': note(
@@ -160,7 +173,8 @@ export const STUDY_NOTES = {
     'Photographs of two real hospital staff break rooms were edited into five versions each: the original, with an indoor plant, with a nature artwork, with a window view, and with a balcony. Nurses rated each version from 0 to 10 for how well the room would relieve stress and help them feel refreshed.',
     '两间真实的医院员工休息室的照片，各被修改成五个版本：原样、加室内绿植、加自然题材的画、加窗景、加阳台。护士给每个版本打 0–10 分，评价这个房间在多大程度上能缓解压力、让人恢复精神。',
     'Participants see each set of five photographs side by side in random order and rate each from 0 to 10; photographs can be enlarged. Only the visual assessment and the demographic questions of the original nurse survey are included.',
-    '参与者并排看到每组五张照片（顺序随机），逐张打 0–10 分；照片可以点击放大。模板只包含原护士问卷里的视觉评价和人口特征问题。'),
+    '参与者并排看到每组五张照片（顺序随机），逐张打 0–10 分；照片可以点击放大。模板只包含原护士问卷里的视觉评价和人口特征问题。',
+    fig('Fig. 2', 'The first set: the original break room, followed by the versions with an indoor plant, a nature artwork, a window view and a balcony.', '第一组：原始休息室，以及加室内绿植、自然题材的画、窗景和阳台的版本。', QUOTED)),
   '2018-van-greenery': note(
     '722 Dutch students each saw one randomly assigned version of four university spaces: a lecture hall, a classroom, a study area and an outdoor space. Each version was the same photograph, edited by an architect to add a colourful poster, a nature poster, a green wall, plants, seating or greenery. Students rated how pleasant and attractive the setting is and, for the outdoor space, how well they would recover there.',
     '722 名荷兰学生各自看到四处校园空间（阶梯教室、教室、自习区、室外空间）的一个随机版本。每个版本都是同一张照片，由建筑师修改，加入彩色海报、自然海报、绿墙、盆栽、座椅或绿化。学生评价这个环境有多舒适、多有吸引力；对室外空间，还评价在那里能恢复到什么程度。',
@@ -191,17 +205,20 @@ export const STUDY_NOTES = {
     'In a laboratory, people imagined sitting in the living room of a flat in a dense Hong Kong high-rise estate and looked at 12 projected window views. The views varied in three things: the distance to the opposite block, the gap of sky between buildings, and greenery in the foreground. Each view was rated for how oppressive it feels. A second stage added road traffic noise in virtual reality.',
     '在实验室里，参与者想象自己坐在香港高密度高层住宅的客厅里，观看 12 幅投影的窗景。窗景在三个方面有变化：到对面楼的距离、楼与楼之间露出的天空，以及前景的绿化。每幅窗景都要评价有多压抑。第二阶段在虚拟现实中加入了道路交通噪声。',
     'The first stage online: the paper\'s 12 views one at a time in random order, each rated for oppressiveness, fascination and compatibility. The paper does not print the exact wording of the items, so they are reconstructed from its description.',
-    '线上还原第一阶段：论文的 12 幅窗景逐幅随机呈现，每幅评价压抑感、魅力和相容性。论文没有给出题目的原文，所以题目是按论文的描述重建的。'),
+    '线上还原第一阶段：论文的 12 幅窗景逐幅随机呈现，每幅评价压抑感、魅力和相容性。论文没有给出题目的原文，所以题目是按论文的描述重建的。',
+    fig('Fig. 1', 'The 12 window views, combining distance to the opposite block (D), the gap of sky (S) and foreground greenery (G).', '12 幅窗景，由到对面楼的距离（D）、露出的天空（S）和前景绿化（G）组合而成。', QUOTED)),
   '2020-elsadek-window': note(
     'Participants sat at a window on the 21st floor of a tower in Shanghai and looked for several minutes at a park or at office towers, while brain activity, heart rate variability and skin conductance were recorded. After each view they rated how they felt on pairs of words such as comfortable–uncomfortable and relaxed–awakening.',
     '参与者坐在上海一座高楼 21 层的窗边，看几分钟公园或写字楼，同时记录脑电、心率变异性和皮肤电。每看完一个窗景，他们用成对的词评价自己的感受，例如舒适–不舒适、放松–清醒。',
     'After a short eyes-closed rest, participants look at the paper\'s two photographs for 3 minutes each in random order and rate seven pairs of words. Photographs replace the real window, and there is no physiological recording.',
-    '短暂闭眼休息后，参与者按随机顺序各看 3 分钟论文里的两张照片，并评价七对词。用照片代替了真实的窗户，没有生理记录。'),
+    '短暂闭眼休息后，参与者按随机顺序各看 3 分钟论文里的两张照片，并评价七对词。用照片代替了真实的窗户，没有生理记录。',
+    fig('Fig. 1', 'The two views: the window onto a green space (A) and onto urban space (B).', '两个窗景：面向绿地（A）和面向城市（B）。', QUOTED)),
   '2021-soga-a': note(
     'In 2020, during Japan\'s COVID-19 state of emergency, 3,000 adults in Tokyo answered an online survey. It asked how often they visited green space, whether they have a green view from the room where they spend most of their time at home, and measured self-esteem, happiness, loneliness, life satisfaction, depression and anxiety.',
     '2020 年日本新冠紧急状态期间，东京的 3,000 名成年人回答了一份在线问卷。问卷询问他们去绿地的频率、在家里待得最久的房间能不能看到绿色，并测量了自尊、幸福感、孤独感、生活满意度、抑郁和焦虑。',
     'A questionnaire without images: the paper\'s three nature questions and its lifestyle and background questions word for word, with the public scales it used.',
-    '一份不含图片的问卷：论文的三个自然接触问题、生活方式和背景问题都逐字保留，并配上论文使用的公开量表。'),
+    '一份不含图片的问卷：论文的三个自然接触问题、生活方式和背景问题都逐字保留，并配上论文使用的公开量表。',
+    fig('Fig. 3', 'How strongly a green view, greenspace use and background factors relate to self-esteem, life satisfaction, happiness, loneliness, and depression and anxiety.', '窗外绿景、绿地使用和背景因素，与自尊、生活满意度、幸福感、孤独感以及抑郁和焦虑的关联强度。', QUOTED)),
   '2022-kim-window': note(
     'People imagined that each image was the view from their living room and rated it on four criteria with sliders from −5 to +5: what they see in the view, whether the window gives enough access to it, privacy, and an overall rating. The ratings trained Seemo, a tool that predicts view satisfaction early in design.',
     '参与者把每张图想象成自家客厅的窗景，用 −5 到 +5 的滑块在四个方面打分：看到的内容、窗户是否让人看得够、私密性，以及总体评价。这些评分用来训练 Seemo，一个在设计早期预测窗景满意度的工具。',
@@ -212,10 +229,12 @@ export const STUDY_NOTES = {
     'People compared photographs of window views on a university campus in Singapore in pairs and chose the one they prefer. In a second part they rated single views on 15 questions about restoration and preference, the information the view gives about the environment, and how it makes them feel.',
     '参与者成对比较新加坡一所大学校园里的窗景照片，选出更喜欢的一个。第二部分里，他们就单个窗景回答 15 个问题，涉及恢复作用和偏好、窗景提供的环境信息，以及带来的感受。',
     'The paper\'s nine photographs. Each participant gets one of three parts at random: the paired choices, or one of two sets of four views rated on the 15 questions in the paper\'s wording.',
-    '使用论文的九张照片。每位参与者随机得到三个部分之一：成对选择，或两组（各四个窗景）之一，用论文原文的 15 个问题评价。'),
+    '使用论文的九张照片。每位参与者随机得到三个部分之一：成对选择，或两组（各四个窗景）之一，用论文原文的 15 个问题评价。',
+    fig('Fig. 2', 'The window views used in the study, with the distance to what is seen and the kind of content in each.', '研究使用的窗景，以及每个窗景中景物的距离和内容类型。', QUOTED)),
   '2026-peng-city': note(
     'The study collected crowd judgements of window views taken from real-estate photographs and used them to estimate how window views are perceived across a whole city.',
     '研究用房产照片中的窗景收集众包评价，并据此估计整座城市的窗景感知。',
     'Participants compare two window views at a time on six dimensions: preference, monotony, quietness, extensiveness, vividness and oppressiveness.',
-    '参与者每次比较两个窗景，共六个维度：偏好、单调、安静、开阔、生动、压抑。'),
+    '参与者每次比较两个窗景，共六个维度：偏好、单调、安静、开阔、生动、压抑。',
+    fig('Fig. 4', 'The web survey: six questions appear at random, and a pair of window views is shown for each.', '网页问卷：六个问题随机出现，每次展示一对窗景。', QUOTED)),
 };

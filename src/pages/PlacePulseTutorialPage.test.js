@@ -292,7 +292,7 @@ test.each(STUDY_DOCS)('$id study page gives the reason, the citation and its tem
   if (notes.figure) {
     const figure = screen.getByRole('img', { name: `Figure from the paper: ${notes.figure.caption.en}` });
     expect(fs.existsSync(path.join(__dirname, '../../public', figure.getAttribute('src')))).toBe(true);
-    expect(notes.figure.licence).toMatch(/CC BY/);
+    expect(notes.figure.licence.en || notes.figure.licence).toMatch(/CC BY|rights remain/);
   } else expect(fs.existsSync(path.join(__dirname, '../../public/docs/studies', `${doc.id}-paper.jpg`))).toBe(false);
   expect(screen.getByRole('link', { name: 'Use this template' })).toHaveAttribute('href', `/studio?template=${doc.id}`);
 });
