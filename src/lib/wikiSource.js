@@ -4,7 +4,7 @@ import { RESEARCH_GUIDES, GUIDE_SECTIONS, guideText } from '../pages/researchGui
 const t = (v, language) => typeof v === 'string' ? v : guideText(v, language);
 const cell = (v, language) => t(v, language).replace(/\|/g, '\\|').replace(/\n/g, ' ');
 export const wikiDocuments = language => [
-  ...DOC_TOPICS.map(d => ({ key: d.id, title: t(d.title, language) })),
+  ...DOC_TOPICS.filter(d => !d.custom).map(d => ({ key: d.id, title: t(d.title, language) })),
   ...PAPER_TEMPLATE_DOCS.map(d => ({ key: d.id, title: `${d.shortCitation} · ${d.name}` })),
 ];
 /** Editable editorial text. Interactive previews, live settings and calculations stay in React. */
@@ -16,6 +16,7 @@ export function builtinWikiSource(key, language = 'en') {
       if (s.table) text += `\n\n| ${s.table.headers.map(h => cell(h, language)).join(' | ')} |\n| ${s.table.headers.map(() => '---').join(' | ')} |\n${s.table.rows.map(row => `| ${row.map(c => cell(c, language)).join(' | ')} |`).join('\n')}`;
       if (s.formula) text += `\n\n${t(s.formula, language)}`;
       if (s.callout) text += `\n\n> ${t(s.callout, language)}`;
+      if (s.links) text += '\n\n' + s.links.map(l => `- [${t(l.label, language)}](${l.to})`).join('\n');
       return text;
     }).join('\n\n');
     return { title: t(topic.title, language), summary: t(topic.summary, language), body: body + (topic.references ? '\n\n## References\n\n' + topic.references.map(r => `- [${t(r.label, language)}](${r.url})`).join('\n') : ''), revision: 0 };

@@ -6,14 +6,12 @@ const p = (en, zh) => ({ en, zh });
 const s = (id, title, paragraphs, extra = {}) => ({ id, title, paragraphs, ...extra });
 const table = (headers, rows) => ({ headers, rows });
 export const DOC_GROUPS = [
-  { id: 'perception', title: p('Urban Perception / Spatial Perception', '城市感知 / 空间感知'), description: p('Concepts, dimensions and the path from human experience to a research task.', '系统理解感知概念、维度，以及从人的体验到研究任务的过程。') },
-  { id: 'foundations', title: p('Visual assessment', '视觉评估入门'), description: p('Define the judgement before choosing an instrument.', '先定义要测量的判断，再选择研究工具。') },
-  { id: 'survey-design', title: p('Questions & media', '题型与媒体设计'), description: p('Match questions, stimuli and presentation to the research task.', '让题型、刺激材料与呈现方式匹配研究任务。') },
-  { id: 'analysis', title: p('Scoring & analysis', '计分与分析方法'), description: p('Understand scores, uncertainty and the limits of comparisons.', '理解分数、不确定性和比较的适用范围。') },
-  { id: 'platform', title: p('Using SP-Survey', 'SP-Survey 实践'), description: p('Build, preview, release and export a traceable study.', '搭建、预览、发布并导出可追溯的研究。') },
+  { id: 'start', title: p('Start here', '入门'), description: p('What spatial perception research is, how it got here, and how to design a study.', '空间感知研究是什么、怎么一步步走到今天，以及怎么设计一项研究。') },
+  { id: 'methods', title: p('Tags & methods', '标签与方法'), description: p('The tags that describe every study, the question types, and how answers become scores.', '描述每项研究的标签、各种题型，以及回答怎么变成分数。') },
+  { id: 'platform', title: p('Using SP-Survey', '平台使用'), description: p('Build, preview, release and export a traceable study.', '搭建、预览、发布并导出可追溯的研究。') },
   { id: 'contributing', title: p('Contribute to SP-Wiki', '参与 SP-Wiki'), description: p('Share tutorials, propose improvements and communicate research.', '分享教程、改进文档与传播研究。') },
 ];
-export const DOC_TOPICS = [
+const RAW_TOPICS = [
   {
     id: 'doc-news-submission', group: 'contributing', title: p('Doc / News Submission', 'Doc / News 投稿指南'),
     summary: p('Contribute a template tutorial, propose a wiki edit or introduce your research. Sign in, submit, follow the review, and revise when requested.', '提交模板教程、建议修改 Wiki，或介绍研究成果：登录、投稿、跟进审核，并按反馈修改。'),
@@ -586,6 +584,93 @@ export const DOC_TOPICS = [
       ]),
     ], related: ['platform-workflow', 'results-export', 'skills-agents', 'media-sampling'],
   },
+];
+/** One page for the whole history, 1876 to today; each stage links to studies in the library. */
+const tpl = (label, id) => ({ label, to: `/templates?preview=${id}` });
+const doc = (label, id) => ({ label, to: `/docs/${id}` });
+const TIMELINE_TOPIC = {
+  id: 'research-timeline', group: 'start', title: p('The research line, 1876 to today', '研究脉络总览：1876 到今天'),
+  summary: p('Five stages show how people have asked others what a place looks and feels like, from picture ratings on paper to street view, VR and AI raters.', '五个阶段，讲清人们怎样一步步询问“这个地方看起来、感觉起来怎么样”：从纸上的图片打分，到街景、VR 和 AI 评分者。'),
+  flow: [p('Origins', '源头'), p('Scales & expert ratings', '量表与专家评估'), p('Crowds & street view', '众包与街景'), p('Scaling up & branching out', '细分与规模化'), p('Differences between people & AI', '人群差异与 AI')],
+  sections: [
+    s('how-to-read', p('How to read this page', '怎么读这一页'), [
+      p('The same five stages run through every kind of place: streets, neighbourhoods and public spaces, nature, building exteriors, interiors and window views. The years are rough boundaries. Street research moved to crowdsourcing early; interiors and window views got there later.', '街道、社区与公共空间、自然、建筑外观、室内、窗景，各类场所的研究都经过同样的五个阶段。年份只是大致分界：街道研究很早就转向了众包，室内和窗景要晚一些。'),
+      p('Each stage names a few studies that started something others followed. Every one of them has a template in the library, so you can open it, try it as a participant and use it for your own study.', '每个阶段列出几项开了头、后来被大量沿用的研究。它们在模板库里都有模板，可以直接打开、以参与者身份试答，也可以拿来做自己的研究。'),
+    ]),
+    s('origins', p('1876–1989 · Origins', '1876–1989 · 源头'), [
+      p('The first question was whether beauty can be measured at all. In 1876 Fechner asked ordinary people which rectangle they liked best, and experimental aesthetics began. A century later the same idea reached landscapes: Shafer in 1970, then Daniel and Boster in 1976, had people judge photographs of wild landscapes and forests and turned the judgements into comparable scenic beauty values.', '最早的问题是：美到底能不能测量。1876 年，Fechner 请普通人挑出最喜欢的矩形，实验美学由此开始。一百年后，同样的想法用到了风景上：1970 年的 Shafer、1976 年的 Daniel 和 Boster 请人评价野外风景和森林的照片，把这些评价变成可以相互比较的美景度。'),
+      p('Cities were studied through interviews and maps. Lynch (1960) asked residents to draw their city from memory. Appleyard and Lintell (1972) compared three San Francisco streets with light, moderate and heavy traffic and showed how traffic changes street life. Russell and Pratt (1980) described how places feel with two axes, pleasant and arousing, that are still used today.', '城市则是通过访谈和地图来研究的。Lynch（1960）请居民凭记忆画出自己的城市。Appleyard 和 Lintell（1972）比较了旧金山三条车流量不同的街道，说明车流怎样改变街道生活。Russell 和 Pratt（1980）用“愉悦”和“唤醒”两个轴描述人对场所的感受，至今仍在使用。'),
+    ], { links: [tpl('Fechner 1876', '1876-fechner-golden'), tpl('Lynch 1960', '1960-lynch-city'), tpl('Shafer & Mietz 1970', '1970-shafer-wildland'), tpl('Appleyard & Lintell 1972', '1972-appleyard-livable'), tpl('Daniel & Boster 1976', '1976-daniel-scenic'), tpl('Russell & Pratt 1980', '1980-russell-affective')] }),
+    s('scales', p('1990–2012 · Scales and expert ratings', '1990–2012 · 量表与专家评估'), [
+      p('Researchers now wanted measures that different teams could repeat. Nasar (1990) asked residents which areas of their city they liked and disliked, and mapped the answers. Kaplan (1995) explained why natural settings restore attention, which gave later restoration studies their theory. The NEWS questionnaire (Saelens and colleagues, 2003) became the standard way to ask residents about the walkability of their neighbourhood.', '这个阶段，研究者想要不同团队都能重复使用的测量工具。Nasar（1990）请居民指出城市里喜欢和不喜欢的区域，并把回答画到地图上。Kaplan（1995）解释了自然环境为什么能恢复注意力，为后来的复愈研究提供了理论。NEWS 问卷（Saelens 等，2003）成为询问居民“邻里是否适合步行”的标准工具。'),
+      p('Ewing and Handy (2009) had an expert panel rate video clips of streets and turned loose design terms such as imageability, enclosure and human scale into qualities that can be scored.', 'Ewing 和 Handy（2009）请专家组给街道视频片段打分，把可意象性、围合感、人的尺度这些原本含糊的设计用语，变成了可以评分的品质。'),
+    ], { links: [doc('Nasar 1990', '1990-nasar-evaluative'), tpl('Kaplan 1995', '1995-kaplan-art'), tpl('Saelens et al. 2003', '2003-saelens-neighborhood'), doc('Ewing & Handy 2009', '2009-ewing-measuring')] }),
+    s('crowds', p('2013–2018 · Crowds and street view', '2013–2018 · 众包与街景'), [
+      p('Street view images and the web changed the scale. Place Pulse (Salesses and colleagues, 2013) showed two street views at a time and asked which looks safer; thousands of people answered online. Streetscore (Naik and colleagues, 2014) trained a computer on those answers to predict perceived safety for streets nobody had rated. Place Pulse 2.0 (Dubey and colleagues, 2016) extended the comparison to 56 cities and six qualities.', '街景图片和互联网改变了研究的规模。Place Pulse（Salesses 等，2013）每次展示两张街景，问哪一张看起来更安全，成千上万人在网上作答。Streetscore（Naik 等，2014）用这些回答训练计算机，为没人评过的街道预测安全感。Place Pulse 2.0（Dubey 等，2016）把比较扩大到 56 个城市、六种品质。'),
+      p('The same recipe spread beyond streets. Seresinhe and colleagues (2017) used crowd ratings of outdoor photographs across Great Britain to learn what makes a place scenic. Liu and colleagues (2017) used expert ratings to teach a model to judge building facades across a whole city.', '同样的做法很快走出了街道。Seresinhe 等（2017）用英国各地户外照片的众包评分，学习什么样的地方算风景好。Liu 等（2017）用专家评分训练模型，评价全城的建筑立面。'),
+    ], { links: [doc('Place Pulse 2013', '2013-salesses-collaborative'), doc('Streetscore 2014', '2014-naik-streetscore'), doc('Place Pulse 2.0 2016', '2016-dubey-place'), doc('Seresinhe et al. 2017', '2017-seresinhe-scenic'), doc('Liu et al. 2017', '2017-liu-machine')] }),
+    s('branching', p('2019–2023 · Scaling up and branching out', '2019–2023 · 细分与规模化'), [
+      p('With the recipe established, studies asked narrower questions. Yao and colleagues (2019) let a small number of local ratings and a model improve each other, so a city no longer depended on data from elsewhere. Ito and Biljecki (2021) applied street view perception to cycling. Qiu and colleagues (2022) compared what people say with what image measures show.', '做法成熟之后，研究开始问更具体的问题。Yao 等（2019）让少量本地评分和模型相互改进，一个城市不再依赖别处的数据。Ito 和 Biljecki（2021）把街景感知用到骑行上。Qiu 等（2022）比较了人的评分和图像指标各自说明了什么。'),
+      p('The laboratory came back with new tools. Grassini and colleagues (2019) recorded brain activity while people looked at natural and urban scenes; Elsadek and colleagues (2020) measured the body\'s response to window views; Li and colleagues (2022) showed street panoramas in virtual reality. Sound joined pictures: Mitchell and colleagues (2021) surveyed soundscapes on site following ISO 12913.', '实验室带着新工具回来了。Grassini 等（2019）在人们观看自然和城市场景时记录脑电；Elsadek 等（2020）测量了身体对窗景的反应；Li 等（2022）在虚拟现实里展示街道全景。声音也加入了图片：Mitchell 等（2021）按 ISO 12913 在现场调查声景。'),
+    ], { links: [doc('Yao et al. 2019', '2019-yao-human'), doc('Ito & Biljecki 2021', '2021-ito-assessing'), doc('Qiu et al. 2022', '2022-qiu-subjective'), tpl('Grassini et al. 2019', '2019-grassini-grassini'), tpl('Elsadek et al. 2020', '2020-elsadek-window'), tpl('Li et al. 2022', '2022-li-visual'), tpl('Mitchell et al. 2021', '2021-mitchell-soundscape')] }),
+    s('people-ai', p('2024 to today · Differences between people, and AI', '2024 至今 · 人群差异与 AI'), [
+      p('Two questions lead current work. The first is whose perception is being measured. SPECS (Quintana and colleagues, 2025) collected ratings in several countries and showed that perception varies with where people live, who they are and their personality.', '当前的研究主要在回答两个问题。第一个是：测到的是谁的感知。SPECS（Quintana 等，2025）在多个国家收集评分，说明感知会随居住地、人群特征和性格而变。'),
+      p('The second is what AI can and cannot do. Zhang and colleagues (2025) asked multimodal large language models to judge street safety and compared them with people. At the same time new kinds of evidence keep arriving: thermal comfort judged from street views (Yang and colleagues, 2025), eye tracking during safety choices (Kang and colleagues, 2026) and window views rated across a whole city (Peng and colleagues, 2026).', '第二个是：AI 能做什么、不能做什么。Zhang 等（2025）让多模态大模型判断街道安全感，并与人的判断对比。与此同时，新的证据类型不断出现：从街景判断热舒适（Yang 等，2025）、安全选择时的眼动（Kang 等，2026）、全城尺度的窗景评价（Peng 等，2026）。'),
+    ], { links: [doc('SPECS 2025', '2025-quintana-specs'), tpl('Zhang et al. 2025', '2025-zhang-which'), doc('Yang et al. 2025', '2025-yang-thermal'), doc('Kang et al. 2026', '2026-kang-decoding'), doc('Peng et al. 2026', '2026-peng-city')] }),
+  ], related: ['urban-spatial-perception', 'study-design', 'tags', 'paper-templates'],
+};
+
+/** The tag page is drawn by its own component (live counts from the template library). */
+const TAGS_TOPIC = {
+  id: 'tags', group: 'methods', custom: 'tags', title: p('Tags: how every study is described', '标签说明：每项研究怎么描述'),
+  summary: p('Eight questions describe every study in the template and paper libraries. Each tag opens the matching studies.', '模板库和论文库里的每项研究，都用八个问题来描述。点任何一个标签，就能打开对应的研究。'),
+  sections: [], related: ['question-types', 'q-score', 'trueskill', 'icc'],
+};
+
+/**
+ * Pages merged on 2026-12-22: five introduction pages became two. The text of
+ * each kept section is unchanged; the old addresses lead to the same section.
+ */
+export const DOC_REDIRECTS = {
+  'perception-dimensions': 'urban-spatial-perception#dimensions',
+  'perception-to-measurement': 'study-design#specification',
+  'visual-assessment': 'study-design#the-task',
+};
+const MERGED_PAGES = {
+  'urban-spatial-perception': {
+    title: p('What is spatial perception research?', '什么是空间感知研究'),
+    summary: p('How people experience and judge places, which reactions a study can record, and what to pin down before measuring: the dimension, the spatial unit and the situation.', '人怎样体验和评价一个地方，一项研究能记录哪些反应，以及测量之前要先说清的三件事：维度、空间单位和情境。'),
+    parts: [['urban-spatial-perception', ['definitions', 'distinctions', 'situated', 'traditions']], ['perception-dimensions', ['dimensions', 'scales', 'context', 'evidence']]],
+  },
+  'study-design': {
+    title: p('How to design a study', '怎么设计一项研究'),
+    summary: p('From what participants judge and what the evidence can support, through a one-sentence measurement statement, to sampling, comparison structure and a pilot.', '从“参与者到底在评价什么、证据能支持什么”，到一句话的测量说明，再到抽样、比较结构和试测。'),
+    flowFrom: 'perception-to-measurement',
+    parts: [['visual-assessment', ['the-task', 'boundaries']], ['perception-to-measurement', ['specification', 'tasks', 'validity']], ['study-design', ['operationalize', 'sample', 'conditions', 'pilot']]],
+  },
+};
+const GROUP_NOW = { perception: 'start', foundations: 'start', 'survey-design': 'methods', analysis: 'methods' };
+/** Pages kept at their address but left out of the navigation and the overview. */
+const NAV_HIDDEN = new Set(['sp-bench-human']);
+const rawTopic = id => RAW_TOPICS.find(topic => topic.id === id);
+const targetOf = id => (DOC_REDIRECTS[id] || id).split('#')[0];
+function builtTopic(topic) {
+  const merged = MERGED_PAGES[topic.id];
+  const related = [...new Set((topic.related || []).map(targetOf))].filter(id => id !== topic.id);
+  const base = { ...topic, group: GROUP_NOW[topic.group] || topic.group, related, ...(NAV_HIDDEN.has(topic.id) ? { navHidden: true } : {}) };
+  if (!merged) return base;
+  const sections = merged.parts.flatMap(([from, ids]) => ids.map(id => rawTopic(from).sections.find(section => section.id === id)));
+  const pooled = merged.parts.flatMap(([from]) => rawTopic(from).related || []).map(targetOf);
+  return { ...base, title: merged.title, summary: merged.summary, sections, flow: merged.flowFrom ? rawTopic(merged.flowFrom).flow : topic.flow, related: [...new Set(pooled)].filter(id => id !== topic.id) };
+}
+const START_ORDER = ['urban-spatial-perception', 'research-timeline', 'study-design'];
+const built = [...RAW_TOPICS.filter(topic => !DOC_REDIRECTS[topic.id]).map(builtTopic), TIMELINE_TOPIC, TAGS_TOPIC];
+export const DOC_TOPICS = [
+  ...built.filter(topic => topic.group === 'contributing'),
+  ...START_ORDER.map(id => built.find(topic => topic.id === id)),
+  TAGS_TOPIC,
+  ...built.filter(topic => topic.group === 'methods' && topic !== TAGS_TOPIC),
+  ...built.filter(topic => topic.group === 'platform'),
 ];
 export const docTopic = id => DOC_TOPICS.find(topic => topic.id === id) || null;
 

@@ -18,8 +18,8 @@ jest.mock('react-router-dom', () => ({
   Link: require('react').forwardRef(({ children, to, ...rest }, ref) => <a ref={ref} href={to} {...rest}>{children}</a>),
 }), { virtual: true });
 jest.mock('../lib/contentSubmissionStore', () => ({ getWikiPage: jest.fn(), listSubmissions: jest.fn(), listWikiPages: jest.fn(), saveSubmission: jest.fn(), reviewSubmission: jest.fn(), submissionHistory: jest.fn() }));
-const source = builtinWikiSource('visual-assessment','en');
-const submission = { id: 'test-id', user_id: 'alice', kind: 'doc_edit', target_key: 'visual-assessment', language: 'en', title: 'Proposed title', summary: 'New summary', body: 'A thoughtful revised article, ready for review.', contributor_name: 'Alice', change_reason: 'Clarifying the terminology.', source_notes: 'Public research', version: 1, status: 'pending', rights_confirmed: true, base_revision: 0, base_content: source, updated_at: '2026-10-05T00:00:00Z' };
+const source = builtinWikiSource('study-design','en');
+const submission = { id: 'test-id', user_id: 'alice', kind: 'doc_edit', target_key: 'study-design', language: 'en', title: 'Proposed title', summary: 'New summary', body: 'A thoughtful revised article, ready for review.', contributor_name: 'Alice', change_reason: 'Clarifying the terminology.', source_notes: 'Public research', version: 1, status: 'pending', rights_confirmed: true, base_revision: 0, base_content: source, updated_at: '2026-10-05T00:00:00Z' };
 beforeEach(() => {
   jest.clearAllMocks(); mockUser = null; mockParams = new URLSearchParams();
   Object.defineProperty(global, 'crypto', { configurable: true, value: { randomUUID: () => 'test-id' } });
@@ -36,15 +36,15 @@ test('every built-in page supplies editable text in both languages', () => {
   }
 });
 test('visitors can read guidelines and sign in with their original edit destination', () => {
-  mockParams = new URLSearchParams('kind=doc_edit&target=visual-assessment');
+  mockParams = new URLSearchParams('kind=doc_edit&target=study-design');
   render(<ContributePage />);
   expect(screen.getByRole('link', {name:'Read submission guidelines'})).toHaveAttribute('href','/docs/doc-news-submission');
-  expect(decodeURIComponent(screen.getByRole('link', {name:'Sign in / register'}).getAttribute('href'))).toContain('/contribute?kind=doc_edit&target=visual-assessment');
+  expect(decodeURIComponent(screen.getByRole('link', {name:'Sign in / register'}).getAttribute('href'))).toContain('/contribute?kind=doc_edit&target=study-design');
   expect(screen.queryByRole('button', {name:'Submit for review'})).not.toBeInTheDocument();
   expect(store.listSubmissions).not.toHaveBeenCalled();
 });
 test('signed-in editors load current text and submit an explicitly versioned proposal', async () => {
-  mockUser = {id:'alice'}; mockParams = new URLSearchParams('kind=doc_edit&target=visual-assessment');
+  mockUser = {id:'alice'}; mockParams = new URLSearchParams('kind=doc_edit&target=study-design');
   let resolveSave; store.saveSubmission.mockImplementation(() => new Promise(resolve => { resolveSave = resolve; }));
   render(<ContributePage />);
   await waitFor(() => expect(screen.getByLabelText('Title', {exact:false})).toHaveValue(source.title));

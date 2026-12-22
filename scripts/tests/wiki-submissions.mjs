@@ -26,7 +26,7 @@ const as = async (id) => {
   await db.exec(`SET ROLE ${id ? 'authenticated' : 'anon'}`);
 };
 const rows = async sql => (await db.query(sql)).rows;
-const input = (extra = {}) => ({ kind: 'doc_edit', target_key: 'visual-assessment', language: 'en', title: 'Revised visual assessment', summary: 'A clearer introduction.', body: '## Revised explanation\n\nThis article has enough text for validation.', contributor_name: 'Researcher A', change_reason: 'Clarify the measurement workflow.', source_notes: 'Private editorial notes', rights_confirmed: true, base_revision: 0, base_content: { title: 'Original', summary: '', body: 'The original source.' }, ...extra });
+const input = (extra = {}) => ({ kind: 'doc_edit', target_key: 'study-design', language: 'en', title: 'Revised visual assessment', summary: 'A clearer introduction.', body: '## Revised explanation\n\nThis article has enough text for validation.', contributor_name: 'Researcher A', change_reason: 'Clarify the measurement workflow.', source_notes: 'Private editorial notes', rights_confirmed: true, base_revision: 0, base_content: { title: 'Original', summary: '', body: 'The original source.' }, ...extra });
 const save = async (id, version, data) => (await db.query('SELECT * FROM public.save_content_submission($1,$2,$3::jsonb)', [id,version,JSON.stringify(data)])).rows[0];
 const review = async (id, version, decision = 'approved', note = '') => (await db.query('SELECT * FROM public.review_content_submission($1,$2,$3,$4)',[id,version,decision,note])).rows[0];
 const denied = async (fn, code) => assert.rejects(fn, e => !code || e.code === code);
@@ -53,7 +53,7 @@ await as(admin);
 assert.equal((await rows('SELECT * FROM content_submissions')).length,1);
 await denied(() => review(id,0), '40001');
 const approved = await review(id,1);
-assert.equal(approved.published_url, '/docs/visual-assessment');
+assert.equal(approved.published_url, '/docs/study-design');
 await denied(() => review(id,1), '40001');
 await as(null);
 assert.equal((await rows('SELECT * FROM wiki_pages'))[0].revision,1);
@@ -106,7 +106,8 @@ const keys = (await rows('SELECT page_key FROM wiki_builtin_pages')).map(r => r.
 const topics = await readFile('src/pages/docsTopics.js','utf8');
 const papers = await readFile('src/pages/paperTemplateDocs.js','utf8');
 const codeKeys = [...topics.matchAll(/id: '([^']+)'/g)].map(m=>m[1]);
-const groups = ['perception','foundations','survey-design','analysis','platform','contributing'];
+// Not editable text pages: group ids, pages merged into another page, and the tag page (drawn by a component).
+const groups = ['start','methods','platform','contributing','perception-dimensions','perception-to-measurement','visual-assessment','tags'];
 const paperKeys = [...papers.matchAll(/id: '([^']+)'/g)].map(m=>m[1]);
 assert.deepEqual(keys, [...codeKeys.filter(k=>!groups.includes(k)),...paperKeys].sort());
 await db.exec(migration); // Reapply after content exists, preserving all history.
