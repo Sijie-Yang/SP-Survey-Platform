@@ -59,3 +59,5 @@ Moderation and author lists display the latest 200 matching requests. Notificati
 ## Studies on the list
 
 `src/pages/paperTemplateDocs.js` holds the studies SP-Wiki introduces: 43, grouped by scene and read in order of time. A study is listed when it started something others followed, is widely built on, or covers a period or a method nothing else on the list covers; `why` says so in one line and is shown on the scene index and on the study's page. Citations are in `paperTemplateCitations.js` (taken from Crossref or the publication itself). A study with an entry in `researchGuides.js` opens its illustrated guide; any other opens a short study page that links to its template in the library.
+
+`src/pages/studyNotes.js` holds, for each study without a long guide, what the study did and how its template rebuilds it. Pictures are in `public/docs/studies/`: `<id>-template.jpg` is a screenshot of the template's preview on the live site, and `<id>-paper.jpg` is a figure from the paper, added only when the paper's licence allows reuse (the licence is named in the caption).

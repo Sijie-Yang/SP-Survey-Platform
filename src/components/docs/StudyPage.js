@@ -2,6 +2,7 @@ import React from 'react';
 import { Box, Button, Chip, Stack, Typography } from '@mui/material';
 import { Link as RouterLink } from 'react-router-dom';
 import { eraOf } from '../../pages/paperTemplateDocs';
+import { STUDY_NOTES } from '../../pages/studyNotes';
 import { facetLabel, parseFacets } from '../../lib/templateFacets';
 import { useTemplateLibrary } from '../templates/TemplateLibrary';
 
@@ -35,13 +36,27 @@ function StudyTags({ id, language }) {
   </>;
 }
 
+/** A picture with its caption; a click opens it at full size. */
+function StudyFigure({ src, alt, caption }) {
+  return <Box component="figure" sx={{ m: 0, my: 2 }}>
+    <Box component="a" href={src} target="_blank" rel="noopener noreferrer" sx={{ display: 'block', border: 1, borderColor: 'divider', borderRadius: 2, overflow: 'hidden', bgcolor: 'background.paper' }}>
+      <Box component="img" src={src} alt={alt} loading="lazy" sx={{ display: 'block', width: '100%', maxHeight: 620, objectFit: 'contain' }} />
+    </Box>
+    <Typography component="figcaption" variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1, lineHeight: 1.7 }}>{caption}</Typography>
+  </Box>;
+}
+
 /**
- * A study on the list that has no illustrated guide yet: why it is on the list,
- * its citation, and its template (described and tagged as in the library).
+ * A study on the list without a long illustrated guide: why it is on the list,
+ * what the study did (with a figure from the paper where its licence allows),
+ * and how its template rebuilds it (with a screenshot, tags and links).
  */
 export default function StudyPage({ doc, language }) {
   const zh = language === 'zh';
   const era = eraOf(doc.year);
+  const notes = STUDY_NOTES[doc.id];
+  const heading = { mt: 4 };
+  const body = { lineHeight: 1.85, mt: 1 };
   return <>
     <Typography variant="overline" color="primary.main">{facetLabel('scene', doc.scene, zh)} · {zh ? era.zh : era.en}</Typography>
     <Typography component="h1" variant="h4" fontWeight={800} sx={{ mt: 1, mb: 0.5 }}>{doc.name}</Typography>
@@ -49,7 +64,18 @@ export default function StudyPage({ doc, language }) {
     <Typography component="h2" variant="h6" fontWeight={700} sx={{ mt: 3 }}>{zh ? '为什么重要' : 'Why it matters'}</Typography>
     <Typography sx={{ fontSize: 17, lineHeight: 1.8, mt: 1 }}>{zh ? doc.why.zh : doc.why.en}</Typography>
     <PaperCitation doc={doc} language={language} />
-    <Typography component="h2" variant="h6" fontWeight={700} sx={{ mt: 3 }}>{zh ? '平台上的模板' : 'The template on SP-Survey'}</Typography>
+    {notes && <>
+      <Typography component="h2" variant="h6" fontWeight={700} sx={heading}>{zh ? '研究是怎么做的' : 'What the study did'}</Typography>
+      <Typography sx={body}>{zh ? notes.how.zh : notes.how.en}</Typography>
+      {notes.figure && <StudyFigure src={`/docs/studies/${doc.id}-paper.jpg`} alt={zh ? `论文插图：${notes.figure.caption.zh}` : `Figure from the paper: ${notes.figure.caption.en}`}
+        caption={zh ? `论文原图（${notes.figure.label}）：${notes.figure.caption.zh} 来源：${doc.shortCitation}，${notes.figure.licence}。` : `From the paper (${notes.figure.label}): ${notes.figure.caption.en} Source: ${doc.shortCitation}, ${notes.figure.licence}.`} />}
+    </>}
+    <Typography component="h2" variant="h6" fontWeight={700} sx={heading}>{zh ? '平台上的模板' : 'The template on SP-Survey'}</Typography>
+    {notes && <>
+      <Typography sx={body}>{zh ? notes.template.zh : notes.template.en}</Typography>
+      <StudyFigure src={`/docs/studies/${doc.id}-template.jpg`} alt={zh ? `模板截图：${doc.name}` : `Template screenshot: ${doc.name}`}
+        caption={zh ? '模板截图：参与者在平台上看到的一个画面（模板题目为英文）。点“预览模板”可以从头到尾走一遍。' : 'Template screenshot: one screen as a participant sees it on the platform. "Preview the template" lets you go through all of it.'} />
+    </>}
     <StudyTags id={doc.id} language={language} />
     <Stack direction="row" flexWrap="wrap" gap={1.5} sx={{ mt: 3 }}>
       <Button variant="contained" component={RouterLink} to={`/templates?preview=${doc.id}`}>{zh ? '预览模板' : 'Preview the template'}</Button>
