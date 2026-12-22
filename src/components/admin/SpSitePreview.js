@@ -28,7 +28,8 @@ const VIEWPORT_WIDTH = { mobile: 390, tablet: 820 };
  * clicked thing goes to `onComment`, for a comment to the people on the study.
  * `quiet` (Studio) keeps everything in the one bar above the page: the line that
  * explains "next screen" moves into that button's tooltip and the sample-images
- * note takes its place; `barEnd` is put at the right end of the bar.
+ * note takes its place; `barEnd` is put at the right end of the bar. The bar's note
+ * (which screen this is, what a click will do) has a line of its own under the buttons.
  */
 export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = [], previewLibrary = false, viewport = 'desktop', height = '78vh', hideImportNotice = false, onPoint = null, onComment = null, quiet = false, barEnd = null, saveFill = null, participant = false }) {
   // participant: the page alone, as on a survey link (the template try link, /templates/<id>):
@@ -188,6 +189,9 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
     saved: L('Saved as a test fill: see it under "Test fills" on Results. It is not part of the results.', '已存为试填：在结果页“试填”里能看，不计入结果。'),
     failed: L('This preview could not be saved as a test fill.', '这次预览没能存为试填。'),
   }[fillState]}</span> : '';
+  const barNote = pointFor === 'comment'
+    ? L('Now click the place on the page you want to comment on. Esc cancels.', '现在点一下页面上要评论的地方，按 Esc 取消。')
+    : pointing ? L('Now click what you want changed on the page below. Esc cancels.', '现在点一下页面上想改的地方，按 Esc 取消。') : skipNote || fillNote || whereNote || (quiet ? '' : skipHelp);
   // Only for a page that shows pictures at all (a field task that takes photos has none to show).
   const showsImages = /SPSite\s*\.\s*(?:getMedia|draw)\s*\(/.test(String(config?.spSite?.html || ''))
     || /"imageCount"\s*:\s*[1-9]|"type"\s*:\s*"image/.test(JSON.stringify(config?.pages || []));
@@ -302,12 +306,11 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
             </Button>
           </Tooltip>
         )}
-        <Typography variant="caption" color={pointing ? 'error.main' : (skipNote ? 'warning.main' : 'text.secondary')} sx={{ flex: 1, minWidth: quiet ? 0 : 200, fontWeight: pointing ? 600 : 400, ...(quiet ? { flexBasis: { xs: '100%', sm: 0 }, order: { xs: 5, sm: 0 } } : {}) }} data-testid="sp-site-preview-skipnote">
-          {pointFor === 'comment'
-            ? L('Now click the place on the page you want to comment on. Esc cancels.', '现在点一下页面上要评论的地方，按 Esc 取消。')
-            : pointing ? L('Now click what you want changed on the page below. Esc cancels.', '现在点一下页面上想改的地方，按 Esc 取消。') : skipNote || fillNote || whereNote || (quiet ? '' : skipHelp)}
+        {barEnd && <Box sx={{ ml: 'auto', display: 'flex', alignItems: 'center' }}>{barEnd}</Box>}
+        {/* Its own line under the buttons: beside them a long screen title is squeezed into a narrow column. */}
+        <Typography variant="caption" component="div" color={pointing ? 'error.main' : (skipNote ? 'warning.main' : 'text.secondary')} sx={{ flexBasis: '100%', order: 10, minWidth: 0, fontWeight: pointing ? 600 : 400, ...(barNote ? {} : { display: 'none' }) }} data-testid="sp-site-preview-skipnote">
+          {barNote}
         </Typography>
-        {barEnd}
       </Box>}
       <Box sx={{ position: 'relative', width, maxWidth: '100%', height, mx: 'auto', overflow: 'hidden', ...(participant ? {} : { border: '1px solid', borderColor: 'divider', borderRadius: 1 }) }}>
         {completed && !pageStays && (
