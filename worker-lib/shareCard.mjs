@@ -1,4 +1,5 @@
-// Link previews for participant links (/s/{slug} and /survey?project={id}).
+// Link previews for participant links (/s/{slug} and /survey?project={id}), template try links
+// (/templates/{id}) and shared papers (/papers?paper={id}).
 //
 // Chat apps (Slack, WeChat, Telegram, X, LinkedIn…) never run the React app: they read the
 // <title> and og:/twitter: tags of the HTML they download. Without this, every participant link
@@ -13,10 +14,24 @@ const LOOKUP_TIMEOUT_MS = 2500;
 const DEFAULT_IMAGE_PATH = '/og-cover.jpg';
 const PROJECT_ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
 const SLUG_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+const TEMPLATE_ID_RE = /^[A-Za-z0-9_.-]{1,100}$/;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Which survey a request is for, or null when it is not a participant link. */
+/** Which survey, template or paper a request is for, or null when the page has no card of its own. */
 export function shareTargetFromUrl(url) {
   const u = typeof url === 'string' ? new URL(url) : url;
+  const templateMatch = u.pathname.match(/^\/templates\/([^/]+)\/?$/);
+  if (templateMatch) {
+    let id = '';
+    try { id = decodeURIComponent(templateMatch[1]).trim(); } catch { return null; }
+    if (!TEMPLATE_ID_RE.test(id)) return null;
+    return { kind: 'template', value: id, canonical: `${u.origin}/templates/${encodeURIComponent(id)}` };
+  }
+  if ((u.pathname === '/papers' || u.pathname === '/papers/') && u.searchParams.get('paper')) {
+    const id = String(u.searchParams.get('paper') || '').trim().toLowerCase();
+    if (!UUID_RE.test(id)) return null;
+    return { kind: 'paper', value: id, canonical: `${u.origin}/papers?paper=${id}` };
+  }
   const slugMatch = u.pathname.match(/^\/s\/([^/]+)\/?$/);
   if (slugMatch) {
     let slug = '';
@@ -74,7 +89,11 @@ export function buildShareCard(row, env, origin) {
   const title = clip(plainText(row?.config_title) || name || 'SP-Survey', MAX_TITLE);
   const intro = plainText(row?.config_description) || plainText(row?.description);
   const zh = hasCjk(`${title} ${intro}`);
-  const fallback = zh ? '一项在 SP-Survey 上进行的调查，点击链接参与。' : 'A survey on SP-Survey. Open the link to take part.';
+  const fallbacks = {
+    template: zh ? 'SP-Survey 模板：打开链接就能从头做一遍，回答不会被记录。' : 'An SP-Survey template. Open the link to try it; answers are not recorded.',
+    paper: zh ? 'SP-Survey 论文库里的一篇论文。' : 'A paper in the SP-Survey paper library.',
+  };
+  const fallback = fallbacks[row?.kind] || (zh ? '一项在 SP-Survey 上进行的调查，点击链接参与。' : 'A survey on SP-Survey. Open the link to take part.');
   const description = clip(intro || fallback, MAX_DESCRIPTION);
   const surveyImage = imageUrlFrom(row?.first_image, env);
   return {
@@ -149,6 +168,62 @@ export async function lookupProjectRow(env, target, supabaseRest) {
   };
 }
 
+/** A template try link: the linked paper's title (as in the library), its description, its cover. */
+export async function lookupTemplateRow(env, target, supabaseRest) {
+  const id = encodeURIComponent(target.value);
+  const [templates, papers] = await Promise.all([
+    supabaseRest(env, {
+      path: '/rest/v1/templates',
+      serviceRole: true,
+      query: `?select=id,name,description,thumbnail_url,first_image:preloaded_images->0&id=eq.${id}&limit=1`,
+    }),
+    supabaseRest(env, {
+      path: '/rest/v1/research_papers',
+      serviceRole: true,
+      query: `?select=title&template_id=eq.${id}&status=eq.approved&limit=1`,
+    }).catch(() => []),
+  ]);
+  const row = Array.isArray(templates) ? templates[0] : null;
+  if (!row) return null;
+  const paper = Array.isArray(papers) ? papers[0] : null;
+  const first = row.first_image && (row.first_image.type || 'image') === 'image' ? row.first_image : null;
+  return {
+    kind: 'template',
+    name: row.name,
+    config_title: paper?.title || row.name,
+    config_description: row.description,
+    first_image: row.thumbnail_url || first,
+  };
+}
+
+/** A shared paper: its title, authors · year · journal, and its template's cover when it has one. */
+export async function lookupPaperRow(env, target, supabaseRest) {
+  const rows = await supabaseRest(env, {
+    path: '/rest/v1/research_papers',
+    serviceRole: true,
+    query: `?select=title,authors,year,venue,template_id&id=eq.${encodeURIComponent(target.value)}&status=eq.approved&limit=1`,
+  });
+  const row = Array.isArray(rows) ? rows[0] : null;
+  if (!row) return null;
+  const authors = Array.isArray(row.authors) ? row.authors : [];
+  const byline = [
+    authors.length > 3 ? `${authors.slice(0, 3).join(', ')} et al.` : authors.join(', '),
+    row.year, row.venue,
+  ].filter(Boolean).join(' · ');
+  let image = null;
+  if (row.template_id) {
+    const tpl = await lookupTemplateRow(env, { value: row.template_id }, supabaseRest).catch(() => null);
+    image = tpl?.first_image || null;
+  }
+  return { kind: 'paper', name: row.title, config_title: row.title, config_description: byline, first_image: image };
+}
+
+function lookupRow(env, target, supabaseRest) {
+  if (target.kind === 'template') return lookupTemplateRow(env, target, supabaseRest);
+  if (target.kind === 'paper') return lookupPaperRow(env, target, supabaseRest);
+  return lookupProjectRow(env, target, supabaseRest);
+}
+
 function withTimeout(promise, ms) {
   let timer;
   return Promise.race([
@@ -158,8 +233,8 @@ function withTimeout(promise, ms) {
 }
 
 /**
- * Serve a participant link's HTML with the survey's own preview tags.
- * Returns null when the request is not a participant-link page view.
+ * Serve a participant link's (or template try link's, or shared paper's) HTML with its own preview tags.
+ * Returns null when the request is not one of those page views.
  */
 export async function handleShareCard(request, env, ctx, { supabaseRest, assets }) {
   if (request.method !== 'GET' && request.method !== 'HEAD') return null;
@@ -181,7 +256,7 @@ export async function handleShareCard(request, env, ctx, { supabaseRest, assets 
     if (hit) {
       card = await hit.json();
     } else {
-      const row = await withTimeout(lookupProjectRow(env, target, supabaseRest), LOOKUP_TIMEOUT_MS);
+      const row = await withTimeout(lookupRow(env, target, supabaseRest), LOOKUP_TIMEOUT_MS);
       if (row) {
         card = buildShareCard(row, env, url.origin);
         if (cache) {

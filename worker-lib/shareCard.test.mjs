@@ -87,3 +87,37 @@ test('handler leaves other pages alone and serves the plain shell when lookup fa
   const none = await handleShareCard(new Request('https://sp-survey.org/s/missing-one'), env, null, { supabaseRest: async () => [], assets: assetsServing(SHELL) });
   assert.equal(await none.text(), SHELL);
 });
+
+test('template try links and shared papers are targets too', () => {
+  assert.deepEqual(shareTargetFromUrl('https://sp-survey.org/templates/2023-gao-inforest'),
+    { kind: 'template', value: '2023-gao-inforest', canonical: 'https://sp-survey.org/templates/2023-gao-inforest' });
+  assert.equal(shareTargetFromUrl('https://sp-survey.org/templates/a/b'), null);
+  assert.equal(shareTargetFromUrl('https://sp-survey.org/papers?paper=C519004C-e326-42ee-a995-5ea9873e47d4').value, 'c519004c-e326-42ee-a995-5ea9873e47d4');
+  assert.equal(shareTargetFromUrl('https://sp-survey.org/papers?paper=nope'), null);
+  assert.equal(shareTargetFromUrl('https://sp-survey.org/papers'), null);
+});
+
+test('template card: paper title, template description, cover (thumbnail, else first image)', async () => {
+  const rest = async (_env, opts) => (opts.path === '/rest/v1/templates'
+    ? [{ id: 't', name: 'Template name', description: 'What it does.', thumbnail_url: null, first_image: { type: 'image', url: 'https://media.sp-survey.org/templates/t/a.jpg' } }]
+    : [{ title: 'The paper title' }]);
+  const res = await handleShareCard(new Request('https://sp-survey.org/templates/t'), env, null, { supabaseRest: rest, assets: assetsServing(SHELL) });
+  const html = await res.text();
+  assert.ok(html.includes('<meta property="og:title" content="The paper title">'));
+  assert.ok(html.includes('<meta property="og:description" content="What it does.">'));
+  assert.ok(html.includes('<meta property="og:image" content="https://media.sp-survey.org/templates/t/a.jpg">'));
+  assert.ok(html.includes('<meta property="og:url" content="https://sp-survey.org/templates/t">'));
+});
+
+test('paper card: title, authors · year · journal, its template cover', async () => {
+  const rest = async (_env, opts) => {
+    if (opts.path === '/rest/v1/templates') return [{ id: 't', name: 'T', thumbnail_url: 'https://media.sp-survey.org/c.jpg' }];
+    if (opts.query.includes('template_id=eq.')) return [{ title: 'P' }];
+    return [{ title: 'Hue in hotel booking', authors: ['Wang L.', 'Li S.'], year: 2027, venue: 'Tourism Management', template_id: 't' }];
+  };
+  const res = await handleShareCard(new Request('https://sp-survey.org/papers?paper=c519004c-e326-42ee-a995-5ea9873e47d4'), env, null, { supabaseRest: rest, assets: assetsServing(SHELL) });
+  const html = await res.text();
+  assert.ok(html.includes('<meta property="og:title" content="Hue in hotel booking">'));
+  assert.ok(html.includes('<meta property="og:description" content="Wang L., Li S. · 2027 · Tourism Management">'));
+  assert.ok(html.includes('<meta property="og:image" content="https://media.sp-survey.org/c.jpg">'));
+});
