@@ -5,6 +5,9 @@ import DocsPage from './DocsPage';
 import { RegionProvider } from '../contexts/RegionContext';
 import { RESEARCH_GUIDES } from './researchGuides';
 import { PAPER_TEMPLATE_DOCS } from './paperTemplateDocs';
+import { STUDY_NOTES } from './studyNotes';
+import fs from 'fs';
+import path from 'path';
 import { exampleTemplateMediaPrefix, libraryExampleUrls, researchPreviewSnapshot } from '../components/docs/ResearchPreview';
 jest.mock('../lib/supabase', () => ({ supabase: null }));
 import { getWikiPage, listWikiPages, wikiHistory } from '../lib/contentSubmissionStore';
@@ -279,6 +282,18 @@ test.each(STUDY_DOCS)('$id study page gives the reason, the citation and its tem
   expect(within(citation).getByRole('link')).toHaveAttribute('href', doc.doi ? `https://doi.org/${doc.doi}` : doc.url);
   expect(within(docsNav()).getByRole('link', { name: `${doc.shortCitation} ${doc.name}` })).toHaveAttribute('aria-current', 'page');
   expect(screen.getByRole('link', { name: 'Preview the template' })).toHaveAttribute('href', `/templates?preview=${doc.id}`);
+  const notes = STUDY_NOTES[doc.id];
+  expect(screen.getByText(notes.how.en)).toBeInTheDocument();
+  expect(screen.getByText(notes.template.en)).toBeInTheDocument();
+  expect(notes.how.zh.length).toBeGreaterThan(30);
+  expect(notes.template.zh.length).toBeGreaterThan(20);
+  const shot = screen.getByRole('img', { name: `Template screenshot: ${doc.name}` });
+  expect(fs.existsSync(path.join(__dirname, '../../public', shot.getAttribute('src')))).toBe(true);
+  if (notes.figure) {
+    const figure = screen.getByRole('img', { name: `Figure from the paper: ${notes.figure.caption.en}` });
+    expect(fs.existsSync(path.join(__dirname, '../../public', figure.getAttribute('src')))).toBe(true);
+    expect(notes.figure.licence.en || notes.figure.licence).toMatch(/CC BY|rights remain/);
+  } else expect(fs.existsSync(path.join(__dirname, '../../public/docs/studies', `${doc.id}-paper.jpg`))).toBe(false);
   expect(screen.getByRole('link', { name: 'Use this template' })).toHaveAttribute('href', `/studio?template=${doc.id}`);
 });
 
