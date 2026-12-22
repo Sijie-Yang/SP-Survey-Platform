@@ -2,7 +2,7 @@
 
 `/docs` is the public SP-Wiki. Existing research concepts, methods and paper-template guides remain available without a database migration. Signed-in users can propose a complete replacement of a page's editorial text, submit a new tutorial, or submit research news at `/contribute`. `/docs/doc-news-submission` explains the workflow in English and Chinese. The news page links to the news submission form.
 
-The Wiki and contribution workspace share a collapsible navigation tree: paper cases (illustrated guides and template references), submissions, and SP-Wiki topics. Parent buttons only expand/collapse; leaf links open pages. Direct links and browser history reveal the active branch, and breadcrumbs link to the corresponding overview. The sidebar uses one scroll area; on mobile the same tree opens in a drawer and closes after selecting a page. Submission query changes select the matching form and navigation item.
+The Wiki and contribution workspace share a collapsible navigation tree with four sections: Start here (three pages, including the 1876-to-today timeline), Research line (paper cases grouped by the six scenes, each ending with a link into the template library), Tags & methods (the tag page `/docs/tags` reads its counts from the live template library) and Using SP-Survey. Contributing is one link at the bottom. Pages merged into another page keep their address through `DOC_REDIRECTS` in `src/pages/docsTopics.js`. Parent buttons only expand/collapse; leaf links open pages. Direct links and browser history reveal the active branch, and breadcrumbs link to the corresponding overview. The sidebar uses one scroll area; on mobile the same tree opens in a drawer and closes after selecting a page. Submission query changes select the matching form and navigation item.
 
 ## Enable the feature
 
@@ -54,3 +54,8 @@ Browser acceptance: anonymous login return path; signed-in author submission and
 ## Current limits
 
 Moderation and author lists display the latest 200 matching requests. Notifications are in the author's status list (no email yet). The editor does not persist unsent local drafts. Version history records approved articles but has no one-click rollback; submit and review a new edit to restore earlier text. Removing already-published wiki content requires a follow-up moderation feature or the normal controlled database workflow. Existing news management can archive approved news.
+
+
+## Studies on the list
+
+`src/pages/paperTemplateDocs.js` holds the studies SP-Wiki introduces: 43, grouped by scene and read in order of time. A study is listed when it started something others followed, is widely built on, or covers a period or a method nothing else on the list covers; `why` says so in one line and is shown on the scene index and on the study's page. Citations are in `paperTemplateCitations.js` (taken from Crossref or the publication itself). A study with an entry in `researchGuides.js` opens its illustrated guide; any other opens a short study page that links to its template in the library.

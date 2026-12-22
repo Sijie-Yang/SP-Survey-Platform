@@ -1,4 +1,4 @@
-// Verified against the local Template Papers PDFs (2026-10-05).
+// First block verified against the local Template Papers PDFs (2026-10-05).
 // Conference metadata also checked against publisher records. Use publication years, not DOI registration years.
 export const PAPER_TEMPLATE_CITATIONS = {
   "1990-nasar-evaluative": {
@@ -130,5 +130,151 @@ export const PAPER_TEMPLATE_CITATIONS = {
     "shortCitation": "Wang & Li (2027)",
     "citation": "Wang, L., & Li, S. (2027). The temporal shift in consumer hue preferences in hotel booking. Tourism Management, 118, 105481.",
     "doi": "10.1016/j.tourman.2026.105481"
+  },
+  // Added 2026-12-22 with the scene-based study list. Records from Crossref; Lynch (book) and Daniel & Boster (report) have no DOI.
+  "1972-appleyard-livable": {
+    "shortCitation": "Appleyard & Lintell (1972)",
+    "citation": "Appleyard, D., & Lintell, M. (1972). The Environmental Quality of City Streets: The Residents' Viewpoint. Journal of the American Institute of Planners, 38(2), 84–101.",
+    "doi": "10.1080/01944367208977410"
+  },
+  "1980-russell-affective": {
+    "shortCitation": "Russell & Pratt (1980)",
+    "citation": "Russell, J. A., & Pratt, G. (1980). A description of the affective quality attributed to environments. Journal of Personality and Social Psychology, 38(2), 311–322.",
+    "doi": "10.1037/0022-3514.38.2.311"
+  },
+  "1995-kaplan-art": {
+    "shortCitation": "Kaplan (1995)",
+    "citation": "Kaplan, S. (1995). The restorative benefits of nature: Toward an integrative framework. Journal of Environmental Psychology, 15(3), 169–182.",
+    "doi": "10.1016/0272-4944(95)90001-2"
+  },
+  "2003-herzog-searching": {
+    "shortCitation": "Herzog & Leverich (2003)",
+    "citation": "Herzog, T. R., & Leverich, O. L. (2003). Searching for Legibility. Environment and Behavior, 35(4), 459–477.",
+    "doi": "10.1177/0013916503035004001"
+  },
+  "2003-saelens-neighborhood": {
+    "shortCitation": "Saelens et al. (2003)",
+    "citation": "Saelens, B. E., Sallis, J. F., Black, J. B., & Chen, D. (2003). Neighborhood-Based Differences in Physical Activity: An Environment Scale Evaluation. American Journal of Public Health, 93(9), 1552–1558.",
+    "doi": "10.2105/ajph.93.9.1552"
+  },
+  "2014-berman-natural": {
+    "shortCitation": "Berman et al. (2014)",
+    "citation": "Berman, M. G., Hout, M. C., Kardan, O., Hunter, M. R., Yourganov, G., Henderson, J. M., Hanayik, T., Karimi, H., & Jonides, J. (2014). The Perception of Naturalness Correlates with Low-Level Visual Features of Environmental Scenes. PLOS ONE, 9(12), e114572.",
+    "doi": "10.1371/journal.pone.0114572"
+  },
+  "2014-von-furnishing": {
+    "shortCitation": "von Castell et al. (2014)",
+    "citation": "von Castell, C., Oberfeld, D., & Hecht, H. (2014). The Effect of Furnishing on Perceived Spatial Dimensions and Spaciousness of Interior Space. PLOS ONE, 9(11), e113267.",
+    "doi": "10.1371/journal.pone.0113267"
+  },
+  "2016-middel-outdoor": {
+    "shortCitation": "Middel et al. (2016)",
+    "citation": "Middel, A., Selover, N., Hagen, B., & Chhetri, N. (2016). Impact of shade on outdoor thermal comfort—a seasonal field study in Tempe, Arizona. International Journal of Biometeorology, 60(12), 1849–1861.",
+    "doi": "10.1007/s00484-016-1172-5"
+  },
+  "2016-nejati-restorative": {
+    "shortCitation": "Nejati et al. (2016)",
+    "citation": "Nejati, A., Rodiek, S., & Shepley, M. (2016). Using visual simulation to evaluate restorative qualities of access to nature in hospital staff break areas. Landscape and Urban Planning, 148, 132–138.",
+    "doi": "10.1016/j.landurbplan.2015.12.012"
+  },
+  "2016-schirpke-alpine": {
+    "shortCitation": "Schirpke et al. (2016)",
+    "citation": "Schirpke, U., Timmermann, F., Tappeiner, U., & Tasser, E. (2016). Cultural ecosystem services of mountain regions: Modelling the aesthetic value. Ecological Indicators, 69, 78–90.",
+    "doi": "10.1016/j.ecolind.2016.04.001"
+  },
+  "2018-grebenkina-building": {
+    "shortCitation": "Grebenkina et al. (2018)",
+    "citation": "Grebenkina, M., Brachmann, A., Bertamini, M., Kaduhm, A., & Redies, C. (2018). Edge-Orientation Entropy Predicts Preference for Diverse Types of Man-Made Images. Frontiers in Neuroscience, 12, 678.",
+    "doi": "10.3389/fnins.2018.00678"
+  },
+  "2018-van-greenery": {
+    "shortCitation": "van den Bogerd et al. (2018)",
+    "citation": "van den Bogerd, N., Dijkstra, S. C., Seidell, J. C., & Maas, J. (2018). Greenery in the university environment: Students’ preferences and perceived restoration likelihood. PLOS ONE, 13(2), e0192429.",
+    "doi": "10.1371/journal.pone.0192429"
+  },
+  "2019-chung-oppressive": {
+    "shortCitation": "Chung et al. (2019)",
+    "citation": "Chung, W. K., Chau, C. K., Masullo, M., & Pascale, A. (2019). Modelling perceived oppressiveness and noise annoyance responses to window views of densely packed residential high-rise environments. Building and Environment, 157, 127–138.",
+    "doi": "10.1016/j.buildenv.2019.04.042"
+  },
+  "2019-grassini-grassini": {
+    "shortCitation": "Grassini et al. (2019)",
+    "citation": "Grassini, S., Revonsuo, A., Castellotti, S., Petrizzo, I., Benedetti, V., & Koivisto, M. (2019). Processing of natural scenery is associated with lower attentional and cognitive load compared with urban ones. Journal of Environmental Psychology, 62, 1–11.",
+    "doi": "10.1016/j.jenvp.2019.01.007"
+  },
+  "2020-cho-retail": {
+    "shortCitation": "Cho & Suh (2020)",
+    "citation": "Cho, J. Y., & Suh, J. (2020). Spatial Color Efficacy in Perceived Luxury and Preference to Stay: An Eye-Tracking Study of Retail Interior Environment. Frontiers in Psychology, 11, 296.",
+    "doi": "10.3389/fpsyg.2020.00296"
+  },
+  "2020-elsadek-window": {
+    "shortCitation": "Elsadek et al. (2020)",
+    "citation": "Elsadek, M., Liu, B., & Xie, J. (2020). Window view and relaxation: Viewing green space from a high-rise estate improves urban dwellers’ wellbeing. Urban Forestry & Urban Greening, 55, 126846.",
+    "doi": "10.1016/j.ufug.2020.126846"
+  },
+  "2020-lavdas-organized": {
+    "shortCitation": "Lavdas & Schirpke (2020)",
+    "citation": "Lavdas, A. A., & Schirpke, U. (2020). Aesthetic preference is related to organized complexity. PLOS ONE, 15(6), e0235257.",
+    "doi": "10.1371/journal.pone.0235257"
+  },
+  "2021-mitchell-soundscape": {
+    "shortCitation": "Mitchell et al. (2021)",
+    "citation": "Mitchell, A., Oberman, T., Aletta, F., Kachlicka, M., Lionello, M., Erfanian, M., & Kang, J. (2021). Investigating urban soundscapes of the COVID-19 lockdown: A predictive soundscape modeling approach. The Journal of the Acoustical Society of America, 150(6), 4474–4488.",
+    "doi": "10.1121/10.0008928"
+  },
+  "2021-navarretehernandez-perceived": {
+    "shortCitation": "Navarrete-Hernandez et al. (2021)",
+    "citation": "Navarrete-Hernandez, P., Vetro, A., & Concha, P. (2021). Building safer public spaces: Exploring gender difference in the perception of safety in public space through urban design interventions. Landscape and Urban Planning, 214, 104180.",
+    "doi": "10.1016/j.landurbplan.2021.104180"
+  },
+  "2021-soga-a": {
+    "shortCitation": "Soga et al. (2021)",
+    "citation": "Soga, M., Evans, M. J., Tsuchiya, K., & Fukano, Y. (2021). A room with a green view: the importance of nearby nature for mental health during the COVID‐19 pandemic. Ecological Applications, 31(2), e2248.",
+    "doi": "10.1002/eap.2248"
+  },
+  "2021-tawil-curved": {
+    "shortCitation": "Tawil et al. (2021)",
+    "citation": "Tawil, N., Sztuka, I. M., Pohlmann, K., Sudimac, S., & Kühn, S. (2021). The Living Space: Psychological Well-Being and Mental Health in Response to Interiors Presented in Virtual Reality. International Journal of Environmental Research and Public Health, 18(23), 12510.",
+    "doi": "10.3390/ijerph182312510"
+  },
+  "2022-kim-window": {
+    "shortCitation": "Kim et al. (2022)",
+    "citation": "Kim, J., Kent, M., Kral, K., & Dogan, T. (2022). Seemo: A new tool for early design window view satisfaction evaluation in residential buildings. Building and Environment, 214, 108909.",
+    "doi": "10.1016/j.buildenv.2022.108909"
+  },
+  "2022-stobbe-birdsongs": {
+    "shortCitation": "Stobbe et al. (2022)",
+    "citation": "Stobbe, E., Sundermann, J., Ascone, L., & Kühn, S. (2022). Birdsongs alleviate anxiety and paranoia in healthy participants. Scientific Reports, 12(1), 16414.",
+    "doi": "10.1038/s41598-022-20841-0"
+  },
+  "2022-xiang-coloured": {
+    "shortCitation": "Xiang & Matusiak (2022)",
+    "citation": "Xiang, C., & Matusiak, B. S. (2022). Façade Integrated Photovoltaics design for high-rise buildings with balconies, balancing daylight, aesthetic and energy productivity performance. Journal of Building Engineering, 57, 104950.",
+    "doi": "10.1016/j.jobe.2022.104950"
+  },
+  "2023-kent-window": {
+    "shortCitation": "Kent & Schiavon (2023)",
+    "citation": "Kent, M. G., & Schiavon, S. (2023). Predicting Window View Preferences Using the Environmental Information Criteria. LEUKOS, 19(2), 190–209.",
+    "doi": "10.1080/15502724.2022.2077753"
+  },
+  "2025-xing-biophilic": {
+    "shortCitation": "Xing et al. (2025)",
+    "citation": "Xing, Y., Stevenson, N., Thomas, C., Hardy, A., Knight, A., Heym, N., & Sumich, A. (2025). Exploring biophilic building designs to promote wellbeing and stimulate inspiration. PLOS ONE, 20(3), e0317372.",
+    "doi": "10.1371/journal.pone.0317372"
+  },
+  "2025-zhang-which": {
+    "shortCitation": "Zhang et al. (2025)",
+    "citation": "Zhang, J., Li, Y., Fukuda, T., & Wang, B. (2025). Urban safety perception assessments via integrating multimodal large language models with street view images. Cities, 165, 106122.",
+    "doi": "10.1016/j.cities.2025.106122"
+  },
+  "1960-lynch-city": {
+    "shortCitation": "Lynch (1960)",
+    "citation": "Lynch, K. (1960). The Image of the City. MIT Press.",
+    "url": "https://dome.mit.edu/handle/1721.3/35618"
+  },
+  "1976-daniel-scenic": {
+    "shortCitation": "Daniel & Boster (1976)",
+    "citation": "Daniel, T. C., & Boster, R. S. (1976). Measuring Landscape Esthetics: The Scenic Beauty Estimation Method (Research Paper RM-167). USDA Forest Service, Rocky Mountain Forest and Range Experiment Station.",
+    "url": "https://www.fs.usda.gov/rm/pubs_rm/rm_rp167.pdf"
   }
 };
