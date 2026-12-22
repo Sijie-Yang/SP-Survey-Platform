@@ -2,6 +2,8 @@
  * question registry, paperMethods, trueskill, analysisScope and Agent API contract.
  * Source references describe research methods; they do not certify this adaptation.
  */
+import { PAPER_TEMPLATE_DOCS } from './paperTemplateDocs';
+
 const p = (en, zh) => ({ en, zh });
 const s = (id, title, paragraphs, extra = {}) => ({ id, title, paragraphs, ...extra });
 const table = (headers, rows) => ({ headers, rows });
@@ -104,7 +106,7 @@ const RAW_TOPICS = [
         p('For a greenery study, image-derived vegetation coverage, perceived greenery and willingness to stay are three separate variables. Compare them only after matching their site, view and observation context. Agreement can support a particular relationship; disagreement can reveal a limitation of the representation or the proposed proxy.', '以绿化研究为例，图像提取的植被覆盖、主观绿化感和停留意愿是三个独立变量。比较前应匹配地点、视图与观测情境。一致可能支持特定关系，不一致可能揭示呈现方式或代理指标的局限。'),
         p('Likewise, a visually inferred thermal judgement needs to be distinguished from on-site thermal sensation and instrument readings. The thermal case guide shows how the template operationalizes one visual judgement, while the greenery case provides another concept-to-task example.', '同样，从图像推断的热环境判断，需要与现场热感觉和仪器读数区分。热舒适案例展示模板如何操作化一种视觉判断，绿化案例则提供另一种从概念到任务的例子。'),
       ]),
-    ], related: ['urban-spatial-perception', 'perception-to-measurement', '2025-yang-thermal', '2026-quintana-greenery', 'media-sampling'],
+    ], related: ['urban-spatial-perception', 'perception-to-measurement', '2025-yang-thermal', '2016-middel-outdoor', 'media-sampling'],
   },
   {
     id: 'perception-to-measurement', group: 'perception', title: p('From perception to a research task', '从感知概念到研究任务'),
@@ -176,7 +178,7 @@ const RAW_TOPICS = [
       s('pilot', p('Pilot the full path to an export', '试测直到数据导出'), [
         p('Try a desktop and a phone, read the instructions aloud, test the tie/skip rules, and inspect a small export. Confirm that you can recover which material was shown, the answer direction and the analysis unit. Change the instrument before releasing the participant version.', '分别用桌面和手机试答，逐句检查说明，测试平局与跳过规则，并检查一份小规模导出。确认能还原展示材料、回答方向和分析单位，再发布参与者版本。'),
       ]),
-    ], related: ['media-sampling', 'quality-reliability', 'platform-workflow', '2023-kang-assessing'],
+    ], related: ['media-sampling', 'quality-reliability', 'platform-workflow', '2021-navarretehernandez-perceived'],
   },
   {
     id: 'question-types', group: 'survey-design', title: p('Choose a question type', '如何选择问卷题型'),
@@ -226,7 +228,7 @@ const RAW_TOPICS = [
         p('With P participants completing T two-image trials, 2PT image appearances are planned. Dividing by M images gives only the expected average under even assignment, not a guarantee for every image. Skips, missing files and sampling rules can reduce usable observations.', '若 P 名参与者各完成 T 轮双图题，计划产生 2PT 次图片出现。除以 M 张图片，只得到均匀分配假设下的平均值，不保证每图都达到。跳过、文件缺失与抽样规则都可能减少可用观测。'),
         p('The stored shown-media records tell you what each person actually saw. Use those records for scoring and audits, including trial indices and set/category metadata. A question’s configured image count alone cannot reconstruct historical exposure.', '存储的展示媒体记录说明每个人实际看到了什么。计分和审计应使用这些记录，包括轮次索引和组／类别信息；仅靠题目配置中的图片数量，无法还原历史曝光。'),
       ]),
-    ], related: ['study-design', 'quality-reliability', 'results-export', '2026-lopes-street-gsv'],
+    ], related: ['study-design', 'quality-reliability', 'results-export', '2021-navarretehernandez-perceived'],
   },
   {
     id: 'annotations-video', group: 'survey-design', title: p('Spatial & temporal answers', '空间标注与视频回答'),
@@ -586,8 +588,9 @@ const RAW_TOPICS = [
   },
 ];
 /** One page for the whole history, 1876 to today; each stage links to studies in the library. */
-const tpl = (label, id) => ({ label, to: `/templates?preview=${id}` });
-const doc = (label, id) => ({ label, to: `/docs/${id}` });
+// A study on the SP-Wiki list opens its page; any other one opens its template in the library.
+const tpl = (label, id) => ({ label, to: PAPER_TEMPLATE_DOCS.some(d => d.id === id) ? `/docs/${id}` : `/templates?preview=${id}` });
+const doc = tpl;
 const TIMELINE_TOPIC = {
   id: 'research-timeline', group: 'start', title: p('The research line, 1876 to today', '研究脉络总览：1876 到今天'),
   summary: p('Five stages show how people have asked others what a place looks and feels like, from picture ratings on paper to street view, VR and AI raters.', '五个阶段，讲清人们怎样一步步询问“这个地方看起来、感觉起来怎么样”：从纸上的图片打分，到街景、VR 和 AI 评分者。'),
@@ -615,8 +618,8 @@ const TIMELINE_TOPIC = {
     ], { links: [doc('Yao et al. 2019', '2019-yao-human'), doc('Ito & Biljecki 2021', '2021-ito-assessing'), doc('Qiu et al. 2022', '2022-qiu-subjective'), tpl('Grassini et al. 2019', '2019-grassini-grassini'), tpl('Elsadek et al. 2020', '2020-elsadek-window'), tpl('Li et al. 2022', '2022-li-visual'), tpl('Mitchell et al. 2021', '2021-mitchell-soundscape')] }),
     s('people-ai', p('2024 to today · Differences between people, and AI', '2024 至今 · 人群差异与 AI'), [
       p('Two questions lead current work. The first is whose perception is being measured. SPECS (Quintana and colleagues, 2025) collected ratings in several countries and showed that perception varies with where people live, who they are and their personality.', '当前的研究主要在回答两个问题。第一个是：测到的是谁的感知。SPECS（Quintana 等，2025）在多个国家收集评分，说明感知会随居住地、人群特征和性格而变。'),
-      p('The second is what AI can and cannot do. Zhang and colleagues (2025) asked multimodal large language models to judge street safety and compared them with people. At the same time new kinds of evidence keep arriving: thermal comfort judged from street views (Yang and colleagues, 2025), eye tracking during safety choices (Kang and colleagues, 2026) and window views rated across a whole city (Peng and colleagues, 2026).', '第二个是：AI 能做什么、不能做什么。Zhang 等（2025）让多模态大模型判断街道安全感，并与人的判断对比。与此同时，新的证据类型不断出现：从街景判断热舒适（Yang 等，2025）、安全选择时的眼动（Kang 等，2026）、全城尺度的窗景评价（Peng 等，2026）。'),
-    ], { links: [doc('SPECS 2025', '2025-quintana-specs'), tpl('Zhang et al. 2025', '2025-zhang-which'), doc('Yang et al. 2025', '2025-yang-thermal'), doc('Kang et al. 2026', '2026-kang-decoding'), doc('Peng et al. 2026', '2026-peng-city')] }),
+      p('The second is what AI can and cannot do. Zhang and colleagues (2025) asked multimodal large language models to judge street safety and compared them with people. At the same time new kinds of evidence keep arriving: thermal comfort judged from street views (Yang and colleagues, 2025) and window views rated across a whole city (Peng and colleagues, 2026).', '第二个是：AI 能做什么、不能做什么。Zhang 等（2025）让多模态大模型判断街道安全感，并与人的判断对比。与此同时，新的证据类型不断出现：从街景判断热舒适（Yang 等，2025）、全城尺度的窗景评价（Peng 等，2026）。'),
+    ], { links: [doc('SPECS 2025', '2025-quintana-specs'), tpl('Zhang et al. 2025', '2025-zhang-which'), doc('Yang et al. 2025', '2025-yang-thermal'), doc('Peng et al. 2026', '2026-peng-city')] }),
   ], related: ['urban-spatial-perception', 'study-design', 'tags', 'paper-templates'],
 };
 

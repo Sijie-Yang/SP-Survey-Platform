@@ -1,10 +1,10 @@
 import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react';
-import { Alert, Box, Button, Chip, CircularProgress, Dialog, DialogContent, DialogTitle, MenuItem, Stack, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Chip, CircularProgress, Dialog, DialogContent, DialogTitle, Stack, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from '@mui/material';
 import { Link as RouterLink, Navigate, useLocation, useParams } from 'react-router-dom';
 import DocsLayout from '../components/docs/DocsLayout';
 import { useRegion } from '../contexts/RegionContext';
-import { normalizeRecommendation } from '../lib/analysisRecommendation';
-import { DOC_SCENES, PAPER_TEMPLATE_DOCS, paperTemplateDoc } from './paperTemplateDocs';
+import { DOC_ERAS, DOC_SCENES, PAPER_TEMPLATE_DOCS, RETIRED_DOC_IDS, eraOf, paperTemplateDoc } from './paperTemplateDocs';
+import StudyPage, { PaperCitation, paperLink } from '../components/docs/StudyPage';
 import { facetLabel } from '../lib/templateFacets';
 import { RESEARCH_GUIDES, GUIDE_SECTIONS, guideText } from './researchGuides';
 import { describeChoiceVisibleIf } from '../lib/surveyRuntimeContext';
@@ -18,7 +18,6 @@ import { TopicLab } from '../components/docs/DocsTopicArticle';
 import ResearchAnalysisExample from '../components/docs/ResearchAnalysisExample';
 import { prefetchStudyExampleMedia } from '../components/docs/ResearchPreview';
 import { fetchPublishedTemplate } from '../lib/publishedTemplate';
-import { TemplateCoverImage, useResolvedCovers } from '../lib/templateCover';
 const TemplateDocPreview = lazy(() => import('../components/docs/TemplateDocPreview'));
 const ResearchPreview = lazy(() => import('../components/docs/ResearchPreview'));
 const sectionStyle = { scrollMarginTop: 96, pt: 4, mt: 1, borderTop: 1, borderColor: 'divider' };
@@ -146,15 +145,6 @@ function PreviewFigure({ id, guide, language, onPreview, canPreview }) {
   </Box>;
 }
 
-function PaperCitation({ doc, language }) {
-  const zh = language === 'zh';
-  return <Box component="section" aria-label={zh ? '完整文章引用' : 'Full paper citation'} sx={{ pl: 2, my: 2.5, borderLeft: 2, borderColor: 'divider' }}>
-    <Typography variant="overline" color="text.secondary" sx={{ fontSize: 10, letterSpacing: '0.08em' }}>{zh ? '文章引用' : 'PAPER CITATION'}</Typography>
-    <Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.75 }}>{doc.citation}</Typography>
-    <Box component="a" href={`https://doi.org/${doc.doi}`} target="_blank" rel="noopener noreferrer" sx={{ display: 'inline-block', mt: 0.75, fontSize: 12, color: 'text.secondary', textUnderlineOffset: '3px', overflowWrap: 'anywhere', '&:hover': { color: 'primary.main' } }}>{zh ? '阅读原文' : 'Read the paper'} ↗ · DOI: {doc.doi}</Box>
-  </Box>;
-}
-
 function guideRelated(id) {
   if (id === '2013-salesses-collaborative') return ['study-design', 'question-types', 'q-score'];
   if (id === '2025-yang-thermal') return ['trueskill', 'media-sampling', 'results-export'];
@@ -259,7 +249,7 @@ function GuideArticle({ doc, guide, language }) {
     <Box sx={{ ...sectionStyle, mb: 3 }}>
       <Typography variant="subtitle2">{zh ? '文献与核对范围' : 'Source & verification scope'}</Typography>
       <Typography variant="caption" color="text.secondary">{zh ? '原文核对：2026-10-04' : 'Source checked: 2026-10-04'}</Typography>
-      <Typography variant="body2" sx={{ my: 1 }}><Box component="a" href={`https://doi.org/${doc.doi}`} target="_blank" rel="noopener noreferrer">{doc.citation}</Box></Typography>
+      <Typography variant="body2" sx={{ my: 1 }}><Box component="a" href={paperLink(doc)} target="_blank" rel="noopener noreferrer">{doc.citation}</Box></Typography>
       <Typography variant="body2" color="text.secondary">{guideText(guide.source, language)}</Typography>
       <Typography variant="caption" color="text.secondary">{template?.source === 'online'
         ? (zh ? '方法解释依据原文。设置表和预览读取线上模板及其媒体库。截图记录的是文档编写时的界面。' : 'Method explanations follow the source. The settings table and preview read the live template and its media library. Screenshots record the interface at authoring time.')
@@ -271,78 +261,43 @@ function GuideArticle({ doc, guide, language }) {
   </>;
 }
 
-function TemplateReference({ doc, language }) {
-  const zh = language === 'zh';
-  const { template, error, retry } = useTemplate(doc.id);
-  const [preview, setPreview] = useState(false);
-  return <>
-    <Typography variant="overline" color="primary.main">{zh ? '模板参考' : 'TEMPLATE REFERENCE'}</Typography>
-    <Typography component="h1" variant="h4" fontWeight={800} sx={{ my: 2 }}>{doc.name}</Typography>
-    <PaperCitation doc={doc} language={language} />
-    <Button variant="contained" disabled={!template} onClick={() => setPreview(true)} sx={{ mb: 3 }}>{zh ? '预览完整模板' : 'Preview full template'}</Button>
-    <Alert severity="info" sx={{ mb: 3 }}>{zh ? '这篇目前提供模板参考。完整的概念解释、原文方法核对和图文教程尚未编写；下面的分析配置不代表原论文的全部方法。' : 'This page currently provides a template reference. A source-checked illustrated guide is not yet available; analysis settings below do not describe the paper’s entire methodology.'}</Alert>
-    {error ? <Alert severity="warning" action={<Button onClick={retry}>{zh ? '重试' : 'Retry'}</Button>}>{zh ? '模板加载失败。' : 'Template could not load.'}</Alert> : !template ? <CircularProgress size={28} /> : <>
-      <Typography sx={{ lineHeight: 1.8 }}>{template.description}</Typography>
-      <Typography variant="body2" sx={{ my: 2 }}>{template.author} · {template.year} {template.website && <Box component="a" href={`https://doi.org/${doc.doi}`} target="_blank" rel="noopener noreferrer">{zh ? '阅读原文 ↗' : 'Read the paper ↗'}</Box>}</Typography>
-      <TemplateSettings template={template} language={language} />
-      <Typography component="h2" variant="h6">{zh ? '模板配置的分析方法' : 'Analysis methods configured in the template'}</Typography>
-      <Stack component="ul" sx={{ pl: 2.5 }}>{normalizeRecommendation(template.config).items.map((item, i) => <Typography key={i} component="li" variant="body2" sx={{ my: 0.5, overflowWrap: 'anywhere' }}>{item.method} · {item.questions.join(', ')}{item.scale ? ` · ${item.scale}` : ''}</Typography>)}</Stack>
-      <Button component={RouterLink} to="/admin" variant="outlined">{zh ? '在经典编辑器里使用模板' : 'Use templates in the classic editor'}</Button>
-    </>}
-    {preview && template && <Suspense fallback={<CircularProgress size={24} />}><TemplateDocPreview template={template} doc={doc} language={language} onClose={() => setPreview(false)} /></Suspense>}
-  </>;
-}
-
 function PaperTemplatesIndex({ language }) {
   const zh = language === 'zh';
   const [query, setQuery] = useState('');
-  const [topic, setTopic] = useState('');
-  const [method, setMethod] = useState('');
-  const guides = Object.entries(RESEARCH_GUIDES);
-  const topics = [...new Set(guides.map(([, g]) => guideText(g.topic, language)))];
-  const methods = [...new Set(guides.map(([, g]) => guideText(g.method, language)))];
-  useEffect(() => { setTopic(''); setMethod(''); }, [language]);
-  const guideIds = useMemo(() => PAPER_TEMPLATE_DOCS.filter(doc => RESEARCH_GUIDES[doc.id]).map(doc => doc.id), []);
-  const covers = useResolvedCovers(guideIds);
-  const selected = useMemo(() => PAPER_TEMPLATE_DOCS.filter(doc => {
-    const g = RESEARCH_GUIDES[doc.id];
-    return (!topic || (g && guideText(g.topic, language) === topic)) && (!method || (g && guideText(g.method, language) === method))
-      && `${doc.name} ${doc.citation} ${doc.shortCitation} ${guideSearchText(g, language)}`.toLowerCase().includes(query.trim().toLowerCase());
-  }), [query, topic, method, language]);
+  const selected = useMemo(() => PAPER_TEMPLATE_DOCS.filter(doc => `${doc.name} ${doc.citation} ${doc.shortCitation} ${doc.why.en} ${doc.why.zh} ${guideSearchText(RESEARCH_GUIDES[doc.id], language)}`.toLowerCase().includes(query.trim().toLowerCase())), [query, language]);
+  const guides = PAPER_TEMPLATE_DOCS.filter(doc => RESEARCH_GUIDES[doc.id]).length;
   return <>
     <Typography variant="overline" color="primary.main">SP-SURVEY / DOCS</Typography>
-    <Typography component="h1" sx={{ fontSize: { xs: 34, md: 50 }, fontWeight: 800, color: 'text.primary', letterSpacing: '-.04em', lineHeight: 1.2, mt: 1, mb: 2 }}>{zh ? '研究脉络：按场景看代表研究' : 'Research line: studies by scene'}</Typography>
-    <Typography sx={{ fontSize: 18, lineHeight: 1.8, maxWidth: 720, color: 'text.secondary' }}>{zh ? '按场所类型读代表研究：每项研究怎么定义感知、设计问卷和解释结果，再用它的模板搭建自己的研究。每个场景下面都能打开模板库里的全部研究。' : 'Read the studies that shaped each kind of place: how each defines perception, designs its survey and interprets results. Then build your own study from its template. Every scene also opens all of its studies in the template library.'} <Box component={RouterLink} to="/docs/research-timeline" sx={{ color: 'primary.main', textUnderlineOffset: '3px' }}>{zh ? '先看总时间线 →' : 'Start with the timeline →'}</Box></Typography>
-    <Stack direction="row" gap={1} sx={{ my: 3 }}><Chip label={zh ? `${Object.keys(RESEARCH_GUIDES).length} 篇图文指南` : `${Object.keys(RESEARCH_GUIDES).length} illustrated guides`} color="primary" variant="outlined" /><Chip label={zh ? `${PAPER_TEMPLATE_DOCS.length} 个论文模板` : `${PAPER_TEMPLATE_DOCS.length} paper templates`} variant="outlined" /></Stack>
-    <Typography component="h2" variant="h5" fontWeight={750} sx={{ mt: 4, mb: 2 }}>{zh ? '查找研究' : 'Find a study'}</Typography>
-    <Stack direction={{ xs: 'column', sm: 'row' }} gap={1.5} sx={{ mb: 3 }}>
-      <TextField size="small" label={zh ? '搜索论文、概念或方法' : 'Search papers, concepts or methods'} value={query} onChange={e => setQuery(e.target.value)} sx={{ flex: 1 }} />
-      <TextField size="small" select label={zh ? '感知概念' : 'Concept'} value={topic} onChange={e => setTopic(e.target.value)} sx={{ minWidth: 180 }}><MenuItem value="">{zh ? '全部概念' : 'All concepts'}</MenuItem>{topics.map(t => <MenuItem key={t} value={t}>{t}</MenuItem>)}</TextField>
-      <TextField size="small" select label={zh ? '问卷方法' : 'Survey method'} value={method} onChange={e => setMethod(e.target.value)} sx={{ minWidth: 190 }}><MenuItem value="">{zh ? '全部方法' : 'All methods'}</MenuItem>{methods.map(t => <MenuItem key={t} value={t}>{t}</MenuItem>)}</TextField>
-    </Stack>
-    {(topic || method) && <Typography variant="caption" color="text.secondary">{zh ? '概念与方法筛选目前覆盖四篇已核对的指南。' : 'Concept and method filters currently cover the four source-checked guides.'}</Typography>}
+    <Typography component="h1" sx={{ fontSize: { xs: 34, md: 50 }, fontWeight: 800, color: 'text.primary', letterSpacing: '-.04em', lineHeight: 1.2, mt: 1, mb: 2 }}>{zh ? '研究脉络：按场景看代表研究' : 'Research line: key studies by scene'}</Typography>
+    <Typography sx={{ fontSize: 18, lineHeight: 1.8, maxWidth: 720, color: 'text.secondary' }}>{zh ? '每类场所一条时间线，只列开了头、被大量沿用，或补上某个阶段、某种方法的研究。每一项都说明它为什么重要，都有可以预览和使用的模板。模板库里的全部研究，在每个场景标题旁边打开。' : 'One timeline per kind of place. A study is listed when it started something, is widely built on, or covers a period or a method nothing else here covers. Each one says why it matters and has a template to preview and use. The link beside each scene opens every study of that scene in the library.'}</Typography>
+    <Stack direction="row" flexWrap="wrap" gap={1} sx={{ my: 3 }}><Chip label={zh ? `${PAPER_TEMPLATE_DOCS.length} 项代表研究` : `${PAPER_TEMPLATE_DOCS.length} key studies`} color="primary" variant="outlined" /><Chip label={zh ? `${DOC_SCENES.length} 类场景` : `${DOC_SCENES.length} scenes`} variant="outlined" /><Chip label={zh ? `${guides} 篇图文详解` : `${guides} illustrated guides`} variant="outlined" /></Stack>
+    <TextField fullWidth size="small" label={zh ? '搜索研究、作者或概念' : 'Search studies, authors or concepts'} value={query} onChange={e => setQuery(e.target.value)} sx={{ mb: 1 }} />
     {DOC_SCENES.map(scene => {
       const inScene = selected.filter(d => d.scene === scene);
       if (!inScene.length) return null;
-      const label = facetLabel('scene', scene, zh);
-      return <Box component="section" key={scene} id={scene} sx={{ scrollMarginTop: 96, mt: 4 }}>
-        <Stack direction="row" alignItems="baseline" justifyContent="space-between" flexWrap="wrap" gap={1} sx={{ mb: 1.5, pb: 1, borderBottom: 1, borderColor: 'divider' }}>
-          <Typography component="h2" variant="h5" fontWeight={750}>{label}</Typography>
+      return <Box component="section" key={scene} id={scene} sx={{ scrollMarginTop: 96, mt: 5 }}>
+        <Stack direction="row" alignItems="baseline" justifyContent="space-between" flexWrap="wrap" gap={1} sx={{ pb: 1, borderBottom: 1, borderColor: 'divider' }}>
+          <Typography component="h2" variant="h5" fontWeight={750}>{facetLabel('scene', scene, zh)} <Box component="span" sx={{ fontSize: 14, fontWeight: 500, color: 'text.secondary' }}>{zh ? `${inScene.length} 项` : `${inScene.length} studies`}</Box></Typography>
           <Box component={RouterLink} to={`/templates?scene=${scene}`} sx={{ fontSize: 14, color: 'primary.main', textUnderlineOffset: '3px' }}>{zh ? '模板库里的全部研究 →' : 'All studies in the library →'}</Box>
         </Stack>
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2 }}>
-          {inScene.filter(d => RESEARCH_GUIDES[d.id]).map(doc => {
-            const g = RESEARCH_GUIDES[doc.id];
-            return <Box key={doc.id} component={RouterLink} to={`/docs/${doc.id}`} sx={{ textDecoration: 'none', color: 'inherit', bgcolor: 'background.paper', border: 1, borderColor: 'divider', borderRadius: 3, overflow: 'hidden', '&:hover': { borderColor: 'primary.main', boxShadow: 2 } }}>
-              <TemplateCoverImage candidates={covers[doc.id]} alt={doc.name} sx={{ width: '100%', height: 200, objectFit: 'cover', display: 'block', borderBottom: 1, borderColor: 'divider' }} />
-              <Box sx={{ p: 2.5 }}><Typography variant="overline" color="primary.main">{doc.year} · {guideText(g.method, language)}</Typography><Typography component="h3" variant="h6" fontWeight={700}>{doc.name}</Typography><Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.8, mt: 1 }}>{guideText(g.subtitle, language)}</Typography><Typography variant="body2" color="primary.main" sx={{ mt: 2 }}>{zh ? '阅读图文指南 →' : 'Read the illustrated guide →'}</Typography></Box>
-            </Box>;
-          })}
-        </Box>
-        {inScene.filter(d => !RESEARCH_GUIDES[d.id]).map(doc => <Box key={doc.id} component={RouterLink} to={`/docs/${doc.id}`} sx={{ display: 'block', py: 1.5, borderBottom: 1, borderColor: 'divider', textDecoration: 'none', color: 'text.primary', '&:hover': { color: 'primary.main' } }}>{doc.year} · {doc.name} <Box component="span" sx={{ float: 'right' }}>→</Box></Box>)}
+        {DOC_ERAS.map(era => {
+          const inEra = inScene.filter(d => eraOf(d.year) === era);
+          if (!inEra.length) return null;
+          return <Box key={era.id} sx={{ mt: 2.5 }}>
+            <Typography variant="overline" color="text.secondary">{zh ? era.zh : era.en}</Typography>
+            {inEra.map(doc => <Box key={doc.id} component={RouterLink} to={`/docs/${doc.id}`} sx={{ display: 'block', py: 1.5, borderBottom: 1, borderColor: 'divider', textDecoration: 'none', color: 'text.primary', '&:hover h3': { color: 'primary.main' } }}>
+              <Stack direction="row" alignItems="center" flexWrap="wrap" gap={1}>
+                <Typography component="h3" sx={{ fontSize: 17, fontWeight: 700 }}>{doc.name}</Typography>
+                <Typography variant="body2" color="text.secondary">{doc.shortCitation}</Typography>
+                {RESEARCH_GUIDES[doc.id] && <Chip size="small" color="primary" variant="outlined" label={zh ? '图文详解' : 'Illustrated guide'} />}
+              </Stack>
+              <Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.75, mt: 0.5 }}>{zh ? doc.why.zh : doc.why.en}</Typography>
+            </Box>)}
+          </Box>;
+        })}
       </Box>;
     })}
-    {!selected.length && <Typography sx={{ py: 4 }}>{zh ? '没有符合条件的指南或模板。请调整搜索条件。' : 'No guides or templates match. Try another search or filter.'}</Typography>}
+    {!selected.length && <Typography sx={{ py: 4 }}>{zh ? '没有符合条件的研究。请换一个关键词。' : 'No study matches. Try another search.'}</Typography>}
   </>;
 }
 
@@ -407,9 +362,11 @@ export default function DocsPage() {
   }, [docId, doc?.name, topic, language, zh, published?.title, hash]);
   // A page merged into another one: its address leads to the section that holds its text.
   if (movedTo) return <Navigate to={`/docs/${movedTo}`} replace />;
+  // An earlier case page that is no longer on the list: open its template in the library.
+  if (RETIRED_DOC_IDS.has(docId)) return <Navigate to={`/templates?preview=${docId}`} replace />;
   return <DocsLayout language={language} currentHref={docId ? `/docs/${docId}` : '/docs'} currentTitle={published?.title || doc?.name || textOf(topic?.title, language)} communityPages={communityPages}
     actions={docId && !collection && !topic?.custom && (doc || topic || published) && <Button size="small" component={RouterLink} to={`/contribute?kind=doc_edit&target=${encodeURIComponent(docId)}&language=${published?.language || language}`}>{zh ? '建议编辑此页' : 'Suggest an edit'}</Button>}>
         {wikiState.key === wikiKey && wikiState.error && <Alert severity="warning" sx={{ mb: 2 }}>{zh ? '社区版本暂时无法加载，下方如有内容则为随站点发布的版本。' : 'Community revisions are unavailable. Any content below is the version bundled with this site.'}</Alert>}
-        {published ? <><WikiPublishedArticle key={wikiKey} page={published} language={language} lead={(doc || paperTemplateDoc(published.template_id)) && <PaperCitation doc={doc || paperTemplateDoc(published.template_id)} language={language} />} />{(doc || paperTemplateDoc(published.template_id)) && <PublishedTemplateTools doc={doc || paperTemplateDoc(published.template_id)} language={language} />}<TopicLab topic={topic} language={language} />{topic?.gallery && <CaseGallery language={language} ids={Array.isArray(topic.gallery) ? topic.gallery : undefined} />}{topic?.related && <RelatedDocs ids={topic.related} language={language} />}</> : !docId ? <DocsHome language={language} communityPages={communityPages} /> : topic?.custom === 'tags' ? <DocsTagsPage topic={topic} language={language} /> : topic ? <DocsTopicArticle key={topic.id} topic={topic} language={language} /> : collection ? <PaperTemplatesIndex language={language} /> : !doc && wikiLoading ? <CircularProgress aria-label="Loading wiki page" /> : !doc ? <><Typography component="h1" variant="h4">{zh ? '未找到这篇文档' : 'Document not found'}</Typography><Button component={RouterLink} to="/docs">{zh ? '浏览研究指南' : 'Browse research guides'}</Button></> : RESEARCH_GUIDES[doc.id] ? <GuideArticle key={doc.id} doc={doc} guide={RESEARCH_GUIDES[doc.id]} language={language} /> : <TemplateReference key={doc.id} doc={doc} language={language} />}
+        {published ? <><WikiPublishedArticle key={wikiKey} page={published} language={language} lead={(doc || paperTemplateDoc(published.template_id)) && <PaperCitation doc={doc || paperTemplateDoc(published.template_id)} language={language} />} />{(doc || paperTemplateDoc(published.template_id)) && <PublishedTemplateTools doc={doc || paperTemplateDoc(published.template_id)} language={language} />}<TopicLab topic={topic} language={language} />{topic?.gallery && <CaseGallery language={language} ids={Array.isArray(topic.gallery) ? topic.gallery : undefined} />}{topic?.related && <RelatedDocs ids={topic.related} language={language} />}</> : !docId ? <DocsHome language={language} communityPages={communityPages} /> : topic?.custom === 'tags' ? <DocsTagsPage topic={topic} language={language} /> : topic ? <DocsTopicArticle key={topic.id} topic={topic} language={language} /> : collection ? <PaperTemplatesIndex language={language} /> : !doc && wikiLoading ? <CircularProgress aria-label="Loading wiki page" /> : !doc ? <><Typography component="h1" variant="h4">{zh ? '未找到这篇文档' : 'Document not found'}</Typography><Button component={RouterLink} to="/docs">{zh ? '浏览研究指南' : 'Browse research guides'}</Button></> : RESEARCH_GUIDES[doc.id] ? <GuideArticle key={doc.id} doc={doc} guide={RESEARCH_GUIDES[doc.id]} language={language} /> : <StudyPage key={doc.id} doc={doc} language={language} />}
   </DocsLayout>;
 }

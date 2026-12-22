@@ -54,3 +54,8 @@ Browser acceptance: anonymous login return path; signed-in author submission and
 ## Current limits
 
 Moderation and author lists display the latest 200 matching requests. Notifications are in the author's status list (no email yet). The editor does not persist unsent local drafts. Version history records approved articles but has no one-click rollback; submit and review a new edit to restore earlier text. Removing already-published wiki content requires a follow-up moderation feature or the normal controlled database workflow. Existing news management can archive approved news.
+
+
+## Studies on the list
+
+`src/pages/paperTemplateDocs.js` holds the studies SP-Wiki introduces: 43, grouped by scene and read in order of time. A study is listed when it started something others followed, is widely built on, or covers a period or a method nothing else on the list covers; `why` says so in one line and is shown on the scene index and on the study's page. Citations are in `paperTemplateCitations.js` (taken from Crossref or the publication itself). A study with an entry in `researchGuides.js` opens its illustrated guide; any other opens a short study page that links to its template in the library.

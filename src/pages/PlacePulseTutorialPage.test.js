@@ -33,7 +33,10 @@ jest.mock('react-router-dom', () => ({
   Link: require('react').forwardRef(({ children, to, ...rest }, ref) => <a ref={ref} href={to} {...rest}>{children}</a>),
 }), { virtual: true });
 const realFetch = global.fetch;
-const templates = Object.fromEntries(PAPER_TEMPLATE_DOCS.map(({ id }) => [id, require(`../../public/project_templates/${id}.json`)]));
+// Pages with an illustrated guide load their template; a study page only links to it.
+const GUIDE_DOCS = PAPER_TEMPLATE_DOCS.filter(({ id }) => RESEARCH_GUIDES[id]);
+const STUDY_DOCS = PAPER_TEMPLATE_DOCS.filter(({ id }) => !RESEARCH_GUIDES[id]);
+const templates = Object.fromEntries([...GUIDE_DOCS.map(d => d.id), '2014-quercia-aesthetic'].map(id => [id, require(`../../public/project_templates/${id}.json`)]));
 beforeEach(() => {
   getWikiPage.mockResolvedValue(null);
   listWikiPages.mockResolvedValue([]);
@@ -231,7 +234,7 @@ test('comparison lab distinguishes ties, unscored images and reset', async () =>
 });
 
 
-test.each(PAPER_TEMPLATE_DOCS)('$id has its full citation, sidebar shorthand and complete preview', async doc => {
+test.each(GUIDE_DOCS)('$id has its full citation, sidebar shorthand and complete preview', async doc => {
   mockDocId = doc.id;
   const original = JSON.stringify(templates[doc.id]);
   render(view());
@@ -253,19 +256,45 @@ test.each(PAPER_TEMPLATE_DOCS)('$id has its full citation, sidebar shorthand and
   await waitFor(() => expect(screen.queryByTestId('full-template-renderer')).not.toBeInTheDocument());
 });
 
-test('Chinese reference page labels the full preview and keeps the citation available offline', async () => {
-  localStorage.setItem('sp-survey-language', 'zh');
-  mockDocId = '2017-seresinhe-scenic';
-  global.fetch.mockRejectedValueOnce(new Error('offline'));
+test('the list holds 43 studies in six scenes, each with a reason and a way to read the paper', () => {
+  expect(PAPER_TEMPLATE_DOCS).toHaveLength(43);
+  expect(GUIDE_DOCS).toHaveLength(7);
+  expect(new Set(PAPER_TEMPLATE_DOCS.map(d => d.scene)).size).toBe(6);
+  for (const doc of PAPER_TEMPLATE_DOCS) {
+    expect(doc.citation).toContain(`(${doc.year})`);
+    expect(doc.shortCitation).toContain(doc.year);
+    expect(doc.doi || doc.url).toBeTruthy();
+    expect(doc.why.en.length).toBeGreaterThan(40);
+    expect(doc.why.zh.length).toBeGreaterThan(15);
+  }
+});
+
+test.each(STUDY_DOCS)('$id study page gives the reason, the citation and its template', doc => {
+  mockDocId = doc.id;
   render(view());
-  await screen.findByText('模板加载失败。');
-  expect(screen.getByRole('region', { name: '完整文章引用' })).toHaveTextContent('Seresinhe');
-  expect(screen.getByRole('button', { name: '预览完整模板' })).toBeDisabled();
-  fireEvent.click(screen.getByRole('button', { name: '重试' }));
-  await waitFor(() => expect(screen.getByRole('button', { name: '预览完整模板' })).toBeEnabled());
-  fireEvent.click(screen.getByRole('button', { name: '预览完整模板' }));
-  await screen.findByTestId('full-template-renderer');
-  expect(screen.getByRole('dialog')).toHaveAccessibleName('完整模板预览 · Scenic Beauty of Outdoor Places');
+  expect(screen.getByRole('heading', { level: 1, name: doc.name })).toBeInTheDocument();
+  expect(screen.getByText(doc.why.en)).toBeInTheDocument();
+  const citation = screen.getByRole('region', { name: 'Full paper citation' });
+  expect(citation).toHaveTextContent(doc.citation);
+  expect(within(citation).getByRole('link')).toHaveAttribute('href', doc.doi ? `https://doi.org/${doc.doi}` : doc.url);
+  expect(within(docsNav()).getByRole('link', { name: `${doc.shortCitation} ${doc.name}` })).toHaveAttribute('aria-current', 'page');
+  expect(screen.getByRole('link', { name: 'Preview the template' })).toHaveAttribute('href', `/templates?preview=${doc.id}`);
+  expect(screen.getByRole('link', { name: 'Use this template' })).toHaveAttribute('href', `/studio?template=${doc.id}`);
+});
+
+test('Chinese study page and scene index read in Chinese', () => {
+  localStorage.setItem('sp-survey-language', 'zh');
+  mockDocId = '1960-lynch-city';
+  const rendered = render(view());
+  expect(screen.getByRole('heading', { name: '为什么重要' })).toBeInTheDocument();
+  expect(screen.getByRole('region', { name: '完整文章引用' })).toHaveTextContent('Lynch, K. (1960)');
+  expect(screen.getByRole('link', { name: '预览模板' })).toHaveAttribute('href', '/templates?preview=1960-lynch-city');
+  mockDocId = 'paper-templates';
+  rendered.rerender(view());
+  expect(screen.getByText('43 项代表研究')).toBeInTheDocument();
+  expect(screen.getByText('7 篇图文详解')).toBeInTheDocument();
+  expect(screen.getByRole('heading', { level: 3, name: 'The Image of the City' })).toBeInTheDocument();
+  expect(screen.queryByText('UrbanGems')).not.toBeInTheDocument();
 });
 
 test('a promoted Chinese guide stays readable when the template cannot load', async () => {

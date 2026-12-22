@@ -21,7 +21,7 @@ export function RelatedDocs({ ids, language }) {
     <Stack direction="row" flexWrap="wrap" gap={1} sx={{ mt: 1 }}>{ids.map(id => <Button key={id} component={RouterLink} to={`/docs/${id}`}>{textOf(docTopic(id)?.title, language) || PAPER_TEMPLATE_DOCS.find(d => d.id === id)?.name || (zh ? '研究脉络：按场景看代表研究' : 'Research line: studies by scene')} →</Button>)}</Stack>
   </Box>;
 }
-export function CaseGallery({ language, ids = Object.keys(RESEARCH_GUIDES) }) {
+export function CaseGallery({ language, ids = PAPER_TEMPLATE_DOCS.filter(d => RESEARCH_GUIDES[d.id]).map(d => d.id) }) {
   const zh = language === 'zh';
   const covers = useResolvedCovers(ids);
   return <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2, my: 2 }}>

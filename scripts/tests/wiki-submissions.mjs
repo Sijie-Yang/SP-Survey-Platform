@@ -108,7 +108,8 @@ const papers = await readFile('src/pages/paperTemplateDocs.js','utf8');
 const codeKeys = [...topics.matchAll(/id: '([^']+)'/g)].map(m=>m[1]);
 // Not editable text pages: group ids, pages merged into another page, and the tag page (drawn by a component).
 const groups = ['start','methods','platform','contributing','perception-dimensions','perception-to-measurement','visual-assessment','tags'];
-const paperKeys = [...papers.matchAll(/id: '([^']+)'/g)].map(m=>m[1]);
+// The listed studies, and the one guide that is kept without being listed.
+const paperKeys = [...papers.matchAll(/(?:study\(|id: )'(\d{4}-[^']+)'/g)].map(m=>m[1]);
 assert.deepEqual(keys, [...codeKeys.filter(k=>!groups.includes(k)),...paperKeys].sort());
 await db.exec(migration); // Reapply after content exists, preserving all history.
 assert.equal((await rows('SELECT * FROM wiki_page_revisions')).length,4);
