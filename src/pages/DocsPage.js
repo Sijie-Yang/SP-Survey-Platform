@@ -10,6 +10,8 @@ import { RESEARCH_GUIDES, GUIDE_SECTIONS, guideText } from './researchGuides';
 import { describeChoiceVisibleIf } from '../lib/surveyRuntimeContext';
 import { DOC_REDIRECTS, docTopic } from './docsTopics';
 import DocsTagsPage from '../components/docs/DocsTagsPage';
+import ScenePage from '../components/docs/ScenePage';
+import { sceneDocId, sceneFromDocId } from './sceneNotes';
 import { getWikiPage, listWikiPages } from '../lib/contentSubmissionStore';
 import WikiPublishedArticle from '../components/docs/WikiPublishedArticle';
 import DocsHome from '../components/docs/DocsHome';
@@ -278,7 +280,7 @@ function PaperTemplatesIndex({ language }) {
       return <Box component="section" key={scene} id={scene} sx={{ scrollMarginTop: 96, mt: 5 }}>
         <Stack direction="row" alignItems="baseline" justifyContent="space-between" flexWrap="wrap" gap={1} sx={{ pb: 1, borderBottom: 1, borderColor: 'divider' }}>
           <Typography component="h2" variant="h5" fontWeight={750}>{facetLabel('scene', scene, zh)} <Box component="span" sx={{ fontSize: 14, fontWeight: 500, color: 'text.secondary' }}>{zh ? `${inScene.length} 项` : `${inScene.length} studies`}</Box></Typography>
-          <Box component={RouterLink} to={`/templates?scene=${scene}`} sx={{ fontSize: 14, color: 'primary.main', textUnderlineOffset: '3px' }}>{zh ? '模板库里的全部研究 →' : 'All studies in the library →'}</Box>
+          <Box component={RouterLink} to={`/docs/${sceneDocId(scene)}`} sx={{ fontSize: 14, color: 'primary.main', textUnderlineOffset: '3px' }}>{zh ? '读这条线的来龙去脉 →' : 'Read how this line developed →'}</Box>
         </Stack>
         {DOC_ERAS.map(era => {
           const inEra = inScene.filter(d => eraOf(d.year) === era);
@@ -324,7 +326,8 @@ export default function DocsPage() {
   const zh = language === 'zh';
   const doc = paperTemplateDoc(docId);
   const topic = docTopic(docId);
-  const collection = docId === 'paper-templates';
+  const scene = sceneFromDocId(docId);
+  const collection = docId === 'paper-templates' || !!scene;
   const movedTo = DOC_REDIRECTS[docId];
   const [wikiState, setWikiState] = useState({ key: '', page: null, loading: false, error: false });
   const [community, setCommunity] = useState([]);
@@ -351,7 +354,7 @@ export default function DocsPage() {
   }, [docId, collection, doc, topic, wikiKey, language]);
   const communityPages = [...new Set(community.map(r => r.page_key))].map(key => community.find(r => r.page_key === key && r.language === language) || community.find(r => r.page_key === key));
   useEffect(() => {
-    document.title = `${published?.title || textOf(topic?.title, language) || doc?.name || (zh ? '研究文档' : 'Research documentation')} | SP-Wiki`;
+    document.title = `${published?.title || textOf(topic?.title, language) || doc?.name || (scene ? facetLabel('scene', scene, zh) : '') || (zh ? '研究文档' : 'Research documentation')} | SP-Wiki`;
     // Preserve deep links into sections when opening a guide.
     const timer = setTimeout(() => {
       if (window.location.hash) document.getElementById(window.location.hash.slice(1))?.scrollIntoView();
@@ -359,14 +362,14 @@ export default function DocsPage() {
 
     }, 0);
     return () => clearTimeout(timer);
-  }, [docId, doc?.name, topic, language, zh, published?.title, hash]);
+  }, [docId, doc?.name, topic, language, zh, published?.title, hash, scene]);
   // A page merged into another one: its address leads to the section that holds its text.
   if (movedTo) return <Navigate to={`/docs/${movedTo}`} replace />;
   // An earlier case page that is no longer on the list: open its template in the library.
   if (RETIRED_DOC_IDS.has(docId)) return <Navigate to={`/templates?preview=${docId}`} replace />;
-  return <DocsLayout language={language} currentHref={docId ? `/docs/${docId}` : '/docs'} currentTitle={published?.title || doc?.name || textOf(topic?.title, language)} communityPages={communityPages}
+  return <DocsLayout language={language} currentHref={docId ? `/docs/${docId}` : '/docs'} currentTitle={published?.title || doc?.name || textOf(topic?.title, language) || (scene ? facetLabel('scene', scene, zh) : undefined)} communityPages={communityPages}
     actions={docId && !collection && !topic?.custom && (doc || topic || published) && <Button size="small" component={RouterLink} to={`/contribute?kind=doc_edit&target=${encodeURIComponent(docId)}&language=${published?.language || language}`}>{zh ? '建议编辑此页' : 'Suggest an edit'}</Button>}>
         {wikiState.key === wikiKey && wikiState.error && <Alert severity="warning" sx={{ mb: 2 }}>{zh ? '社区版本暂时无法加载，下方如有内容则为随站点发布的版本。' : 'Community revisions are unavailable. Any content below is the version bundled with this site.'}</Alert>}
-        {published ? <><WikiPublishedArticle key={wikiKey} page={published} language={language} lead={(doc || paperTemplateDoc(published.template_id)) && <PaperCitation doc={doc || paperTemplateDoc(published.template_id)} language={language} />} />{(doc || paperTemplateDoc(published.template_id)) && <PublishedTemplateTools doc={doc || paperTemplateDoc(published.template_id)} language={language} />}<TopicLab topic={topic} language={language} />{topic?.gallery && <CaseGallery language={language} ids={Array.isArray(topic.gallery) ? topic.gallery : undefined} />}{topic?.related && <RelatedDocs ids={topic.related} language={language} />}</> : !docId ? <DocsHome language={language} communityPages={communityPages} /> : topic?.custom === 'tags' ? <DocsTagsPage topic={topic} language={language} /> : topic ? <DocsTopicArticle key={topic.id} topic={topic} language={language} /> : collection ? <PaperTemplatesIndex language={language} /> : !doc && wikiLoading ? <CircularProgress aria-label="Loading wiki page" /> : !doc ? <><Typography component="h1" variant="h4">{zh ? '未找到这篇文档' : 'Document not found'}</Typography><Button component={RouterLink} to="/docs">{zh ? '浏览研究指南' : 'Browse research guides'}</Button></> : RESEARCH_GUIDES[doc.id] ? <GuideArticle key={doc.id} doc={doc} guide={RESEARCH_GUIDES[doc.id]} language={language} /> : <StudyPage key={doc.id} doc={doc} language={language} />}
+        {published ? <><WikiPublishedArticle key={wikiKey} page={published} language={language} lead={(doc || paperTemplateDoc(published.template_id)) && <PaperCitation doc={doc || paperTemplateDoc(published.template_id)} language={language} />} />{(doc || paperTemplateDoc(published.template_id)) && <PublishedTemplateTools doc={doc || paperTemplateDoc(published.template_id)} language={language} />}<TopicLab topic={topic} language={language} />{topic?.gallery && <CaseGallery language={language} ids={Array.isArray(topic.gallery) ? topic.gallery : undefined} />}{topic?.related && <RelatedDocs ids={topic.related} language={language} />}</> : !docId ? <DocsHome language={language} communityPages={communityPages} /> : topic?.custom === 'tags' ? <DocsTagsPage topic={topic} language={language} /> : topic ? <DocsTopicArticle key={topic.id} topic={topic} language={language} /> : scene ? <ScenePage key={scene} scene={scene} language={language} /> : collection ? <PaperTemplatesIndex language={language} /> : !doc && wikiLoading ? <CircularProgress aria-label="Loading wiki page" /> : !doc ? <><Typography component="h1" variant="h4">{zh ? '未找到这篇文档' : 'Document not found'}</Typography><Button component={RouterLink} to="/docs">{zh ? '浏览研究指南' : 'Browse research guides'}</Button></> : RESEARCH_GUIDES[doc.id] ? <GuideArticle key={doc.id} doc={doc} guide={RESEARCH_GUIDES[doc.id]} language={language} /> : <StudyPage key={doc.id} doc={doc} language={language} />}
   </DocsLayout>;
 }

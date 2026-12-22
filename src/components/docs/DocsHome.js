@@ -3,6 +3,7 @@ import { Box, Button, Chip, Stack, TextField, Typography } from '@mui/material';
 import { Link as RouterLink } from 'react-router-dom';
 import { DOC_GROUPS, DOC_TOPICS, docTopic, topicMatches } from '../../pages/docsTopics';
 import { DOC_SCENES } from '../../pages/paperTemplateDocs';
+import { sceneDocId } from '../../pages/sceneNotes';
 import { facetLabel } from '../../lib/templateFacets';
 import { RESEARCH_GUIDES } from '../../pages/researchGuides';
 import { PAPER_TEMPLATE_DOCS } from '../../pages/paperTemplateDocs';
@@ -16,7 +17,7 @@ export default function DocsHome({ language, communityPages = [] }) {
   const research = papers.length > 0 && <Box id="research" sx={{ mb: 4, scrollMarginTop: 96 }}>
     <Typography component="h2" variant="h5" fontWeight={750}>{zh ? '研究脉络' : 'Research line'}</Typography>
     <Typography color="text.secondary" variant="body2" sx={{ mt: 1, mb: 2 }}>{zh ? '每类场所一条时间线，只列最重要的研究。每项都说明为什么重要，都能预览模板、拿去使用。下面是已经写成图文详解的几项。' : 'One timeline per kind of place, with only the studies that matter most. Each says why it matters and has a template to preview and use. The ones below already have an illustrated guide.'}</Typography>
-    {!query.trim() && <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', sm: 'repeat(3, 1fr)' }, gap: 1, mb: 2 }}>{DOC_SCENES.map(scene => { const inScene = PAPER_TEMPLATE_DOCS.filter(d => d.scene === scene); return <Box key={scene} component={RouterLink} to={`/docs/paper-templates#${scene}`} sx={{ ...cardStyle, p: 2 }}><Typography variant="body2" fontWeight={600}>{facetLabel('scene', scene, zh)} →</Typography><Typography variant="caption" color="text.secondary">{zh ? `${inScene.length} 项 · ${inScene[0].year}–${inScene[inScene.length - 1].year}` : `${inScene.length} studies · ${inScene[0].year}–${inScene[inScene.length - 1].year}`}</Typography></Box>; })}</Box>}
+    {!query.trim() && <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', sm: 'repeat(3, 1fr)' }, gap: 1, mb: 2 }}>{DOC_SCENES.map(scene => { const inScene = PAPER_TEMPLATE_DOCS.filter(d => d.scene === scene); return <Box key={scene} component={RouterLink} to={`/docs/${sceneDocId(scene)}`} sx={{ ...cardStyle, p: 2 }}><Typography variant="body2" fontWeight={600}>{facetLabel('scene', scene, zh)} →</Typography><Typography variant="caption" color="text.secondary">{zh ? `${inScene.length} 项 · ${inScene[0].year}–${inScene[inScene.length - 1].year}` : `${inScene.length} studies · ${inScene[0].year}–${inScene[inScene.length - 1].year}`}</Typography></Box>; })}</Box>}
     <CaseGallery language={language} ids={papers.filter(d => RESEARCH_GUIDES[d.id]).map(d => d.id)} />
     {query.trim() && papers.filter(d => !RESEARCH_GUIDES[d.id]).map(d => <Button key={d.id} component={RouterLink} to={`/docs/${d.id}`}>{d.name}</Button>)}
     <Button component={RouterLink} to="/docs/paper-templates" variant="outlined">{zh ? '按场景看全部代表研究 →' : 'All key studies by scene →'}</Button>

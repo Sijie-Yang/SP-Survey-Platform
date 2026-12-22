@@ -4,7 +4,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import DocsPage from './DocsPage';
 import { RegionProvider } from '../contexts/RegionContext';
 import { RESEARCH_GUIDES } from './researchGuides';
-import { PAPER_TEMPLATE_DOCS } from './paperTemplateDocs';
+import { DOC_SCENES, PAPER_TEMPLATE_DOCS } from './paperTemplateDocs';
+import { SCENE_NOTES, sceneDocId } from './sceneNotes';
 import { STUDY_NOTES } from './studyNotes';
 import fs from 'fs';
 import path from 'path';
@@ -295,6 +296,21 @@ test.each(STUDY_DOCS)('$id study page gives the reason, the citation and its tem
     expect(notes.figure.licence.en || notes.figure.licence).toMatch(/CC BY|rights remain/);
   } else expect(fs.existsSync(path.join(__dirname, '../../public/docs/studies', `${doc.id}-paper.jpg`))).toBe(false);
   expect(screen.getByRole('link', { name: 'Use this template' })).toHaveAttribute('href', `/studio?template=${doc.id}`);
+});
+
+test.each(DOC_SCENES)('%s scene page tells the line stage by stage and links every study', scene => {
+  mockDocId = sceneDocId(scene);
+  render(view());
+  const notes = SCENE_NOTES[scene];
+  expect(screen.getByText(notes.lead.en)).toBeInTheDocument();
+  expect(screen.getByText(notes.takeaway.en)).toBeInTheDocument();
+  for (const text of Object.values(notes.eras)) expect(screen.getByText(text.en)).toBeInTheDocument();
+  for (const doc of PAPER_TEMPLATE_DOCS.filter(d => d.scene === scene)) {
+    const card = screen.getByRole('heading', { level: 3, name: doc.name }).closest('a');
+    expect(card).toHaveAttribute('href', `/docs/${doc.id}`);
+    expect(fs.existsSync(path.join(__dirname, '../../public', card.querySelector('img').getAttribute('src')))).toBe(true);
+  }
+  expect(within(docsNav()).getByRole('link', { name: 'How this line developed' })).toHaveAttribute('aria-current', 'page');
 });
 
 test('Chinese study page and scene index read in Chinese', () => {

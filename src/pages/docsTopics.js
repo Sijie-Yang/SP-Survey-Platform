@@ -375,26 +375,41 @@ const RAW_TOPICS = [
     ], related: ['icc', 'media-sampling', 'choosing-analysis', 'results-export', '2009-ewing-measuring'],
   },
   {
-    id: 'platform-workflow', group: 'platform', title: p('Build, preview & release', '搭建、预览与发布问卷'),
-    summary: p('A complete SP-Survey workflow, including the distinction between a draft, a release and a template.', '完整的 SP-Survey 流程，以及草稿、发布版本和模板的区别。'),
-    flow: [p('Create a project', '创建项目'), p('Media + instrument', '媒体与问卷'), p('Preview + pilot', '预览与试答'), p('Release + collect', '发布与收集')],
+    id: 'platform-workflow', group: 'platform', title: p('Run a study in Studio: from a description to data', '在 Studio 里做一项研究：从一段描述到数据'),
+    summary: p('Studio is where a study is made on SP-Survey. You describe the study or pick a template, add your images, check the page, publish, and read the results. This page follows those five steps in order.', 'Studio 是在 SP-Survey 上做研究的地方。描述你的研究或选一个模板，加入图片，检查页面，发布，然后看结果。这一页按这五步的顺序讲。'),
+    flow: [p('Start', '开始'), p('Images', '图片'), p('Check', '检查'), p('Publish', '发布'), p('Results', '结果')],
     sections: [
-      s('build', p('Start with a project and real materials', '从项目与实际材料开始'), [
-        p('Create a project manually or from the template library. Load study media, set up folders or matched sets, and review every question’s wording, required status, answer scale and trial count. A template is a starting instrument that still needs study-specific decisions.', '手动创建项目或从模板库开始。载入研究媒体，配置文件夹或匹配组，检查每题措辞、必答状态、量表与轮次。模板是起始工具，仍需要研究层面的具体决策。'),
-        p('Use participant preview to verify layout and interactions on desktop and mobile. Then use an identifiable practice or pilot workflow to inspect actual answer structure and exports. In Docs, the one-question examples run in an isolated preview and do not save answers.', '使用参与者预览检查桌面与手机的布局和交互，再通过可识别的试答或小规模试测流程检查答案结构与导出。Docs 的单题示例在独立预览中运行，不保存答案。'),
+      s('start', p('Start: three ways in', '开始：三种入口'), [
+        p('Sign in and open Studio, and you are asked what study you want to run today. Describe it in a few sentences, for example: participants compare street photographs two at a time and choose the one that looks safer to cycle on, twenty rounds, then a few questions about themselves. You can also paste the questions of a survey you already have. The AI writes the first version of the survey page, the platform checks it, and the study opens.', '登录后打开 Studio，页面会问你今天要做什么研究。用几句话描述，例如：参与者两两比较街景照片，选出哪条看起来骑车更安全，做 20 组，最后问几道个人信息。也可以直接贴上已有问卷的题目。AI 写出问卷页面的第一版，平台检查之后，研究就打开了。'),
+        p('If you want to follow a published study, start from its template. Every study in the research line has one, and so do the other studies in the template library. You say what you want to change, choose between the template’s own images and your own, and the study opens with the template’s survey in it.', '想沿用一项已发表的研究，就从它的模板开始。研究脉络里的每一项研究都有模板，模板库里的其他研究也有。写下你想改什么，选择用模板自带的图片还是自己的图片，研究会带着模板的问卷打开。'),
+        p('After the study opens, the AI assistant stays beside the survey. Tell it what to change in plain words and it rewrites the page. One study has one conversation, so you can come back to it later.', '研究打开以后，AI 助手一直在问卷旁边。用平常的话告诉它要改什么，它就会改写页面。一个研究对应一段对话，以后回来还能接着说。'),
+      ], { table: table([p('Way in', '入口'), p('Use it when', '适合什么时候用')], [
+        [p('Describe the study to the AI', '向 AI 描述研究'), p('You know what you want to ask, or you have an existing survey to bring over', '已经想好要问什么，或者手里有一份现成的问卷')],
+        [p('Start from a template', '从模板开始'), p('You want to repeat or adapt a published study', '想重复或改编一项已发表的研究')],
+        [p('Bring a page from your own AI', '用自己的 AI 做页面'), p('You prefer ChatGPT, Claude or another tool: copy the SP-Scheme instructions to it and drag the file it makes into Studio', '更习惯用 ChatGPT、Claude 等工具：把 SP-Scheme 说明复制给它，再把它做好的文件拖进 Studio')],
+        [p('Classic editor', '经典编辑器'), p('You want to build the survey one question at a time by hand', '想自己一题一题地搭问卷')],
+      ]), links: [{ to: '/studio', label: p('Open Studio', '打开 Studio') }, { to: '/templates', label: p('Browse the template library', '浏览模板库') }] }),
+      s('images', p('Images: your library decides what participants see', '图片：图片库决定参与者看到什么'), [
+        p('Upload your images, video or audio on the Images tab, and sort them into folders when the study needs groups, such as two cities or a before and an after. Until you upload your own, the preview shows the platform’s sample images, so you can see the page working first.', '在图片库里上传图片、视频或音频；研究需要分组时（比如两个城市，或改造前和改造后），把它们放进不同的文件夹。上传自己的图片之前，预览里显示的是平台的示例图片，可以先看页面跑起来的样子。'),
+        p('Above the survey, a box called “How images are drawn” says in plain words where each question takes its images from, how many each participant sees, and whether they are drawn at random. Read it, then press Confirm, or press “Change it” and tell the AI what should be different. If the library changes after the page was written, Studio offers to have the AI check the page against the new files.', '问卷上方有一个“抽图说明”框，用平常的话写明每道题的图片从哪里来、每位参与者看几张、是不是随机抽取。读一遍，没问题就点“确认”；有问题就点“需要修改”，告诉 AI 应该怎么改。图片库在页面写好之后有变化时，Studio 会提示让 AI 按新的文件核对页面。'),
       ]),
-      s('release', p('Know which action changes what', '明确不同操作改变什么'), [
-        p('For a version-managed project, saving changes the draft; releasing updates the participant version and snapshots its media manifest. Legacy projects can remain live-on-save until the first release enables version management. Check the project’s mode before changing a running instrument.', '启用版本管理的项目中，保存只更新草稿；发布才更新参与者版本，并快照媒体清单。旧项目在首次发布启用版本管理之前，可能仍然保存即生效。修改正在收集的问卷前，应检查项目模式。'),
-      ], { table: table([p('Action', '操作'), p('Purpose', '作用')], [
-        [p('Save draft', '保存草稿'), p('Continue editing; version-managed participant pages keep the released version', '继续编辑；版本管理下参与者仍看已发布版本')],
-        [p('Release / survey_publish', '发布版本 / survey_publish'), p('Update participant content and record a version + media snapshot', '更新参与者内容，并记录版本与媒体快照')],
-        [p('Save as Template', '保存为模板'), p('Create a reusable design', '创建可复用设计')],
-        [p('Publish to Main Page', '发布到主页'), p('Control public listing; separate from releasing a participant version', '控制公开展示，与发布参与者版本分开')],
+      s('check', p('Check: let the platform and yourself walk through it', '检查：平台走一遍，自己也走一遍'), [
+        p('Each time the page changes, the platform walks through it like a participant and checks that it reaches the end and that every question is recorded. If it gets stuck, Studio names the screen and asks the AI to fix it.', '页面每次改动之后，平台都会像参与者一样把它走一遍，检查能不能走到提交、每道题有没有被记录。如果卡住了，Studio 会指出是哪一屏，并让 AI 修好。'),
+        p('Then go through it yourself in the preview, on the computer size and the phone size. A run you complete in the preview is saved as a test fill: you can see how it looks in Results, and it never counts as a response. Collaborators can leave comments on the page, and a comment can be handed to the AI to act on.', '然后自己在预览里走一遍，电脑和手机两种尺寸都看看。在预览里填完的一份会存为试填：可以在“结果”页看到它的分析，但永远不计入回答。合作者可以在页面上留评论，评论可以直接交给 AI 去改。'),
+      ]),
+      s('publish', p('Publish: the link shows the version you published', '发布：链接里是你发布的那个版本'), [
+        p('Press Publish to get the participant link and its QR code. Participants see the version you published. Anything you change afterwards stays in your draft until you publish again, so a running study does not change under its participants.', '点“发布”，得到参与者链接和二维码。参与者看到的是你发布的那个版本；之后的修改都留在草稿里，再次发布才生效，所以正在收集的研究不会在参与者面前变样。'),
+        p('Every publish is kept under Version history, where an earlier version can be restored. Settings holds the response limit and the completion code, and “Recruitment and short link” prepares links for recruitment platforms.', '每次发布都会留在“历史版本”里，可以恢复到以前的版本。“设置”里有答卷上限和完成码，“招募与短链接”用来准备发给招募平台的链接。'),
+      ], { table: table([p('What you do', '你做的事'), p('What changes', '改变了什么')], [
+        [p('Change the page or the images', '修改页面或图片'), p('Your draft and the preview. Participants still see the published version', '草稿和预览。参与者看到的仍是已发布的版本')],
+        [p('Publish', '发布'), p('Participants see the new version; each response records which version it answered', '参与者看到新版本；每份回答都记着它答的是哪个版本')],
+        [p('Restore an earlier version', '恢复以前的版本'), p('That version is published again as a new version; responses already collected are kept', '那个版本作为新版本重新发布；已经收到的回答都会保留')],
       ]) }),
-      s('collect', p('Keep collection and changes traceable', '让收集与修改可追溯'), [
-        p('After release, share the participant URL or QR code and check incoming data coverage. When the design changes, retain the revision used for each response and analyze compatible versions intentionally. Record your wording and settings changes in the research methods.', '发布后分享参与者链接或二维码，并检查进入数据的覆盖。设计改变时，保留每份回答使用的版本，有意识地选择兼容版本分析。方法报告中记录题干和设置变化。'),
+      s('results', p('Results: charts for every question, and the data', '结果：每道题的图表，以及数据'), [
+        p('Responses appear on the Results tab as they arrive, with a chart for each question, and the data can be downloaded there. Every fill through the participant link counts as a response, including your own. Fills made in the preview, or through the link while the study still shows sample images, are test fills and stay out of the results and the download.', '回答一到，就会出现在“结果”页，每道题都有图表，数据也在那里下载。通过参与者链接填的每一份都算回答，你自己填的也算。在预览里填的，或者研究还在用示例图片时通过链接填的，都是试填，不进结果，也不在下载的数据里。'),
+        p('How comparisons and ratings become scores is explained under Tags & methods. What the downloaded files contain, and what to report in a paper, is on the results and export page.', '比较和评分怎么变成分数，见“标签与方法”。下载的文件里有什么、论文里该报告什么，见结果与导出那一页。'),
       ]),
-    ], related: ['study-design', 'media-sampling', 'results-export', 'paper-templates', 'common-questions'],
+    ], related: ['study-design', 'media-sampling', 'connect-ai', 'results-export', 'common-questions'],
   },
   {
     id: 'connect-ai', group: 'platform', title: p('Use SP-Survey in Claude and other AI apps', '在 Claude 等 AI 应用里使用 SP-Survey'),
