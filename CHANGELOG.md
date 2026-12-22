@@ -5,6 +5,7 @@ Notable changes for researchers using SP-Survey. Versions follow [docs/RELEASING
 ## Unreleased
 
 ### Changed results
+- **Webcam eye tracking drifts less after calibration.** The calibration dots now come in a random order (before: row by row, top to bottom), and the head's place in the camera picture counts for less in the guess and no more than the furthest it moved during the dots. Before, a head that moved slowly during the dots was learnt as "looking further down or right", so the points on later pictures slid that way and most fell outside the picture. Points recorded before this change are not corrected.
 - **Results of a task over several steps count people still doing it.** For a study whose page saves progress, the question charts and the AI analysis panels now also use what people who have not submitted yet have answered so far (the answers they saved, stored the same way as a submitted response). A switch under **任务进度 / Task progress**, on by default, turns this off. Before, only submitted responses were counted, so during a field task the charts and panels showed the one person who had finished. The response count, the version counts, the overview figures and every download still count submitted responses only; what people part-way saved is in the download's `progress/` folder as before. A draft records no shown images, so an image question gets no image for such a person.
 
 ### Changed

@@ -14,6 +14,9 @@ const EYES = [
   { outer: 263, inner: 362, top: 386, bottom: 374, iris: 473 },
 ];
 
+/** In the numbers of gazeFeatures, the head's start here (the four before are the eyes'). */
+const HEAD_FROM = 5;
+
 /** An eye less open than this (lid gap / eye width) is taken as a blink: the frame is not used. */
 export const BLINK_RATIO = 0.12;
 
@@ -77,7 +80,7 @@ function solve(A, b) {
  * constant) is scaled to unit spread first, so one lambda suits them all.
  * Returns { predict(f) → { x, y } } or null with too few samples.
  */
-export function fitGaze(samples, { lambda = 0.01 } = {}) {
+export function fitGaze(samples, { lambda = 0.01, headLambda = 0.5, headLimit = 2.5 } = {}) {
   const rows = (samples || []).filter((s) => Array.isArray(s?.f) && Number.isFinite(s.x) && Number.isFinite(s.y));
   if (rows.length < 12) return null;
   const k = rows[0].f.length;
@@ -87,9 +90,18 @@ export function fitGaze(samples, { lambda = 0.01 } = {}) {
     const v = rows.reduce((a, s) => a + (s.f[j] - mean[j]) ** 2, 0) / rows.length;
     sd[j] = Math.sqrt(v) || 1;
   }
-  const z = (f) => f.map((v, j) => (j === 0 ? 1 : (v - mean[j]) / sd[j]));
+  // The head numbers (HEAD_FROM on) hardly move while the dots are looked at, so what they seem to say there
+  // is mostly chance: a head that slowly sinks during the dots would be read as "looking further down", and
+  // every picture after that would be pushed that way. They count for less (headLambda), and a head that has
+  // moved further than it ever did during the dots counts no more than the furthest it went then (headLimit).
+  const isHead = (j) => j >= HEAD_FROM;
+  const z = (f) => f.map((v, j) => {
+    if (j === 0) return 1;
+    const one = (v - mean[j]) / sd[j];
+    return isHead(j) ? Math.max(-headLimit, Math.min(headLimit, one)) : one;
+  });
   const X = rows.map((s) => z(s.f));
-  const XtX = Array.from({ length: k }, (_, a) => Array.from({ length: k }, (__, b) => X.reduce((acc, r) => acc + r[a] * r[b], 0) + (a === b && a > 0 ? lambda * rows.length : 0)));
+  const XtX = Array.from({ length: k }, (_, a) => Array.from({ length: k }, (__, b) => X.reduce((acc, r) => acc + r[a] * r[b], 0) + (a === b && a > 0 ? (isHead(a) ? headLambda : lambda) * rows.length : 0)));
   const Xt = (target) => Array.from({ length: k }, (_, a) => X.reduce((acc, r, i) => acc + r[a] * target[i], 0));
   const wx = solve(XtX, Xt(rows.map((s) => s.x)));
   const wy = solve(XtX, Xt(rows.map((s) => s.y)));

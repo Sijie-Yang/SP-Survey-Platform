@@ -54,6 +54,16 @@ async function defaultLoadLandmarker() {
   });
 }
 
+/** The same items in a random order (Fisher–Yates). */
+export function shuffled(list, random = Math.random) {
+  const out = [...list];
+  for (let i = out.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(random() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
 const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
 export function createGazeHost({
@@ -61,6 +71,7 @@ export function createGazeHost({
   win = typeof window !== 'undefined' ? window : null,
   loadLandmarker = defaultLoadLandmarker,
   getUserMedia = (c) => win.navigator.mediaDevices.getUserMedia(c),
+  random = Math.random,
 } = {}) {
   let stream = null;
   let video = null;
@@ -205,7 +216,9 @@ export function createGazeHost({
           ui.msg.textContent = t.noFace;
         }
         ui.panel.style.display = 'none';
-        const cal = await dots(ui.box, CAL_POINTS, 1800);
+        // In a random order: shown row by row, a head that slowly moves during the dots would be learnt as
+        // "looking further down", and every later guess would drift that way.
+        const cal = await dots(ui.box, shuffled(CAL_POINTS, random), 1800);
         const samples = cal.flatMap((d) => d.features.map((f) => ({ f, x: d.x, y: d.y })));
         const fitted = fitGaze(samples);
         if (!fitted) return { ok: false, error: 'no_face' };
@@ -215,7 +228,7 @@ export function createGazeHost({
         ui.box.append(note);
         await wait(1200);
         note.remove();
-        const check = await dots(ui.box, CHECK_POINTS, 1500);
+        const check = await dots(ui.box, shuffled(CHECK_POINTS, random), 1500);
         const pairs = check.map((d) => {
           const guesses = d.features.map((f) => fitted.predict(f)).filter(Boolean);
           if (!guesses.length) return { x: d.x, y: d.y, guess: null };
