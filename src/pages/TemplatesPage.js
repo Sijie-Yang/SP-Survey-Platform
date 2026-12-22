@@ -26,7 +26,7 @@ import { fairDefaultOrder } from '../lib/fairOrder';
 
 export const PAGE_SIZE = 50;
 
-/** Source buttons; "all" leaves out demos, which have their own button. */
+/** Source buttons; "all" is every template, Demo included (Peter 2026-12-22). */
 export const SOURCES = ['all', 'paper', 'demo'];
 /** Old links (?source=ai) open the tab that tab became. */
 const OLD_SOURCES = { ai: 'demo' };
@@ -52,7 +52,7 @@ export function filterTemplates(templates, filters = {}) {
   return templates.filter((tpl) => {
     if (!matchesTemplateSearch(tpl, filters.q)) return false;
     const src = templateSource(tpl);
-    if (source === 'all' ? src === 'demo' : src !== source) return false;
+    if (source !== 'all' && src !== source) return false;
     const facets = parseFacets(tpl.tags);
     return FILTER_DIMENSIONS.every((key) => !filters[key] || (facets[key] || []).includes(filters[key]));
   });

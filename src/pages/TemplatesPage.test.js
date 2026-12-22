@@ -17,7 +17,7 @@ const list = [
   { id: 'd', name: 'AI image rating', year: 2024, category: 'ai' },
 ];
 
-test('source buttons and dropdowns filter the library; demos only under Demo', () => {
+test('source buttons and dropdowns filter the library; All includes Demo', () => {
   const tagged = [
     { id: 'a', name: 'Place Pulse', author: 'Dubey', year: 2016, rawCategory: 'Academic Research', tags: ['task:pairwise', 'concept:safety', 'country:USA'] },
     { id: 'b', name: 'Street greenery', author: 'Li', year: 2025, rawCategory: 'Academic Research', tags: ['task:rating', 'concept:greenery'] },
@@ -27,11 +27,11 @@ test('source buttons and dropdowns filter the library; demos only under Demo', (
   ];
   const ids = (f) => filterTemplates(tagged, f).map((t) => t.id);
   // AI-generated and Demo are one tab, Demo (Peter 2026-12-22); an old ?source=ai link opens it
-  expect(ids({})).toEqual(['a', 'b']);
+  expect(ids({})).toEqual(['a', 'b', 'c', 'd', 'e']);
   expect(ids({ source: 'paper' })).toEqual(['a', 'b']);
   expect(ids({ source: 'demo' })).toEqual(['c', 'd', 'e']);
   expect(ids({ source: 'ai' })).toEqual(['c', 'd', 'e']);
-  expect(ids({ task: 'pairwise' })).toEqual(['a']);
+  expect(ids({ task: 'pairwise' })).toEqual(['a', 'e']);
   expect(ids({ source: 'demo', task: 'pairwise' })).toEqual(['e']);
   expect(ids({ concept: 'greenery', task: 'pairwise' })).toEqual([]);
   expect(ids({ country: 'USA' })).toEqual(['a']);
