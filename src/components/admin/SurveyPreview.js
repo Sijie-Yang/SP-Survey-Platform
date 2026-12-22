@@ -194,6 +194,9 @@ export default function SurveyPreview({
   // The researcher's own study: a finished preview is kept as a test fill (previewFills.js).
   saveFills = false,
   onFillSaved = null,
+  // The template try link (/templates/<id>): the survey alone, as participants see it; nothing is saved.
+  participant = false,
+  siteHeight = undefined,
 }) {
   useEffect(() => { markGuideProgress(currentProject?.id, 'preview'); }, [currentProject?.id]);
   const previewRef = useRef(null);
@@ -809,7 +812,9 @@ export default function SurveyPreview({
         onComment={onCommentSite}
         quiet={siteQuiet}
         barEnd={siteBarEnd}
-        saveFill={fillSaver}
+        saveFill={participant ? null : fillSaver}
+        participant={participant}
+        height={siteHeight}
       />
     );
   }
@@ -852,9 +857,9 @@ export default function SurveyPreview({
         ref={previewRef}
         data-preview-mode={interactive ? 'format' : 'display'}
         data-preview-page={String((model.currentPageNo || 0) + 1)}
-        sx={{ maxHeight: interactive ? 'none' : '70vh', overflow: 'auto' }}
+        sx={{ maxHeight: interactive || participant ? 'none' : '70vh', overflow: 'auto' }}
       >
-        {!interactive && (
+        {!interactive && !participant && (
           <Box sx={{
             bgcolor: (theme) => alpha(theme.palette.primary.main, 0.08),
             color: 'text.primary',
@@ -871,7 +876,7 @@ export default function SurveyPreview({
               : ''}
           </Box>
         )}
-        {conditions.length > 1 && (
+        {!participant && conditions.length > 1 && (
           <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap', mb: 2 }}>
             <Typography variant="body2">Condition:</Typography>
             {conditions.map((c) => (
@@ -888,7 +893,7 @@ export default function SurveyPreview({
         {mediaErrors.map((message) => (
           <Alert key={message} severity="error" sx={{ mb: 1 }}>{message}</Alert>
         ))}
-        {!interactive && mediaTable && (
+        {!interactive && !participant && mediaTable && (
           <Box sx={{ mb: 2, p: 2, border: '1px solid', borderColor: 'divider', borderRadius: 1, bgcolor: 'grey.50' }}>
             <Typography variant="subtitle2" fontWeight={700} sx={{ mb: 1 }}>
               This preview&apos;s media assignment (simulated participant draw)

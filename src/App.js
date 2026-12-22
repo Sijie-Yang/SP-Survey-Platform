@@ -21,6 +21,7 @@ const LandingPage = lazy(() => import('./pages/LandingPage'));
 const LiveSurveysPage = lazy(() => import('./pages/LiveSurveysPage'));
 const PapersLibraryPage = lazy(() => import('./pages/PapersLibraryPage'));
 const TemplatesPage = lazy(() => import('./pages/TemplatesPage'));
+const TemplateTryPage = lazy(() => import('./pages/TemplateTryPage'));
 const RequestTemplatePage = lazy(() => import('./pages/RequestTemplatePage'));
 const RequestSurveyDesignPage = lazy(() => import('./pages/RequestSurveyDesignPage'));
 const TeamPage = lazy(() => import('./pages/TeamPage'));
@@ -197,6 +198,7 @@ const router = createBrowserRouter(createRoutesFromElements(
               <Route errorElement={<RouteErrorPage />}>
                 <Route path="/" element={<LandingPage />} />
                 <Route path="/templates" element={<TemplatesPage />} />
+                <Route path="/templates/:templateId" element={<TemplateTryPage />} />
                 <Route path="/papers" element={<PapersLibraryPage />} />
                 <Route path="/publications" element={<PublicationsPage />} />
                 <Route path="/contribute" element={<ContributePage />} />

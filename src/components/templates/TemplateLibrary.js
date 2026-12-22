@@ -6,8 +6,10 @@ import {
 } from '@mui/material';
 import { alpha } from '@mui/material/styles';
 import {
-  Article, Dataset, Preview, MenuBook, EditNote, Download, Close,
+  Article, Dataset, Preview, MenuBook, EditNote, Download, Close, OpenInNew,
 } from '@mui/icons-material';
+import ShareLinkButton from '../library/ShareLinkButton';
+import { templateTryPath, templateTryUrl } from '../../lib/libraryLinks';
 import TemplateChangeRequestDialog from './TemplateChangeRequestDialog';
 import TemplateDownloadDialog from './TemplateDownloadDialog';
 import { recordLibraryEvent, recordPaperEvent } from '../../lib/libraryUsage';
@@ -268,15 +270,20 @@ export function useTemplateLibrary() {
   return { templates, loading };
 }
 
-export function TemplatePreviewDialog({ templateId, templateName, open, onClose }) {
-  const { t } = useRegion();
+/**
+ * One template's survey and its images, loaded while `active` (the preview dialog
+ * and the try page /templates/<id> share it). Also reports the template's name.
+ */
+export function useTemplateSurvey(templateId, active = true) {
   const [config, setConfig] = useState(null);
   const [preloadedImages, setPreloadedImages] = useState([]);
+  const [name, setName] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
-    if (!open || !templateId) return;
+    if (!active || !templateId) return undefined;
+    let cancelled = false;
     recordLibraryEvent('template', templateId, 'preview');
     setConfig(null);
     setPreloadedImages([]);
@@ -288,32 +295,75 @@ export function TemplatePreviewDialog({ templateId, templateName, open, onClose 
         if (supabase) {
           const { data, error: err } = await supabase
             .from('templates')
-            .select('survey_config, preloaded_images')
+            .select('name, survey_config, preloaded_images')
             .eq('id', templateId)
             .single();
+          if (cancelled) return;
           if (!err && data?.survey_config) {
+            setName(data.name || '');
             setConfig(stripOwnResponseSupabase(data.survey_config));
             setPreloadedImages(Array.isArray(data.preloaded_images) ? data.preloaded_images : []);
             return;
           }
         }
-        const res = await fetch(`/project_templates/${templateId}.json`);
+        const res = await fetch(`/project_templates/${encodeURIComponent(templateId)}.json`);
+        if (cancelled) return;
         if (res.ok) {
           const tpl = await res.json();
+          if (cancelled) return;
+          setName(tpl.name || '');
           setConfig(stripOwnResponseSupabase(tpl.config || tpl.survey_config || null));
           setPreloadedImages(Array.isArray(tpl.preloadedImages) ? tpl.preloadedImages : []);
         } else {
           setError('Preview not available for this template.');
         }
       } catch {
-        setError('Failed to load preview.');
+        if (!cancelled) setError('Failed to load preview.');
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     };
 
     fetchConfig();
-  }, [open, templateId]);
+    return () => { cancelled = true; };
+  }, [active, templateId]);
+
+  return { config, preloadedImages, name, loading, error };
+}
+
+/**
+ * The template's try link: open it full page (as a participant, nothing recorded) or share it.
+ */
+function TryLinkButtons({ templateId, title, zh, compact = false }) {
+  const label = zh ? '全屏试做' : 'Try full page';
+  const tip = zh ? '像参与者一样从头做一遍，回答不会被记录' : 'Do it from the start as a participant; answers are not recorded';
+  return (
+    <Stack direction="row" spacing={0.5} alignItems="center" sx={{ flexShrink: 0 }}>
+      <Tooltip title={tip}>
+        {compact ? (
+          <IconButton size="small" href={templateTryPath(templateId)} target="_blank" rel="noopener" aria-label={label} data-testid="template-try-open">
+            <OpenInNew fontSize="small" />
+          </IconButton>
+        ) : (
+          <Button size="small" variant="outlined" startIcon={<OpenInNew fontSize="small" />} href={templateTryPath(templateId)} target="_blank" rel="noopener" data-testid="template-try-open">
+            {label}
+          </Button>
+        )}
+      </Tooltip>
+      <ShareLinkButton
+        url={templateTryUrl(templateId)}
+        title={title}
+        what={zh ? '复制试做链接：别人打开就能从头做一遍，回答不会被记录' : 'Copy the try link: anyone can do it from the start; answers are not recorded'}
+        data-testid="template-share"
+      />
+    </Stack>
+  );
+}
+
+export function TemplatePreviewDialog({ templateId, templateName, open, onClose }) {
+  const { t, language } = useRegion();
+  const zh = String(language || '').startsWith('zh');
+  const { config, preloadedImages, loading, error } = useTemplateSurvey(templateId, open);
 
   // Phones: the preview takes the whole screen, with a one-line title and a close button.
   const phone = useMediaQuery('(max-width: 599.95px)');
@@ -326,14 +376,18 @@ export function TemplatePreviewDialog({ templateId, templateName, open, onClose 
           <Typography variant="subtitle1" fontWeight={700} noWrap sx={{ flex: 1, minWidth: 0 }}>
             {tf(t.landPreviewTitle, { name: templateName })}
           </Typography>
+          <TryLinkButtons templateId={templateId} title={templateName} zh={zh} compact />
           <IconButton onClick={onClose} aria-label={t.landClose} edge="end">
             <Close />
           </IconButton>
         </DialogTitle>
       ) : (
-        <DialogTitle>
-          {tf(t.landPreviewTitle, { name: templateName })}
-          <Typography variant="caption" color="text.secondary" sx={{ ml: 1 }}>{t.landReadOnly}</Typography>
+        <DialogTitle sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+          <Box sx={{ flex: 1, minWidth: 0 }}>
+            {tf(t.landPreviewTitle, { name: templateName })}
+            <Typography variant="caption" color="text.secondary" sx={{ ml: 1 }}>{t.landReadOnly}</Typography>
+          </Box>
+          <TryLinkButtons templateId={templateId} title={templateName} zh={zh} />
         </DialogTitle>
       )}
       <DialogContent sx={{ p: 0, overflow: 'auto', display: 'flex', flexDirection: 'column' }}>
@@ -686,6 +740,13 @@ export function TemplateRow({ template, onUse, onFacet, activeConcept, highlight
               <IconButton size="small" href={`https://huggingface.co/datasets/${template.dataset}`} target="_blank" rel="noopener noreferrer" aria-label={t.landDataset} sx={iconSx}><Dataset fontSize="small" /></IconButton>
             </Tooltip>
           )}
+          <ShareLinkButton
+            url={templateTryUrl(template.id)}
+            title={title}
+            what={zh ? '复制试做链接：别人打开就能从头做一遍，回答不会被记录' : 'Copy the try link: anyone can do it from the start; answers are not recorded'}
+            sx={iconSx}
+            data-testid="template-share"
+          />
           <Tooltip title={zh ? '下载模板和媒体库（ZIP）' : 'Download template + media (ZIP)'}>
             <IconButton size="small" onClick={() => setDownloadOpen(true)} aria-label={zh ? '下载模板' : 'Download template'} sx={iconSx}><Download fontSize="small" /></IconButton>
           </Tooltip>

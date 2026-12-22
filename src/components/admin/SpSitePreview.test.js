@@ -117,3 +117,18 @@ test('without answers or without saveFill nothing is saved', () => {
   act(() => frameProps.onComplete());
   expect(saveFill).not.toHaveBeenCalled();
 });
+
+test('participant (the template try link): the page alone, required answers asked, and the end says nothing was recorded', () => {
+  const withQuestion = { pages: [{ name: 'p1', elements: [{ type: 'text', name: 'age' }] }], spSite: { html: '<p>page</p>', id: 's1' } };
+  render(<SpSitePreview config={withQuestion} previewLibrary participant />);
+  expect(screen.queryByTestId('sp-site-preview-skipbar')).toBeNull();
+  expect(screen.queryByTestId('sp-site-match')).toBeNull();
+  expect(screen.queryByTestId('sp-site-sample-images')).toBeNull();
+  expect(screen.queryByTestId('sp-site-preview-answers')).toBeNull();
+  expect(frameProps.requireAnswers).toBe(true);
+  act(() => frameProps.onComplete());
+  const end = screen.getByTestId('sp-site-preview-end');
+  expect(end).toHaveTextContent('Try-out: your answers were not recorded');
+  expect(end).not.toHaveTextContent('Nothing is submitted from the preview');
+  expect(screen.getByTestId('sp-site-preview-end-restart')).toHaveTextContent('Do it again');
+});
