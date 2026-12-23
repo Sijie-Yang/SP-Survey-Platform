@@ -54,6 +54,7 @@ export function furthestStep(user) {
     const reached = step.key === 'project' ? num(user?.projects) > 0
       : step.key === 'responses' ? num(user?.responses) > 0
         : step.key === 'publish' ? Boolean(steps.publish) || num(user?.published) > 0
+          : step.key === 'ai_message' ? Boolean(steps.ai_message) || num(user?.ai_runs) > 0
           : Boolean(steps[step.key]);
     if (reached) depth = index;
   });

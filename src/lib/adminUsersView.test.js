@@ -26,6 +26,7 @@ test('furthest step follows the road; projects, published and responses come fro
   expect(furthestStep(user({ projects: 1, published: 1 })).step.key).toBe('publish');
   expect(furthestStep(user({ projects: 1, responses: 3, steps: { ai_message: '2026-11-02' } })).step.key).toBe('responses');
   expect(furthestStep(user({ steps: { export: '2026-12-01' } })).step.key).toBe('export');
+  expect(furthestStep(user({ ai_runs: 2 })).step.key).toBe('ai_message');
 });
 
 test('row: idle days, state, came only once', () => {
