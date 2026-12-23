@@ -7,6 +7,7 @@ import { assignMediaForSurvey, diagnoseMissingMedia, questionNeedsShownMedia, qu
 import {
   classifyQuestion,
   collectQuestions,
+  ratingScale,
   siliconAnswerContract,
   validateInnerSiliconAnswer,
   validateSiliconAnswer,
@@ -1135,6 +1136,14 @@ export async function nudgeSiliconRun(env, ctx, { runId, userId }) {
   return dispatchSiliconRun(env, ctx, { runId, userId });
 }
 
+function rangeForPrompt(question = {}) {
+  if (['rating', 'imagerating', 'mediarating'].includes(question.type)) {
+    const { min, max } = ratingScale(question);
+    return { min, max };
+  }
+  return { min: question.min, max: question.max };
+}
+
 async function askVlm(cred, run, persona, question, images, remainingBudget) {
   const content = [
     {
@@ -1147,7 +1156,7 @@ Question type: ${question.type}
 Title: ${question.title || question.name}
 Description: ${question.description || ''}
 Choices: ${JSON.stringify(question.choices || question.rateValues || null)}
-Range: ${JSON.stringify({ min: question.rateMin ?? question.min, max: question.rateMax ?? question.max })}
+Range: ${JSON.stringify(rangeForPrompt(question))}
 ${siliconAnswerContract(question)}`,
     },
     ...images.map((url) => ({ type: 'image_url', image_url: { url } })),
