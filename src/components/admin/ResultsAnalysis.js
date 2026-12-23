@@ -26,7 +26,8 @@ import { SP_SITE_REQUESTS_KEY, SP_SITE_STATE_KEY } from '../SpSiteSurvey';
 import { supportsTrialCount } from '../../lib/questionTypeConstraints';
 import { computeTrueSkillFromMatches, matchesFromOrderedRanking, attachMatchCategory, splitsTrueSkillByCategory, trueSkillBoards } from '../../lib/trueskill';
 import { average, pct, stdDev, wilsonCI } from '../../lib/stats';
-import { computeBordaScores, kendallW, interpretKendallW } from '../../lib/rankingStats';
+import { useL } from '../studio/studioUi';
+import { computeBordaScores, kendallW, interpretKendallW, topNRanking, rankCountOf } from '../../lib/rankingStats';
 import { wordFrequency, textLengthStats } from '../../lib/textStats';
 import { createAnalysisScope, defaultAnalysisTimezone } from '../../lib/analysisScope';
 import { rowMatchesDemographicFilters, listStudyAreas, resolveEvaluativeMapPair } from '../../lib/mapAnnotation';
@@ -1758,7 +1759,7 @@ function renderNativeQuestionAnalysisBody(question, answers, allResponses, surve
   if (type === 'consent') return <BooleanDistribution answers={answers} />;
   if (type === 'comment' || type === 'text') return question.inputType === 'number' ? <NumberDistribution answers={answers} question={question} /> : <TextAnswers answers={answers} />;
   if (type === 'matrix') return <MatrixDistribution answers={answers} rows={question.rows} columns={question.columns} />;
-  if (type === 'ranking') return <RankingDistribution answers={answers} choices={question.choices} />;
+  if (type === 'ranking') return rankCountOf(question) ? <TopNRanking answers={answers} choices={question.choices} top={rankCountOf(question)} /> : <RankingDistribution answers={answers} choices={question.choices} />;
   if (type === 'slidergroup') return <><IrrSummary responses={allResponses} question={question} /><SliderGroupAnalysis question={question} answers={answers} /></>;
   if (type === 'imageslidergroup' || type === 'mediaslidergroup') return <><IrrSummary responses={allResponses} question={question} /><ImageSliderGroupAnalysis question={question} answers={answers} /></>;
   if (type === 'pointallocation') return <PointAllocationAnalysis question={question} answers={answers} />;
@@ -2082,6 +2083,74 @@ function RankingDistribution({
           </Typography>
         </Box>)}
       {sorted.length === 0 && <Typography variant="body2" color="text.secondary">No responses yet.</Typography>}
+    </Box>;
+}
+
+// "Pick the N most important and order them": every item, including those few people chose.
+function TopNRanking({
+  answers,
+  choices,
+  top
+}) {
+  const L = useL();
+  const labelMap = {};
+  (choices || []).forEach(c => {
+    if (typeof c === 'object' && c !== null) labelMap[c.value] = c.text || c.value;else labelMap[c] = c;
+  });
+  const lists = answers.map(({
+    answer
+  }) => Array.isArray(answer) ? answer.map(String) : []).filter(list => list.length);
+  const rows = topNRanking(lists, Object.keys(labelMap), top);
+  const maxPoints = top;
+  return <Box data-testid="ranking-top-n">
+      <Typography variant="caption" color="text.secondary" sx={{
+      display: 'block',
+      mb: 1
+    }}>
+        {L(`Each person ranked their top ${top}: 1st = ${top} points … ${top}th = 1, not chosen = 0. Points are the mean over ${lists.length} answers.`, `每人只排前 ${top} 个：第 1 名 ${top} 分……第 ${top} 名 1 分，没选中 0 分；分数是 ${lists.length} 份回答的平均。`)}
+      </Typography>
+      {rows.map(({
+      val,
+      points,
+      chosen,
+      share,
+      avgRank
+    }, idx) => <Box key={val} sx={{
+      display: 'flex',
+      alignItems: 'center',
+      gap: 1.5,
+      mb: 1
+    }}>
+          <Chip size="small" label={`#${idx + 1}`} color={idx === 0 ? 'primary' : 'default'} sx={{
+        width: 44
+      }} />
+          <Typography variant="body2" sx={{
+        width: 160,
+        flexShrink: 0
+      }} noWrap>
+            {labelMap[val] || val}
+          </Typography>
+          <Box sx={{
+        flex: 1,
+        height: 10,
+        bgcolor: 'grey.100',
+        borderRadius: 1,
+        overflow: 'hidden'
+      }}>
+            <Box sx={{
+          height: '100%',
+          width: `${pct(points, maxPoints)}%`,
+          bgcolor: BAR_COLORS[idx % BAR_COLORS.length]
+        }} />
+          </Box>
+          <Typography variant="caption" color="text.secondary" sx={{
+        width: 190,
+        textAlign: 'right'
+      }}>
+            {L(`${points.toFixed(2)} pts · top ${top}: ${chosen} (${Math.round(share * 100)}%)${avgRank != null ? ` · avg place ${avgRank.toFixed(1)}` : ''}`, `${points.toFixed(2)} 分 · 进前 ${top}：${chosen} 人（${Math.round(share * 100)}%）${avgRank != null ? ` · 平均第 ${avgRank.toFixed(1)}` : ''}`)}
+          </Typography>
+        </Box>)}
+      {lists.length === 0 && <Typography variant="body2" color="text.secondary">{L('No responses yet.', '还没有回答。')}</Typography>}
     </Box>;
 }
 

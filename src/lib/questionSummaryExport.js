@@ -30,7 +30,7 @@ import { journalMethodsFiles, methodsFacts } from './journalMethods.js';
 
 import { dimensionDisplayName } from './sliderScale.js';
 import { average, descriptiveStats, minMaxScale } from './stats.js';
-import { computeBordaScores, kendallW } from './rankingStats.js';
+import { computeBordaScores, kendallW, topNRanking, rankCountOf } from './rankingStats.js';
 import {
   computeQuestionTrueSkill,
   computeForcedChoiceTrueSkill,
@@ -1845,7 +1845,24 @@ function buildSummaryObjects(question, responses) {
       });
     });
   } else if (fam === 'ranking' || fam === 'image_ranking') {
-    if (type === 'ranking') {
+    if (type === 'ranking' && rankCountOf(question)) {
+      // Only the top N were ranked: every item gets points (N for 1st … 0 when not chosen) over all answers.
+      const top = rankCountOf(question);
+      const lists = [];
+      for (const row of eligible) {
+        for (const payload of payloadsForQuestion(row, question.name)) {
+          if (Array.isArray(payload.answer) && payload.answer.length) lists.push(payload.answer.map(String));
+        }
+      }
+      const labels = choiceLabelMap(question.choices);
+      topNRanking(lists, (question.choices || []).map((c) => String(typeof c === 'object' && c ? c.value : c)), top).forEach((row, idx) => {
+        const label = labels[row.val] || row.val;
+        out.push(summaryRow(question, nResponses, row.val, label, 'rank', idx + 1, row.n));
+        out.push(summaryRow(question, nResponses, row.val, label, `top${top}_points`, row.points, row.n));
+        out.push(summaryRow(question, nResponses, row.val, label, `top${top}_chosen`, row.chosen, row.n));
+        if (row.avgRank != null) out.push(summaryRow(question, nResponses, row.val, label, 'avg_rank_when_chosen', row.avgRank, row.chosen));
+      });
+    } else if (type === 'ranking') {
       const rankPositions = {};
       const rankingLists = [];
       for (const row of eligible) {

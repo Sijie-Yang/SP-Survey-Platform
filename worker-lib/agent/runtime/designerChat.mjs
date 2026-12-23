@@ -315,12 +315,20 @@ export function libraryReplyFacts(content, lastTry) {
   return `${own}\n\n${note}`;
 }
 
-export function notDoneReminder({ intent = {}, hasAnalysisTools = false, hasStudyTools = false, held = () => false } = {}) {
+// The researcher pressed "Undo last AI change" since the last message: the study is back where it was
+// before that change. Seen on production (2026-12-23): not told, the model read the restored page as its
+// own change "not saved" and told the researcher its earlier reply had been wrong.
+export const UNDONE_NOTE = 'The researcher pressed "Undo last AI change" after your last change: the study is back to the version before that change, on purpose. That change is gone because they took it back, not because it failed. Do not bring it back or call it missing unless they ask for it again.';
+
+export function notDoneReminder({ intent = {}, hasAnalysisTools = false, hasStudyTools = false, held = () => false, firstPage = false } = {}) {
   const wantsAnalysis = Boolean(intent.resultsAnalysis && hasAnalysisTools);
   const wantsPublish = Boolean(intent.publishNow && hasStudyTools);
   const wantsSetting = Boolean(intent.projectMeta && hasStudyTools);
   const wantsRecruitment = Boolean(intent.recruitment && hasStudyTools);
-  const wantsLibrary = Boolean(intent.mediaLibrary && hasStudyTools);
+  // A study getting its first page has nothing in its library to organise: words like "from the plazas
+  // folder" in the description name where the page reads its images (production 2026-12-23: the reminder
+  // made the model drop its report of the new page and ask which files to move).
+  const wantsLibrary = Boolean(intent.mediaLibrary && hasStudyTools && !firstPage);
   const wantsRestore = Boolean(intent.versionRestore && hasStudyTools);
   const wantsCopy = Boolean(intent.studyCopy && hasStudyTools);
   const wantsData = Boolean(intent.dataDownload && hasStudyTools);
@@ -824,7 +832,7 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
   });
   // What the researcher pointed at in the preview with this message (Studio's "point it out to the AI").
   const pointedBlock = spSchemeMode ? pointedForAssistant(focus.pointed) : '';
-  const studyBlock = `${studyState ? `\n\n${studyState}` : ''}${walk?.text ? `\n\n${walk.text}` : ''}${ownCode ? `\n\n${ownCode}` : ''}${checkOnly ? `\n\n${CHECK_ONLY_NOTE}` : ''}${pointedBlock ? `\n\n${pointedBlock}` : ''}${askFirst && !walk?.passed && !pointedBlock ? `\n\n${ASK_WHERE_NOTE}` : ''}`;
+  const studyBlock = `${studyState ? `\n\n${studyState}` : ''}${focus.undoneLastChange ? `\n\n${UNDONE_NOTE}` : ''}${walk?.text ? `\n\n${walk.text}` : ''}${ownCode ? `\n\n${ownCode}` : ''}${checkOnly ? `\n\n${CHECK_ONLY_NOTE}` : ''}${pointedBlock ? `\n\n${pointedBlock}` : ''}${askFirst && !walk?.passed && !pointedBlock ? `\n\n${ASK_WHERE_NOTE}` : ''}`;
   // The walk-through's own "please check" message: the AI may find the page right and leave it, so a change
   // is not required (it was, and a correct "this screen is fine" was turned into a rewrite of the page).
   // Recruitment and the short link are settings: nothing about them is ever put right by writing the page
@@ -1035,6 +1043,7 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
         // (Not from the classic Results tab: there the Assistant may only read and analyse.)
         hasStudyTools: Boolean(registry.get(PUBLISH_TOOL)) && !resultsScope,
         held: () => writesHeld,
+        firstPage: spSchemeMode && studyInfo.hasPage === false,
       })),
     });
     if (result.awaitingApproval) {

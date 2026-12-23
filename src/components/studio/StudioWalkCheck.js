@@ -327,8 +327,8 @@ function walkFixText(result, L) {
   if (stuck.kind === 'unrecorded') {
     const missing = (stuck.missing || []).join(L(', ', '、'));
     return L(
-      `The platform walked through the page to its submit at ${screen}, and SPSite.complete() was refused every time because these required questions were never recorded on the way: ${missing}. A participant who leaves them as they are (for example keeps the language or choice the page starts with) can never submit. Please make the page record them on the way, also when the participant keeps what is already selected (record the value they go on with). Declare one without isRequired only if it may really stay empty. Change nothing else.`,
-      `平台把页面一路走到了${screen}的提交，但 SPSite.complete() 每次都被拒绝，因为这几道必答题一路上从来没有被记录：${missing}。参与者如果不去动它们（比如保持页面一开始的语言或选项），就永远交不了卷。请让页面在途中把它们记录下来，参与者保持原样直接往下走时也要记录（记下他们继续时的那个值）。只有真的允许留空时，才把它改成非必答（去掉 isRequired）。其他内容不要改。`,
+      `The platform walked through the page to its submit at ${screen}, and SPSite.complete() was refused every time because these required questions were never recorded on the way: ${missing}. A participant who leaves them as they are (for example keeps the language or choice the page starts with) can never submit. Please make the page record them on the way, also when the participant keeps what is already selected on screen (record the value they go on with). Where nothing is selected yet, never fill in a value for the participant: keep them on that screen until they answer (a short message is enough). Declare one without isRequired only if it may really stay empty. Change nothing else.`,
+      `平台把页面一路走到了${screen}的提交，但 SPSite.complete() 每次都被拒绝，因为这几道必答题一路上从来没有被记录：${missing}。参与者如果不去动它们（比如保持页面一开始的语言或选项），就永远交不了卷。请让页面在途中把它们记录下来，参与者保持屏幕上已经选中的值直接往下走时也要记录（记下他们继续时的那个值）。屏幕上还什么都没选的题，绝不能替参与者填一个值：在他们作答之前留在这一屏（给一句提示即可）。只有真的允许留空时，才把它改成非必答（去掉 isRequired）。其他内容不要改。`,
     );
   }
   if (stuck.kind === 'repeats') {
