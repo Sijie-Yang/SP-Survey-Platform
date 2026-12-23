@@ -205,8 +205,10 @@ export default function StudioAssistant({ project, config, defaultMode = 'spsche
     },
     // "Undo this change": Studio saves the survey from before the change and shows it. The chat says
     // "restored and saved" only when the save went through (it used to say "in the editor only").
-    onSaveRestored: async (restored) => {
-      const result = await onSaveConfig?.(restored);
+    // `replacesPage`: the page this undo takes back. The save goes through only while that page is
+    // still the stored one, so an undo never lands on a page written after it.
+    onSaveRestored: async (restored, { replacesPage = null } = {}) => {
+      const result = await onSaveConfig?.(restored, { quiet: true, replacesPage });
       return { ok: Boolean(result?.success), message: result?.error ? `⚠️ ${result.error}` : '' };
     },
   });

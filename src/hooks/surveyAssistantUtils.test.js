@@ -863,3 +863,11 @@ test('a page the check refused shows what the check found, not the shape of the 
   expect(text).toBe('- The page is cut off.');
   expect(text).not.toMatch(/operationsType/);
 });
+
+test('the page inside an undo snapshot is read from its "after" survey', () => {
+  const { pageOfSignature } = require('./surveyAssistantUtils');
+  expect(pageOfSignature(JSON.stringify({ pages: [], spSite: { html: '<p>a</p>' } }))).toBe('<p>a</p>');
+  expect(pageOfSignature(JSON.stringify({ pages: [] }))).toBe('');
+  expect(pageOfSignature('not json')).toBe('');
+  expect(pageOfSignature(undefined)).toBe('');
+});

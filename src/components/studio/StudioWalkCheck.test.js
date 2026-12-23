@@ -2,7 +2,7 @@ import React from 'react';
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { RegionProvider } from '../../contexts/RegionContext';
-import StudioWalkCheck, { forgetWalks, mismatchAdvice, walkFactsFor, walkFixRequest, walkRequestKind, walkVerdict } from './StudioWalkCheck';
+import StudioWalkCheck, { backwardsNote, forgetWalks, wentBackwards, mismatchAdvice, walkFactsFor, walkFixRequest, walkRequestKind, walkVerdict } from './StudioWalkCheck';
 import { isWalkCheckMessage } from '../../../worker-lib/admin/projectInspect.mjs';
 
 const L = (en) => en;
@@ -620,4 +620,20 @@ test('a page without contents that stops where the AI could not go on either: sa
   expect(screen.getByTestId('studio-walk-no-contents')).toHaveTextContent('no contents yet');
   fireEvent.click(screen.getByTestId('studio-walk-fix'));
   expect(onAskAi.mock.calls[0][0]).toMatch(/SPSite\.screens/);
+});
+
+// Seen on production (2026-12-23): a fix for screen 7 was saved on a page stuck at screen 2 again.
+test('a page that stops earlier than before the last fix is said to have gone backwards', () => {
+  const stuckAt = (position) => ({ ran: true, finished: false, stuck: { kind: 'same', screen: 'S', button: 'Next', position, total: 10 } });
+  window.sessionStorage.setItem('sp_walk_asked:p1', JSON.stringify({ key: 'page-b', mark: 'same|S|Next', position: 7 }));
+  expect(wentBackwards('p1', 'page-c', stuckAt(2))).toEqual({ from: 7, to: 2 });
+  // Further on, the same place, the same page, or a page that passes: not backwards.
+  expect(wentBackwards('p1', 'page-c', stuckAt(8))).toBeNull();
+  expect(wentBackwards('p1', 'page-c', stuckAt(7))).toBeNull();
+  expect(wentBackwards('p1', 'page-b', stuckAt(2))).toBeNull();
+  expect(wentBackwards('p1', 'page-c', { ran: true, finished: true })).toBeNull();
+  expect(wentBackwards('p2', 'page-c', stuckAt(2))).toBeNull();
+  const L = (en) => en;
+  expect(backwardsNote({ from: 7, to: 2 }, L)).toMatch(/reached screen 7/);
+  expect(backwardsNote(null, L)).toBe('');
 });

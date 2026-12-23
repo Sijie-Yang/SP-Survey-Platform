@@ -934,7 +934,7 @@ describe('useSurveyAssistant', () => {
 
     await act(async () => { await result.current.handleRevertAiChange('run-b'); });
     expect(onSaveRestored).toHaveBeenCalledTimes(1);
-    expect(onSaveRestored).toHaveBeenCalledWith(afterA);
+    expect(onSaveRestored).toHaveBeenCalledWith(afterA, { replacesPage: '' });
     expect(result.current.aiUndoAvailable).toBe(false);
     expect(result.current.aiUndoRunId).toBe(null);
     const notes = result.current.messages.map((item) => item.content);
@@ -961,7 +961,7 @@ describe('useSurveyAssistant', () => {
     act(() => result.current.setUserMessage('Change the title of q1 to New'));
     await act(async () => { await result.current.handleSendMessage(); });
     await act(async () => { await result.current.handleRevertAiChange('run-u'); });
-    expect(onSaveRestored).toHaveBeenCalledWith(before);
+    expect(onSaveRestored).toHaveBeenCalledWith(before, { replacesPage: '' });
     expect(result.current.aiUndoAvailable).toBe(true);
     const notes = result.current.messages.map((item) => item.content);
     expect(notes[notes.length - 1]).toBe('⚠️ The draft changed elsewhere.');

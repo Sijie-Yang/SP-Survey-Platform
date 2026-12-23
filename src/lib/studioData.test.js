@@ -5,12 +5,14 @@ import {
   publishStudioProject,
   removeStudioProject,
   restoreStudioVersion,
+  pageWriteAllowed,
   writeStudioProject,
 } from './studioData';
 import { isSupabaseConfigured } from './supabase';
 import {
   deleteProject,
   getProjectById,
+  getProjectDraftStamp,
   getProjectReleaseState,
   publishProjectConfig,
   releaseProjectVersion,
@@ -26,6 +28,7 @@ jest.mock('./projectManager', () => ({
   createProject: jest.fn(),
   deleteProject: jest.fn(),
   getProjectById: jest.fn(),
+  getProjectDraftStamp: jest.fn(),
   getProjectReleaseState: jest.fn(),
   getUserProjects: jest.fn(),
   publishProjectConfig: jest.fn(),
@@ -179,4 +182,52 @@ test('restoring a version publishes it again from the current draft stamp', asyn
   expect(await restoreStudioVersion('p1', 1)).toMatchObject({ success: false, code: 'old' });
   releaseProjectVersion.mockRejectedValue(new Error('conflict: refresh the draft before releasing'));
   expect(await restoreStudioVersion('p1', 1)).toMatchObject({ success: false, code: 'conflict' });
+});
+
+// Seen on production (2026-12-23): the AI's fix was saved, then the page from before it was written
+// back over it, and the next fix was made on the old page.
+describe('a Studio write never puts an older page over the stored one', () => {
+  const page = (html, extra = {}) => ({ pages: [], title: 'A', spSite: { id: 's1', html }, ...extra });
+
+  test('a whole survey made on an older page is refused, and the stored study is handed back', async () => {
+    getProjectById.mockResolvedValue(stored({ _surveyConfig: page('<p>fixed</p>') }));
+    const result = await writeStudioProject('p1', () => ({ config: page('<p>old</p>', { responseQuota: 5 }) }));
+    expect(result).toMatchObject({ success: false, code: 'PAGE_CHANGED', project: { _surveyConfig: { spSite: { html: '<p>fixed</p>' } } } });
+    expect(saveProjectDraftOptimistic).not.toHaveBeenCalled();
+    expect(saveProjectFull).not.toHaveBeenCalled();
+  });
+
+  test('a survey that drops the page is refused too; one that keeps the stored page is saved', async () => {
+    getProjectById.mockResolvedValue(stored({ _surveyConfig: page('<p>fixed</p>') }));
+    expect(await writeStudioProject('p1', () => ({ config: { pages: [], title: 'B' } }))).toMatchObject({ success: false, code: 'PAGE_CHANGED' });
+    expect((await writeStudioProject('p1', (fresh, config) => ({ config: { ...config, responseQuota: 5 } }))).success).toBe(true);
+    expect(saveProjectDraftOptimistic).toHaveBeenCalledTimes(1);
+  });
+
+  test('undo puts the earlier page back only while the page it takes back is still the stored one', async () => {
+    getProjectById.mockResolvedValue(stored({ _surveyConfig: page('<p>fixed</p>') }));
+    expect((await writeStudioProject('p1', () => ({ config: page('<p>old</p>') }), { replacesPage: '<p>fixed</p>' })).success).toBe(true);
+    saveProjectDraftOptimistic.mockClear();
+    // The AI saved another page after the one this undo belongs to.
+    getProjectById.mockResolvedValue(stored({ _surveyConfig: page('<p>fixed again</p>') }));
+    expect(await writeStudioProject('p1', () => ({ config: page('<p>old</p>') }), { replacesPage: '<p>fixed</p>' })).toMatchObject({ success: false, code: 'PAGE_CHANGED' });
+    expect(saveProjectDraftOptimistic).not.toHaveBeenCalled();
+  });
+
+  test('a study without a page takes any survey', () => {
+    expect(pageWriteAllowed(page('<p>new</p>'), { pages: [] })).toBe(true);
+    expect(pageWriteAllowed({ pages: [] }, { pages: [] })).toBe(true);
+    expect(pageWriteAllowed(page('<p>old</p>'), page('<p>fixed</p>'), '')).toBe(false);
+  });
+
+  test('a rename starts again from the newer draft when the draft changed after it was read', async () => {
+    getProjectById
+      .mockResolvedValueOnce(stored({ _surveyConfig: page('<p>old</p>') }))
+      .mockResolvedValueOnce(stored({ draftUpdatedAt: '2026-01-03T00:00:00Z', _surveyConfig: page('<p>fixed</p>') }));
+    getProjectDraftStamp.mockResolvedValueOnce('2026-01-03T00:00:00Z').mockResolvedValueOnce('2026-01-03T00:00:00Z');
+    const result = await writeStudioProject('p1', () => ({ fields: { name: 'Renamed' } }));
+    expect(saveProjectFull).toHaveBeenCalledTimes(1);
+    expect(saveProjectFull.mock.calls[0][1].spSite.html).toBe('<p>fixed</p>');
+    expect(result.success).toBe(true);
+  });
 });
