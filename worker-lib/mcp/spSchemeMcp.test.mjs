@@ -730,6 +730,21 @@ describe('sp_scheme_import: re-import, limits and rollback', () => {
     assert.deepEqual(db.tables.projects[0].survey_config_draft.spSite.mediaFolders, ['images']);
   });
 
+  it('keeps the page it replaces in the page history; a first page leaves nothing', async () => {
+    db = fakeSupabase({ projects: [projectRow()] });
+    const env = baseEnv();
+    const first = await callTool(env, 'sp_scheme_import', { projectId: 'proj_1_abc', html: AS_IS_PAGE });
+    assert.equal(first.isError, false, JSON.stringify(first.body));
+    assert.deepEqual(projectKeys(env, '_page-history/'), []);
+    const second = await callTool(env, 'sp_scheme_import', { projectId: 'proj_1_abc', html: AS_IS_PAGE.replace('Walk', 'Walk 2') });
+    assert.equal(second.isError, false, JSON.stringify(second.body));
+    const kept = projectKeys(env, '_page-history/proj_1_abc/');
+    assert.equal(kept.length, 1);
+    assert.match(kept[0], /__upload__upload__[0-9a-f]{16}\.json$/);
+    const stored = JSON.parse(new TextDecoder().decode(await (await env.R2_BUCKET.get(kept[0])).arrayBuffer()));
+    assert.ok(stored.html.includes('Walk') && !stored.html.includes('Walk 2'));
+  });
+
   it('writes the library and the page in one write, guarded on the draft and the library', async () => {
     db = fakeSupabase({ projects: [projectRow()] });
     const env = baseEnv();

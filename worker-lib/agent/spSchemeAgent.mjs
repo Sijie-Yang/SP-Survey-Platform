@@ -24,6 +24,7 @@ import { buildProjectUrls, isSafeProjectId, sanitizeForAgent } from '../designPr
 import { supabaseRest } from '../supabaseUserClient.mjs';
 import { createProject, guardQuery, sameDraftStamp, saveDraft } from './projectHandlers.mjs';
 import { deleteOwnedProject, loadOwned } from './projectLifecycle.mjs';
+import { keepReplacedPage } from './pageHistory.mjs';
 import {
   deletePrefixMedia,
   getPrefixObject,
@@ -519,6 +520,8 @@ export async function importSpScheme(env, ctx, args = {}, request) {
   // files already there unchanged (not uploaded); uploaded = new + replaced.
   let mediaReport = { uploaded: 0, new: 0, replaced: 0, unchanged: 0 };
   let composed = null;
+  // The page this import saves (null when the package brings none), for the page history.
+  let savedSite = null;
   const prefix = projectMediaPrefix(ctx.userId, projectId);
   try {
     if (!row) row = await loadOwned(env, { ...ctx, projectId });
@@ -568,6 +571,7 @@ export async function importSpScheme(env, ctx, args = {}, request) {
     // Written by the built-in AI (sp_scheme_write_page): Studio may then ask it to fix a dead end
     // on its own. A page the researcher uploaded never carries this, so it is never sent to the AI unasked.
     if (nextConfig.spSite && args.writtenBy === 'assistant') nextConfig.spSite.writtenBy = 'assistant';
+    savedSite = nextConfig.spSite || null;
     const draftBody = { surveyConfig: nextConfig, expectedDraftUpdatedAt: expected, writer: { tool: 'sp_scheme_import' } };
     // The library may not have changed since it was read (updated_at), or
     // another writer's library change would be lost.
@@ -602,6 +606,14 @@ export async function importSpScheme(env, ctx, args = {}, request) {
     }
     throw await rollbackImport(env, ctx, projectId, undo, err);
   }
+
+  // Saved. The page that was there is kept (page history), with what replaced it.
+  await keepReplacedPage(env, {
+    projectId,
+    previous: (row.survey_config_draft ?? row.survey_config ?? {}).spSite || null,
+    next: savedSite,
+    replacedBy: args.writtenBy === 'assistant' ? 'assistant' : (ctx.writer?.tool || 'upload'),
+  });
 
   // Saved. Old files of replaced entries can go now, unless the published
   // version still uses them (best effort; nothing is deleted when the

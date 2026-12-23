@@ -118,6 +118,25 @@ describe('admin read-only tools', () => {
     assert.equal(run.body.steps[2].ok, false);
   });
 
+  it('inspect pageHistory: the kept pages, newest first, and one of them', async () => {
+    db = world();
+    const env = baseEnv();
+    const { keepReplacedPage } = await import('../agent/pageHistory.mjs');
+    await keepReplacedPage(env, { projectId: 'proj_other_1', previous: { html: '<p>one</p>', writtenBy: 'assistant' }, next: { html: '<p>two</p>' }, replacedBy: 'assistant', now: () => new Date('2026-12-23T09:00:00.000Z') });
+    await keepReplacedPage(env, { projectId: 'proj_other_1', previous: { html: '<p>two</p>' }, next: { html: PAGE }, replacedBy: 'upload', now: () => new Date('2026-12-23T09:05:00.000Z') });
+    const list = await callTool(env, 'admin_project_inspect', { projectId: 'proj_other_1', part: 'pageHistory' }, { userId: 'admin-1' });
+    assert.equal(list.isError, false, JSON.stringify(list.body));
+    assert.deepEqual(list.body.kept.map((p) => [p.replacedAt, p.writtenBy, p.replacedBy]), [
+      ['2026-12-23T09:05:00.000Z', 'upload', 'upload'],
+      ['2026-12-23T09:00:00.000Z', 'assistant', 'assistant'],
+    ]);
+    assert.equal(list.body.current.chars, PAGE.length);
+    const one = await callTool(env, 'admin_project_inspect', { projectId: 'proj_other_1', part: 'pageHistory', name: list.body.kept[1].name }, { userId: 'admin-1' });
+    assert.equal(one.body.html, '<p>one</p>');
+    const none = await callTool(env, 'admin_project_inspect', { projectId: 'proj_ok_1', part: 'pageHistory' }, { userId: 'admin-1' });
+    assert.deepEqual(none.body.kept, []);
+  });
+
   it('inspect responses goes through the owner\'s read handlers', async () => {
     db = world();
     const res = await callTool(baseEnv(), 'admin_project_inspect', { projectId: 'proj_ok_1', part: 'responses', list: true }, { userId: 'admin-1' });

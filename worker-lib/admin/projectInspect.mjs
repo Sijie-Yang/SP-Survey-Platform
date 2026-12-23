@@ -11,6 +11,7 @@
  */
 
 import { supabaseRest } from '../supabaseUserClient.mjs';
+import { listPageHistory, readPageHistory } from '../agent/pageHistory.mjs';
 import { checkSiteHtml, flatElements, siteMatchLevel } from '../../src/lib/spSiteCore.js';
 
 const DAY_MS = 86400000;
@@ -412,6 +413,41 @@ function pagePart(row, args) {
   };
 }
 
+/**
+ * The pages this study had before its current one (kept each time the server replaced the page):
+ * the list, or one of them with its HTML in chunks (name from the list).
+ */
+async function pageHistoryPart(env, row, args) {
+  if (args.name) {
+    const kept = await readPageHistory(env, row.id, String(args.name));
+    if (!kept) return { none: 'No kept page with this name.' };
+    const html = String(kept.html || '');
+    const offset = int(args.offset, 0, 0, 10_000_000);
+    const limit = int(args.limit, 40000, 1000, 50000);
+    return {
+      name: String(args.name),
+      writtenBy: kept.writtenBy,
+      savedAt: kept.savedAt,
+      replacedAt: kept.replacedAt,
+      replacedBy: kept.replacedBy,
+      totalChars: html.length,
+      offset,
+      html: html.slice(offset, offset + limit),
+      ...(offset + limit < html.length ? { next: `More: offset ${offset + limit}.` } : {}),
+    };
+  }
+  const { configured, pages } = await listPageHistory(env, row.id);
+  const current = (row.survey_config_draft ?? row.survey_config ?? {}).spSite || null;
+  return {
+    current: current?.html ? { writtenBy: current.writtenBy === 'assistant' ? 'assistant' : 'upload', savedAt: current.importedAt || null, chars: String(current.html).length } : null,
+    lastWriter: row.last_writer || null,
+    kept: pages,
+    note: configured
+      ? 'Newest first. Each entry is a page that was replaced: writtenBy = who had written it, replacedBy = what wrote the page after it, replacedAt = when. Kept from 2026-12-23 on, for pages replaced on the server (AI page writer, upload, import); 20 per study. One page: name.'
+      : 'Storage is not configured on this server, so no pages are kept.',
+  };
+}
+
 function mediaPart(row, args) {
   const prefix = `${row.user_id}/${row.id}/`;
   const served = servedOf(row);
@@ -474,6 +510,7 @@ export async function inspectProject(env, args = {}, { summarize, list, compactS
   if (part === 'content') return contentPart(row, args);
   if (part === 'page') return pagePart(row, args);
   if (part === 'media') return mediaPart(row, args);
+  if (part === 'pageHistory') return pageHistoryPart(env, row, args);
   if (part === 'assistant') return assistantPart(env, row, args);
   if (part === 'responses') {
     // How long the read of the responses waited for the database, for the admin only.
