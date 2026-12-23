@@ -12,6 +12,8 @@ import { UI_LANGUAGES, isChineseLanguage, uiPair } from '../../lib/uiLanguages';
 import { getBenchPublicStatus } from '../../lib/spBenchApi';
 import { recordSiteVisit } from '../../lib/siteGrowth';
 export const GITHUB_REPO_URL = 'https://github.com/Sijie-Yang/SP-Survey';
+/** Mailbox for questions and collaboration; forwarded to the team (no-reply@ only sends). */
+export const CONTACT_EMAIL = 'contact@sp-survey.org';
 function BrandLogo({
   src,
   alt,
@@ -246,6 +248,14 @@ export function PublicFooter() {
           fontWeight: 600
         }}>
             {t.footerStatus || 'Status'}
+          </Box>
+          {' · '}
+          <Box component="a" href={`mailto:${CONTACT_EMAIL}`} sx={{
+          color: 'primary.main',
+          textDecoration: 'none',
+          fontWeight: 600
+        }}>
+            {t.footerContact || 'Contact'}
           </Box>
         </Typography>
       </Container>
