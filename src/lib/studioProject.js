@@ -7,6 +7,7 @@
 
 import { SITE_MEDIA_ROOT, SITE_PAGE_FILES, findImageSlots, pageMediaFolderNames, siteMediaFolderNames, siteMediaFolders } from './spSite';
 import { mediaFor, pageMediaCalls } from './spSchemeDiagnosis';
+import { foldersPageStillUses } from './pageFolderCarry';
 import { defaultMediaCount, hasMediaSlots, shouldInjectMedia } from './surveyMediaInjection';
 import { compareRelease, publicMediaConfig, sameReleaseValue } from './releaseComparison';
 import { getRecursiveMedia, inferMediaType, listAllKnownFolders, normalizeFolderPath, normalizeMediaEntry } from './mediaUtils';
@@ -152,7 +153,8 @@ export function missingPageFolders(project, config = projectConfig(project)) {
   if (!html) return [];
   const served = siteMediaFolders(project?.preloadedImages || [], config);
   const calls = pageMediaCalls(html);
-  const linked = siteMediaFolderNames(config).filter((name) => name !== SITE_MEDIA_ROOT);
+  // A linked folder the page no longer shows images from does not block publishing.
+  const linked = foldersPageStillUses(config, siteMediaFolderNames(config)).filter((name) => name !== SITE_MEDIA_ROOT);
   const names = [...new Set([...calls.folders, ...linked].map((name) => normalizeFolderPath(name)).filter(Boolean))];
   const missing = names
     .filter((folder) => !mediaFor(served, folder).length)

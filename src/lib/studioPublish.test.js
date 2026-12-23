@@ -40,3 +40,15 @@ test('a classic survey runs the participant check', async () => {
   const fine = await studioPublishProblems({ id: 'p1' }, { pages: [{ name: 'p', elements: [{ type: 'text', name: 'q1', title: 'Name' }] }] });
   expect(fine).toEqual([]);
 });
+
+test('a text-only page with a leftover linked folder can be published (2026-12-23)', async () => {
+  // An AI rewrite took the photo pages out; the folder the first version linked stayed.
+  const config = {
+    pages: [{ name: 'p', elements: [{ type: 'ranking', name: 'top3', choices: ['a', 'b', 'c', 'd'], maxSelectedChoices: 3 }] }],
+    spSite: { html: '<main id="app"></main><script>SPSite.answer("top3", ["a"]);</script>', id: 's', mediaFolders: ['historic_district'] },
+  };
+  expect(await studioPublishProblems({ id: 'p1', preloadedImages: [] }, config)).toEqual([]);
+  // Still asked for when the page shows images from it.
+  const drawn = { ...config, spSite: { ...config.spSite, html: '<script>const photos = [];</script>' } };
+  expect(await studioPublishProblems({ id: 'p1', preloadedImages: [] }, drawn)).toEqual([{ code: 'folder-empty', folder: 'historic_district' }]);
+});
