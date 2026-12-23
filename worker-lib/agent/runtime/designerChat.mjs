@@ -23,7 +23,7 @@ import { recordedReminder, recordedReplyNote, replyLeavesOutRecorded } from '../
 import { ANALYSIS_NOT_MADE_NOTE, RESULTS_ACTIONS_RULE, RESULTS_ANALYSIS_TOOLS, createResultsAnalysisTools } from '../resultsAnalysisTools.mjs';
 import { loadStudyInfo } from './studyState.mjs';
 import { studyIsOnePage } from '../projectLifecycle.mjs';
-import { asksAboutPage, asksOnlyToCheck, claimsPageChange, quotedWords, reportsPageProblem, unchangedPageNote } from './pageChangeClaims.mjs';
+import { asksAboutPage, asksOnlyToCheck, claimsPageChange, quotedWords, reportsPageProblem, savedPageNote, unchangedPageNote } from './pageChangeClaims.mjs';
 import { runToolLoop } from './loop.mjs';
 import { activeRunOf, cleanAuthor, projectAccess } from './projectAccess.mjs';
 import { createEvent, eventsToUiMessages, redactSecrets } from './events.mjs';
@@ -1031,10 +1031,11 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
           : content)
         : null,
       // A Prolific link copied with a brace too many sends no participant ID: the reply carries the exact one.
-      finalReply: (content) => {
+      // The page was saved in this run and the reply does not say so: the platform says it, with the page writer's note.
+      finalReply: (content, { pageSaved = null } = {}) => {
         const own = libraryReplyFacts(repairPlatformLinks(content), lastLibraryTry);
-        const note = recordedReplyNote(lastRecorded, own);
-        return note ? `${own}\n\n${note}` : own;
+        const notes = [spSchemeMode ? savedPageNote(own, pageSaved, { message }) : '', recordedReplyNote(lastRecorded, own)].filter(Boolean);
+        return notes.length ? `${own}\n\n${notes.join('\n\n')}` : own;
       },
       // Asked for an analysis, to publish, or for a setting, and answered without a single call: told once what was not done.
       beforeFinalReply: withRecordedReminder(() => lastRecorded, notDoneReminder({

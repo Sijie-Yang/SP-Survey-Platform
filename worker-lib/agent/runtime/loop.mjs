@@ -63,6 +63,23 @@ const PLATFORM_READ_ARGS = {
   survey_get_draft: { view: 'catalog' },
 };
 
+/**
+ * What a write tool's result says about the page: { pageSaved: { created, note } } when it wrote and saved
+ * the page (sp_scheme_write_page), else what an earlier call of this run saved, else null.
+ */
+export function pageSavedBy(result, earlier = null) {
+  const changed = result?.changed;
+  if (result?.saved === true && (changed === 'page_changed' || changed === 'page_created')) {
+    return {
+      pageSaved: {
+        created: changed === 'page_created' && !earlier?.pageSaved ? true : Boolean(earlier?.pageSaved?.created),
+        note: String(result.note || '').replace(/\s+/g, ' ').trim().slice(0, 600),
+      },
+    };
+  }
+  return earlier?.pageSaved ? { pageSaved: earlier.pageSaved } : null;
+}
+
 export async function runToolLoop({
   apiKey,
   provider,
@@ -384,7 +401,7 @@ export async function runToolLoop({
         last = { ...last, content: replyWithoutChange(last.content, { unchanged: Boolean(latestDraft?.unchanged), succeeded: successfulTools }) };
       }
       if (!calls.length && typeof finalReply === 'function' && last.content) {
-        const settled = finalReply(last.content);
+        const settled = finalReply(last.content, { pageSaved: latestDraft && !latestDraft.unchanged ? latestDraft.pageSaved || null : null });
         if (typeof settled === 'string' && settled) last = { ...last, content: settled };
       }
       if (last.content) {
@@ -728,6 +745,9 @@ export async function runToolLoop({
         draftUpdatedAt: result.draftUpdatedAt || null,
         // The write tool ran and left the page exactly as it was (sp_scheme_write_page).
         ...(result.unchanged === true ? { unchanged: true } : {}),
+        // The page itself was written and saved in this run, with the page writer's own note on what it
+        // changed: the final reply must say so, whatever the model's last words are about.
+        ...(pageSavedBy(result, latestDraft) || {}),
       };
       return;
     }
