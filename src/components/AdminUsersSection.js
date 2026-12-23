@@ -9,6 +9,8 @@ import {
   CircularProgress,
   IconButton,
   InputAdornment,
+  MenuItem,
+  Select,
   Table,
   TableBody,
   TableCell,
@@ -26,13 +28,20 @@ import KeyboardArrowDown from '@mui/icons-material/KeyboardArrowDown';
 import KeyboardArrowUp from '@mui/icons-material/KeyboardArrowUp';
 import Refresh from '@mui/icons-material/Refresh';
 import Search from '@mui/icons-material/Search';
+import NotificationsOff from '@mui/icons-material/NotificationsOff';
+import NotificationsActive from '@mui/icons-material/NotificationsActive';
+import ChatBubbleOutline from '@mui/icons-material/ChatBubbleOutline';
+import ExpandMore from '@mui/icons-material/ExpandMore';
+import ExpandLess from '@mui/icons-material/ExpandLess';
 import UserStepsSection from './UserStepsSection';
 import { ROAD } from '../lib/userStepsView';
 import { STATUS, churnSummary, getAdminUsers, matchesSearch, sortRows, userRows } from '../lib/adminUsersView';
+import { PAPER, STAGES, messageFor, nextSteps, setUserFollowup, stageOf } from '../lib/adminFollowup';
 import { useLanguageRefresh } from '../contexts/RegionContext';
 import { tr } from '../lib/adminLang';
 
-// 平台管理 → 用户: 用户信息 (every account, one row each) and 用户流失
+// 平台管理 → 用户: 下一步 (who to contact next and what to do, by the SOP in
+// src/lib/adminFollowup.js), 用户信息 (every account, one row each) and 用户流失
 // (who went quiet, where they stopped, who is worth asking).
 // Data: get_admin_users() in supabase/admin_users.sql, one request when the tab opens.
 
@@ -67,9 +76,103 @@ function EmailCell({ email }) {
   );
 }
 
-function Detail({ row }) {
+const PHASE_COLOR = { early: 'default', middle: 'info', late: 'warning', paper: 'success' };
+
+function StageChip({ stage }) {
+  return (
+    <Tooltip title={stage.when}>
+      <Chip size="small" color={PHASE_COLOR[stage.phase] || 'default'} variant="outlined" label={`${stage.phaseLabel} · ${stage.label}`} />
+    </Tooltip>
+  );
+}
+
+function PaperSelect({ row, onAction, busy }) {
+  return (
+    <Select
+      size="small"
+      value={row.followup?.paper_status || 'none'}
+      disabled={busy}
+      onClick={(e) => e.stopPropagation()}
+      onChange={(e) => onAction(row, 'paper', e.target.value)}
+      inputProps={{ 'aria-label': tr('论文进展', 'Paper progress') }}
+      sx={{ minWidth: 110, fontSize: 13, '& .MuiSelect-select': { py: 0.5 } }}
+    >
+      {PAPER.map((p) => <MenuItem key={p.key} value={p.key}>{tr('论文：', 'Paper: ')}{p.label}</MenuItem>)}
+    </Select>
+  );
+}
+
+function MuteButton({ row, onAction, busy }) {
+  const muted = Boolean(row.followup?.muted);
+  return (
+    <Tooltip title={muted ? tr('恢复提醒', 'Remind again') : tr('不打扰：不再出现在下一步里', 'Do not disturb: leave out of Next steps')}>
+      <span>
+        <IconButton size="small" disabled={busy} aria-label={muted ? tr('恢复提醒', 'Remind again') : tr('不打扰', 'Do not disturb')} onClick={(e) => { e.stopPropagation(); onAction(row, 'mute', muted ? 'false' : 'true'); }}>
+          {muted ? <NotificationsActive fontSize="small" /> : <NotificationsOff fontSize="small" />}
+        </IconButton>
+      </span>
+    </Tooltip>
+  );
+}
+
+function CopyMessageButton({ row, stage }) {
+  const text = messageFor(row, stage);
+  if (!text) return null;
+  return (
+    <Tooltip title={<Box sx={{ whiteSpace: 'pre-wrap' }}>{tr('复制话术：', 'Copy message: ')}{text}</Box>}>
+      <IconButton size="small" aria-label={tr('复制话术', 'Copy message')} onClick={(e) => { e.stopPropagation(); copy(text); }}>
+        <ChatBubbleOutline fontSize="small" />
+      </IconButton>
+    </Tooltip>
+  );
+}
+
+function FollowupBox({ row, onAction, busy }) {
+  const [note, setNote] = useState(row.followup?.note || '');
+  const stage = stageOf(row);
+  const log = Array.isArray(row.followup?.log) ? row.followup.log : [];
+  return (
+    <Box sx={{ mb: 1.5, p: 1.5, borderRadius: 1, bgcolor: 'background.paper' }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', mb: 1 }}>
+        <StageChip stage={stage} />
+        <PaperSelect row={row} onAction={onAction} busy={busy} />
+        <CopyMessageButton row={row} stage={stage} />
+        <MuteButton row={row} onAction={onAction} busy={busy} />
+        {row.followup?.muted ? <Typography variant="caption" color="text.secondary">{tr('不打扰', 'Do not disturb')}</Typography> : null}
+      </Box>
+      <Typography variant="body2" sx={{ mb: 1 }}>{stage.todo}</Typography>
+      <TextField
+        size="small"
+        fullWidth
+        multiline
+        minRows={1}
+        maxRows={4}
+        value={note}
+        disabled={busy}
+        onClick={(e) => e.stopPropagation()}
+        onChange={(e) => setNote(e.target.value)}
+        onBlur={() => { if (note !== (row.followup?.note || '')) onAction(row, 'note', note); }}
+        placeholder={tr('备注（离开输入框自动保存）', 'Note (saved when you leave the box)')}
+        sx={{ mb: log.length ? 1 : 0 }}
+      />
+      {log.length ? (
+        <Typography variant="caption" color="text.secondary">
+          {tr('联系记录：', 'Contacts: ')}{log.slice(0, 6).map((e) => `${String(e.at || '').slice(0, 10)} ${stageLabel(e.stage)}`).join(tr('；', '; '))}
+        </Typography>
+      ) : null}
+    </Box>
+  );
+}
+
+function stageLabel(key) {
+  const s = STAGES.find((x) => x.key === key);
+  return s ? s.label : key || '';
+}
+
+function Detail({ row, onAction, busy }) {
   return (
     <Box sx={{ py: 1.5, px: 1 }} data-testid={`admin-user-detail-${row.id}`}>
+      <FollowupBox row={row} onAction={onAction} busy={busy} />
       <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
         {tr('用户 ID', 'User ID')} {row.id}
       </Typography>
@@ -129,13 +232,14 @@ const COLUMNS = [
   { key: 'signedUp', sort: true, get label() { return tr('注册', 'Signed up'); } },
   { key: 'lastActive', sort: true, get label() { return tr('最近动静', 'Last activity'); } },
   { key: 'status', get label() { return tr('状态', 'Status'); } },
+  { key: 'stage', get label() { return tr('阶段', 'Stage'); } },
   { key: 'furthest', sort: true, get label() { return tr('最远走到', 'Furthest step'); } },
   { key: 'projects', sort: true, align: 'right', get label() { return tr('项目', 'Projects'); } },
   { key: 'responses', sort: true, align: 'right', get label() { return tr('真实回答', 'Real responses'); } },
   { key: 'aiRuns', sort: true, align: 'right', get label() { return tr('AI 次数', 'AI runs'); } },
 ];
 
-function UsersTable({ rows }) {
+function UsersTable({ rows, onAction, busyId }) {
   const [sortBy, setSortBy] = useState('lastActive');
   const [order, setOrder] = useState('desc');
   const [open, setOpen] = useState(null);
@@ -177,6 +281,7 @@ function UsersTable({ rows }) {
                   <TableCell sx={{ whiteSpace: 'nowrap' }}>{r.signedUp}</TableCell>
                   <TableCell sx={{ whiteSpace: 'nowrap' }}>{r.lastActive}</TableCell>
                   <TableCell><StatusChip status={r.status} idle={r.idle} /></TableCell>
+                  <TableCell><StageChip stage={stageOf(r)} /></TableCell>
                   <TableCell sx={{ whiteSpace: 'nowrap', fontWeight: 600 }}>{r.furthest.label}</TableCell>
                   <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>
                     {r.projects}{r.published ? <Typography component="span" variant="caption" color="text.secondary">{tr(` · 发布 ${r.published}`, ` · ${r.published} published`)}</Typography> : null}
@@ -186,7 +291,7 @@ function UsersTable({ rows }) {
                 </TableRow>
                 {open === r.id ? (
                   <TableRow>
-                    <TableCell colSpan={COLUMNS.length + 1} sx={{ bgcolor: 'action.hover' }}><Detail row={r} /></TableCell>
+                    <TableCell colSpan={COLUMNS.length + 1} sx={{ bgcolor: 'action.hover' }}><Detail row={r} onAction={onAction} busy={busyId === r.id} /></TableCell>
                   </TableRow>
                 ) : null}
               </Fragment>
@@ -218,7 +323,7 @@ function Tile({ label, value, hint, active, onClick }) {
   );
 }
 
-function InfoPanel({ rows }) {
+function InfoPanel({ rows, onAction, busyId }) {
   const [q, setQ] = useState('');
   const [status, setStatus] = useState('all');
   const filtered = rows.filter((r) => (status === 'all' || r.status.key === status) && matchesSearch(r, q));
@@ -241,13 +346,153 @@ function InfoPanel({ rows }) {
             InputProps={{ startAdornment: <InputAdornment position="start"><Search fontSize="small" /></InputAdornment> }}
             sx={{ mb: 1.5, maxWidth: 480 }}
           />
-          {filtered.length ? <UsersTable rows={filtered} /> : (
+          {filtered.length ? <UsersTable rows={filtered} onAction={onAction} busyId={busyId} /> : (
             <Typography variant="body2" color="text.secondary">{tr('没有符合的账号。', 'No matching accounts.')}</Typography>
           )}
         </CardContent>
       </Card>
     </Box>
   );
+}
+
+function SopCard() {
+  const [open, setOpen] = useState(false);
+  return (
+    <Card sx={{ ...cardSx, mb: 2 }}>
+      <CardContent sx={{ p: 2.5, '&:last-child': { pb: 2.5 } }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, cursor: 'pointer' }} onClick={() => setOpen(!open)}>
+          <Typography variant="subtitle1" fontWeight={700} sx={{ flex: 1 }}>{tr('跟进流程（SOP）', 'Follow-up process (SOP)')}</Typography>
+          {open ? <ExpandLess /> : <ExpandMore />}
+        </Box>
+        <Typography variant="body2" color="text.secondary">
+          {tr('每个人自动落在一个阶段；到了该联系的时候出现在下面。联系完点「已联系」，同一阶段过一段时间才会再提醒。论文进展由你手动改。', 'Everyone falls into one stage automatically and shows up below when a contact is due. After contacting, press “Contacted”; the same stage asks again only after a while. You set paper progress by hand.')}
+        </Typography>
+        {open ? (
+          <Box sx={{ overflowX: 'auto', mt: 1.5 }}>
+            <Table size="small" data-testid="admin-users-sop">
+              <TableHead>
+                <TableRow>
+                  <TableCell sx={headSx}>{tr('阶段', 'Stage')}</TableCell>
+                  <TableCell sx={headSx}>{tr('怎么判断', 'When')}</TableCell>
+                  <TableCell sx={headSx}>{tr('做什么', 'What to do')}</TableCell>
+                  <TableCell sx={headSx}>{tr('优先级', 'Priority')}</TableCell>
+                  <TableCell sx={headSx}>{tr('联系后多久再提醒', 'Asks again after')}</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {STAGES.filter((st) => st.key !== 'closed').map((st) => (
+                  <TableRow key={st.key}>
+                    <TableCell sx={{ whiteSpace: 'nowrap' }}><StageChip stage={st} /></TableCell>
+                    <TableCell sx={{ minWidth: 180 }}>{st.when}</TableCell>
+                    <TableCell sx={{ minWidth: 280 }}>{st.todo}</TableCell>
+                    <TableCell>P{st.priority}</TableCell>
+                    <TableCell sx={{ whiteSpace: 'nowrap' }}>{st.cooldown === Infinity ? tr('只提醒一次', 'Once only') : tr(`${st.cooldown} 天`, `${st.cooldown} days`)}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </Box>
+        ) : null}
+      </CardContent>
+    </Card>
+  );
+}
+
+function NextPanel({ rows, onAction, busyId }) {
+  const n = useMemo(() => nextSteps(rows), [rows]);
+  const [showWaiting, setShowWaiting] = useState(false);
+  return (
+    <Box data-testid="admin-users-next">
+      <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap', mb: 2 }}>
+        {STAGES.filter((st) => st.key !== 'closed').map((st) => (
+          <Tile key={st.key} label={`${st.phaseLabel} · ${st.label}`} value={n.byStage[st.key] || 0} />
+        ))}
+      </Box>
+      <SopCard />
+      <Card sx={cardSx}>
+        <CardContent sx={{ p: 2.5 }}>
+          <Typography variant="subtitle1" fontWeight={700}>{tr(`现在该联系 ${n.due.length} 个人`, `${n.due.length} people to contact now`)}</Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+            {tr('从上往下做：越接近论文的越靠前。话术按钮复制一段开场白（中文邮箱给中文，其他给英文），可以改了再发。', 'Work top-down: closer to a paper comes first. The message button copies an opener (Chinese for Chinese mailboxes, else English); edit before sending.')}
+          </Typography>
+          {n.due.length ? (
+            <Box sx={{ overflowX: 'auto' }}>
+              <Table size="small" data-testid="admin-users-due">
+                <TableHead>
+                  <TableRow>
+                    <TableCell sx={headSx}>{tr('优先', 'Priority')}</TableCell>
+                    <TableCell sx={headSx}>{tr('账号', 'Account')}</TableCell>
+                    <TableCell sx={headSx}>{tr('阶段', 'Stage')}</TableCell>
+                    <TableCell sx={headSx}>{tr('情况', 'Facts')}</TableCell>
+                    <TableCell sx={headSx}>{tr('做什么', 'What to do')}</TableCell>
+                    <TableCell sx={headSx} />
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {n.due.map(({ row, stage }) => (
+                    <TableRow key={row.id}>
+                      <TableCell><Chip size="small" color={stage.priority === 1 ? 'error' : stage.priority === 2 ? 'warning' : 'default'} label={`P${stage.priority}`} /></TableCell>
+                      <TableCell><EmailCell email={row.email} /></TableCell>
+                      <TableCell><StageChip stage={stage} /></TableCell>
+                      <TableCell sx={{ minWidth: 200 }}><Typography variant="body2">{factsLine(row)}</Typography></TableCell>
+                      <TableCell sx={{ minWidth: 260 }}><Typography variant="body2">{stage.todo}</Typography></TableCell>
+                      <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                        <CopyMessageButton row={row} stage={stage} />
+                        <Button size="small" variant="contained" disableElevation disabled={busyId === row.id} onClick={() => onAction(row, 'contacted', stage.key)} sx={{ mx: 0.5 }}>
+                          {tr('已联系', 'Contacted')}
+                        </Button>
+                        {['ended', 'writing', 'published'].includes(stage.key) ? <PaperSelect row={row} onAction={onAction} busy={busyId === row.id} /> : null}
+                        <MuteButton row={row} onAction={onAction} busy={busyId === row.id} />
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </Box>
+          ) : (
+            <Typography variant="body2" color="text.secondary">{tr('现在没有要联系的人。', 'Nobody to contact right now.')}</Typography>
+          )}
+        </CardContent>
+      </Card>
+      <Card sx={{ ...cardSx, mt: 2 }}>
+        <CardContent sx={{ p: 2.5, '&:last-child': { pb: 2.5 } }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', cursor: 'pointer' }} onClick={() => setShowWaiting(!showWaiting)}>
+            <Typography variant="subtitle1" fontWeight={700} sx={{ flex: 1 }}>
+              {tr(`已联系、等下次 ${n.waiting.length} 个`, `Contacted, waiting ${n.waiting.length}`)}
+              <Typography component="span" variant="body2" color="text.secondary">{tr(` · 不打扰 ${n.muted.length} 个`, ` · do not disturb ${n.muted.length}`)}</Typography>
+            </Typography>
+            {showWaiting ? <ExpandLess /> : <ExpandMore />}
+          </Box>
+          {showWaiting && n.waiting.length ? (
+            <Table size="small" sx={{ mt: 1 }} data-testid="admin-users-waiting">
+              <TableBody>
+                {n.waiting.map(({ row, stage, nextAt }) => (
+                  <TableRow key={row.id}>
+                    <TableCell><EmailCell email={row.email} /></TableCell>
+                    <TableCell><StageChip stage={stage} /></TableCell>
+                    <TableCell sx={{ whiteSpace: 'nowrap' }}>{tr('联系于 ', 'Contacted ')}{String(row.followup?.contacted_at || '').slice(0, 10)}</TableCell>
+                    <TableCell sx={{ whiteSpace: 'nowrap' }}>{nextAt ? tr(`${nextAt} 再提醒`, `Asks again ${nextAt}`) : tr('进入下一阶段时再提醒', 'Asks again at the next stage')}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          ) : null}
+        </CardContent>
+      </Card>
+    </Box>
+  );
+}
+
+function factsLine(row) {
+  const p = row.projectList[0];
+  const parts = [];
+  if (p) parts.push(p.name || tr('（未命名）', '(untitled)'));
+  if (row.published) parts.push(tr(`发布 ${row.published}`, `${row.published} published`));
+  if (row.responses) parts.push(tr(`${row.responses} 份真实回答`, `${row.responses} real responses`));
+  if (row.lastResponse) parts.push(tr(`最近回答 ${row.lastResponse.slice(5)}`, `latest response ${row.lastResponse.slice(5)}`));
+  parts.push(tr(`注册 ${row.signedUp.slice(5)}`, `signed up ${row.signedUp.slice(5)}`));
+  if (row.idle != null) parts.push(tr(`${row.idle} 天没动静`, `quiet ${row.idle} days`));
+  return parts.join(' · ');
 }
 
 function ChurnPanel({ rows }) {
@@ -332,7 +577,9 @@ function ChurnPanel({ rows }) {
 
 export default function AdminUsersSection() {
   useLanguageRefresh();
-  const [view, setView] = useState('info');
+  const [view, setView] = useState('next');
+  const [busyId, setBusyId] = useState(null);
+  const [actionError, setActionError] = useState('');
   const [state, setState] = useState({ loading: true, data: null, error: null, missing: false });
   const [attempt, setAttempt] = useState(0);
 
@@ -347,10 +594,24 @@ export default function AdminUsersSection() {
 
   const rows = useMemo(() => (state.data ? userRows(state.data) : []), [state.data]);
 
+  // One button press → one set_user_followup call; the answer replaces that account's record.
+  const onAction = async (row, action, value) => {
+    setBusyId(row.id);
+    setActionError('');
+    const res = await setUserFollowup(row.id, action, value);
+    setBusyId(null);
+    if (res.error) { setActionError(tr(`没保存：${res.error}`, `Not saved: ${res.error}`)); return; }
+    setState((s) => ({
+      ...s,
+      data: { ...s.data, users: (s.data?.users || []).map((u) => (u.id === row.id ? { ...u, followup: res.data } : u)) },
+    }));
+  };
+
   return (
     <Box data-testid="admin-users">
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 2, flexWrap: 'wrap' }}>
         <ToggleButtonGroup size="small" exclusive value={view} onChange={(_, v) => v && setView(v)}>
+          <ToggleButton value="next">{tr('下一步', 'Next steps')}</ToggleButton>
           <ToggleButton value="info">{tr('用户信息', 'User info')}</ToggleButton>
           <ToggleButton value="churn">{tr('用户流失', 'Churn')}</ToggleButton>
         </ToggleButtonGroup>
@@ -370,10 +631,17 @@ export default function AdminUsersSection() {
       ) : !state.data ? (
         <Alert severity="info">
           {state.missing
-            ? tr('这个页面需要先在 Supabase 运行 supabase/admin_users.sql（只加一个只读函数）。', 'This page needs supabase/admin_users.sql run in Supabase first (it only adds one read-only function).')
+            ? tr('这个页面需要先在 Supabase 运行 supabase/admin_users.sql（加一张跟进记录小表和两个管理员函数，不动用户数据）。', 'This page needs supabase/admin_users.sql run in Supabase first (one small follow-up table and two admin functions; user data untouched).')
             : tr(`加载失败：${state.error || '未知错误'}`, `Failed to load: ${state.error || 'unknown error'}`)}
         </Alert>
-      ) : view === 'info' ? <InfoPanel rows={rows} /> : <ChurnPanel rows={rows} />}
+      ) : (
+        <>
+          {actionError ? <Alert severity="error" sx={{ mb: 2 }} onClose={() => setActionError('')}>{actionError}</Alert> : null}
+          {view === 'next' ? <NextPanel rows={rows} onAction={onAction} busyId={busyId} />
+            : view === 'info' ? <InfoPanel rows={rows} onAction={onAction} busyId={busyId} />
+              : <ChurnPanel rows={rows} />}
+        </>
+      )}
     </Box>
   );
 }

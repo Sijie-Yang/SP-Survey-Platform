@@ -13,7 +13,19 @@ jest.mock('../lib/userStepsView', () => ({
   ...jest.requireActual('../lib/userStepsView'),
   getUserSteps: jest.fn(),
 }));
+jest.mock('../lib/adminFollowup', () => ({
+  ...jest.requireActual('../lib/adminFollowup'),
+  setUserFollowup: jest.fn(),
+}));
 jest.mock('../lib/supabase', () => ({ supabase: null }));
+// eslint-disable-next-line import/first
+import { setUserFollowup } from '../lib/adminFollowup';
+
+async function openInfo() {
+  await screen.findByTestId('admin-users-next');
+  fireEvent.click(screen.getByRole('button', { name: '用户信息' }));
+  return screen.getByTestId('admin-users-table');
+}
 
 const day = (n) => new Date(Date.now() - n * 86400000).toISOString();
 const users = [
@@ -31,7 +43,7 @@ beforeEach(() => {
 
 test('user info: every account, search, and a detail row with projects', async () => {
   render(<AdminUsersSection />);
-  const table = await screen.findByTestId('admin-users-table');
+  const table = await openInfo();
   expect(within(table).getByText('new@x.org')).toBeInTheDocument();
   expect(within(table).getByText('pub@x.org')).toBeInTheDocument();
   expect(within(table).getByText('only@x.org')).toBeInTheDocument();
@@ -46,7 +58,7 @@ test('user info: every account, search, and a detail row with projects', async (
 
 test('state tiles filter the table', async () => {
   render(<AdminUsersSection />);
-  await screen.findByTestId('admin-users-table');
+  await openInfo();
   fireEvent.click(within(screen.getByTestId('admin-users-info')).getAllByText('流失')[0]);
   const table = screen.getByTestId('admin-users-table');
   expect(within(table).getByText('only@x.org')).toBeInTheDocument();
@@ -55,7 +67,7 @@ test('state tiles filter the table', async () => {
 
 test('churn: where people stopped, who is worth asking, and the weekly table', async () => {
   render(<AdminUsersSection />);
-  await screen.findByTestId('admin-users-table');
+  await screen.findByTestId('admin-users-next');
   fireEvent.click(screen.getByRole('button', { name: '用户流失' }));
   const stops = screen.getByTestId('admin-users-stops');
   expect(within(stops).getByText('只注册')).toBeInTheDocument();
@@ -65,6 +77,23 @@ test('churn: where people stopped, who is worth asking, and the weekly table', a
   expect(within(asking).queryByText('only@x.org')).not.toBeInTheDocument();
   expect(await screen.findByText('走到哪一步')).toBeInTheDocument();
   expect(screen.queryByTestId('user-steps-accounts')).not.toBeInTheDocument();
+});
+
+test('next steps: who to contact first, and 已联系 moves them to waiting', async () => {
+  setUserFollowup.mockResolvedValue({ error: null, data: { contacted_at: new Date().toISOString(), contacted_stage: 'ended', paper_status: 'none', muted: false, note: '', log: [] } });
+  render(<AdminUsersSection />);
+  const due = await screen.findByTestId('admin-users-due');
+  const rows = within(due).getAllByRole('row').slice(1);
+  // pub@x.org: 12 responses, latest 20 days ago → 后期 · 数据收完, P1, first.
+  expect(within(rows[0]).getByText('pub@x.org')).toBeInTheDocument();
+  expect(within(rows[0]).getByText('后期 · 数据收完')).toBeInTheDocument();
+  // only@x.org signed up 40 days ago with nothing: not worth a message any more.
+  expect(within(due).queryByText('only@x.org')).not.toBeInTheDocument();
+  fireEvent.click(within(rows[0]).getByRole('button', { name: '已联系' }));
+  expect(setUserFollowup).toHaveBeenCalledWith('u-pub', 'contacted', 'ended');
+  await screen.findByText('已联系、等下次 1 个');
+  expect(screen.queryByTestId('admin-users-due')).not.toBeInTheDocument();
+  expect(screen.getByText('现在该联系 0 个人')).toBeInTheDocument();
 });
 
 test('says which SQL file to run while the function is missing', async () => {
