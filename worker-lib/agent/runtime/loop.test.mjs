@@ -160,7 +160,7 @@ describe('runtime tool loop', () => {
         finalReply: (text, facts) => { seen.push(facts); return `${text} [${facts.pageSaved?.note || 'none'}]`; },
       });
       assert.equal(turn, 3);
-      assert.deepEqual(seen, [{ pageSaved: { created: false, note: 'Ranking asks for the top 3 only.' } }]);
+      assert.deepEqual(seen, [{ pageSaved: { created: false, note: 'Ranking asks for the top 3 only.', afterReminder: true } }]);
       assert.equal(result.content, 'The image library is empty. Which files should I move? [Ranking asks for the top 3 only.]');
     } finally {
       globalThis.fetch = originalFetch;

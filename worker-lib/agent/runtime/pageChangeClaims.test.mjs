@@ -32,7 +32,7 @@ test('after the page writer handed the page back as it was, the note says so', (
 });
 
 test('savedPageNote: a reply that does not say the page was changed, after it was saved, gets the platform line with the writer\'s note', () => {
-  const saved = { created: false, note: '排序题改成只排前 3 项，其余不记名次。' };
+  const saved = { created: false, afterReminder: true, note: '排序题改成只排前 3 项，其余不记名次。' };
   // Production 2026-12-23: the fix was saved, the last words were about the image library.
   const note = savedPageNote('目前图片库是空的，没有可以整理的文件。请问您想移动哪些文件？', saved, { message: '平台像参与者一样把页面走了一遍。' });
   assert.match(note, /^（平台核对：这次已经修改页面并保存。页面编写记录：排序题改成只排前 3 项/);
@@ -46,11 +46,23 @@ test('savedPageNote: a reply that does not say the page was changed, after it wa
 
 test('savedPageNote: English, a first page, and no writer note', () => {
   assert.equal(
-    savedPageNote('Which files should I move?', { created: true, note: '' }, { message: 'A street survey' }),
+    savedPageNote('Which files should I move?', { created: true, afterReminder: true, note: '' }, { message: 'A street survey' }),
     '(Platform check: the page was written and saved in this reply.)',
   );
   assert.equal(
-    savedPageNote('Which files should I move?', { created: false, note: 'Consent now leads to the screening question.' }, { message: 'It is stuck' }),
+    savedPageNote('Which files should I move?', { created: false, afterReminder: true, note: 'Consent now leads to the screening question.' }, { message: 'It is stuck' }),
     '(Platform check: the page was changed and saved in this reply. The page writer\'s note: Consent now leads to the screening question.)',
   );
+});
+
+test('savedPageNote: no reminder after the save, no line (real replies from production, 2026-12-23)', () => {
+  const saved = { created: true, note: '写好了页面。' };
+  for (const reply of [
+    '页面已经建好了：一个中文单页调查，先欢迎与同意，然后 5 组“哪条街看起来更安全”和 5 组“哪条街更漂亮”。',
+    '页面已经做好并保存了：欢迎说明 → 任务一「哪一条街看起来更安全？」5 组 → 任务二「哪一条街更漂亮？」5 组 → 提交结束。',
+    '明白，我把“增加音频数据”理解为：让参与者对每一组图片说出自己的答案。页面现在会在每一组图片之后加一步口语回答。',
+  ]) {
+    assert.equal(savedPageNote(reply, saved, { message: '做一个单页调查' }), '');
+    assert.notEqual(savedPageNote(reply, { ...saved, afterReminder: true }, { message: '做一个单页调查' }), '');
+  }
 });

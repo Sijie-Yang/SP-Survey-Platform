@@ -389,6 +389,8 @@ export async function runToolLoop({
         if (reminder && !working.some((item) => item?.role === 'user' && item.content === reminder)) {
           working.push(last.raw || { role: 'assistant', content: last.content || '' });
           working.push({ role: 'user', content: reminder });
+          // The model's report of the saved page stops here; what it says next answers the reminder.
+          if (latestDraft?.pageSaved) latestDraft = { ...latestDraft, pageSaved: { ...latestDraft.pageSaved, afterReminder: true } };
           await emit('step.end', { step, status: 'continuing', reason: 'reminder', said: String(last.content || '').slice(0, 500) });
           activeStep = null;
           step += 1;

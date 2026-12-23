@@ -51,7 +51,10 @@ export function unchangedPageNote(text, { writerReturnedSame = false } = {}) {
  * `note` is the page writer's own account of what it changed. '' when the reply already says so.
  */
 export function savedPageNote(text, pageSaved, { message = '' } = {}) {
-  if (!pageSaved || claimsPageChange(text)) return '';
+  // Only when the model was given a reminder after the save (pageSaved.afterReminder, set by the loop): its
+  // last reply then answers the reminder, and its report of the page is not what the researcher reads.
+  // A reply that reports the page in its own words ("页面已经建好了") needs no second line.
+  if (!pageSaved || pageSaved.afterReminder !== true || claimsPageChange(text)) return '';
   const zh = /[一-鿿]/.test(`${message || ''}`) || (!message && /[一-鿿]/.test(String(text || '')));
   const note = String(pageSaved.note || '').trim();
   if (zh) {
