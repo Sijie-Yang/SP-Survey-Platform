@@ -598,6 +598,24 @@ describe('pages pick with SPSite.draw / SPSite.assign, not Math.random', () => {
     assert.equal(unbalancedRandomProblems(page('Math.random(); Math.random();'), random).length, 1);
   });
 
+  it('the writer asks once to pick in balance, and never refuses the page for it', async () => {
+    const RANDOM = GOOD.replace('SPSite.onReady(', 'var jitter = Math.random(); SPSite.onReady(');
+    assert.notEqual(RANDOM, GOOD);
+    const fixed = fakeChat([fenced(RANDOM), fenced(GOOD)]);
+    const out = await writeSpSchemePage({ chat: fixed.chat, route: ROUTE, request: 'Rate street images' });
+    assert.equal(out.html, GOOD);
+    assert.match(fixed.calls[1].messages.at(-1).content, /SPSite\.assign/);
+    // The model keeps it (an id, an animation): asked once, the page is still saved.
+    const kept = fakeChat([fenced(RANDOM)]);
+    const same = await writeSpSchemePage({ chat: kept.chat, route: ROUTE, request: 'Rate street images' });
+    assert.equal(same.passed, true);
+    assert.equal(same.html, RANDOM);
+    // The researcher asked for pure random: not asked at all.
+    const own = fakeChat([fenced(RANDOM)]);
+    await writeSpSchemePage({ chat: own.chat, route: ROUTE, request: 'Rate street images, each person purely at random' });
+    assert.ok(own.calls.every((c) => !/not balanced across participants/.test(c.messages.at(-1).content)));
+  });
+
   it('keeps the researcher\'s own way of randomising', () => {
     const random = page('var g = G[Math.floor(Math.random() * 3)];');
     for (const t of ['每个人纯随机分组', '按 7:3 的比例分到两组', '不要均衡，完全随机', 'Assign each person purely at random', 'weighted 70/30 split']) {

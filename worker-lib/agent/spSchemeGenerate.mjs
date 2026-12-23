@@ -564,11 +564,12 @@ export async function writeSpSchemePage(options) {
   // A new study about something pictures can show gets images unless the researcher asked for none.
   const wantImages = !html0 && !asksTextOnly(text);
   let askedImagesFirst = false;
+  let askedBalanced = false;
   let unusedAnswer = null;
   let unapplied = null;
   let continued = 0;
   // The refresh round, the image-facts round and the rounds that carry on a cut-off answer are outside the repair budget.
-  const lastRound = () => MAX_REPAIR_ROUNDS + (askedImageFacts ? 1 : 0) + (askedToResume ? 1 : 0) + (askedImagesFirst ? 1 : 0) + continued;
+  const lastRound = () => MAX_REPAIR_ROUNDS + (askedImageFacts ? 1 : 0) + (askedToResume ? 1 : 0) + (askedImagesFirst ? 1 : 0) + (askedBalanced ? 1 : 0) + continued;
   for (let round = 0; round <= lastRound(); round += 1) {
     rounds += 1;
     const roundWhy = why;
@@ -610,7 +611,6 @@ export async function writeSpSchemePage(options) {
     // Platform checks of a change, beside the import check: stored values renamed, blocks cut off.
     const more = [
       ...(html && html0 ? renamedChoiceValues(html0, html) : []),
-      ...(html ? unbalancedRandomProblems(html, html0 || (large ? large.page : ''), text) : []),
       ...(large && ranOut ? [cutOffBlocksProblem()] : []),
     ];
     if (more.length) summary = { ...summary, ok: false, problems: [...(summary.problems || []), ...more] };
@@ -618,7 +618,10 @@ export async function writeSpSchemePage(options) {
     const gaps = gapsOf(html);
     const resumes = Boolean(html) && pageReadsAnswers(html);
     const noMedia = wantImages && Boolean(html) && !pageShowsMedia(html);
-    const score = pageScore(summary) + gaps.length + (resumes ? 0 : 0.5) + (noMedia ? 0.75 : 0);
+    // Picking with Math.random: asked once to use the balanced calls. Never a reason to refuse the page
+    // (Math.random also makes ids and animations), so a page that keeps it is still saved.
+    const unbalanced = html ? unbalancedRandomProblems(html, html0 || (large ? large.page : ''), text) : [];
+    const score = pageScore(summary) + gaps.length + (resumes ? 0 : 0.5) + (noMedia ? 0.75 : 0) + (unbalanced.length ? 0.25 : 0);
     if (html && (!best || score < best.score)) best = { html, summary, gaps, score, resumes };
     // Blocks that could not be applied: that is all there is to fix this round.
     const fixes = large && !html ? summary.problems : pageFixList(summary);
@@ -631,6 +634,14 @@ export async function writeSpSchemePage(options) {
       why = 'images-first';
       messages.push({ role: 'assistant', content: answer.slice(0, 200000) || '(empty answer)' });
       messages.push(ask(imagesFirstMessage()));
+      continue;
+    }
+    if (pageFine && unbalanced.length && !askedBalanced && !large) {
+      askedBalanced = true;
+      why = 'repair';
+      found = unbalanced.length;
+      messages.push({ role: 'assistant', content: answer.slice(0, 200000) || '(empty answer)' });
+      messages.push(ask(`${unbalanced[0].message} Keep Math.random() only where it picks nothing a participant sees or is assigned (an id, an animation). Answer with the complete corrected index.html in one \`\`\`html block.`));
       continue;
     }
     // A page that passes but does not fit the library gets one round to fit it.

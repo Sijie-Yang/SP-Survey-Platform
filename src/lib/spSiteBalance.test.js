@@ -52,14 +52,12 @@ describe('SPSite.draw is balanced across participants', () => {
     expect(Math.max(...count.values())).toBeLessThanOrEqual(44);
   });
 
-  test('a folder: every file drawn equally often, none twice for one person, same files on a second call', () => {
+  test('a folder: every file drawn equally often, none twice for one person', () => {
     const media = { images: files(30) };
     const count = new Map();
     for (let k = 0; k < 60; k += 1) {
       forParticipant(k, { media }, (sp) => {
         const a = sp.draw('images', 8);
-        const b = sp.draw('images', 8);
-        expect(b.map((f) => f.name)).toEqual(a.map((f) => f.name));
         expect(new Set(a.map((f) => f.name)).size).toBe(8);
         a.forEach((f) => count.set(f.name, (count.get(f.name) || 0) + 1));
       });
@@ -67,6 +65,36 @@ describe('SPSite.draw is balanced across participants', () => {
     // 60 × 8 = 480 draws over 30 files: 16 each.
     expect(count.size).toBe(30);
     expect([...count.values()].every((v) => v === 16)).toBe(true);
+  });
+
+  test('a draw per round (the same call again) gives other files each time, balanced over participants', () => {
+    const media = { images: files(40) };
+    const count = new Map();
+    for (let k = 0; k < 40; k += 1) {
+      forParticipant(k, { media }, (sp) => {
+        const mine = [];
+        for (let round = 0; round < 5; round += 1) mine.push(...sp.draw('images', 2).map((f) => f.name));
+        // 5 rounds of 2: ten different files for one person.
+        expect(new Set(mine).size).toBe(10);
+        mine.forEach((name) => count.set(name, (count.get(name) || 0) + 1));
+      });
+    }
+    // 400 draws over 40 files: 10 each when perfectly even; pure random spreads about 4 to 17.
+    expect(count.size).toBe(40);
+    expect(Math.min(...count.values())).toBeGreaterThanOrEqual(7);
+    expect(Math.max(...count.values())).toBeLessThanOrEqual(13);
+  });
+
+  test('a reload gives the participant the same files in the same calls', () => {
+    const media = { images: files(40) };
+    const run = () => forParticipant(7, { media }, (sp) => [sp.draw('images', 3), sp.draw('images', 3)].map((d) => d.map((f) => f.name)));
+    expect(run()).toEqual(run());
+  });
+
+  test('more rounds than the folder holds: starts over instead of running dry', () => {
+    forParticipant(2, { media: { images: files(5) } }, (sp) => {
+      for (let round = 0; round < 6; round += 1) expect(new Set(sp.draw('images', 2).map((f) => f.name)).size).toBe(2);
+    });
   });
 
   test('the folder order the library comes in does not change who gets what', () => {
