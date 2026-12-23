@@ -17,9 +17,10 @@ export const UPLOAD_TOKEN_TTL_SECONDS = 30 * 60;
 export const DOWNLOAD_TOKEN_TTL_SECONDS = 15 * 60;
 export const UPLOAD_PATH_PREFIX = '/api/mcp/upload/';
 export const DOWNLOAD_PATH_PREFIX = '/api/mcp/download/';
+export const ADMIN_PAGE_PATH_PREFIX = '/api/mcp/admin-page/';
 
 const KEY_LABEL = 'sp-survey:mcp-transfer-link:v1';
-const KINDS = new Set(['upload', 'download']);
+const KINDS = new Set(['upload', 'download', 'adminpage']);
 const ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 const MAX_TOKEN_LENGTH = 2048;
 

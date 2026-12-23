@@ -94,3 +94,39 @@ describe('admin_project_fix_page', () => {
     assert.equal(res.body.code, 'BAD_RESTORE_KEY');
   });
 });
+
+describe('admin_watch', () => {
+  const recent = () => new Date(Date.now() - 10 * 60000).toISOString();
+  const old = () => new Date(Date.now() - 5 * 3600000).toISOString();
+  function watchWorld() {
+    return fakeSupabase({
+      projects: [
+        projectRow({ id: 'proj_user_1', user_id: 'someone-1234', name: 'Their study', updated_at: recent(), draft_updated_at: recent(), survey_config_draft: { pages: [], spSite: { id: 's1', html: OLD, writtenBy: 'assistant' } } }),
+        projectRow({ id: 'proj_mine_1', user_id: 'admin-1', name: 'Mine', updated_at: recent(), draft_updated_at: recent(), survey_config_draft: { pages: [], spSite: { id: 's2', html: OLD } } }),
+        projectRow({ id: 'proj_old_1', user_id: 'someone-1234', name: 'Old', updated_at: old(), draft_updated_at: old(), survey_config_draft: { pages: [], spSite: { id: 's3', html: OLD } } }),
+      ],
+      admins: [{ user_id: 'admin-1' }],
+      extraTables: { audit_events: [], ai_runs: [], ai_session_events: [], site_feedback: [] },
+    });
+  }
+
+  it('lists only other users\' pages changed in the window, with a link that gives the draft page to admins only', async () => {
+    db = watchWorld();
+    const env = baseEnv({ MCP_TRANSFER_SECRET: 'test-transfer-secret-0123456789abcdef' });
+    const res = await callTool(env, 'admin_watch', { hours: 1 }, { userId: 'admin-1' });
+    assert.equal(res.isError, false, JSON.stringify(res.body));
+    assert.equal(res.body.quiet, false);
+    assert.deepEqual(res.body.changedPages.map((p) => p.projectId), ['proj_user_1']);
+    assert.equal(res.body.changedPages[0].writtenBy, 'assistant');
+    const { handleMcpTransferRoutes } = await import('../mcp/transferRoutes.mjs');
+    const page = await handleMcpTransferRoutes(new Request(res.body.changedPages[0].pageUrl), env);
+    assert.equal(page.status, 200);
+    assert.equal(await page.text(), OLD);
+    // Leave the excluded account out: nothing left.
+    const quiet = await callTool(env, 'admin_watch', { hours: 1, exclude: ['someone-1234'] }, { userId: 'admin-1' });
+    assert.equal(quiet.body.quiet, true);
+    // Not an admin: refused.
+    const denied = await callTool(env, 'admin_watch', {}, { userId: 'someone-1234' });
+    assert.equal(denied.body.code, 'ADMIN_ONLY');
+  });
+});

@@ -484,6 +484,17 @@ const TOOLS = [
     },
   },
   {
+    name: 'admin_watch',
+    description: 'PLATFORM ADMINS ONLY, read-only. The cheap first call of the hourly check, for other users only (admins and exclude left out): failed Assistant runs and walk-through failures (attention), pages whose draft changed in the last `hours` (changedPages, each with pageUrl: a 30-minute GET link to the draft page so a script can walk it without the page passing through the chat), new site feedback, and run counts. quiet: true means nothing to look at. Needs surveys:read and results:read.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        hours: { type: 'integer', description: 'Look back this many hours (1-72, default 1).' },
+        exclude: { type: 'array', items: { type: 'string' }, description: 'More accounts to leave out: user id prefixes (8+ characters).' },
+      },
+    },
+  },
+  {
     name: 'admin_project_fix_page',
     description: 'PLATFORM ADMINS ONLY. Fix a platform bug in the page of another user\'s study: replace its SP-Scheme page in the DRAFT, with the same check as sp_scheme_import (a page that fails is not written). Never publishes; the owner is not notified. The page it replaces is kept and the write is logged with your reason; the reply gives backupKey, and restoreKey: backupKey takes the fix back. Change only what the bug needs, never the look, wording or questions. Pass expectedDraftUpdatedAt from admin_project_inspect (overview: project.draftUpdatedAt) read just before, so an edit the owner made meanwhile is never overwritten. One of html, uploadId (a large page staged with sp_scheme_upload_url) or restoreKey. Needs surveys:write and confirm:true.',
     inputSchema: {
@@ -1093,7 +1104,7 @@ const TOOLS = [
 ];
 
 /** Tools only platform admins can use: hidden from everyone else in tools/list (the server checks again on every call). */
-export const ADMIN_ONLY_TOOLS = new Set(['admin_find_problems', 'admin_project_inspect', 'admin_user_activity', 'admin_project_fix_page', 'template_publish', 'template_delete', 'template_tags', 'paper_list', 'paper_save', 'news_list', 'news_save', 'wiki_list', 'wiki_submit', 'model_bench_routes', 'model_bench_start', 'model_bench_result', 'preview_library']);
+export const ADMIN_ONLY_TOOLS = new Set(['admin_find_problems', 'admin_project_inspect', 'admin_user_activity', 'admin_project_fix_page', 'admin_watch', 'template_publish', 'template_delete', 'template_tags', 'paper_list', 'paper_save', 'news_list', 'news_save', 'wiki_list', 'wiki_submit', 'model_bench_routes', 'model_bench_start', 'model_bench_result', 'preview_library']);
 
 // title + hints for every tool (MCP tool annotations; the Claude connector directory requires them).
 // read: only reads. destructive: may overwrite or delete what is already there. All tools act on SP-Survey only (openWorldHint false).
@@ -1116,6 +1127,7 @@ const TOOL_ANNOTATIONS = {
   model_bench_result: ['Read model bench results (admin)', READ],
   admin_find_problems: ['Find projects with signs of a bug (admin)', READ],
   admin_project_fix_page: ['Fix the page of a user\'s study (admin)', CHANGE],
+  admin_watch: ['Check what needs a look since the last hour (admin)', READ],
   admin_project_inspect: ['Look into any user\'s project (admin)', READ],
   admin_user_activity: ['See which users were active (admin)', READ],
   paper_save: ['Save papers to the paper library (admin)', CHANGE],
@@ -1291,6 +1303,7 @@ async function callTool(env, auth, request, name, args = {}) {
       return toolResult(out, out?.changed === false);
     }
     case 'admin_find_problems':
+    case 'admin_watch':
     case 'admin_user_activity':
     case 'admin_project_inspect': {
       requireScope(auth, 'surveys:read');
@@ -1305,6 +1318,15 @@ async function callTool(env, auth, request, name, args = {}) {
       });
       if (name === 'admin_find_problems') return toolResult(await inspect.findProblems(env, args));
       if (name === 'admin_user_activity') return toolResult(await inspect.userActivity(env, args));
+      if (name === 'admin_watch') {
+        const { signTransferToken, ADMIN_PAGE_PATH_PREFIX } = await import('./transferTokens.mjs');
+        const origin = env.APP_URL || new URL(request.url).origin;
+        const pageLink = async (projectId) => {
+          const { token } = await signTransferToken(env, { kind: 'adminpage', userId: auth.userId, projectId }, 30 * 60);
+          return `${origin}${ADMIN_PAGE_PATH_PREFIX}${token}`;
+        };
+        return toolResult(await inspect.watchProblems(env, args, { pageLink }));
+      }
       return toolResult(await inspect.inspectProject(env, args, {
         summarize: summarizeResponses,
         list: listResponses,
