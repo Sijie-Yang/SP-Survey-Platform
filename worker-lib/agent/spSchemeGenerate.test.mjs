@@ -15,6 +15,7 @@ import {
   writeSpSchemePage,
   asksTextOnly,
   pageRandomCalls,
+  asksOwnRandom,
   unbalancedRandomProblems,
   pageShowsMedia,
 } from './spSchemeGenerate.mjs';
@@ -595,5 +596,14 @@ describe('pages pick with SPSite.draw / SPSite.assign, not Math.random', () => {
     // The researcher's own page already had it: an unrelated change does not rewrite their design.
     assert.deepEqual(unbalancedRandomProblems(random, random), []);
     assert.equal(unbalancedRandomProblems(page('Math.random(); Math.random();'), random).length, 1);
+  });
+
+  it('keeps the researcher\'s own way of randomising', () => {
+    const random = page('var g = G[Math.floor(Math.random() * 3)];');
+    for (const t of ['每个人纯随机分组', '按 7:3 的比例分到两组', '不要均衡，完全随机', 'Assign each person purely at random', 'weighted 70/30 split']) {
+      assert.equal(asksOwnRandom(t), true, t);
+      assert.deepEqual(unbalancedRandomProblems(random, '', t), [], t);
+    }
+    for (const t of ['做一个街景两两比较实验，随机分成 4 组', 'Rate 30 street images']) assert.equal(asksOwnRandom(t), false, t);
   });
 });

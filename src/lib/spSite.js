@@ -1535,6 +1535,8 @@ export const SP_SITE_SDK_SOURCE = `
       var n = Number(count);
       if (count == null || !isFinite(n) || n < 0 || Math.floor(n) >= items.length) return window.SPSite.shuffle(items);
       if (Math.floor(n) === 0) return [];
+      // { random: true }: the researcher asked for an independent draw for each person instead.
+      if (o.random === true) return window.SPSite.shuffle(items).slice(0, Math.floor(n));
       var key = String(o.key || (fromList ? 'list:' + items.length : 'folder:' + folder));
       var bal = balance();
       var picked = balSlice(items.length, Math.floor(n), bal.n, balHash(bal.seed, 'draw', key)).map(function (i) { return items[i]; });
@@ -1544,14 +1546,26 @@ export const SP_SITE_SDK_SOURCE = `
     // One of the choices for this participant (a group, a condition, a version), balanced: across participants
     // every choice is given equally often (give or take one). Kept for the participant: when the study has a
     // question of this name it is answered with the choice, and a participant who comes back gets it again.
-    assign: function (name, choices) {
+    // The researcher's own way wins: { weights: [7, 3] } gives the choices in those shares (still in turn),
+    // { random: true } an independent pick for each person (with the weights, if any).
+    assign: function (name, choices, options) {
+      var o = options || {};
       var list = Array.isArray(choices) ? choices : [];
       if (!list.length) return null;
       var key = String(name || 'assign');
       var before = answers[key];
       for (var i = 0; i < list.length; i += 1) if (before != null && sameValue(list[i], before)) return list[i];
+      var slots = [];
+      list.forEach(function (c, ci) {
+        var w = Array.isArray(o.weights) ? Math.floor(Number(o.weights[ci])) : 1;
+        if (!isFinite(w) || w < 0) w = 0;
+        for (var t = 0; t < Math.min(w, 1000); t += 1) slots.push(ci);
+      });
+      if (!slots.length) return null;
       var bal = balance();
-      var value = list[balSlice(list.length, 1, bal.n, balHash(bal.seed, 'assign', key))[0]];
+      var value = o.random === true
+        ? list[slots[Math.floor(Math.random() * slots.length)]]
+        : list[slots[balSlice(slots.length, 1, bal.n, balHash(bal.seed, 'assign', key))[0]]];
       answers[key] = value;
       if (window.SPSite.getQuestion(key)) window.SPSite.answer(key, value);
       return value;

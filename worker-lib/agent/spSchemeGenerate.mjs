@@ -91,7 +91,7 @@ You write the study page for SP-Survey's built-in Assistant. The request below c
   - The look never changes what is recorded: questions, types, scales and SPSite calls stay as the other rules say.
 - Declare every answer with the platform's own question types so Results can chart it: a rating scale is "rating" with "rateMin" and "rateMax" (never "min"/"max") and the two end labels in "minRateDescription"/"maxRateDescription"; several scales about the same picture are one "rating" question per scale (same trialCount), not one question holding them all. Use "custom" only when no type in section 3 fits.
 - A slider starts with no answer: show "–" instead of a number and keep the button off until the participant has moved every slider on the screen (the starting point is not a rating). Show the two end labels under every slider.
-- When the page shows images it read with SPSite.getMedia, pass the file it showed with every answer: SPSite.answer(name, value, { trial: i, shown: [file.name] }). Never write your own shuffle or random pick, and never call Math.random(): SPSite.draw(folder, n) returns n files of a folder in random order with none twice (for several rounds, draw once and cut the list into rounds), SPSite.draw(list, n, { key }) does the same for a list the page holds (pairs, scenarios), SPSite.assign(name, choices) puts the participant in a group or condition (and records it under the question name when the survey declares one), and SPSite.shuffle(list) returns one person's order. Draws and assignments are balanced across participants (every image, pair and group gets as many participants, give or take one); Math.random() is not, and with tens of participants some images get twice the views of others. Make every random choice once (a draw, an order, which of several tied items to take) and keep the result, with whatever the page stores to go on after a reload: a screen shown again, or the page loaded again, reads the kept result and never chooses again. SPSite.getMedia returns the list at once (no .then).
+- When the page shows images it read with SPSite.getMedia, pass the file it showed with every answer: SPSite.answer(name, value, { trial: i, shown: [file.name] }). Never write your own shuffle or random pick, and never call Math.random(): SPSite.draw(folder, n) returns n files of a folder in random order with none twice (for several rounds, draw once and cut the list into rounds), SPSite.draw(list, n, { key }) does the same for a list the page holds (pairs, scenarios), SPSite.assign(name, choices) puts the participant in a group or condition (and records it under the question name when the survey declares one), and SPSite.shuffle(list) returns one person's order. Draws and assignments are balanced across participants (every image, pair and group gets as many participants, give or take one); Math.random() is not, and with tens of participants some images get twice the views of others. When the researcher asks for another way, do what they ask: unequal shares with SPSite.assign(name, choices, { weights: [7, 3] }), an independent pick for each person with { random: true } on SPSite.draw or SPSite.assign, a fixed or rule-based assignment written as that rule. Make every random choice once (a draw, an order, which of several tied items to take) and keep the result, with whatever the page stores to go on after a reload: a screen shown again, or the page loaded again, reads the kept result and never chooses again. SPSite.getMedia returns the list at once (no .then).
 - A task over several steps or visits (pick something up, go somewhere, take a photo there, record a route, book a time, come back another day) follows "Tasks over several steps or visits" in section 4: every step answered as soon as it is done, the current step kept in localStorage, the continue link shown, photos through SPSite.saveFile, positions through SPSite.location / watchLocation, shared places through SPSite.shared. Never pretend: no made-up position, no photo that is not uploaded, no booking kept only in the page.
 - A study with a lab device (eye tracker, EEG, heart rate, a VR headset with its own software) follows "Lab devices" in section 4: a participant-number question, a start screen whose button calls SPSite.syncFlash() (it flashes and beeps by itself: no square or sound of your own), SPSite.mark('image_on'/'image_off', { name }) whenever a stimulus appears or goes, and, when the researcher wants the device's file, a last screen that saves it with SPSite.saveFile(file, { label: 'device' }). The page never claims to read the device itself.
 - Eye tracking with the participant's own webcam (no lab device) follows "Webcam eye tracking" in section 4: a screen that explains the camera and calls SPSite.gaze.calibrate(), go on without eye tracking when it fails, SPSite.gaze.track(img, { name: file.name }) for each image and stop() when it goes, SPSite.gaze.end() at the end. Never open the camera or draw calibration dots yourself.
@@ -216,7 +216,15 @@ export function pageRandomCalls(html) {
  * balanced (seen 2026-12-23: 66 pairs, 6 each, 480 participants, shown 30 to 60 times). Asked of a new
  * page, and of a change only where it adds such calls, so a researcher's own design is not rewritten.
  */
-export function unbalancedRandomProblems(html, before = '') {
+const OWN_RANDOM = /纯随机|完全随机|独立随机|简单随机|不(?:要|用|需要)均衡|不均衡|按比例|比例(?:分|为|是)|权重|概率|固定分(?:配|组)|指定(?:分|组)|按.{0,12}分组|\bpure(?:ly)?\s+(?:at\s+)?random|simple random|independent(?:ly)?\s+(?:at\s+)?random|not balanced|unbalanced|weight(?:s|ed)?\b|probabilit|proportion|ratio\b|fixed assignment/i;
+
+/** The researcher names their own way of randomising (pure random, shares, a fixed rule): that is kept as asked. */
+export function asksOwnRandom(text) {
+  return OWN_RANDOM.test(String(text || ''));
+}
+
+export function unbalancedRandomProblems(html, before = '', request = '') {
+  if (asksOwnRandom(request)) return [];
   const now = pageRandomCalls(html);
   if (!now || now <= pageRandomCalls(before)) return [];
   return [{
@@ -602,7 +610,7 @@ export async function writeSpSchemePage(options) {
     // Platform checks of a change, beside the import check: stored values renamed, blocks cut off.
     const more = [
       ...(html && html0 ? renamedChoiceValues(html0, html) : []),
-      ...(html ? unbalancedRandomProblems(html, html0 || (large ? large.page : '')) : []),
+      ...(html ? unbalancedRandomProblems(html, html0 || (large ? large.page : ''), text) : []),
       ...(large && ranOut ? [cutOffBlocksProblem()] : []),
     ];
     if (more.length) summary = { ...summary, ok: false, problems: [...(summary.problems || []), ...more] };

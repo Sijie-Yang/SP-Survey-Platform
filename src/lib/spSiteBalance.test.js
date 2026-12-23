@@ -125,6 +125,22 @@ describe('SPSite.assign gives groups and conditions in turn', () => {
     } finally { fresh.restore(); }
   });
 
+  test('the researcher\'s own way wins: shares in turn, or an independent pick', () => {
+    const count = new Map();
+    for (let k = 0; k < 100; k += 1) {
+      const c = forParticipant(k, {}, (sp) => sp.assign('arm', ['A', 'B'], { weights: [7, 3] }));
+      count.set(c, (count.get(c) || 0) + 1);
+    }
+    expect(count.get('A')).toBe(70);
+    expect(count.get('B')).toBe(30);
+    // { random: true }: an independent pick, so not the balanced sequence.
+    const picks = Array.from({ length: 60 }, (_, k) => forParticipant(k, {}, (sp) => sp.assign('arm', ['A', 'B', 'C'], { random: true })));
+    picks.forEach((p) => expect(['A', 'B', 'C']).toContain(p));
+    const drawn = forParticipant(0, { media: { images: files(10) } }, (sp) => sp.draw('images', 4, { random: true }));
+    expect(new Set(drawn.map((f) => f.name)).size).toBe(4);
+    expect(forParticipant(0, {}, (sp) => sp.assign('arm', ['A', 'B'], { weights: [0, 0] }))).toBeNull();
+  });
+
   test('an empty list gives null', () => {
     expect(forParticipant(0, {}, (sp) => sp.assign('x', []))).toBeNull();
   });
