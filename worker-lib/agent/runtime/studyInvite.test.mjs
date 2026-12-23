@@ -48,6 +48,7 @@ describe('invite to a study by email', () => {
     assert.equal(sent.init.headers.Authorization, 'Bearer re_test');
     assert.deepEqual(sent.body.to, ['lin@example.com']);
     assert.match(sent.body.from, /no-reply@sp-survey\.org/);
+    assert.equal(sent.body.reply_to, 'contact@sp-survey.org');
     assert.equal(sent.body.subject, 'Peter invited you to “街景安全感”');
     assert.doesNotMatch(sent.body.subject, /["]/);
     assert.match(sent.body.html, /https:\/\/sp-survey\.org\/studio\/proj_1/);

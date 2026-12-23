@@ -31,6 +31,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { executeAgentJob, processAgentQueue } from './worker-lib/agent/runtime/runDispatcher.mjs';
 import { enqueueRunnerJob, runNextRunnerJob } from './worker-lib/agent/runtime/runRunner.mjs';
 import { getUserFromBearer } from './worker-lib/auth/supabaseJwt.mjs';
+import { sendWelcomeEmail } from './worker-lib/welcomeEmail.mjs';
 import { resolveMcpAccessToken } from './worker-lib/oauth/mcpOAuth.mjs';
 import { runWeeklyPaperScan } from './worker-lib/research/paperLibrary.mjs';
 import { handleBenchRoutes, handleBenchQueueBatch } from './worker-lib/bench/handlers.mjs';
@@ -1076,6 +1077,12 @@ export default {
         const body = await request.json();
         const result = await attachPaperTemplateImages(body, env);
         return json(result, { status: result.success ? 200 : (result.status || 400) });
+      }
+      if (pathname === '/api/welcome-email' && request.method === 'POST') {
+        const auth = await getUserFromBearer(request, env);
+        if (!auth?.user?.id) return json({ sent: false, reason: 'no-user' }, { status: 401 });
+        const body = await request.json().catch(() => ({}));
+        return json(await sendWelcomeEmail(env, { user: auth.user, language: body?.language }));
       }
       if (pathname === '/api/survey-design-request' && request.method === 'POST') {
         const body = await request.json();

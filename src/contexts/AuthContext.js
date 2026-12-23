@@ -4,6 +4,24 @@ import { parsePreviewSessionMessage } from '../lib/previewSession';
 
 const AuthContext = createContext(null);
 
+const API_BASE = process.env.NODE_ENV === 'production'
+  ? (process.env.REACT_APP_SERVER_URL || process.env.REACT_APP_API_URL || '')
+  : '';
+
+/** Ask the Worker for the one welcome email (how to reach us). Never blocks or fails sign-up. */
+function sendWelcomeEmail(accessToken) {
+  try {
+    const language = localStorage.getItem('sp-survey-language') || navigator.language || 'en';
+    fetch(`${API_BASE}/api/welcome-email`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ language }),
+    }).catch(() => {});
+  } catch {
+    // no welcome email is fine
+  }
+}
+
 export const isResetPage = (loc) => loc.pathname === '/login' && new URLSearchParams(loc.search).get('reset') === '1';
 
 export function AuthProvider({ children }) {
@@ -72,6 +90,7 @@ export function AuthProvider({ children }) {
     const { data, error } = result || {};
     if (error) throw error;
     if (!data) throw new Error('The registration service returned no response.');
+    if (data.session?.access_token) sendWelcomeEmail(data.session.access_token);
     return data;
   };
 

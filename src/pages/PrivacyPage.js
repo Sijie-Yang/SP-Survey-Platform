@@ -1,10 +1,10 @@
 import React from 'react';
 import { Box, Container, Link, Typography } from '@mui/material';
 import { Link as RouterLink } from 'react-router-dom';
-import PublicHeader, { PublicFooter, GITHUB_REPO_URL } from '../components/layout/PublicHeader';
+import PublicHeader, { PublicFooter, GITHUB_REPO_URL, CONTACT_EMAIL } from '../components/layout/PublicHeader';
 import { useRegion } from '../contexts/RegionContext';
 
-export const PRIVACY_UPDATED = '2026-12-17';
+export const PRIVACY_UPDATED = '2026-12-23';
 export const SUPPORT_URL = `${GITHUB_REPO_URL}/issues`;
 
 const p = (en, zh) => ({ en, zh });
@@ -75,8 +75,8 @@ export const PRIVACY_SECTIONS = [
     id: 'contact',
     title: p('Contact', '联系我们'),
     body: [
-      p(`Questions, data requests and security reports: open an issue at ${SUPPORT_URL} or write in the Help section of the forum (sp-survey.org/forum). We may update this policy; the date at the top shows the latest version.`,
-        `问题、数据请求和安全问题：在 ${SUPPORT_URL} 提交 issue，或在论坛的“求助”版块留言（sp-survey.org/forum）。本政策可能更新，页面顶部的日期为最新版本。`),
+      p(`Questions, data requests and security reports: email ${CONTACT_EMAIL}, open an issue at ${SUPPORT_URL}, or write in the Help section of the forum (sp-survey.org/forum). We may update this policy; the date at the top shows the latest version.`,
+        `问题、数据请求和安全问题：发邮件到 ${CONTACT_EMAIL}，在 ${SUPPORT_URL} 提交 issue，或在论坛的“求助”版块留言（sp-survey.org/forum）。本政策可能更新，页面顶部的日期为最新版本。`),
     ],
   },
 ];

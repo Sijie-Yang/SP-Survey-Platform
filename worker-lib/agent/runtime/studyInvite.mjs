@@ -15,6 +15,8 @@ import { supabaseRest } from '../../supabaseUserClient.mjs';
  */
 
 const FROM = 'SP-Survey <no-reply@sp-survey.org>';
+// Replies to an invite reach the team mailbox instead of the send-only address.
+const REPLY_TO = 'contact@sp-survey.org';
 const NO_ACCOUNT = /no account for that email/i;
 
 export function cleanInviteEmail(value) {
@@ -56,7 +58,7 @@ export async function sendInviteEmail(env, { to, inviter, study, link, language,
     const res = await fetchImpl('https://api.resend.com/emails', {
       method: 'POST',
       headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from: FROM, to: [to], subject, text, html }),
+      body: JSON.stringify({ from: FROM, to: [to], reply_to: REPLY_TO, subject, text, html }),
     });
     if (!res.ok) return { sent: false, reason: `mail-${res.status}` };
     return { sent: true };
