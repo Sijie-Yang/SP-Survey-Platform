@@ -172,6 +172,18 @@ describe('applySpSchemePackage', () => {
   test('refuses an invalid report', () => {
     expect(() => applySpSchemePackage({ ok: false })).toThrow('Fix the package');
   });
+
+  test('images the platform draws are balanced unless the page asks for an independent draw', () => {
+    const report = check(readSpSchemeUpload(buildExampleZip()));
+    const media = (config) => config.pages.flatMap((p) => p.elements).filter((e) => shouldInjectMedia(e));
+    const config = applySpSchemePackage(report, {});
+    expect(media(config).length).toBeGreaterThan(0);
+    media(config).forEach((e) => expect(e.pairingMode).toBe('balanced'));
+    config.pages.flatMap((p) => p.elements).filter((e) => !shouldInjectMedia(e)).forEach((e) => expect(e.pairingMode).toBeUndefined());
+    const own = JSON.parse(JSON.stringify(report));
+    own.survey.pages.forEach((p) => p.elements.forEach((e) => { if (shouldInjectMedia(e)) e.pairingMode = 'random'; }));
+    media(applySpSchemePackage(own, {})).forEach((e) => expect(e.pairingMode).toBe('random'));
+  });
 });
 
 test('an imagepicker that shows one image is rejected with the rating type to use', () => {
