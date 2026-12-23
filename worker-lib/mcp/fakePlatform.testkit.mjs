@@ -93,12 +93,16 @@ function matches(row, params) {
 function pick(row, select) {
   if (!select || select === '*') return clone(row);
   const out = {};
-  select.split(',').map((s) => s.trim()).filter(Boolean).forEach((col) => {
+  select.split(',').map((s) => s.trim()).filter(Boolean).forEach((entry) => {
+    // alias:column (PostgREST renames the column).
+    const at = entry.indexOf(':');
+    const alias = at > 0 && !entry.slice(0, at).includes('->') ? entry.slice(0, at) : null;
+    const col = alias ? entry.slice(at + 1) : entry;
     if (col.includes('->')) {
       // JSON path select (a->b->c): PostgREST names the column after the last key.
       const parts = col.split(/->>?/);
-      out[parts[parts.length - 1]] = clone(parts.reduce((obj, part) => (obj == null ? obj : obj[part]), row) ?? null);
-    } else if (col in row) out[col] = clone(row[col]);
+      out[alias || parts[parts.length - 1]] = clone(parts.reduce((obj, part) => (obj == null ? obj : obj[part]), row) ?? null);
+    } else if (col in row) out[alias || col] = clone(row[col]);
   });
   return out;
 }

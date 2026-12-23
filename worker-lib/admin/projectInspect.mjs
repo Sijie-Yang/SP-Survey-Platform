@@ -106,7 +106,9 @@ export async function findProblems(env, args = {}) {
   const days = int(args.days, 14, 1, 90);
   const limit = int(args.limit, 20, 1, 100);
   const now = Date.now();
-  const since = new Date(now - days * DAY_MS).toISOString();
+  // hours (1-72) narrows the window below one day (the hourly watch).
+  const hours = args.hours != null ? int(args.hours, 1, 1, 72) : null;
+  const since = new Date(now - (hours ? hours * 3600000 : days * DAY_MS)).toISOString();
   const sinceQ = encodeURIComponent(since);
 
   const [runs, feedback, updated] = await Promise.all([
@@ -194,7 +196,7 @@ export async function findProblems(env, args = {}) {
   flagged.sort((a, b) => b.score - a.score || String(b.updatedAt).localeCompare(String(a.updatedAt)));
 
   return {
-    window: { days, since },
+    window: hours ? { hours, since } : { days, since },
     assistantRuns: {
       total: runs.length,
       byStatus,
@@ -678,5 +680,55 @@ export async function userActivity(env, args = {}) {
     },
     users: list,
     note: 'Counts only, no answers. Partial (unsubmitted) answers are not stored. Next: admin_project_inspect with a projectId.',
+  };
+}
+
+// ── Hourly watch ─────────────────────────────────────────────────────────────
+
+/**
+ * admin_watch: the cheap first call of the hourly check. Only what needs a look:
+ * failed Assistant runs and walk-through failures of other users' projects,
+ * other users' pages that changed in the window (with a short-lived link to
+ * the draft page, so a script can walk it without the page passing through the
+ * chat) and new site feedback. quiet: true when there is nothing.
+ * @param {{ hours?: number, exclude?: string[] }} args
+ * @param {{ pageLink: (projectId: string) => Promise<string> }} deps
+ */
+export async function watchProblems(env, args = {}, { pageLink }) {
+  const hours = int(args.hours, 1, 1, 72);
+  const since = new Date(Date.now() - hours * 3600000).toISOString();
+  const sinceQ = encodeURIComponent(since);
+  const excludeList = (Array.isArray(args.exclude) ? args.exclude : [])
+    .map((v) => String(v || '').trim().toLowerCase())
+    .filter((v) => v.length >= 8 && !v.includes('@'));
+  const [problems, admins, changed] = await Promise.all([
+    findProblems(env, { hours, limit: 100 }),
+    rest(env, 'admins', '?select=user_id'),
+    rest(env, 'projects', `?draft_updated_at=gte.${sinceQ}&select=id,user_id,name,draft_updated_at,release_managed,published_version,writtenBy:survey_config_draft->spSite->>writtenBy,hasPage:survey_config_draft->spSite->>id&order=draft_updated_at.desc&limit=50`),
+  ]);
+  const adminIds = new Set(admins.map((a) => a.user_id));
+  const theirs = (userId) => Boolean(userId) && !adminIds.has(userId)
+    && !excludeList.some((v) => String(userId).toLowerCase().startsWith(v));
+  const short = (id) => String(id || '').slice(0, 8);
+
+  const attention = problems.projects
+    .filter((p) => theirs(p.owner))
+    .map((p) => ({ projectId: p.projectId, name: p.name, owner: short(p.owner), why: p.flags.filter((f) => /failed Assistant|walk-through/.test(f)) }))
+    .filter((p) => p.why.length);
+  const pages = [];
+  for (const p of changed.filter((row) => theirs(row.user_id) && row.hasPage)) {
+    // eslint-disable-next-line no-await-in-loop
+    pages.push({ projectId: p.id, name: clip(p.name, 80), owner: short(p.user_id), draftUpdatedAt: p.draft_updated_at, published: p.published_version || 0, writtenBy: p.writtenBy || null, pageUrl: await pageLink(p.id) });
+  }
+  const runs = problems.assistantRuns;
+  const feedback = Array.isArray(problems.feedback) ? problems.feedback : [];
+  return {
+    since,
+    quiet: !attention.length && !pages.length && !feedback.length,
+    runs: { total: runs.total, failed: runs.byStatus.failed || 0 },
+    attention,
+    changedPages: pages,
+    feedback,
+    note: 'Other users only (admins and exclude left out). changedPages: walk each pageUrl (GET, 30 min) with the platform walk script; fix a broken page with admin_project_fix_page. Projects with signs: admin_project_inspect.',
   };
 }
