@@ -14,6 +14,8 @@ import {
   unaskedFixedFiles,
   writeSpSchemePage,
   asksTextOnly,
+  pageRandomCalls,
+  unbalancedRandomProblems,
   pageShowsMedia,
 } from './spSchemeGenerate.mjs';
 
@@ -574,5 +576,24 @@ describe('images come first in a new study', () => {
     const out = await writeSpSchemePage({ chat, route: ROUTE, request: 'Change the title', currentHtml: TEXT_PAGE });
     assert.equal(out.imagesFirst, undefined);
     assert.equal(calls.length, 1);
+  });
+});
+
+describe('pages pick with SPSite.draw / SPSite.assign, not Math.random', () => {
+  const page = (js) => `<html><head><script type="application/json" id="sp-scheme">{"note":"Math.random() in text"}</script></head><body><script>${js}</script></body></html>`;
+
+  it('counts Math.random calls in the page scripts only', () => {
+    assert.equal(pageRandomCalls(page('var g = G[Math.floor(Math.random() * 3)]; var h = Math . random();')), 2);
+    assert.equal(pageRandomCalls(page('SPSite.assign("group", G)')), 0);
+  });
+
+  it('a new page that picks with Math.random is sent back; a change only when it adds calls', () => {
+    const random = page('var g = G[Math.floor(Math.random() * 3)];');
+    assert.equal(unbalancedRandomProblems(random).length, 1);
+    assert.match(unbalancedRandomProblems(random)[0].message, /SPSite\.assign/);
+    assert.deepEqual(unbalancedRandomProblems(page('SPSite.draw("images", 5)')), []);
+    // The researcher's own page already had it: an unrelated change does not rewrite their design.
+    assert.deepEqual(unbalancedRandomProblems(random, random), []);
+    assert.equal(unbalancedRandomProblems(page('Math.random(); Math.random();'), random).length, 1);
   });
 });

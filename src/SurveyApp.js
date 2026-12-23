@@ -31,7 +31,7 @@ import registerImageRankingWidget, {
 import { getBrowserId, generateCompletionCode } from './lib/browserId';
 import { applyMapTaskOrder } from './lib/mapAnnotation';
 import { claimBalanceNumber, completeBalanceClaim, countProjectResponses, fetchConditionCounts, recruitmentParticipantDone } from './lib/surveyPublicApi';
-import { balanceResponseMetadata, createBalancePlan, forgetBalanceNumber, localBalanceNumber, recallBalanceNumber, rememberBalanceNumber } from './lib/balancedDraw';
+import { balanceResponseMetadata, createBalancePlan, pageBalancesItself, forgetBalanceNumber, localBalanceNumber, recallBalanceNumber, rememberBalanceNumber } from './lib/balancedDraw';
 import { hashSeed, shuffled } from './lib/shuffle';
 import RecruitmentReturn from './components/RecruitmentReturn';
 import { normalizeRecruitment, readRecruitmentContext, recruitmentCodeFor, recruitmentDoneHere, recruitmentMetadata, recruitmentReturnUrl, rememberRecruitmentDone } from './lib/recruitment';
@@ -738,7 +738,9 @@ export default function SurveyApp() {
         const balanceGroups = mediaPool.length
           ? balanceGroupsForSurvey(finalSurveyJson, mediaPool, resolveMediaFolderTags(projectData, projectData?.config || adminConfig))
           : [];
-        if (balanceGroups.length) {
+        // An SP-Scheme page that draws or assigns itself (SPSite.draw / SPSite.assign) takes the same number.
+        const siteBalances = pageBalancesItself(finalSurveyJson.spSite?.html);
+        if (balanceGroups.length || siteBalances) {
           const practiceRun = fromPreviewLibrary
             || parseInt(urlParams.get('repeat') || '0', 10) > 1
             || Boolean(finalSurveyJson.repeatConfig?.enabled);
@@ -751,8 +753,8 @@ export default function SurveyApp() {
             }
           }
           if (!balance) balance = { n: localBalanceNumber(), claim: 'local', claim_id: null };
-          finalSurveyJson._spBalance = balance;
-          balancePlanRef.current = createBalancePlan(balanceGroups, { number: balance.n, seed: projectId });
+          finalSurveyJson._spBalance = { ...balance, seed: projectId };
+          if (balanceGroups.length) balancePlanRef.current = createBalancePlan(balanceGroups, { number: balance.n, seed: projectId });
           console.log(`⚖️ Balanced sampling: participant number ${balance.n} (${balance.claim})`);
         }
         

@@ -130,3 +130,14 @@ export function balanceResponseMetadata(assignment) {
   if (!assignment || !Number.isInteger(assignment.n)) return {};
   return { balanced_draw: { n: assignment.n, claim: assignment.claim || 'local', claim_id: assignment.claim_id || null } };
 }
+
+/** True when an SP-Scheme page draws or assigns by itself (SPSite.draw / SPSite.assign), so it needs a participant number. */
+export function pageBalancesItself(html) {
+  return /SPSite\s*\.\s*(?:draw|assign)\s*\(/.test(String(html || ''));
+}
+
+/** What an SP-Scheme page is told about its balanced draws: the participant's number and the study's seed. */
+export function siteBalanceBoot(assignment) {
+  if (!assignment || !Number.isInteger(assignment.n) || assignment.n < 0) return null;
+  return { n: assignment.n, seed: String(assignment.seed || '') };
+}

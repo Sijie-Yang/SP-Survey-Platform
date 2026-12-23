@@ -6,6 +6,7 @@ import { clearStoredTrialsAnswer, collectSurveyDataWithTrials, forgetTrialsAnswe
 import { detectPageLanguage, pageHasText } from '../lib/pageLanguage';
 import { surveyUiStrings } from '../lib/surveyLocale';
 import { participantChrome, refusedNotice } from '../lib/participantChrome';
+import { siteBalanceBoot } from '../lib/balancedDraw';
 
 /** Response key holding every request the page sent with data, exactly as sent. */
 export const SP_SITE_REQUESTS_KEY = '__sp_requests';
@@ -238,6 +239,7 @@ export default function SpSiteSurvey({ model, surveyJson, language, mediaPool = 
             description: model.description || '',
             language: language || surveyJson.locale || 'en',
             ...(continueLink ? { continueLink } : {}),
+            ...(siteBalanceBoot(surveyJson._spBalance) ? { balance: siteBalanceBoot(surveyJson._spBalance) } : {}),
           }}
           services={services}
           initialAnswers={initialAnswers}

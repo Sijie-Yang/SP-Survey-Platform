@@ -1407,6 +1407,69 @@ export const SP_SITE_SDK_SOURCE = `
       resolve(d.result);
     }
   });
+  // Balanced draws and assignments (the same scheme as src/lib/balancedDraw.js, which the tests
+  // compare this copy with). The platform hands every participant a number 0, 1, 2 … (a finished
+  // participant keeps theirs, one who leaves gives it back); participant k takes the k-th stretch
+  // of a list laid out as one pass in a fixed random order after another. So after any run of
+  // participants every item has been drawn, and every group assigned, equally often (give or take one).
+  function balHash() {
+    var text = Array.prototype.map.call(arguments, function (p) { return String(p == null ? '' : p); }).join('\\u241f');
+    var h = 0x811c9dc5;
+    for (var i = 0; i < text.length; i += 1) { h ^= text.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+    return h >>> 0;
+  }
+  function balRandom(seed) {
+    var a = (Number(seed) >>> 0) || 0x9e3779b9;
+    return function () {
+      a = (a + 0x6d2b79f5) | 0;
+      var t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function balShuffled(list, rand) {
+    var out = list.slice();
+    for (var i = out.length - 1; i > 0; i -= 1) { var j = Math.floor(rand() * (i + 1)); var t = out[i]; out[i] = out[j]; out[j] = t; }
+    return out;
+  }
+  function balSlice(n, perPerson, number, seed) {
+    var size = Math.max(0, Math.floor(n) || 0);
+    if (!size) return [];
+    var m = Math.max(1, Math.min(Math.floor(perPerson) || 1, size));
+    var k = Math.max(0, Math.floor(number) || 0);
+    var first = k * m, lastPass = Math.floor((first + m - 1) / size), firstPass = Math.floor(first / size);
+    var prev = null, kept = {};
+    for (var q = 0; q <= lastPass; q += 1) {
+      var base = []; for (var b = 0; b < size; b += 1) base.push(b);
+      var order = balShuffled(base, balRandom(balHash(seed, 'pass', q)));
+      if (q > 0) {
+        var passStart = q * size, stretchStart = Math.floor(passStart / m) * m;
+        if (stretchStart < passStart) {
+          var head = Math.min(stretchStart + m - passStart, size);
+          var tail = {}; prev.slice(stretchStart - (q - 1) * size).forEach(function (u) { tail[u] = true; });
+          for (var i = 0; i < head; i += 1) {
+            if (!tail[order[i]]) continue;
+            for (var j = head; j < size; j += 1) { if (!tail[order[j]]) { var t = order[i]; order[i] = order[j]; order[j] = t; break; } }
+          }
+        }
+      }
+      if (q >= firstPass) kept[q] = order;
+      prev = order;
+    }
+    var out = [];
+    for (var s2 = first; s2 < first + m; s2 += 1) out.push(kept[Math.floor(s2 / size)][s2 % size]);
+    return out;
+  }
+  var localBalanceNumber = null;
+  // This participant's number and the study's seed. Previews, practice runs and the walk-through have no
+  // number from the server: they get one at random (as random as before, without the balancing).
+  function balance() {
+    var b = survey && survey.balance;
+    if (b && Number.isInteger(b.n) && b.n >= 0) return { n: b.n, seed: String(b.seed || '') };
+    if (localBalanceNumber == null) localBalanceNumber = Math.floor(Math.random() * 4096);
+    return { n: localBalanceNumber, seed: '' };
+  }
+  function sameValue(a, b) { try { return JSON.stringify(a) === JSON.stringify(b); } catch (e) { return a === b; } }
   window.SPSite = {
     version: '${SP_SITE_VERSION}',
     platform: true,
@@ -1458,11 +1521,40 @@ export const SP_SITE_SDK_SOURCE = `
       }
       return out;
     },
-    // That many files of a folder in random order, none twice; without a number, the whole folder.
-    draw: function (folder, count) {
-      var files = window.SPSite.shuffle(window.SPSite.getMedia(folder));
+    // That many files of a folder (or items of a list the page gives), none twice, in random order; without a
+    // number, all of them. Balanced: across participants every file is drawn equally often (give or take one).
+    // The same call gives the same files again for this participant (a refresh, a second call).
+    draw: function (folder, count, options) {
+      var o = options || {};
+      var fromList = Array.isArray(folder);
+      var items = fromList ? folder.slice() : window.SPSite.getMedia(folder);
+      if (!fromList) {
+        // A fixed order (by name) so that number k means the same files for everyone.
+        items = items.slice().sort(function (a, b) { var x = String(a.name || a.url || ''), y = String(b.name || b.url || ''); return x < y ? -1 : x > y ? 1 : 0; });
+      }
       var n = Number(count);
-      return count != null && isFinite(n) && n >= 0 ? files.slice(0, Math.floor(n)) : files;
+      if (count == null || !isFinite(n) || n < 0 || Math.floor(n) >= items.length) return window.SPSite.shuffle(items);
+      if (Math.floor(n) === 0) return [];
+      var key = String(o.key || (fromList ? 'list:' + items.length : 'folder:' + folder));
+      var bal = balance();
+      var picked = balSlice(items.length, Math.floor(n), bal.n, balHash(bal.seed, 'draw', key)).map(function (i) { return items[i]; });
+      // The order inside one participant's draw is their own.
+      return balShuffled(picked, balRandom(balHash(bal.seed, 'draw-order', key, bal.n)));
+    },
+    // One of the choices for this participant (a group, a condition, a version), balanced: across participants
+    // every choice is given equally often (give or take one). Kept for the participant: when the study has a
+    // question of this name it is answered with the choice, and a participant who comes back gets it again.
+    assign: function (name, choices) {
+      var list = Array.isArray(choices) ? choices : [];
+      if (!list.length) return null;
+      var key = String(name || 'assign');
+      var before = answers[key];
+      for (var i = 0; i < list.length; i += 1) if (before != null && sameValue(list[i], before)) return list[i];
+      var bal = balance();
+      var value = list[balSlice(list.length, 1, bal.n, balHash(bal.seed, 'assign', key))[0]];
+      answers[key] = value;
+      if (window.SPSite.getQuestion(key)) window.SPSite.answer(key, value);
+      return value;
     },
     answer: function (name, value, options) {
       var o = options || {};
