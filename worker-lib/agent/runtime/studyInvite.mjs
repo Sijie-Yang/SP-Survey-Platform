@@ -1,4 +1,5 @@
 import { supabaseRest } from '../../supabaseUserClient.mjs';
+import { emailLayout, escapeHtml } from '../../emailLayout.mjs';
 
 /**
  * Invite someone to a study by email, and tell them by email.
@@ -24,10 +25,6 @@ export function cleanInviteEmail(value) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && email.length <= 254 ? email : '';
 }
 
-function escapeHtml(text) {
-  return String(text || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-}
-
 /**
  * The email for someone who already has an account, in one language: the one the inviter was using
  * (Chinese for a Chinese interface, English otherwise). Names go in 「」 / “”, never in plain ASCII
@@ -43,11 +40,15 @@ export function inviteEmail({ inviter, study, link, language = 'en' }) {
     : `${who} invited you to work on the study “${name}” on SP-Survey.`;
   const action = zh ? '打开研究' : 'Open the study';
   const text = `${line}\n${zh ? '打开：' : 'Open it: '}${link}`;
-  const html = `<div style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;font-size:15px;line-height:1.6;color:#222;max-width:520px">
-<p>${escapeHtml(line)}</p>
-<p><a href="${escapeHtml(link)}" style="display:inline-block;padding:10px 18px;background:#1976d2;color:#fff;border-radius:8px;text-decoration:none;font-weight:600">${action}</a></p>
-<p style="color:#999;font-size:12px">${escapeHtml(link)}</p>
-</div>`;
+  const html = emailLayout({
+    language: zh ? 'zh' : 'en',
+    preheader: line,
+    heading: zh ? '邀请你一起编辑研究' : 'You are invited to a study',
+    paragraphs: [escapeHtml(line)],
+    button: { label: action, url: link },
+    after: [`<span style="color:#8a8a8a;font-size:13px">${zh ? '按钮打不开时，复制这个链接：' : 'If the button does not open, copy this link: '}${escapeHtml(link)}</span>`],
+    reason: zh ? '你收到这封邮件，是因为有人在 sp-survey.org 用你的邮箱邀请了你。' : 'You received this email because someone invited your address on sp-survey.org.',
+  });
   return { subject, text, html };
 }
 
