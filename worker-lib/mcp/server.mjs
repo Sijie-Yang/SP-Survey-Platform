@@ -484,6 +484,23 @@ const TOOLS = [
     },
   },
   {
+    name: 'admin_project_fix_page',
+    description: 'PLATFORM ADMINS ONLY. Fix a platform bug in the page of another user\'s study: replace its SP-Scheme page in the DRAFT, with the same check as sp_scheme_import (a page that fails is not written). Never publishes; the owner is not notified. The page it replaces is kept and the write is logged with your reason; the reply gives backupKey, and restoreKey: backupKey takes the fix back. Change only what the bug needs, never the look, wording or questions. Pass expectedDraftUpdatedAt from admin_project_inspect (overview: project.draftUpdatedAt) read just before, so an edit the owner made meanwhile is never overwritten. One of html, uploadId (a large page staged with sp_scheme_upload_url) or restoreKey. Needs surveys:write and confirm:true.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        projectId: { type: 'string' },
+        html: { type: 'string', description: 'The whole fixed page.' },
+        uploadId: { type: 'string', description: 'A page staged with sp_scheme_upload_url (for large pages).' },
+        restoreKey: { type: 'string', description: 'backupKey of an earlier fix of this project: put that page back.' },
+        expectedDraftUpdatedAt: { type: 'string' },
+        reason: { type: 'string', description: 'Which bug this fixes (kept in the admin log).' },
+        confirm: { type: 'boolean' },
+      },
+      required: ['projectId', 'expectedDraftUpdatedAt', 'reason', 'confirm'],
+    },
+  },
+  {
     name: 'wiki_list',
     description: 'PLATFORM ADMINS ONLY. List SP-Wiki pages online (/docs/<page_key>), the built-in page keys, and wiki submissions with their status, to decide whether to add a page, edit one, or revise a submission. Needs surveys:read.',
     inputSchema: { type: 'object', properties: {} },
@@ -1076,7 +1093,7 @@ const TOOLS = [
 ];
 
 /** Tools only platform admins can use: hidden from everyone else in tools/list (the server checks again on every call). */
-export const ADMIN_ONLY_TOOLS = new Set(['admin_find_problems', 'admin_project_inspect', 'admin_user_activity', 'template_publish', 'template_delete', 'template_tags', 'paper_list', 'paper_save', 'news_list', 'news_save', 'wiki_list', 'wiki_submit', 'model_bench_routes', 'model_bench_start', 'model_bench_result', 'preview_library']);
+export const ADMIN_ONLY_TOOLS = new Set(['admin_find_problems', 'admin_project_inspect', 'admin_user_activity', 'admin_project_fix_page', 'template_publish', 'template_delete', 'template_tags', 'paper_list', 'paper_save', 'news_list', 'news_save', 'wiki_list', 'wiki_submit', 'model_bench_routes', 'model_bench_start', 'model_bench_result', 'preview_library']);
 
 // title + hints for every tool (MCP tool annotations; the Claude connector directory requires them).
 // read: only reads. destructive: may overwrite or delete what is already there. All tools act on SP-Survey only (openWorldHint false).
@@ -1098,6 +1115,7 @@ const TOOL_ANNOTATIONS = {
   model_bench_start: ['Bench a model on SP-Scheme pages (admin)', ADD],
   model_bench_result: ['Read model bench results (admin)', READ],
   admin_find_problems: ['Find projects with signs of a bug (admin)', READ],
+  admin_project_fix_page: ['Fix the page of a user\'s study (admin)', CHANGE],
   admin_project_inspect: ['Look into any user\'s project (admin)', READ],
   admin_user_activity: ['See which users were active (admin)', READ],
   paper_save: ['Save papers to the paper library (admin)', CHANGE],
@@ -1263,6 +1281,14 @@ async function callTool(env, auth, request, name, args = {}) {
       const { previewLibraryTool } = await import('../admin/previewLibrary.mjs');
       const out = await previewLibraryTool(env, args);
       return toolResult(out, Boolean(out?.error));
+    }
+    case 'admin_project_fix_page': {
+      requireScope(auth, 'surveys:write');
+      if (!(await isPlatformAdmin(env, auth.userId))) return toolResult({ error: 'Only platform admins can fix other users\' pages.', code: 'ADMIN_ONLY' }, true);
+      if (!args.confirm) return toolResult({ error: 'This replaces the draft page of another user\'s study. Set confirm:true to do that.', code: 'CONFIRM_REQUIRED' }, true);
+      const { fixProjectPage } = await import('../admin/projectFix.mjs');
+      const out = await fixProjectPage(env, auth.userId, args, request, { importSpScheme });
+      return toolResult(out, out?.changed === false);
     }
     case 'admin_find_problems':
     case 'admin_user_activity':
