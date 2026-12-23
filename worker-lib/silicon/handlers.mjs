@@ -25,6 +25,21 @@ const MAX_UNITS_PER_RUN = 400;
 const DEFAULT_BUDGET_TOKENS = 25000;
 const MAX_BUDGET_TOKENS = 100000;
 
+/**
+ * How a handler reads rows for the caller. A browser request carries the user's Supabase token,
+ * so row security does the owner check. An MCP connector token carries none: then the service
+ * role reads, always filtered to the caller's own rows (ownerFilter).
+ */
+function readAs(auth) {
+  return auth?.accessToken ? { accessToken: auth.accessToken } : { serviceRole: true };
+}
+
+function ownerFilter(auth) {
+  if (auth?.accessToken) return '';
+  if (!auth?.userId) throw Object.assign(new Error('Not signed in'), { status: 401 });
+  return `&user_id=eq.${encodeURIComponent(auth.userId)}`;
+}
+
 function requireProject(projectId) {
   if (!projectId) throw Object.assign(new Error('projectId is required'), { status: 400 });
 }
@@ -32,8 +47,8 @@ function requireProject(projectId) {
 async function getOwnedProjectMedia(env, auth, projectId) {
   const rows = await supabaseRest(env, {
     path: '/rest/v1/projects',
-    accessToken: auth.accessToken,
-    query: `?id=eq.${encodeURIComponent(projectId)}&select=id,preloaded_images,draft_updated_at,image_dataset_config`,
+    ...readAs(auth),
+    query: `?id=eq.${encodeURIComponent(projectId)}${ownerFilter(auth)}&select=id,preloaded_images,draft_updated_at,image_dataset_config`,
   });
   const row = Array.isArray(rows) ? rows[0] : null;
   if (!row) {
@@ -59,8 +74,8 @@ export async function listSiliconPersonas(env, auth, projectId) {
   requireProject(projectId);
   const rows = await supabaseRest(env, {
     path: '/rest/v1/silicon_personas',
-    accessToken: auth.accessToken,
-    query: `?project_id=eq.${encodeURIComponent(projectId)}&select=*&order=updated_at.desc`,
+    ...readAs(auth),
+    query: `?project_id=eq.${encodeURIComponent(projectId)}${ownerFilter(auth)}&select=*&order=updated_at.desc`,
   });
   return { success: true, personas: rows || [] };
 }
@@ -89,6 +104,43 @@ export async function createSiliconPersona(env, auth, body) {
     prefer: 'return=representation',
   });
   return { success: true, persona: Array.isArray(rows) ? rows[0] : rows, prompt };
+}
+
+export const MAX_PERSONAS_PER_BATCH = 200;
+
+/** Add many personas to one owned project in one write (MCP). Names must be unique in the batch. */
+export async function createSiliconPersonas(env, auth, body) {
+  requireProject(body?.projectId);
+  await getOwnedProjectMedia(env, auth, body.projectId);
+  const list = Array.isArray(body.personas) ? body.personas : [];
+  if (!list.length) throw Object.assign(new Error('personas must be a non-empty list'), { status: 400 });
+  if (list.length > MAX_PERSONAS_PER_BATCH) {
+    throw Object.assign(new Error(`At most ${MAX_PERSONAS_PER_BATCH} personas per call`), { status: 400 });
+  }
+  const seen = new Set();
+  const rows = list.map((item, index) => {
+    const attributes = item?.attributes && typeof item.attributes === 'object' ? item.attributes : {};
+    if (JSON.stringify(attributes).length > 16000) {
+      throw Object.assign(new Error(`Persona ${index + 1}: attributes are too large`), { status: 400 });
+    }
+    const name = String(item?.name || '').trim().slice(0, 80);
+    if (!name) throw Object.assign(new Error(`Persona ${index + 1}: name is required`), { status: 400 });
+    if (seen.has(name)) throw Object.assign(new Error(`Persona name "${name}" appears twice`), { status: 400 });
+    seen.add(name);
+    const prompt = String(item?.prompt || personaPrompt(attributes)).trim().slice(0, 4000);
+    return { project_id: body.projectId, user_id: auth.userId, name, attributes, prompt };
+  });
+  const created = await supabaseRest(env, {
+    path: '/rest/v1/silicon_personas',
+    method: 'POST',
+    serviceRole: true,
+    body: rows,
+    prefer: 'return=representation',
+  });
+  return {
+    success: true,
+    created: (created || []).map((row) => ({ id: row.id, name: row.name })),
+  };
 }
 
 export async function updateSiliconPersona(env, auth, id, body) {
@@ -253,7 +305,7 @@ export async function listSiliconResponsesService(env, runId) {
   return { success: true, responses: rows || [] };
 }
 
-export async function createSiliconRun(env, auth, body, request, ctx) {
+export async function createSiliconRun(env, auth, body, request, ctx, { loadDraft = null } = {}) {
   requireProject(body?.projectId);
   await requireSiliconBackgroundSchema(env);
   const settings = await loadUserAiSettings(env, auth.userId);
@@ -275,7 +327,9 @@ export async function createSiliconRun(env, auth, body, request, ctx) {
     requireConfigured: true,
     credential: credentials.find((row) => row.provider === provider),
   });
-  const draft = await getDraft(env, auth.accessToken, body.projectId, request);
+  const draft = auth.accessToken
+    ? await getDraft(env, auth.accessToken, body.projectId, request)
+    : await (loadDraft || (() => { throw Object.assign(new Error('Not signed in'), { status: 401 }); }))(body.projectId);
   const projectMedia = await getOwnedProjectMedia(env, auth, body.projectId);
   const report = questionSupportReport(draft.surveyConfig || {}, null);
   const requestedNames = Array.isArray(body.questionNames) && body.questionNames.length
@@ -298,8 +352,8 @@ export async function createSiliconRun(env, auth, body, request, ctx) {
   if (!personaIds.length) throw Object.assign(new Error('Select at least one persona'), { status: 400 });
   const ownedPersonas = await supabaseRest(env, {
     path: '/rest/v1/silicon_personas',
-    accessToken: auth.accessToken,
-    query: `?project_id=eq.${encodeURIComponent(body.projectId)}&select=*`,
+    ...readAs(auth),
+    query: `?project_id=eq.${encodeURIComponent(body.projectId)}${ownerFilter(auth)}&select=*`,
   });
   const ownedPersonaIds = new Set((ownedPersonas || []).map((row) => row.id));
   if (personaIds.some((id) => !ownedPersonaIds.has(id))) {
@@ -612,7 +666,7 @@ export async function getSiliconProgress(env, auth, runId, after = 0) {
   const cursor = Number(after || 0);
   const events = await supabaseRest(env, {
     path: '/rest/v1/silicon_answer_events',
-    accessToken: auth.accessToken,
+    ...readAs(auth),
     query: `?run_id=eq.${encodeURIComponent(runId)}${cursor ? `&id=gt.${encodeURIComponent(cursor)}` : ''}&select=id,type,question_name,payload,created_at,response_id&order=id.asc`,
   }).catch(() => []);
   return {
@@ -640,8 +694,8 @@ export async function getSiliconProgress(env, auth, runId, after = 0) {
 export async function getSiliconRun(env, auth, runId) {
   const rows = await supabaseRest(env, {
     path: '/rest/v1/silicon_runs',
-    accessToken: auth.accessToken,
-    query: `?id=eq.${encodeURIComponent(runId)}&select=*`,
+    ...readAs(auth),
+    query: `?id=eq.${encodeURIComponent(runId)}${ownerFilter(auth)}&select=*`,
   });
   const run = Array.isArray(rows) ? rows[0] : null;
   if (!run) throw Object.assign(new Error('Run not found'), { status: 404 });
@@ -649,9 +703,10 @@ export async function getSiliconRun(env, auth, runId) {
 }
 
 export async function listSiliconResponses(env, auth, runId) {
+  if (!auth?.accessToken) await getSiliconRun(env, auth, runId);
   const rows = await supabaseRest(env, {
     path: '/rest/v1/silicon_responses',
-    accessToken: auth.accessToken,
+    ...readAs(auth),
     query: `?run_id=eq.${encodeURIComponent(runId)}&select=*&order=created_at.asc`,
   });
   return { success: true, responses: rows || [] };
@@ -681,7 +736,7 @@ export async function getSiliconCompare(env, auth, runId) {
   const units = await listSiliconUnits(env, runId);
   const events = await supabaseRest(env, {
     path: '/rest/v1/silicon_answer_events',
-    accessToken: auth.accessToken,
+    ...readAs(auth),
     query: `?run_id=eq.${encodeURIComponent(runId)}&select=type&order=id.asc`,
   }).catch(() => []);
   const eventCounts = units.length
@@ -711,7 +766,7 @@ export async function exportSiliconRun(env, auth, runId) {
   const counts = units.length ? countsFromUnits(units) : null;
   const events = await supabaseRest(env, {
     path: '/rest/v1/silicon_answer_events',
-    accessToken: auth.accessToken,
+    ...readAs(auth),
     query: `?run_id=eq.${encodeURIComponent(runId)}&select=*&order=id.asc`,
   }).catch(() => []);
   return {
