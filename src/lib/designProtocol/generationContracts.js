@@ -157,7 +157,7 @@ const TYPE_OVERLAYS = {
     minimumExample: { type: 'checkbox', name: 'text_tags', title: 'Which apply?', choices: GENERIC_CHOICES },
   },
   ranking: {
-    useWhen: 'Rank researcher-defined text items',
+    useWhen: 'Rank researcher-defined text items; "pick the N most important and order them" is a ranking with maxSelectedChoices: N (only those N are ranked)',
     answerOptions: 'researcher_defined',
     answerShape: 'rankedList',
     analysisFamily: 'rankedList',

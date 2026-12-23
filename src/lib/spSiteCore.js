@@ -46,7 +46,7 @@ export const ANSWER_SHAPES = {
   boolean: 'true or false',
   choice: 'one choices[].value (string)',
   multiChoice: 'an array of choices[].value',
-  ranking: 'an array of every choices[].value, best first',
+  ranking: 'an array of every choices[].value, best first; when the question has rankCount (declared as maxSelectedChoices: only the top N are ranked), exactly rankCount of them, best first',
   sliders: 'an object { <dimension id>: number }',
   matrix: 'an object { <row value>: <column value> } for every row',
   allocation: 'an object { <choice value>: points } summing to budget',

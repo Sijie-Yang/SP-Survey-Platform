@@ -184,6 +184,8 @@ export default function StudioAssistant({ project, config, defaultMode = 'spsche
   const sendingPointed = useRef(null);
   const pointedNow = useRef(pointed);
   pointedNow.current = pointed;
+  // The researcher undid the AI's last change: the next message tells the AI, once.
+  const undoneRef = useRef(false);
   const assistant = useSurveyAssistant({
     currentProject: project,
     surveyConfig: config,
@@ -197,7 +199,9 @@ export default function StudioAssistant({ project, config, defaultMode = 'spsche
       // The message is on its way: the labels over the box have done their work (a comment handed to
       // the AI brings its own, and leaves the box's labels alone).
       if (sent?.length && sent === pointedNow.current) onPointedChange?.([]);
-      return { walkCheck: walkFacts.current?.(message) || null, ...(sent?.length ? { pointed: sent } : {}) };
+      const undone = undoneRef.current;
+      undoneRef.current = false;
+      return { walkCheck: walkFacts.current?.(message) || null, ...(sent?.length ? { pointed: sent } : {}), ...(undone ? { undoneLastChange: true } : {}) };
     },
     onSurveyConfigChange: (next, meta = {}) => {
       if (meta?.persisted) onSaved?.();
@@ -209,6 +213,7 @@ export default function StudioAssistant({ project, config, defaultMode = 'spsche
     // still the stored one, so an undo never lands on a page written after it.
     onSaveRestored: async (restored, { replacesPage = null } = {}) => {
       const result = await onSaveConfig?.(restored, { quiet: true, replacesPage });
+      if (result?.success) undoneRef.current = true;
       return { ok: Boolean(result?.success), message: result?.error ? `⚠️ ${result.error}` : '' };
     },
   });

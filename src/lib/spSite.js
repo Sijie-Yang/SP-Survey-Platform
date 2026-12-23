@@ -9,6 +9,7 @@
  * same as for a standard survey. Pure module; the React host is SpSiteFrame.
  */
 
+import { rankCountOf } from './rankingStats.js';
 import { applyMediaToElement } from './surveyMediaInjection';
 import { sliderScale } from './sliderScale';
 import { normalizeMediaEntry } from './mediaUtils';
@@ -188,6 +189,11 @@ export function buildSiteQuestions(surveyJson, { language } = {}) {
       q.columns = itemList(element.columns, lang);
     }
     if (kind === 'allocation') q.budget = Number(element.budget ?? 100);
+    // "Pick the 3 most important of 15 and order them": only the top N are ranked.
+    if (kind === 'ranking') {
+      const top = rankCountOf(element);
+      if (top) q.rankCount = top;
+    }
     if (kind === 'annotation') {
       q.tools = (element.allowedTools?.length ? element.allowedTools : ['point', 'line', 'polygon', 'bbox']).map(String);
       q.labels = itemList(element.annotationLabels, lang).map((l) => l.text);
@@ -222,6 +228,9 @@ export function buildSiteQuestions(surveyJson, { language } = {}) {
 }
 
 function fail(reason) { return { ok: false, reason }; }
+
+export { rankCountOf };
+
 
 function asValue(item) {
   return String(typeof item === 'object' && item ? item.value ?? item.text : item);
@@ -289,7 +298,9 @@ export function validateSiteAnswer(question, value, choices = question?.choices)
       const ranked = allowed.filter((v) => !(choices || []).find((c) => c.value === v)?.tie);
       if (new Set(list).size !== list.length) return fail('Ranking items must be unique');
       if (list.some((v) => !ranked.includes(v))) return fail(`Every item must be one of ${ranked.join(', ')}`);
-      if (list.length !== ranked.length) return fail(`Rank all ${ranked.length} items`);
+      const top = Number(question.rankCount) > 0 && Number(question.rankCount) < ranked.length ? Number(question.rankCount) : 0;
+      if (top && list.length !== top) return fail(`Rank exactly ${top} items (the top ${top}), best first`);
+      if (!top && list.length !== ranked.length) return fail(`Rank all ${ranked.length} items`);
       return { ok: true, value: list };
     }
     case 'sliders': {
