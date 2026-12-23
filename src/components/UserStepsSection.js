@@ -19,7 +19,7 @@ import { ROAD, accountRow, getUserSteps, weekRows } from '../lib/userStepsView';
 import { useLanguageRefresh } from '../contexts/RegionContext';
 import { tr } from '../lib/adminLang';
 
-// 平台管理 → 平台增长 → 走到哪一步. Data: get_user_steps() in supabase/user_steps.sql.
+// 平台管理 → 用户 → 用户流失 → 走到哪一步 (weeksOnly; the account list lives in 用户信息). Data: get_user_steps() in supabase/user_steps.sql.
 // Chinese only, like the rest of 平台管理.
 
 const cardSx = { borderRadius: 2, boxShadow: '0 2px 12px rgba(0,0,0,0.06)' };
@@ -114,7 +114,7 @@ function AccountTable({ rows }) {
   );
 }
 
-export default function UserStepsSection() {
+export default function UserStepsSection({ weeksOnly = false } = {}) {
   useLanguageRefresh();
   const [state, setState] = useState({ loading: true, data: null, error: null, missing: false });
   const [all, setAll] = useState(false);
@@ -162,6 +162,7 @@ export default function UserStepsSection() {
               )}
             </CardContent>
           </Card>
+          {weeksOnly ? null : (
           <Card sx={{ ...cardSx, mt: 2 }}>
             <CardContent sx={{ p: 2.5 }}>
               <Typography variant="body2" fontWeight={600} sx={{ mb: 1 }}>{tr("最近注册的账号", "Latest accounts")}</Typography>
@@ -179,6 +180,7 @@ export default function UserStepsSection() {
               )}
             </CardContent>
           </Card>
+          )}
         </>
       )}
     </Box>
