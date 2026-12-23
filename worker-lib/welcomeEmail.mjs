@@ -8,6 +8,8 @@
  * Sent from no-reply@, replies go to contact@. Nothing here ever blocks sign-up.
  */
 
+import { emailLayout, emailLink, escapeHtml, EMAIL_CONTACT } from './emailLayout.mjs';
+
 export const WELCOME_FROM = 'SP-Survey <no-reply@sp-survey.org>';
 export const WELCOME_REPLY_TO = 'contact@sp-survey.org';
 const NEW_ACCOUNT_MS = 30 * 60 * 1000;
@@ -19,30 +21,39 @@ export function welcomeEmail({ language = 'en' } = {}) {
   const lines = zh
     ? {
       subject: '欢迎使用 SP-Survey',
-      hello: '你好，欢迎注册 SP-Survey！',
-      start: '在工作台里用一句话描述你的研究，AI 会帮你做出第一版问卷：',
+      hello: '欢迎使用 SP-Survey',
+      start: '在工作台里用一句话描述你的研究，AI 会帮你做出第一版问卷。也可以从模板库里挑一个已发表研究的问卷直接改。',
       open: '打开工作台',
-      contact: '使用中有任何问题或想法，直接回复这封邮件，或写信到 contact@sp-survey.org，我们会尽快回复。也可以在论坛提问：',
+      contact: '有任何问题或想法，直接回复这封邮件就能找到我们，或写信到',
+      forumLead: '也可以在论坛提问：',
       sign: 'SP-Survey 团队',
+      reason: '你收到这封邮件，是因为你刚在 sp-survey.org 注册了账号。只发这一次。',
     }
     : {
       subject: 'Welcome to SP-Survey',
-      hello: 'Hi, and welcome to SP-Survey!',
-      start: 'Describe your study in a sentence in Studio and the AI drafts the first version of your survey:',
+      hello: 'Welcome to SP-Survey',
+      start: 'Describe your study in a sentence in Studio and the AI drafts the first version of your survey. Or start from a template of a published study and change it.',
       open: 'Open Studio',
-      contact: 'Questions or ideas? Just reply to this email or write to contact@sp-survey.org and we will get back to you. You can also ask in the forum:',
+      contact: 'Questions or ideas? Just reply to this email to reach us, or write to',
+      forumLead: 'You can also ask in the forum: ',
       sign: 'The SP-Survey team',
+      reason: 'You received this email because you just signed up at sp-survey.org. We only send it once.',
     };
   const studio = `${SITE}/studio`;
   const forum = `${SITE}/forum`;
-  const text = [lines.hello, '', lines.start, studio, '', lines.contact, forum, '', lines.sign].join('\n');
-  const html = `<div style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;font-size:15px;line-height:1.6;color:#222;max-width:520px">
-<p>${lines.hello}</p>
-<p>${lines.start}</p>
-<p><a href="${studio}" style="display:inline-block;padding:10px 18px;background:#1976d2;color:#fff;border-radius:8px;text-decoration:none;font-weight:600">${lines.open}</a></p>
-<p>${lines.contact.replace('contact@sp-survey.org', '<a href="mailto:contact@sp-survey.org">contact@sp-survey.org</a>')} <a href="${forum}">${forum.replace('https://', '')}</a></p>
-<p>${lines.sign}</p>
-</div>`;
+  const text = [lines.hello, '', lines.start, studio, '', `${lines.contact} ${EMAIL_CONTACT}`, `${lines.forumLead}${forum}`, '', lines.sign].join('\n');
+  const html = emailLayout({
+    language: zh ? 'zh' : 'en',
+    preheader: lines.start,
+    heading: lines.hello,
+    paragraphs: [escapeHtml(lines.start)],
+    button: { label: lines.open, url: studio },
+    after: [
+      `${escapeHtml(lines.contact)} ${emailLink(`mailto:${EMAIL_CONTACT}`, EMAIL_CONTACT)}${zh ? '。' : '.'}`,
+      `${escapeHtml(lines.forumLead)}${emailLink(forum, 'sp-survey.org/forum')}`,
+    ],
+    reason: lines.reason,
+  });
   return { subject: lines.subject, text, html };
 }
 
