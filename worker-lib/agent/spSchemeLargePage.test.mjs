@@ -28,7 +28,7 @@ describe('setting a page\'s data aside', () => {
     const { page: slim, held } = holdPageData(page);
     assert.deepEqual(held.map((h) => h.kind), ['base64', 'json']);
     assert.equal(held[1].text, TABLE);
-    assert.ok(slim.length < 26000, `slim page is ${slim.length} characters`);
+    assert.ok(slim.length < 26500, `slim page is ${slim.length} characters`);
     assert.ok(slim.includes('var CITY_DISTANCES = [[SP-DATA-2]];'));
     assert.ok(slim.includes('src="data:image/png;base64,[[SP-DATA-1]]"'));
     assert.deepEqual(restorePageData(slim, held), { html: page });

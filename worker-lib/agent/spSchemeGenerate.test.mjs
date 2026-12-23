@@ -136,7 +136,7 @@ describe('SP-Scheme page writer', () => {
     assert.equal(contentsProblems('<script>SPSite.screens([{ id: "a" }], show); SPSite.showing("a");</script>').length, 0);
     // The spec's own example page gives its contents.
     assert.equal(contentsProblems(buildExampleSite()).length, 0);
-    const check = checkGeneratedPage(buildExampleSite().replace(/SPSite\.showing\(ids\[n\]\);/, ''));
+    const check = checkGeneratedPage(buildExampleSite().replace(/SPSite\.showing\(screens\[n\]\.id\);/, ''));
     assert.equal(check.ok, false);
     assert.match(check.problems[0].message, /SPSite\.showing\(id\)/);
   });

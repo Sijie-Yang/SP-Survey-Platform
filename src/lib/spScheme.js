@@ -352,19 +352,21 @@ __SHIM__
 SPSite.onReady(function (ctx) {
   var app = document.getElementById('app');
   var esc = function (s) { var d = document.createElement('div'); d.textContent = s == null ? '' : s; return d.innerHTML; };
-  var screens = [welcome, duel, scales];
-  var ids = ['welcome', 'pairs', 'scales'];
+  // ONE list holds every screen: its id, its title for the contents, and the function that draws it.
+  // Add, remove or reorder screens here and nowhere else.
+  var screens = [
+    { id: 'welcome', title: 'Welcome and consent', draw: welcome },
+    { id: 'pairs', title: 'Which street feels safer', draw: duel },
+    { id: 'scales', title: 'Rating scales', draw: scales }
+  ];
   var screen = 0;
   var trial = 0;
   // Every screen is drawn through show(), which tells the platform where the participant is.
-  function show(n) { screen = n; SPSite.showing(ids[n]); screens[n](); }
+  function show(n) { screen = n; SPSite.showing(screens[n].id); screens[n].draw(); }
   function next() { trial = 0; if (screen + 1 < screens.length) show(screen + 1); }
+  function indexOfScreen(id) { for (var i = 0; i < screens.length; i += 1) { if (screens[i].id === id) return i; } return 0; }
   // The page's contents: the preview lists these screens and opens any of them, and the walk-through opens each one.
-  SPSite.screens([
-    { id: 'welcome', title: 'Welcome and consent' },
-    { id: 'pairs', title: 'Which street feels safer' },
-    { id: 'scales', title: 'Rating scales' }
-  ], function (id) { trial = 0; show(Math.max(0, ids.indexOf(id))); });
+  SPSite.screens(screens, function (id) { trial = 0; show(indexOfScreen(id)); });
 
   // A participant who refreshes or comes back continues where they stopped:
   // ctx.answers holds what is already recorded.
