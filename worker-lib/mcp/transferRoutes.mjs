@@ -9,6 +9,7 @@
  */
 
 import {
+  ADMIN_PAGE_PATH_PREFIX,
   DOWNLOAD_PATH_PREFIX,
   UPLOAD_PATH_PREFIX,
   verifyTransferToken,
@@ -88,9 +89,41 @@ async function handleDownload(request, env, token) {
   return handleDataDownload(env, claims, { method: request.method });
 }
 
-/** Response for /api/mcp/upload/* and /api/mcp/download/*, or null for any other path. */
+/**
+ * GET /api/mcp/admin-page/<token>: the draft page of a project, for a platform admin's
+ * walk-through script (admin_watch). The admin is checked again when the link is used.
+ */
+async function handleAdminPage(request, env, token) {
+  if (request.method !== 'GET') return json({ ok: false, error: 'Use GET.', code: 'METHOD_NOT_ALLOWED' }, 405, { allow: 'GET' });
+  const claims = await verifyTransferToken(env, token, 'adminpage');
+  const { isPlatformAdmin } = await import('../agent/projectLifecycle.mjs');
+  if (!(await isPlatformAdmin(env, claims.userId))) return json({ ok: false, error: 'Admins only.', code: 'ADMIN_ONLY' }, 403);
+  const { supabaseRest } = await import('../supabaseUserClient.mjs');
+  const rows = await supabaseRest(env, {
+    path: '/rest/v1/projects',
+    serviceRole: true,
+    query: `?id=eq.${encodeURIComponent(claims.projectId)}&select=html:survey_config_draft->spSite->>html,draft_updated_at`,
+  });
+  const html = rows?.[0]?.html;
+  if (!html) return json({ ok: false, error: 'This project has no page.', code: 'NO_PAGE' }, 404);
+  return new Response(html, {
+    status: 200,
+    headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-draft-updated-at': String(rows[0].draft_updated_at || '') },
+  });
+}
+
+/** Response for /api/mcp/upload/*, /api/mcp/download/* and /api/mcp/admin-page/*, or null for any other path. */
 export async function handleMcpTransferRoutes(request, env) {
   const { pathname } = new URL(request.url);
+  if (pathname.startsWith(ADMIN_PAGE_PATH_PREFIX)) {
+    try {
+      const token = tokenFrom(pathname, ADMIN_PAGE_PATH_PREFIX);
+      if (!token) return json({ ok: false, error: 'This link is not valid.', code: 'INVALID_LINK' }, 401);
+      return await handleAdminPage(request, env, token);
+    } catch (error) {
+      return errorJson(error);
+    }
+  }
   const isUpload = pathname.startsWith(UPLOAD_PATH_PREFIX);
   const isDownload = pathname.startsWith(DOWNLOAD_PATH_PREFIX);
   if (!isUpload && !isDownload) return null;

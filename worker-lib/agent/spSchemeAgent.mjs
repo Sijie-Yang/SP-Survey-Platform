@@ -155,7 +155,8 @@ async function readImportBytes(env, ctx, args) {
   const uploadId = String(args.uploadId);
   if (!UPLOAD_ID_RE.test(uploadId)) throw fail('Invalid uploadId.', 400, 'BAD_UPLOAD_ID');
   // The key is built from the caller's own id: another user's upload is never found.
-  const key = stagingKey(ctx.userId, uploadId);
+  // (An admin fixing another user's page reads the admin's own uploads: ctx.stagingUserId.)
+  const key = stagingKey(ctx.stagingUserId || ctx.userId, uploadId);
   const got = await getPrefixObject(env, key);
   if (!got.configured) throw fail('R2 is not configured on this server.', 503, 'R2_NOT_CONFIGURED');
   if (!got.bytes) throw fail(`No upload found for this uploadId. Run the curl line from sp_scheme_upload_url first (links expire after 30 minutes; a staged upload may be removed after 2 hours, and only your ${MAX_STAGED_UPLOADS} most recent are kept).`, 404, 'UPLOAD_NOT_FOUND');
@@ -568,7 +569,7 @@ export async function importSpScheme(env, ctx, args = {}, request) {
     // Written by the built-in AI (sp_scheme_write_page): Studio may then ask it to fix a dead end
     // on its own. A page the researcher uploaded never carries this, so it is never sent to the AI unasked.
     if (nextConfig.spSite && args.writtenBy === 'assistant') nextConfig.spSite.writtenBy = 'assistant';
-    const draftBody = { surveyConfig: nextConfig, expectedDraftUpdatedAt: expected, writer: { tool: 'sp_scheme_import' } };
+    const draftBody = { surveyConfig: nextConfig, expectedDraftUpdatedAt: expected, writer: ctx.writer || { tool: 'sp_scheme_import' } };
     // The library may not have changed since it was read (updated_at), or
     // another writer's library change would be lost.
     const libraryGuards = { updated_at: row.updated_at ?? null };
@@ -618,7 +619,7 @@ export async function importSpScheme(env, ctx, args = {}, request) {
     }
   }
   if (source.stagedKey) {
-    await deletePrefixMedia(env, stagingPrefix(ctx.userId), [source.stagedKey]).catch(() => {});
+    await deletePrefixMedia(env, stagingPrefix(ctx.stagingUserId || ctx.userId), [source.stagedKey]).catch(() => {});
   }
 
   const links = linksFor(appOrigin(request, env), projectId, row);
