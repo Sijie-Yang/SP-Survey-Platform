@@ -17,6 +17,7 @@
 
 import { finalizeSpSchemeImport, spSchemeMediaPlan, summarizeSpSchemeImport } from './spSchemeImport';
 import { uploadPlannedMedia } from './spSchemeMediaImport';
+import { carryOldPageFolders } from './pageFolderCarry';
 import { recordUserStep } from './userSteps';
 import { deleteImagesFromR2, projectR2Prefix, r2KeyFromUrl, uploadImageToR2 } from './r2';
 import { normalizeFolderPath, normalizeMediaEntry } from './mediaUtils';
@@ -156,10 +157,9 @@ export async function importIntoStudio({ prepared, project = null, userId = null
     }
     const base = projectConfig(target);
     const config = finalizeSpSchemeImport(report, upload, base);
-    // A new page without folders or images of its own keeps the folders the old page was linked to.
-    if (config.spSite && !fullPlan && !config.spSite.mediaFolders?.length && base.spSite?.mediaFolders?.length) {
-      config.spSite.mediaFolders = [...base.spSite.mediaFolders];
-    }
+    // A new page without folders or images of its own keeps the folders the old page was linked to,
+    // unless it shows no images at all.
+    carryOldPageFolders(config, base, fullPlan);
     // A replaced entry leaves the library in the same save that adds its new file.
     const library = (media.preloadedImages || []).filter((entry) => !oldRefs.has(storedKey(entry) || entry?.url));
     const saved = await saveStudioProject({

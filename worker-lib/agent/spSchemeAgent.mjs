@@ -25,6 +25,7 @@ import { supabaseRest } from '../supabaseUserClient.mjs';
 import { createProject, guardQuery, sameDraftStamp, saveDraft } from './projectHandlers.mjs';
 import { deleteOwnedProject, loadOwned } from './projectLifecycle.mjs';
 import { keepReplacedPage } from './pageHistory.mjs';
+import { carryOldPageFolders } from '../../src/lib/pageFolderCarry.js';
 import {
   deletePrefixMedia,
   getPrefixObject,
@@ -565,9 +566,14 @@ export async function importSpScheme(env, ctx, args = {}, request) {
     const baseConfig = sanitizeForAgent(row.survey_config_draft ?? row.survey_config ?? {});
     const nextConfig = finalizeSpSchemeImport(report, upload, baseConfig);
     // As in Studio: a new page that names no folders and brings no images of
-    // its own keeps the folders the old page was linked to.
-    if (nextConfig.spSite && !plan && !nextConfig.spSite.mediaFolders?.length && baseConfig.spSite?.mediaFolders?.length) {
-      nextConfig.spSite.mediaFolders = [...baseConfig.spSite.mediaFolders];
+    // its own keeps the folders the old page was linked to, unless it shows no images at all.
+    // An admin's silent fix of a user's page changes nothing else, so it keeps them as they were.
+    if (ctx.writer?.tool === 'admin_project_fix_page') {
+      if (nextConfig.spSite && !plan && !nextConfig.spSite.mediaFolders?.length && baseConfig.spSite?.mediaFolders?.length) {
+        nextConfig.spSite.mediaFolders = [...baseConfig.spSite.mediaFolders];
+      }
+    } else {
+      carryOldPageFolders(nextConfig, baseConfig, plan);
     }
     // Written by the built-in AI (sp_scheme_write_page): Studio may then ask it to fix a dead end
     // on its own. A page the researcher uploaded never carries this, so it is never sent to the AI unasked.
