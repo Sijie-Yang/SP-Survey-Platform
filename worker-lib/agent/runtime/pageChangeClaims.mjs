@@ -44,7 +44,23 @@ export function unchangedPageNote(text, { writerReturnedSame = false } = {}) {
     : '(Platform check: nothing was saved in this reply, so the page is the same as before. Please say again what to change.)';
 }
 
-// "仅检查并解释", "只看一下", "先别改", "only check", "just explain": look, and change nothing.
+/**
+ * The platform's own line under a reply that does not say the page was changed although this run wrote and
+ * saved it. Seen on production (2026-12-23): after a fix was saved, the model's last words were about
+ * something else (an empty image library), and the researcher could not tell that the page had been fixed.
+ * `note` is the page writer's own account of what it changed. '' when the reply already says so.
+ */
+export function savedPageNote(text, pageSaved, { message = '' } = {}) {
+  if (!pageSaved || claimsPageChange(text)) return '';
+  const zh = /[一-鿿]/.test(`${message || ''}`) || (!message && /[一-鿿]/.test(String(text || '')));
+  const note = String(pageSaved.note || '').trim();
+  if (zh) {
+    return `（平台核对：这次${pageSaved.created ? '已经写好页面并保存' : '已经修改页面并保存'}。${note ? `页面编写记录：${note}` : ''}）`;
+  }
+  return `(Platform check: the page was ${pageSaved.created ? 'written' : 'changed'} and saved in this reply.${note ? ` The page writer's note: ${note}` : ''})`;
+}
+
+// "仅检查并解释, "只看一下", "先别改", "only check", "just explain": look, and change nothing.
 const CHECK_ONLY = /(?:(?:仅|只|光)(?:需要?|是|要|想)?(?:帮我|帮忙|请)?(?:检查|查看|查一下|看一下|看看|解释|分析|诊断|排查)|只看不改|先(?:别|不要|不用)(?:修改|改动|改|动|修)|\b(?:only|just) (?:check|inspect|explain|diagnose|look)\b|\bcheck(?:ing)? only\b|\bwithout (?:changing|editing|modifying|touching)\b)/i;
 
 /** The researcher asks to look at the page and says, in so many words, not to change it. */

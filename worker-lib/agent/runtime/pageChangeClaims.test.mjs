@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { claimsPageChange, reportsPageProblem, unchangedPageNote } from './pageChangeClaims.mjs';
+import { claimsPageChange, reportsPageProblem, savedPageNote, unchangedPageNote } from './pageChangeClaims.mjs';
 
 test('a reply that says the page changed is noticed', () => {
   assert.equal(claimsPageChange('The range for Safety, Liveliness, and Walkability is now correctly set to 1–7.'), true);
@@ -29,4 +29,28 @@ test('the note follows the reply language', () => {
 test('after the page writer handed the page back as it was, the note says so', () => {
   assert.match(unchangedPageNote('已修复，现在可以继续了。', { writerReturnedSame: true }), /和之前完全一样，没有任何改动/);
   assert.match(unchangedPageNote('Fixed: the button now goes on.', { writerReturnedSame: true }), /exactly the same as before/);
+});
+
+test('savedPageNote: a reply that does not say the page was changed, after it was saved, gets the platform line with the writer\'s note', () => {
+  const saved = { created: false, note: '排序题改成只排前 3 项，其余不记名次。' };
+  // Production 2026-12-23: the fix was saved, the last words were about the image library.
+  const note = savedPageNote('目前图片库是空的，没有可以整理的文件。请问您想移动哪些文件？', saved, { message: '平台像参与者一样把页面走了一遍。' });
+  assert.match(note, /^（平台核对：这次已经修改页面并保存。页面编写记录：排序题改成只排前 3 项/);
+  assert.ok(!note.includes('\n'));
+  // The reply already says so: nothing is added.
+  assert.equal(savedPageNote('已经把排序题改好了，现在只需要排前 3 项。', saved, { message: '修一下' }), '');
+  assert.equal(savedPageNote('I have fixed the ranking screen.', saved, { message: 'fix it' }), '');
+  // No page saved in this run: nothing is added.
+  assert.equal(savedPageNote('目前图片库是空的。', null, { message: '看看' }), '');
+});
+
+test('savedPageNote: English, a first page, and no writer note', () => {
+  assert.equal(
+    savedPageNote('Which files should I move?', { created: true, note: '' }, { message: 'A street survey' }),
+    '(Platform check: the page was written and saved in this reply.)',
+  );
+  assert.equal(
+    savedPageNote('Which files should I move?', { created: false, note: 'Consent now leads to the screening question.' }, { message: 'It is stuck' }),
+    '(Platform check: the page was changed and saved in this reply. The page writer\'s note: Consent now leads to the screening question.)',
+  );
 });

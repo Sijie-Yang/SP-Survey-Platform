@@ -6,6 +6,7 @@ import {
   isLengthStopReason,
   nextRequiredTool,
   normalizeToolCalls,
+  pageSavedBy,
   repairFamilyKey,
   runToolLoop,
   shouldBlockIncompleteArgs,
@@ -125,6 +126,55 @@ describe('runtime tool loop', () => {
     } finally {
       globalThis.fetch = originalFetch;
     }
+  });
+
+  it('tells finalReply that the page was saved in this run, with the writer\'s note, even when a reminder came after the model\'s report', async () => {
+    const route = resolveModelRoute('qwen-dashscope', 'qwen3.6-flash');
+    const originalFetch = globalThis.fetch;
+    let turn = 0;
+    globalThis.fetch = async () => {
+      turn += 1;
+      if (turn === 1) return sseToolCalls([{ id: 'c1', name: 'sp_scheme_write_page', args: { request: 'fix the ranking' } }]);
+      // The report, then (after the reminder) words about something else: those are what the researcher would see.
+      return turn === 2 ? sseText('Ranking now takes the top 3 only.') : sseText('The image library is empty. Which files should I move?');
+    };
+    try {
+      const registry = createToolRegistry([
+        { name: 'sp_scheme_write_page', minPermission: 'edit_draft', parameters: { type: 'object', properties: {} }, execute: async () => ({ saved: true, changed: 'page_changed', note: 'Ranking asks for\nthe top 3 only.', draftUpdatedAt: 'v2', surveyConfig: { title: 'S', pages: [] } }) },
+      ]);
+      const seen = [];
+      const result = await runToolLoop({
+        apiKey: 'test-key',
+        provider: 'qwen-dashscope',
+        baseUrl: route.baseUrl,
+        model: route.model.id,
+        modelRecord: route.model,
+        protocol: route.protocol,
+        compat: route.model.compat,
+        messages: [{ role: 'user', content: 'The ranking screen is stuck.' }],
+        registry,
+        ctx: { permission: 'edit_draft' },
+        requireCapabilities: false,
+        writeTools: ['sp_scheme_write_page'],
+        beforeFinalReply: () => 'You did not organise the library.',
+        finalReply: (text, facts) => { seen.push(facts); return `${text} [${facts.pageSaved?.note || 'none'}]`; },
+      });
+      assert.equal(turn, 3);
+      assert.deepEqual(seen, [{ pageSaved: { created: false, note: 'Ranking asks for the top 3 only.' } }]);
+      assert.equal(result.content, 'The image library is empty. Which files should I move? [Ranking asks for the top 3 only.]');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('pageSavedBy: only a saved page write counts, and an earlier one of the same run is kept', () => {
+    assert.equal(pageSavedBy({ saved: true, surveyConfig: {} }), null);
+    assert.equal(pageSavedBy({ saved: true, changed: 'page_unchanged', unchanged: true }), null);
+    const first = pageSavedBy({ saved: true, changed: 'page_created', note: 'A' });
+    assert.deepEqual(first, { pageSaved: { created: true, note: 'A' } });
+    // A later setting saved in the same run does not lose it; a later page change keeps "first page".
+    assert.deepEqual(pageSavedBy({ saved: true, surveyConfig: {} }, first), first);
+    assert.deepEqual(pageSavedBy({ saved: true, changed: 'page_changed', note: 'B' }, first), { pageSaved: { created: true, note: 'B' } });
   });
 
   it('adds the note to every reply after the page writer handed the page back as it was', async () => {
