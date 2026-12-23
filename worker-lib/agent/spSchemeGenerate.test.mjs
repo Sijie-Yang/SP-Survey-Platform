@@ -13,6 +13,8 @@ import {
   renamedChoiceValues,
   unaskedFixedFiles,
   writeSpSchemePage,
+  asksTextOnly,
+  pageShowsMedia,
 } from './spSchemeGenerate.mjs';
 
 const GOOD = buildExampleSite().trim();
@@ -515,5 +517,62 @@ describe('an answer that runs out of room', () => {
     assert.equal(out.passed, true);
     assert.ok(out.html.includes('"value":"12-22"'));
     assert.match(calls[1].messages.at(-1).content, /Question "day" stores different values now: "12-22" became "2025-12-22"/);
+  });
+});
+
+// A new study written as a plain questionnaire: the page passes every check but shows no images.
+const TEXT_PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Walk</title>
+<script type="application/json" id="sp-scheme">{"format":"sp-scheme-package","spScheme":"2.0","survey":{"title":"Walk","pages":[{"name":"p1","elements":[{"type":"rating","name":"comfort","title":"How comfortable was your last walk?","isRequired":true,"rateMin":1,"rateMax":5,"minRateDescription":"Not at all","maxRateDescription":"Very"}]}]}}</script>
+</head><body><main id="app"></main><script>
+SPSite.onReady(function (ctx) {
+  var app = document.getElementById('app');
+  function show(id) {
+    SPSite.showing(id);
+    if (id === 'end') { app.innerHTML = '<p>Thanks</p>'; return; }
+    app.innerHTML = '<p>How comfortable?</p><button id="b">5</button>';
+    var b = document.getElementById('b');
+    b.onclick = function () { b.disabled = true; SPSite.answer('comfort', 5).then(function (r) { if (!r.ok) { b.disabled = false; return; } SPSite.complete(); show('end'); }); };
+  }
+  SPSite.screens([{ id: 'q', title: 'Question' }, { id: 'end', title: 'End' }], show);
+  show(ctx.answers && ctx.answers.comfort != null ? 'end' : 'q');
+});
+</script></body></html>`;
+
+describe('images come first in a new study', () => {
+  it('tells pages with images from text-only ones, and a request for no images', () => {
+    assert.equal(checkGeneratedPage(TEXT_PAGE).ok, true);
+    assert.equal(pageShowsMedia(TEXT_PAGE), false);
+    assert.equal(pageShowsMedia(GOOD), true);
+    for (const t of ['做一个纯文字问卷', '不要图片，只要问卷', 'A plain questionnaire, no images please', 'text-only survey']) assert.equal(asksTextOnly(t), true, t);
+    for (const t of ['我想做一个高密度历史街区游客感知的研究', 'How safe do streets feel?']) assert.equal(asksTextOnly(t), false, t);
+  });
+
+  it('a new study written without images gets one round to make images the main tasks', async () => {
+    const { chat, calls } = fakeChat([fenced(TEXT_PAGE, '做好了纯文字问卷。'), fenced(GOOD, '现在以看图评分为主，请上传照片。')]);
+    const out = await writeSpSchemePage({ chat, route: ROUTE, request: '我想做一个高密度历史街区游客感知的研究' });
+    assert.equal(out.imagesFirst, 'added');
+    assert.equal(out.html, GOOD);
+    assert.match(out.reply, /看图/);
+    assert.match(calls[1].messages.at(-1).content, /shows participants no images/);
+    assert.match(calls[0].messages[0].content, /images come first/);
+  });
+
+  it('keeps a text-only study when the researcher asked for one, and asks only once', async () => {
+    const asked = fakeChat([fenced(TEXT_PAGE)]);
+    const plain = await writeSpSchemePage({ chat: asked.chat, route: ROUTE, request: '做一个纯文字问卷，不要图片' });
+    assert.equal(asked.calls.length, 1);
+    assert.equal(plain.imagesFirst, undefined);
+    const stubborn = fakeChat([fenced(TEXT_PAGE)]);
+    const kept = await writeSpSchemePage({ chat: stubborn.chat, route: ROUTE, request: 'How do people feel walking in old towns?' });
+    assert.equal(kept.imagesFirst, 'kept-text');
+    assert.equal(kept.passed, true);
+    assert.equal(stubborn.calls.length, 2);
+  });
+
+  it('never asks when an existing page is changed', async () => {
+    const { chat, calls } = fakeChat([fenced(TEXT_PAGE)]);
+    const out = await writeSpSchemePage({ chat, route: ROUTE, request: 'Change the title', currentHtml: TEXT_PAGE });
+    assert.equal(out.imagesFirst, undefined);
+    assert.equal(calls.length, 1);
   });
 });

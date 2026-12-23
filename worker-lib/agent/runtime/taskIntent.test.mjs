@@ -72,3 +72,18 @@ describe('task boundaries', () => {
     }
   });
 });
+
+describe('a walk-through fix request', () => {
+  it('asks only for the page to be fixed, whatever screens, contents or media it names', async () => {
+    const { classifyUserIntent: classify, isWalkFixRequest } = await import('./taskIntent.mjs');
+    const message = '平台像参与者一样把页面走了一遍。走到「最关键因素与改善建议」（目录第 7 屏 / 共 10 屏）时页面停住了：这一屏答完后，按前进也不往下走。其他内容不要改。';
+    assert.equal(isWalkFixRequest(message), true);
+    const intent = classify(message, 'spscheme');
+    assert.equal(intent.draftWrite, true);
+    assert.equal(intent.mediaLibrary, false);
+    assert.equal(intent.publishNow, false);
+    assert.equal(intent.readOnly, false);
+    // The same words typed by a researcher are still read as they are.
+    assert.equal(isWalkFixRequest('目录第 7 屏有问题'), false);
+  });
+});

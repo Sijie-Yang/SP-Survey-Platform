@@ -120,6 +120,7 @@ export function liveProgressLine(live, language = 'zh') {
       'fit-library': L('Fitting the page to the media library', '正在让页面用上图片库里的文件'),
       resume: L('Making the page continue after a refresh', '正在让页面刷新后能接着做'),
       'image-facts': L('Checking how the page draws images', '正在核对页面怎么抽图'),
+      'images-first': L('Making images the main tasks of the study', '正在把问卷改成以看图作答为主'),
       blocks: L('The page is too long to write again in one go; changing only the parts that change', '页面太长，一次写不完，改为只改需要改的地方'),
       continue: L('Writing the rest of the change', '正在接着写没写完的部分'),
     }[live.why] || L('Writing the page', '正在写页面');
@@ -131,7 +132,7 @@ export function liveProgressLine(live, language = 'zh') {
 
 const WRITE_TOOLS = new Set(['sp_scheme_write_page', 'survey_apply_operations', 'survey_apply_main_page', 'survey_submit_generated_draft']);
 // Writer rounds after the first: the platform has checked the page and something is being put right.
-const CHECK_ROUNDS = new Set(['repair', 'fit-library', 'resume', 'image-facts', 'continue']);
+const CHECK_ROUNDS = new Set(['repair', 'fit-library', 'resume', 'image-facts', 'images-first', 'continue']);
 
 /**
  * Where the first version of a study is, as four stages a researcher can

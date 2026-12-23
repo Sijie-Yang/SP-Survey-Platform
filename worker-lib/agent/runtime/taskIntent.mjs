@@ -235,13 +235,36 @@ function classifyClauseBase(clause, { publish = true, media = true } = {}) {
   return 'answer';
 }
 
+// The requests Studio's walk-through check sends to the Assistant when a page cannot be finished
+// (the admin scan reads them too). They ask for one thing: fix the page.
+const WALK_FIX_STARTS = [
+  'The platform walked through the page',
+  'The platform\'s automatic walk-through',
+  'The platform pressed through the page',
+  'With the files now in the media library',
+  '平台像参与者一样把页面走了一遍',
+  '平台用几组不同的选项',
+  '平台自动把页面',
+  '平台的自动试走',
+  '平台把页面走到了提交',
+  '按图片库现有的文件数',
+];
+export const isWalkFixRequest = (message) => {
+  const text = String(message || '').trimStart();
+  return WALK_FIX_STARTS.some((start) => text.startsWith(start));
+};
+
 export function classifyUserIntent(message, assistantMode = 'agent') {
   const text = textOf(message);
-  const continuePrior = requestsContinuePriorTask(text);
-  const clauses = splitClauses(text);
-  const parts = (clauses.length ? clauses : [text]).flatMap(classifyClause).filter(Boolean);
+  // A walk-through fix request names screens, the contents (目录) and the media it met: words that
+  // would read as other asks (seen 2026-12-23: "目录第 7 屏" read as organising the image library,
+  // and the reply after the fix talked about the library). It asks for the page to be fixed, nothing else.
+  const walkFix = isWalkFixRequest(text);
+  const continuePrior = !walkFix && requestsContinuePriorTask(text);
+  const clauses = walkFix ? [] : splitClauses(text);
+  const parts = walkFix ? ['draft_edit'] : (clauses.length ? clauses : [text]).flatMap(classifyClause).filter(Boolean);
   const unique = [...new Set(parts)];
-  const explanation = isExplanationOrNegation(text);
+  const explanation = !walkFix && isExplanationOrNegation(text);
   const pageCount = isPageCountQuestion(text);
   let goals = unique;
   if (continuePrior && !goals.includes('draft_edit')) goals = ['draft_edit', ...goals];
@@ -254,7 +277,7 @@ export function classifyUserIntent(message, assistantMode = 'agent') {
   // A restore publishes the restored version by itself: "restore v2 and publish" asks for one thing.
   const versionRestore = goals.includes('version_restore');
   if (versionRestore) goals = goals.filter((goal) => goal !== 'publish');
-  const publishNow = !explanation && !versionRestore && asksToPublishNow(text);
+  const publishNow = !walkFix && !explanation && !versionRestore && asksToPublishNow(text);
   if (publishNow && !goals.includes('publish')) goals = [...goals, 'publish'];
   if (!goals.length) goals = ['answer'];
   const mixed = goals.length > 1;
