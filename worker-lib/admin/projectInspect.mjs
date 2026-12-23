@@ -11,6 +11,7 @@
  */
 
 import { supabaseRest } from '../supabaseUserClient.mjs';
+import { isWalkFixRequest } from '../agent/runtime/taskIntent.mjs';
 import { checkSiteHtml, flatElements, siteMatchLevel } from '../../src/lib/spSiteCore.js';
 
 const DAY_MS = 86400000;
@@ -65,19 +66,8 @@ export async function logAdminRead(env, adminId, { projectId = null, tool, part 
   } catch { /* the audit table may be missing; the read still goes ahead */ }
 }
 
-// Messages Studio's walk-through check sends to the Assistant when a page cannot be finished.
-const WALK_PATTERNS = [
-  'The platform walked through the page',
-  'The platform\'s automatic walk-through',
-  'The platform pressed through the page',
-  'With the files now in the media library',
-  '平台用几组不同的选项',
-  '平台自动把页面',
-  '平台的自动试走',
-  '平台把页面走到了提交',
-  '按图片库现有的文件数',
-];
-export const isWalkCheckMessage = (text) => WALK_PATTERNS.some((p) => String(text || '').startsWith(p));
+// Messages Studio's walk-through check sends to the Assistant when a page cannot be finished (one list, kept with the intent check).
+export const isWalkCheckMessage = (text) => isWalkFixRequest(text);
 
 /** Real study responses vs practice rows and test fills (see src/lib/practiceRows.js). */
 function countResponses(rows, sinceIso) {

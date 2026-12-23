@@ -75,6 +75,7 @@ You write the study page for SP-Survey's built-in Assistant. The request below c
 - Never show a participant a placeholder picture. When a folder has no file the page can use, show one plain sentence that the survey is not ready yet.
 - Always write "imageNote" in the survey JSON when the study shows images: what the page really does, in the researcher's language. Say it for every question that shows images: drawn at random (how many each round, how many rounds, from which folder, whether an image can come twice) or fixed (which files). The researcher confirms it on the study page.
 - While the media library is empty (or the folder the page reads holds no files yet), the researcher has to upload after you. End the "imageNote" with what to upload: the folder by its name, at least how many files, and, when the page pairs or picks files by name, the names it looks for now with one example (for instance street01_before.jpg and street01_after.jpg). Offer it as one way, not a demand: say the researcher may also upload files under their own names and ask you to fit the page to them. When the researcher already described their files or names, write the page for those.
+- SP-Survey is a platform for visual perception studies: images come first. When you write a new study and its topic is a place, an environment or anything a picture can show (streets, districts, parks, buildings, interiors, landscapes, products), build its main tasks around images the participants look at and answer about (rating, choosing between images, ranking, marking spots), with the platform's own media questions; recall, background and open questions may follow, kept short. Write a text-only questionnaire only when the researcher asks for one (no images, a plain questionnaire) or the topic cannot be shown in pictures. An empty media library is no reason for a text-only study: follow the rules for an empty library, and say in your first sentences that the study shows images and that the researcher uploads their own photos.
 - Write what participants read in the language the researcher writes in, unless they ask for another language.
 - Keep it simple and tidy: a clear welcome with consent, the tasks, and a short end. Works on phones.
 - Look. Unless the researcher asks for another look, every page follows this design; the example page shows it for a pair of images and for sliders, and the other kinds of screens follow the same rules:
@@ -410,6 +411,25 @@ function imageFactsMessage(facts, said = '') {
   ].join('\n');
 }
 
+/** The researcher asked for a study without images (a plain questionnaire, no pictures). */
+export function asksTextOnly(text) {
+  return /纯文字|纯文本|文字问卷|文字版|不要图|不用图|不需要图|无需图|不放图|不加图|不配图|没有图|无图|不含图|no (?:images?|pictures?|photos?)|without (?:any )?(?:images?|pictures?|photos?)|text[- ]only|questionnaire only|plain questionnaire/i.test(String(text || ''));
+}
+
+/** Whether a page shows images (or other media) to participants. */
+export function pageShowsMedia(html) {
+  const facts = pageImageFacts(html);
+  return Boolean(facts?.plan?.usesImages) || /SPSite\s*\.\s*(?:getMedia|draw|vr\s*\.\s*show|gaze\s*\.\s*track)\s*\(/.test(String(html || ''));
+}
+
+function imagesFirstMessage() {
+  return [
+    'The platform read your page: it shows participants no images. SP-Survey is a platform for visual perception studies, and the researcher did not ask for a study without images.',
+    '',
+    'Rewrite the study so its main tasks are about images the participants look at (rate each image, choose between images, rank images or mark spots on them) with the platform\'s own media questions and a media folder named after the topic; keep the useful questions you wrote as short recall or background parts after the image tasks. Follow the rules for an empty media library (imageNote says what to upload). Start with one or two short sentences, in the researcher\'s language, saying that the study now shows images and what they upload; then the complete index.html in one ```html block.',
+  ].join('\n');
+}
+
 function resumeMessage() {
   return [
     `The platform read your page: ${SITE_RESUME_WARNING}`,
@@ -511,11 +531,14 @@ export async function writeSpSchemePage(options) {
   let askedImageFacts = false;
   let awaitingFactsAnswer = false;
   let askedToResume = false;
+  // A new study about something pictures can show gets images unless the researcher asked for none.
+  const wantImages = !html0 && !asksTextOnly(text);
+  let askedImagesFirst = false;
   let unusedAnswer = null;
   let unapplied = null;
   let continued = 0;
   // The refresh round, the image-facts round and the rounds that carry on a cut-off answer are outside the repair budget.
-  const lastRound = () => MAX_REPAIR_ROUNDS + (askedImageFacts ? 1 : 0) + (askedToResume ? 1 : 0) + continued;
+  const lastRound = () => MAX_REPAIR_ROUNDS + (askedImageFacts ? 1 : 0) + (askedToResume ? 1 : 0) + (askedImagesFirst ? 1 : 0) + continued;
   for (let round = 0; round <= lastRound(); round += 1) {
     rounds += 1;
     const roundWhy = why;
@@ -544,7 +567,7 @@ export async function writeSpSchemePage(options) {
     }
     const taken = takePage(answer);
     const html = taken.html;
-    if (round === 0) reply = extractReply(answer);
+    if (round === 0 || (roundWhy === 'images-first' && html)) reply = extractReply(answer);
     if (awaitingFactsAnswer) unusedAnswer = extractUnusedMedia(answer);
     // "OK" to the image facts: the page stands as it is.
     if (awaitingFactsAnswer && !html) break;
@@ -563,12 +586,22 @@ export async function writeSpSchemePage(options) {
     if (large && ranOut && continued < MAX_CONTINUE_ROUNDS) continued += 1;
     const gaps = gapsOf(html);
     const resumes = Boolean(html) && pageReadsAnswers(html);
-    const score = pageScore(summary) + gaps.length + (resumes ? 0 : 0.5);
+    const noMedia = wantImages && Boolean(html) && !pageShowsMedia(html);
+    const score = pageScore(summary) + gaps.length + (resumes ? 0 : 0.5) + (noMedia ? 0.75 : 0);
     if (html && (!best || score < best.score)) best = { html, summary, gaps, score, resumes };
     // Blocks that could not be applied: that is all there is to fix this round.
     const fixes = large && !html ? summary.problems : pageFixList(summary);
     if (!html && taken.problems) unapplied = taken.problems;
     const pageFine = summary.ok && !fixes.length;
+    // A new page with no images although the researcher did not ask for that: one round to make images the main tasks.
+    const imagesFirst = pageFine && noMedia && !askedImagesFirst;
+    if (imagesFirst) {
+      askedImagesFirst = true;
+      why = 'images-first';
+      messages.push({ role: 'assistant', content: answer.slice(0, 200000) || '(empty answer)' });
+      messages.push(ask(imagesFirstMessage()));
+      continue;
+    }
     // A page that passes but does not fit the library gets one round to fit it.
     const fitLibrary = pageFine && gaps.length > 0 && !askedToFitLibrary;
     // A page that passes but would start over after a refresh gets one round to continue instead.
@@ -628,6 +661,8 @@ export async function writeSpSchemePage(options) {
     // repairs = rounds spent fixing problems or fitting the library; imageCheck = the image-facts round: 'none' | 'ok' | 'changed'.
     repairs,
     imageCheck,
+    // A new study written without images was asked once to show images: 'added' or 'kept-text' (the model did not).
+    ...(askedImagesFirst ? { imagesFirst: pageShowsMedia(best.html) ? 'added' : 'kept-text' } : {}),
     // A large page: changed with blocks (how many were applied), its data set aside meanwhile (how many pieces).
     ...(large && (tooLong || forceBlocks) ? { largePage: { blocks: blocksApplied, dataKept: large.held.length, dataChars: large.held.reduce((sum, piece) => sum + piece.text.length, 0) } } : {}),
     // Changed with blocks (a large page, or one the researcher pointed at): how many were applied (0: the model sent the whole page after all).
