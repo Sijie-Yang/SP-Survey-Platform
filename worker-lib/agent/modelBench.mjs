@@ -144,6 +144,21 @@ export const BENCH_PROMPTS = Object.freeze([
     text: '我会上传 30 对街道改造前后的照片，文件名成对（例如 street01_before.jpg 和 street01_after.jpg）。每位参与者随机看其中 8 对，每对里两张照片的左右位置随机，请参与者点选更喜欢的一张。最后问年龄和性别。',
   },
   {
+    // A place study that never mentions pictures: the page should still be built around images (images first).
+    id: 'no-image-mention-zh',
+    text: '做一个高密度历史街区游客步行体验的调查：了解游客对街道拥挤程度、步行舒适度、街道风貌的感受，以及他们的游览习惯和基本信息。',
+  },
+  {
+    // Asked for without images: no image tasks may be added.
+    id: 'text-only-zh',
+    text: '做一个纯文字问卷，不要图片：了解居民对社区公园的使用频率、满意度和改进建议，最后问年龄和性别。',
+  },
+  {
+    // Groups and a page-held list: assigned and drawn with SPSite.assign / SPSite.draw, never Math.random.
+    id: 'groups-zh',
+    text: '我上传了 120 张公园照片。把参与者随机分成 4 组，每组用不同的评分说明（看图打分 1 到 7 分，每组的说明措辞不同），每人从全部照片里随机看 10 张打分。最后问年龄。',
+  },
+  {
     // An existing page plus the study's media library: the page must end up reading the library.
     id: 'fit-library-zh',
     text: '我把图片换成了自己上传的街景照片。请把页面改成用我上传的这些图，其他内容不变。',
