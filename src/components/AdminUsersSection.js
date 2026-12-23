@@ -33,10 +33,12 @@ import NotificationsActive from '@mui/icons-material/NotificationsActive';
 import ChatBubbleOutline from '@mui/icons-material/ChatBubbleOutline';
 import ExpandMore from '@mui/icons-material/ExpandMore';
 import ExpandLess from '@mui/icons-material/ExpandLess';
+import PersonOff from '@mui/icons-material/PersonOff';
+import Person from '@mui/icons-material/Person';
 import UserStepsSection from './UserStepsSection';
 import { ROAD } from '../lib/userStepsView';
 import { STATUS, churnSummary, getAdminUsers, matchesSearch, sortRows, userRows } from '../lib/adminUsersView';
-import { PAPER, STAGES, messageFor, nextSteps, setUserFollowup, stageOf } from '../lib/adminFollowup';
+import { COLD_DAYS, MIN_RESPONSES, PAPER, STAGES, messageFor, nextSteps, setUserFollowup, stageOf } from '../lib/adminFollowup';
 import { useLanguageRefresh } from '../contexts/RegionContext';
 import { tr } from '../lib/adminLang';
 
@@ -115,6 +117,20 @@ function MuteButton({ row, onAction, busy }) {
   );
 }
 
+function InternalButton({ row, onAction, busy }) {
+  const on = row.internal;
+  const label = on ? tr('取消内部账号', 'Not an internal account') : tr('标为内部账号（自己人或测试号，所有列表和统计都不算）', 'Mark as internal (our own or a test account; left out of all lists and counts)');
+  return (
+    <Tooltip title={label}>
+      <span>
+        <IconButton size="small" disabled={busy} aria-label={on ? tr('取消内部账号', 'Not an internal account') : tr('标为内部账号', 'Mark as internal')} onClick={(e) => { e.stopPropagation(); onAction(row, 'internal', on ? 'false' : 'true'); }}>
+          {on ? <Person fontSize="small" /> : <PersonOff fontSize="small" />}
+        </IconButton>
+      </span>
+    </Tooltip>
+  );
+}
+
 function CopyMessageButton({ row, stage }) {
   const text = messageFor(row, stage);
   if (!text) return null;
@@ -138,6 +154,8 @@ function FollowupBox({ row, onAction, busy }) {
         <PaperSelect row={row} onAction={onAction} busy={busy} />
         <CopyMessageButton row={row} stage={stage} />
         <MuteButton row={row} onAction={onAction} busy={busy} />
+        <InternalButton row={row} onAction={onAction} busy={busy} />
+        {row.internal ? <Typography variant="caption" color="text.secondary">{tr('内部账号', 'Internal')}</Typography> : null}
         {row.followup?.muted ? <Typography variant="caption" color="text.secondary">{tr('不打扰', 'Do not disturb')}</Typography> : null}
       </Box>
       <Typography variant="body2" sx={{ mb: 1 }}>{stage.todo}</Typography>
@@ -365,7 +383,7 @@ function SopCard() {
           {open ? <ExpandLess /> : <ExpandMore />}
         </Box>
         <Typography variant="body2" color="text.secondary">
-          {tr('每个人自动落在一个阶段；到了该联系的时候出现在下面。联系完点「已联系」，同一阶段过一段时间才会再提醒。论文进展由你手动改。', 'Everyone falls into one stage automatically and shows up below when a contact is due. After contacting, press “Contacted”; the same stage asks again only after a while. You set paper progress by hand.')}
+          {tr(`每个人自动落在一个阶段；到了该联系的时候出现在下面。联系完点「已联系」，同一阶段过一段时间才会再提醒。论文进展由你手动改。真实回答不到 ${MIN_RESPONSES} 份按还没收到数据算；${COLD_DAYS} 天以上没动静的不再提醒（论文阶段除外）。`, `Everyone falls into one stage automatically and shows up below when a contact is due. After contacting, press “Contacted”; the same stage asks again only after a while. You set paper progress by hand. Fewer than ${MIN_RESPONSES} real responses counts as no data yet; accounts quiet for more than ${COLD_DAYS} days are not asked again (except the paper stages).`)}
         </Typography>
         {open ? (
           <Box sx={{ overflowX: 'auto', mt: 1.5 }}>
@@ -443,6 +461,7 @@ function NextPanel({ rows, onAction, busyId }) {
                         </Button>
                         {['ended', 'writing', 'published'].includes(stage.key) ? <PaperSelect row={row} onAction={onAction} busy={busyId === row.id} /> : null}
                         <MuteButton row={row} onAction={onAction} busy={busyId === row.id} />
+                        <InternalButton row={row} onAction={onAction} busy={busyId === row.id} />
                       </TableCell>
                     </TableRow>
                   ))}
@@ -592,7 +611,10 @@ export default function AdminUsersSection() {
     return () => { cancelled = true; };
   }, [attempt]);
 
-  const rows = useMemo(() => (state.data ? userRows(state.data) : []), [state.data]);
+  const [showInternal, setShowInternal] = useState(false);
+  const allRows = useMemo(() => (state.data ? userRows(state.data) : []), [state.data]);
+  const internalCount = allRows.filter((r) => r.internal).length;
+  const rows = useMemo(() => (showInternal ? allRows : allRows.filter((r) => !r.internal)), [allRows, showInternal]);
 
   // One button press → one set_user_followup call; the answer replaces that account's record.
   const onAction = async (row, action, value) => {
@@ -618,6 +640,11 @@ export default function AdminUsersSection() {
         <Typography variant="body2" color="text.secondary" sx={{ flex: 1, minWidth: 200 }}>
           {tr('不含管理员账号。“动静”= 登录、打开工作台、改项目、用 AI，或自己的问卷收到真实回答。', 'Admin accounts excluded. “Activity” = signing in, opening the workspace, changing a project, using the AI, or a real response to one of their studies.')}
         </Typography>
+        {internalCount ? (
+          <Button size="small" onClick={() => setShowInternal(!showInternal)}>
+            {showInternal ? tr(`隐藏 ${internalCount} 个内部账号`, `Hide ${internalCount} internal accounts`) : tr(`已隐藏 ${internalCount} 个内部账号`, `${internalCount} internal accounts hidden`)}
+          </Button>
+        ) : null}
         <Tooltip title={tr('刷新', 'Refresh')}>
           <span>
             <IconButton size="small" aria-label={tr('刷新', 'Refresh')} disabled={state.loading} onClick={() => setAttempt((n) => n + 1)}>

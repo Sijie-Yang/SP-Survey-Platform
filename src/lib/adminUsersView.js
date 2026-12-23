@@ -86,6 +86,7 @@ export function userRow(user, now = Date.now()) {
     steps: user?.steps || {},
     projectList: Array.isArray(user?.project_list) ? user.project_list : [],
     followup: user?.followup || null,
+    internal: Boolean(user?.followup?.internal),
   };
 }
 

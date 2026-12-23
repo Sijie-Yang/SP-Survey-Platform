@@ -96,6 +96,16 @@ test('next steps: who to contact first, and 已联系 moves them to waiting', as
   expect(screen.getByText('现在该联系 0 个人')).toBeInTheDocument();
 });
 
+test('internal accounts are hidden until asked for', async () => {
+  getAdminUsers.mockResolvedValue({ error: null, data: { users: [...users, { ...users[2], id: 'u-me', email: 'me+test@x.org', followup: { internal: true } }] } });
+  render(<AdminUsersSection />);
+  await screen.findByTestId('admin-users-next');
+  fireEvent.click(screen.getByRole('button', { name: '用户信息' }));
+  expect(screen.queryByText('me+test@x.org')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '已隐藏 1 个内部账号' }));
+  expect(screen.getByText('me+test@x.org')).toBeInTheDocument();
+});
+
 test('says which SQL file to run while the function is missing', async () => {
   getAdminUsers.mockResolvedValue({ data: null, error: 'x', missing: true });
   render(<AdminUsersSection />);
