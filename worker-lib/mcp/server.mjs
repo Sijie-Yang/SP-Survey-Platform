@@ -466,12 +466,13 @@ const TOOLS = [
   },
   {
     name: 'admin_project_inspect',
-    description: 'PLATFORM ADMINS ONLY, read-only. Look into one project of any user, one part per call. part overview (default): owner, versions, the questions and page participants get vs the draft, the platform page check, empty media folders the page asks for, response counts (real, practice, test fills, by revision), Assistant runs and a list of flags. part content: questions and settings (which draft|published, pages paged with offset/limit). part page: the page HTML in chunks (offset/limit chars). part media: media files by folder. part responses: the owner\'s results summary (questionName for one question; list:true for the latest rows, includeAnswers:true adds answers). part assistant: latest runs; runId gives that run\'s steps (messages, tool calls and results, errors; walk-through fix requests are marked walkCheck). Respondent answers are personal data: read only what the bug needs and do not copy them elsewhere. Every call is logged. Needs surveys:read and results:read.',
+    description: 'PLATFORM ADMINS ONLY, read-only. Look into one project of any user, one part per call. part overview (default): owner, versions, the questions and page participants get vs the draft, the platform page check, empty media folders the page asks for, response counts (real, practice, test fills, by revision), Assistant runs and a list of flags. part content: questions and settings (which draft|published, pages paged with offset/limit). part page: the page HTML in chunks (offset/limit chars). part media: media files by folder. part responses: the owner\'s results summary (questionName for one question; list:true for the latest rows, includeAnswers:true adds answers). part assistant: latest runs; runId gives that run\'s steps (messages, tool calls and results, errors; walk-through fix requests are marked walkCheck). part pageHistory: the pages the study had before its current one, kept each time the server replaced the page (who had written it, what replaced it, when), and who wrote the draft last; name gives one kept page\'s HTML in chunks. Respondent answers are personal data: read only what the bug needs and do not copy them elsewhere. Every call is logged. Needs surveys:read and results:read.',
     inputSchema: {
       type: 'object',
       properties: {
         projectId: { type: 'string' },
-        part: { type: 'string', enum: ['overview', 'content', 'page', 'media', 'responses', 'assistant'] },
+        part: { type: 'string', enum: ['overview', 'content', 'page', 'media', 'responses', 'assistant', 'pageHistory'] },
+        name: { type: 'string', description: 'pageHistory: one kept page, by the name the list gave.' },
         which: { type: 'string', enum: ['draft', 'published'], description: 'content, page, media: which version (default draft).' },
         offset: { type: 'integer' },
         limit: { type: 'integer' },
