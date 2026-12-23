@@ -30,21 +30,21 @@ export const STAGES = [
     key: 'waiting', phase: 'middle', priority: 2, cooldown: 7,
     get phaseLabel() { return tr('中期', 'Middle'); },
     get label() { return tr('等回答', 'Waiting'); },
-    get when() { return tr('已发布、0 份真实回答，2 天以上没动静', 'Published, 0 real responses, quiet for 2+ days'); },
+    get when() { return tr('已发布、真实回答不到 5 份，2 天以上没动静', 'Published, fewer than 5 real responses, quiet for 2+ days'); },
     get todo() { return tr('帮他发出去：确认链接能打开，建议招募渠道（Prolific、见数、问卷星、朋友圈），提醒先自己试填一份。', 'Help them launch: check the link opens, suggest recruiting channels (Prolific, social media), remind them to test-fill once.'); },
   },
   {
     key: 'collecting', phase: 'middle', priority: 1, cooldown: 30,
     get phaseLabel() { return tr('中期', 'Middle'); },
     get label() { return tr('收数据中', 'Collecting'); },
-    get when() { return tr('有真实回答，最近一份在 14 天内', 'Real responses, the latest within 14 days'); },
+    get when() { return tr('至少 5 份真实回答，最近一份在 14 天内', 'At least 5 real responses, the latest within 14 days'); },
     get todo() { return tr('问目标样本量和截止时间；看一眼数据质量（太快、重复）；告诉他结果页能直接出图和导出。', 'Ask the target sample and deadline; glance at data quality (too fast, duplicates); tell them Results makes charts and exports.'); },
   },
   {
     key: 'ended', phase: 'late', priority: 1, cooldown: 30,
     get phaseLabel() { return tr('后期', 'Late'); },
     get label() { return tr('数据收完', 'Data done'); },
-    get when() { return tr('有真实回答，最近一份在 14 天前', 'Real responses, the latest more than 14 days ago'); },
+    get when() { return tr('至少 5 份真实回答，最近一份在 14 天前', 'At least 5 real responses, the latest more than 14 days ago'); },
     get todo() { return tr('帮他把数据用起来：导出数据包、Methods 段落和图；问打算投哪里、用下来的感受。开始写了就把论文进展改成「写作中」。', 'Help them use the data: dataset package, Methods text and figures; ask where they will publish and how it went. Once writing, set paper progress to “Writing”.'); },
   },
   {
@@ -70,6 +70,11 @@ export const STAGES = [
   },
 ];
 
+/** Fewer real responses than this are most likely the researcher's own tries, not data. */
+export const MIN_RESPONSES = 5;
+/** Quiet longer than this: not asked any more (except the paper stages, which the admin sets). */
+export const COLD_DAYS = 120;
+
 const BY_KEY = Object.fromEntries(STAGES.map((s) => [s.key, s]));
 export const stageByKey = (key) => BY_KEY[key] || null;
 
@@ -93,7 +98,7 @@ export function stageOf(row, now = Date.now()) {
   if (paper === 'closed') return BY_KEY.closed;
   if (paper === 'published') return BY_KEY.published;
   if (paper === 'writing' || paper === 'submitted') return BY_KEY.writing;
-  if (row.responses > 0) {
+  if (row.responses >= MIN_RESPONSES) {
     const since = days(row.lastResponse, now);
     return since != null && since <= 14 ? BY_KEY.collecting : BY_KEY.ended;
   }
@@ -112,6 +117,7 @@ export function followupState(row, now = Date.now()) {
   const f = row.followup || {};
   if (f.muted) return { state: 'muted', stage };
   if (stage.key === 'closed') return { state: 'none', stage };
+  if (stage.phase !== 'paper' && row.idle != null && row.idle > COLD_DAYS) return { state: 'none', stage };
   // Stage conditions (when is this stage worth a message at all).
   const signedUp = days(row.signedUp, now);
   if (stage.key === 'new' && (signedUp == null || signedUp > 14)) return { state: 'none', stage };

@@ -32,6 +32,9 @@ CREATE TABLE IF NOT EXISTS public.admin_user_followups (
   log             JSONB NOT NULL DEFAULT '[]'::JSONB,
   updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- internal = one of our own accounts (test sign-ups, the team): left out of
+-- every list and count on the 用户 tab unless the admin asks to see them.
+ALTER TABLE public.admin_user_followups ADD COLUMN IF NOT EXISTS internal BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE public.admin_user_followups ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.admin_user_followups FROM PUBLIC, anon, authenticated;
 
@@ -116,7 +119,7 @@ BEGIN
         'last_ai', ai.last_at,
         'followup', CASE WHEN f.user_id IS NULL THEN NULL ELSE jsonb_build_object(
           'contacted_at', f.contacted_at, 'contacted_stage', f.contacted_stage,
-          'paper_status', f.paper_status, 'muted', f.muted, 'note', f.note, 'log', f.log) END,
+          'paper_status', f.paper_status, 'muted', f.muted, 'internal', f.internal, 'note', f.note, 'log', f.log) END,
         'project_list', COALESCE((
           SELECT jsonb_agg(jsonb_build_object(
             'id', x.id, 'name', x.name, 'created_at', x.created_at, 'updated_at', x.updated_at,
@@ -147,6 +150,7 @@ GRANT EXECUTE ON FUNCTION public.get_admin_users() TO authenticated;
 --   'contacted' value = the stage key at that moment → contacted_at = now, adds to log
 --   'paper'     value = none | writing | submitted | published | closed
 --   'mute'      value = 'true' | 'false'
+--   'internal'  value = 'true' | 'false' (our own / test account)
 --   'note'      value = free text (at most 2000 characters)
 -- Returns the record. Platform admins only.
 CREATE OR REPLACE FUNCTION public.set_user_followup(p_user_id UUID, p_action TEXT, p_value TEXT)
@@ -182,6 +186,8 @@ BEGIN
     UPDATE public.admin_user_followups SET paper_status = p_value, updated_at = now() WHERE user_id = p_user_id;
   ELSIF p_action = 'mute' THEN
     UPDATE public.admin_user_followups SET muted = (p_value = 'true'), updated_at = now() WHERE user_id = p_user_id;
+  ELSIF p_action = 'internal' THEN
+    UPDATE public.admin_user_followups SET internal = (p_value = 'true'), updated_at = now() WHERE user_id = p_user_id;
   ELSIF p_action = 'note' THEN
     UPDATE public.admin_user_followups SET note = left(COALESCE(p_value, ''), 2000), updated_at = now() WHERE user_id = p_user_id;
   ELSE
@@ -191,7 +197,7 @@ BEGIN
   SELECT * INTO v_row FROM public.admin_user_followups WHERE user_id = p_user_id;
   RETURN jsonb_build_object(
     'contacted_at', v_row.contacted_at, 'contacted_stage', v_row.contacted_stage,
-    'paper_status', v_row.paper_status, 'muted', v_row.muted, 'note', v_row.note, 'log', v_row.log);
+    'paper_status', v_row.paper_status, 'muted', v_row.muted, 'internal', v_row.internal, 'note', v_row.note, 'log', v_row.log);
 END;
 $$;
 

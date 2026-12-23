@@ -63,3 +63,13 @@ test('message language follows the mailbox', () => {
   const e = row({ email: 'x@gmail.com', projects: 1 });
   expect(messageFor(e, stageOf(e, NOW))).toMatch(/“Park”/);
 });
+
+test('a few responses are not data yet, and long-quiet accounts are not asked', () => {
+  const few = row({ projects: 1, published: 1, responses: 3, last_response: day(2), last_active: day(5) });
+  expect(stageOf(few, NOW).key).toBe('waiting');
+  const cold = row({ projects: 1, published: 1, responses: 40, last_response: day(150), last_active: day(150), signed_up: day(200) });
+  expect(stageOf(cold, NOW).key).toBe('ended');
+  expect(followupState(cold, NOW).state).toBe('none');
+  // The paper stages are set by the admin and still ask.
+  expect(followupState(row({ ...{ projects: 1, published: 1, responses: 40, last_response: day(150), last_active: day(150) } }, { paper_status: 'writing' }), NOW).state).toBe('due');
+});
