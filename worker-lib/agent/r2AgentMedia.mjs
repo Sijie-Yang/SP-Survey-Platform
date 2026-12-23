@@ -282,6 +282,7 @@ const COPY_CONCURRENCY = 6; // Workers keep at most 6 connections open at a time
  * copy cut short can simply be run again. With `deadlineMs`, no new copy starts
  * after that time; `remaining` says how many files are still to copy.
  * `files` lists every source file now at the destination (copied now or before).
+ * With `onlyKeys` (a Set of source keys), other media files under fromPrefix are left out.
  */
 /**
  * Files the platform derives from a media library (image feature tables in
@@ -292,10 +293,14 @@ export function isDerivedMediaPath(rel) {
   return /(^|\/)(features|preannotations)\//.test(String(rel || ''));
 }
 
-export async function copyPrefixMedia(env, fromPrefix, toPrefix, { deadlineMs = null, now = () => Date.now() } = {}) {
+export async function copyPrefixMedia(env, fromPrefix, toPrefix, { deadlineMs = null, now = () => Date.now(), onlyKeys = null } = {}) {
   const backend = getR2Backend(env);
   if (!backend) return { configured: false, copied: 0, skipped: 0, remaining: 0, files: [], errors: [] };
-  const listed = await backend.list(fromPrefix);
+  // onlyKeys: copy just these media files (plus derived files), e.g. a template's own library,
+  // and leave behind older copies that still sit under the same prefix.
+  const listed = (await backend.list(fromPrefix)).filter((obj) => (
+    !onlyKeys || onlyKeys.has(obj.key) || isDerivedMediaPath(obj.key.slice(fromPrefix.length))
+  ));
   const existing = new Map();
   (await backend.list(toPrefix)).forEach((o) => existing.set(o.key, o.size));
   const publicBase = String(env.R2_PUBLIC_URL || '').replace(/\/$/, '');

@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyQuestion, validateSiliconAnswer } from './answerValidate.mjs';
+import { classifyQuestion, ratingScale, siliconAnswerContract, validateInnerSiliconAnswer, validateSiliconAnswer } from './answerValidate.mjs';
 
 describe('silicon answer validation', () => {
   it('supports every answerable platform family', () => {
@@ -104,4 +104,13 @@ describe('silicon answer validation', () => {
       4,
     ).ok, false);
   });
+});
+
+it('a rating with its own 1-10 values is asked and checked on 1-10, not 1-5', () => {
+  const q = { type: 'rating', name: 'liking', rateValues: [{ value: 1, text: 'not at all' }, ...[2, 3, 4, 5, 6, 7, 8, 9].map((v) => ({ value: v, text: String(v) })), { value: 10, text: 'very much' }] };
+  assert.deepEqual(ratingScale(q), { min: 1, max: 10, values: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] });
+  assert.match(siliconAnswerContract(q), /between 1 and 10/);
+  assert.equal(validateInnerSiliconAnswer(q, 8).ok, true);
+  assert.equal(validateInnerSiliconAnswer(q, 11).ok, false);
+  assert.deepEqual(ratingScale({ type: 'rating' }), { min: 1, max: 5, values: null });
 });

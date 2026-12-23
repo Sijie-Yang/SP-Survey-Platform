@@ -130,3 +130,31 @@ describe('copyObjects (template publish)', () => {
     assert.equal(res.copied.length + res.remaining, 21);
   });
 });
+
+describe('template media import copies the template\'s own library only', () => {
+  it('leaves older copies of the same pictures behind, but keeps derived files', async () => {
+    const { templateLibraryKeys } = await import('./projectLifecycle.mjs');
+    const keys = [
+      'templates/t1/panoramas/P01__new.jpg',
+      'templates/t1/panoramas/P01__old.jpg',
+      'templates/t1/panoramas/P02__new.jpg',
+      'templates/t1/panoramas/P02__old.jpg',
+      'templates/t1/features/panoramas.csv',
+    ];
+    const bucket = fakeBucket(keys);
+    const onlyKeys = templateLibraryKeys([
+      { key: 'templates/t1/panoramas/P01__new.jpg', name: 'P01.jpg' },
+      { key: 'templates/t1/panoramas/P02__new.jpg', name: 'P02.jpg' },
+    ], 'templates/t1/');
+    const res = await copyPrefixMedia(env(bucket), 'templates/t1/', 'u1/p1/', { onlyKeys });
+    assert.deepEqual(res.files.map((f) => f.to).sort(), ['u1/p1/panoramas/P01__new.jpg', 'u1/p1/panoramas/P02__new.jpg']);
+    assert.ok(bucket.store.has('u1/p1/features/panoramas.csv'));
+    assert.ok(!bucket.store.has('u1/p1/panoramas/P01__old.jpg'));
+  });
+
+  it('copies the whole folder when the template lists no keys', async () => {
+    const { templateLibraryKeys } = await import('./projectLifecycle.mjs');
+    assert.equal(templateLibraryKeys([{ url: 'https://x/a.jpg', name: 'a.jpg' }], 'templates/t1/'), null);
+    assert.equal(templateLibraryKeys(null, 'templates/t1/'), null);
+  });
+});

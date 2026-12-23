@@ -7,6 +7,7 @@ import { assignMediaForSurvey, diagnoseMissingMedia, questionNeedsShownMedia, qu
 import {
   classifyQuestion,
   collectQuestions,
+  ratingScale,
   siliconAnswerContract,
   validateInnerSiliconAnswer,
   validateSiliconAnswer,
@@ -22,6 +23,33 @@ import {
 const ACTIVE_RUN_STATUSES = ['queued', 'draft', 'running'];
 const TERMINAL_RUN_STATUSES = new Set(['completed', 'cancelled', 'failed', 'partial']);
 const LEASE_SECONDS = 180;
+// Answer units asked of the model at the same time in one step. Model calls run side by side;
+// writes to one response row (and to the run's token count) still go one at a time.
+const DEFAULT_UNITS_PER_STEP = 4;
+const MAX_UNITS_PER_STEP = 8;
+
+export function unitsPerStep(env = {}) {
+  const n = Number(env.SILICON_UNITS_PER_STEP);
+  if (!Number.isFinite(n) || n < 1) return DEFAULT_UNITS_PER_STEP;
+  return Math.min(MAX_UNITS_PER_STEP, Math.floor(n));
+}
+
+/** Runs fn after every earlier call with the same key has finished (within one step). */
+export function makeStepLocks() {
+  const tails = new Map();
+  return function withLock(key, fn) {
+    const before = tails.get(key) || Promise.resolve();
+    const result = before.then(() => fn());
+    const tail = result.catch(() => null);
+    tails.set(key, tail);
+    tail.then(() => { if (tails.get(key) === tail) tails.delete(key); });
+    return result;
+  };
+}
+
+function lockFor(run) {
+  return run?._withLock || ((key, fn) => fn());
+}
 
 async function getRun(env, runId) {
   const rows = await supabaseRest(env, {
@@ -424,20 +452,25 @@ export function responseHasUnitAnswer(envelope, unit, question = null) {
   return true;
 }
 
-export async function syncSavedUnitsOntoResponses(env, run) {
+export async function syncSavedUnitsOntoResponses(env, run, units = null) {
   if (!run?.id) return { synced: 0 };
-  const units = await listSiliconUnits(env, run.id);
-  const saved = (units || []).filter((unit) => (
+  const list = units || await listSiliconUnits(env, run.id);
+  const saved = (list || []).filter((unit) => (
     unit.status === 'saved' && unit.answer !== undefined && unit.answer !== null
   ));
+  if (!saved.length) return { synced: 0 };
+  // One read of all response rows of the run, instead of one read per saved unit on every step.
+  const rows = await supabaseRest(env, {
+    path: '/rest/v1/silicon_responses',
+    serviceRole: true,
+    query: `?run_id=eq.${encodeURIComponent(run.id)}&select=id,persona_id,repeat_index,responses`,
+  }).catch(() => null);
+  const byEnvelope = new Map((Array.isArray(rows) ? rows : []).map((row) => [`${row.persona_id}:${Number(row.repeat_index)}`, row]));
   let synced = 0;
   for (const unit of saved) {
-    const envelope = await ensureResponseRow(env, run, {
-      personaId: unit.persona_id,
-      repeat: unit.repeat_index,
-    });
     const question = questionFromRun(run, unit.question_name);
-    if (responseHasUnitAnswer(envelope, unit, question)) continue;
+    const envelope = byEnvelope.get(`${unit.persona_id}:${Number(unit.repeat_index)}`);
+    if (envelope && responseHasUnitAnswer(envelope, unit, question)) continue;
     await persistUnitOnResponse(env, run, unit, {
       answer: unit.answer,
       images: unit.images,
@@ -448,7 +481,11 @@ export async function syncSavedUnitsOntoResponses(env, run) {
   return { synced };
 }
 
-async function persistUnitOnResponse(env, run, unit, { answer, images, error }) {
+function persistUnitOnResponse(env, run, unit, values) {
+  return lockFor(run)(`response:${unit.persona_id}:${unit.repeat_index}`, () => writeUnitOnResponse(env, run, unit, values));
+}
+
+async function writeUnitOnResponse(env, run, unit, { answer, images, error }) {
   const envelope = await ensureResponseRow(env, run, {
     personaId: unit.persona_id,
     repeat: unit.repeat_index,
@@ -500,19 +537,29 @@ async function persistUnitOnResponse(env, run, unit, { answer, images, error }) 
   return firstRow(updated) || envelope;
 }
 
+// An Assistant run row that says "running" but has no live lease and has not moved for this
+// long is a leftover (its worker died), not a run in progress. Same rule as activeRunOf.
+const INTERACTIVE_STALE_MS = 20 * 60 * 1000;
+
+export function interactiveRunBlocks(row, provider, now = Date.now()) {
+  if (!row) return false;
+  if (provider && row.provider && row.provider !== provider) return false;
+  if (row.lease_expires_at) return Date.parse(row.lease_expires_at) > now;
+  const since = Date.parse(row.updated_at || row.started_at || row.created_at || '');
+  if (Number.isFinite(since) && now - since > INTERACTIVE_STALE_MS) return false;
+  return true;
+}
+
 async function interactiveBusy(env, userId, provider) {
   if (!userId) return false;
   try {
     const rows = await supabaseRest(env, {
       path: '/rest/v1/ai_runs',
       serviceRole: true,
-      query: `?user_id=eq.${encodeURIComponent(userId)}&status=eq.running&select=id,provider,claimed_by,lease_expires_at&limit=8`,
+      query: `?user_id=eq.${encodeURIComponent(userId)}&status=eq.running&select=id,provider,claimed_by,lease_expires_at,updated_at,started_at,created_at&limit=8`,
     });
-    return (rows || []).some((row) => {
-      if (provider && row.provider && row.provider !== provider) return false;
-      if (row.lease_expires_at && Date.parse(row.lease_expires_at) <= Date.now()) return false;
-      return true;
-    });
+    const now = Date.now();
+    return (rows || []).some((row) => interactiveRunBlocks(row, provider, now));
   } catch {
     return false;
   }
@@ -948,7 +995,7 @@ async function finishUnit(env, run, unit, envelope, {
   if (unitRow?.id && saved?.id && saved.id !== unitRow.response_id) {
     await patchUnit(env, unit.id, { response_id: saved.id }, { claimedBy }).catch(() => null);
   }
-  if (tokensUsed) {
+  if (tokensUsed) await lockFor(run)('run:tokens', async () => {
     const latest = await getRun(env, run.id);
     if (claimedBy && latest?.claimed_by && latest.claimed_by !== claimedBy) {
       throw Object.assign(new Error('Silicon run lease was lost before this write'), {
@@ -959,7 +1006,7 @@ async function finishUnit(env, run, unit, envelope, {
     await patchRun(env, run.id, {
       tokens_used: Number(latest?.tokens_used || 0) + Number(tokensUsed || 0),
     }, { requireActive: false, claimedBy });
-  }
+  });
   await appendSiliconEvent(env, {
     runId: run.id,
     responseId: saved?.id || envelope?.id || null,
@@ -1026,8 +1073,8 @@ export async function executeSiliconJob(env, job = {}, ctx = null) {
     };
   }
 
-  await syncSavedUnitsOntoResponses(env, run);
   const previewUnits = await listSiliconUnits(env, run.id);
+  await syncSavedUnitsOntoResponses(env, run, previewUnits);
   const previewCounts = previewUnits.length ? countsFromUnits(previewUnits) : null;
   const claimable = previewUnits.find((unit) => (
     unit.status === 'pending'
@@ -1059,32 +1106,51 @@ export async function executeSiliconJob(env, job = {}, ctx = null) {
   assertVisionModel(run.provider, run.model, profile);
   run._profile = profile;
 
-  const unit = await claimSiliconUnit(env, run.id, claimedBy);
-  if (!unit) {
+  const claimedUnits = [];
+  const wanted = unitsPerStep(env);
+  while (claimedUnits.length < wanted) {
+    const next = await claimSiliconUnit(env, run.id, claimedBy);
+    if (!next) break;
+    claimedUnits.push(next);
+  }
+  if (!claimedUnits.length) {
     return { success: true, ...(await finalizeRun(env, run)) };
   }
 
-  let result;
-  try {
-    result = await processClaimedUnit(env, run, unit, cred, claimedBy);
-  } catch (error) {
-    if (error?.code === 'SILICON_LEASE_LOST' || error?.code === 'SILICON_LEASE_UNAVAILABLE') {
-      throw error;
+  run._withLock = makeStepLocks();
+  const settled = await Promise.allSettled(
+    claimedUnits.map((unit) => processClaimedUnit(env, run, unit, cred, claimedBy)),
+  );
+  let firstError = null;
+  const result = { cancelled: false, budgetExhausted: false };
+  for (let i = 0; i < settled.length; i += 1) {
+    const outcome = settled[i];
+    if (outcome.status === 'fulfilled') {
+      if (outcome.value?.cancelled) result.cancelled = true;
+      if (outcome.value?.budgetExhausted) result.budgetExhausted = true;
+      continue;
     }
+    const error = outcome.reason;
+    if (error?.code === 'SILICON_LEASE_LOST' || error?.code === 'SILICON_LEASE_UNAVAILABLE') {
+      firstError = firstError || error;
+      continue;
+    }
+    const unit = claimedUnits[i];
     await patchUnit(env, unit.id, {
       status: 'unknown',
-      error: String(error.message || 'Model result unknown').slice(0, 400),
+      error: String(error?.message || 'Model result unknown').slice(0, 400),
       lease_owner: null,
       lease_expires_at: null,
-    }, { claimedBy });
+    }, { claimedBy }).catch(() => null);
     await appendSiliconEvent(env, {
       runId: run.id,
       questionName: unit.question_name,
       type: 'validate.fail',
-      payload: { error: error.message, unit_key: unitKey(unit), unknown: true },
+      payload: { error: error?.message, unit_key: unitKey(unit), unknown: true },
     }).catch(() => null);
-    throw error;
+    firstError = firstError || error;
   }
+  if (firstError) throw firstError;
 
   const counts = await persistCounts(env, run.id, claimedBy);
   const after = await getRun(env, run.id);
@@ -1111,7 +1177,7 @@ export async function executeSiliconJob(env, job = {}, ctx = null) {
     success: true,
     finished: false,
     status: 'running',
-    done: 1,
+    done: claimedUnits.length,
     counts,
   };
 }
@@ -1123,6 +1189,14 @@ export async function processSiliconRunChunk(env, runId, ctx = null) {
 export async function nudgeSiliconRun(env, ctx, { runId, userId }) {
   await recoverSiliconRuns(env, ctx, { userId });
   return dispatchSiliconRun(env, ctx, { runId, userId });
+}
+
+function rangeForPrompt(question = {}) {
+  if (['rating', 'imagerating', 'mediarating'].includes(question.type)) {
+    const { min, max } = ratingScale(question);
+    return { min, max };
+  }
+  return { min: question.min, max: question.max };
 }
 
 async function askVlm(cred, run, persona, question, images, remainingBudget) {
@@ -1137,7 +1211,7 @@ Question type: ${question.type}
 Title: ${question.title || question.name}
 Description: ${question.description || ''}
 Choices: ${JSON.stringify(question.choices || question.rateValues || null)}
-Range: ${JSON.stringify({ min: question.rateMin ?? question.min, max: question.rateMax ?? question.max })}
+Range: ${JSON.stringify(rangeForPrompt(question))}
 ${siliconAnswerContract(question)}`,
     },
     ...images.map((url) => ({ type: 'image_url', image_url: { url } })),

@@ -950,6 +950,18 @@ const IMPORT_COPY_BUDGET_MS = 35000;
  * template's page asks for), not its stored object name
  * ("<name with unsafe characters replaced>__<id>.<ext>").
  */
+/**
+ * The storage keys of a template's own media library, or null when the template lists none with
+ * keys under its folder (then the whole folder is copied, as before). A template folder can still
+ * hold older copies of the same pictures from earlier publishes; those are not the template's.
+ */
+export function templateLibraryKeys(templateImages, templatePrefix) {
+  const keys = (Array.isArray(templateImages) ? templateImages : [])
+    .map((entry) => String(entry?.key || ''))
+    .filter((key) => key && key.startsWith(templatePrefix));
+  return keys.length ? new Set(keys) : null;
+}
+
 export function copiedMediaEntries(files, templateImages, projectPrefix) {
   const names = new Map();
   (Array.isArray(templateImages) ? templateImages : []).forEach((entry) => {
@@ -977,21 +989,22 @@ export async function importMediaFromTemplate(env, ctx, projectId, body = {}) {
     throw Object.assign(new Error('R2 is not configured on this server.'), { status: 503 });
   }
   const ownerId = ctx.userId || row.user_id;
-  // Stop starting new copies well before the MCP client gives up (60 s), so the
-  // files copied so far are always registered; a second call copies the rest.
-  const copy = await copyPrefixMedia(
-    env,
-    templateMediaPrefix(templateId),
-    projectMediaPrefix(ownerId, projectId),
-    { deadlineMs: Date.now() + IMPORT_COPY_BUDGET_MS },
-  );
-  const now = new Date().toISOString();
   const templateRows = await supabaseRest(env, {
     path: '/rest/v1/templates',
     accessToken: ctx.accessToken,
     serviceRole: ctx.serviceRole,
     query: `?id=eq.${encodeURIComponent(templateId)}&select=preloaded_images`,
   }).catch(() => []);
+  const onlyKeys = templateLibraryKeys(templateRows?.[0]?.preloaded_images, templateMediaPrefix(templateId));
+  // Stop starting new copies well before the MCP client gives up (60 s), so the
+  // files copied so far are always registered; a second call copies the rest.
+  const copy = await copyPrefixMedia(
+    env,
+    templateMediaPrefix(templateId),
+    projectMediaPrefix(ownerId, projectId),
+    { deadlineMs: Date.now() + IMPORT_COPY_BUDGET_MS, onlyKeys },
+  );
+  const now = new Date().toISOString();
   const preloaded = copiedMediaEntries(copy.files, templateRows?.[0]?.preloaded_images, projectMediaPrefix(ownerId, projectId));
   await supabaseRest(env, {
     path: '/rest/v1/projects',

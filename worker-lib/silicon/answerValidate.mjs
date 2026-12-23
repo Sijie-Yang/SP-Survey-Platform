@@ -121,11 +121,23 @@ function validateNumber(question, answer) {
   return { ok: true, answer: n };
 }
 
+// A rating with its own list of values (SurveyJS rateValues) uses those values, as the
+// participant page does; rateMin/rateMax only apply when no list is given.
+export function ratingScale(question = {}) {
+  const listed = asList(question.rateValues)
+    .map((item) => Number(typeof item === 'object' && item ? item.value : item))
+    .filter((n) => Number.isFinite(n));
+  if (listed.length) {
+    return { min: Math.min(...listed), max: Math.max(...listed), values: listed };
+  }
+  return { min: Number(question.rateMin ?? 1), max: Number(question.rateMax ?? 5), values: null };
+}
+
 function validateRating(question, answer) {
   const n = Number(answer);
   if (!Number.isFinite(n)) return { ok: false, reason: 'Expected a number' };
-  const min = Number(question.rateMin ?? 1);
-  const max = Number(question.rateMax ?? 5);
+  const { min, max, values } = ratingScale(question);
+  if (values && !values.includes(n)) return { ok: false, reason: `Expected one of ${values.join(', ')}` };
   if (n < min || n > max) return { ok: false, reason: `Expected a number between ${min} and ${max}` };
   return { ok: true, answer: n };
 }
@@ -352,7 +364,8 @@ export function siliconAnswerContract(question = {}) {
     return `Return {"answer": number, "rationale":"one sentence"} between ${question.min ?? 0} and ${question.max ?? 100}.`;
   }
   if (RATING_TYPES.has(type)) {
-    return `Return {"answer": number, "rationale":"one sentence"} between ${question.rateMin ?? 1} and ${question.rateMax ?? 5}.`;
+    const scale = ratingScale(question);
+    return `Return {"answer": number, "rationale":"one sentence"} between ${scale.min} and ${scale.max}.`;
   }
   if (BOOLEAN_TYPES.has(type)) return 'Return {"answer": true|false, "rationale":"one sentence"}.';
   if (SLIDER_TYPES.has(type)) {

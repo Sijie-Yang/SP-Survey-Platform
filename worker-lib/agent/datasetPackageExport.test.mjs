@@ -123,3 +123,64 @@ describe('Qualtrics import over MCP', () => {
     }
   });
 });
+
+describe('Silicon batch tools over MCP', () => {
+  const call = async (name, args, scopes = ['surveys:write', 'results:read']) => {
+    const { handleMcpRequest } = await import('../mcp/server.mjs');
+    const req = new Request('https://sp-survey.org/mcp', { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name, arguments: args } }) });
+    const env = { SUPABASE_URL: 'https://db.example', SUPABASE_SERVICE_ROLE_KEY: 'k', SUPABASE_ANON_KEY: 'a' };
+    const res = await handleMcpRequest(req, env, { kind: 'mcp', userId: 'u1', scopes });
+    return (await res.json()).result;
+  };
+
+  it('lists the four new tools', async () => {
+    const { handleMcpRequest } = await import('../mcp/server.mjs');
+    const req = new Request('https://sp-survey.org/mcp', { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) });
+    const res = await handleMcpRequest(req, {}, { kind: 'mcp', userId: 'u1', scopes: [] });
+    const names = (await res.json()).result.tools.map((t) => t.name);
+    for (const name of ['silicon_personas', 'silicon_personas_add', 'silicon_start_run', 'silicon_run_control']) assert.ok(names.includes(name), name);
+  });
+
+  it('starting or resuming a run needs confirm:true, and writing needs surveys:write', async () => {
+    const start = await call('silicon_start_run', { projectId: PROJECT_ID });
+    assert.equal(start.isError, true);
+    assert.match(start.content[0].text, /confirm:true/);
+    const resume = await call('silicon_run_control', { runId: 'r1', action: 'resume' });
+    assert.equal(resume.isError, true);
+    assert.match(resume.content[0].text, /confirm:true/);
+    const denied = await call('silicon_personas_add', { projectId: PROJECT_ID, personas: [{ name: 'A01' }] }, ['results:read']);
+    assert.equal(denied.isError, true);
+    assert.match(denied.content[0].text, /surveys:write/);
+  });
+
+  it('adds personas only to the caller\'s own project, filtered by user', async () => {
+    const calls = [];
+    const restore = mockFetch(async (url, init = {}) => {
+      calls.push({ url: String(url), method: init.method || 'GET', body: init.body });
+      if (String(url).includes('/rest/v1/projects')) return new Response(JSON.stringify([{ id: PROJECT_ID }]), { status: 200 });
+      if (String(url).includes('/rest/v1/silicon_personas')) {
+        const rows = JSON.parse(init.body).map((row, i) => ({ ...row, id: `p${i}` }));
+        return new Response(JSON.stringify(rows), { status: 201 });
+      }
+      return new Response('[]', { status: 200 });
+    });
+    try {
+      const result = await call('silicon_personas_add', { projectId: PROJECT_ID, personas: [{ name: 'A01', prompt: 'You are 30.' }, { name: 'A02' }] });
+      assert.notEqual(result.isError, true, result.content?.[0]?.text);
+      const body = JSON.parse(result.content[0].text);
+      assert.deepEqual(body.created.map((p) => p.name), ['A01', 'A02']);
+      const projectRead = calls.find((c) => c.url.includes('/rest/v1/projects'));
+      assert.match(projectRead.url, /user_id=eq\.u1/);
+      const dup = await call('silicon_personas_add', { projectId: PROJECT_ID, personas: [{ name: 'A01' }, { name: 'A01' }] });
+      assert.equal(dup.isError, true);
+    } finally {
+      restore();
+    }
+  });
+});
+
+function mockFetch(handler) {
+  const original = globalThis.fetch;
+  globalThis.fetch = handler;
+  return () => { globalThis.fetch = original; };
+}

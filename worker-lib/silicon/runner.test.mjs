@@ -835,3 +835,17 @@ describe('silicon peer scheduling and response sync', () => {
     }
   });
 });
+
+it('a leftover Assistant run with no lease and no movement does not hold Silicon back', async () => {
+  const { interactiveRunBlocks } = await import('./runner.mjs');
+  const now = Date.parse('2026-12-23T13:00:00Z');
+  const month = { provider: 'qwen-dashscope', status: 'running', lease_expires_at: null, updated_at: '2026-11-26T04:01:56Z' };
+  assert.equal(interactiveRunBlocks(month, 'qwen-dashscope', now), false);
+  const fresh = { provider: 'qwen-dashscope', lease_expires_at: null, updated_at: '2026-12-23T12:59:00Z' };
+  assert.equal(interactiveRunBlocks(fresh, 'qwen-dashscope', now), true);
+  const leased = { provider: 'qwen-dashscope', lease_expires_at: '2026-12-23T13:01:00Z', updated_at: '2026-11-26T04:01:56Z' };
+  assert.equal(interactiveRunBlocks(leased, 'qwen-dashscope', now), true);
+  const expired = { provider: 'qwen-dashscope', lease_expires_at: '2026-12-23T12:59:00Z', updated_at: '2026-12-23T12:59:00Z' };
+  assert.equal(interactiveRunBlocks(expired, 'qwen-dashscope', now), false);
+  assert.equal(interactiveRunBlocks(fresh, 'openrouter', now), false);
+});

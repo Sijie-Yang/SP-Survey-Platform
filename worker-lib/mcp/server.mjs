@@ -54,6 +54,12 @@ import { buildSkillAnalysisGuideText, skillAnalysisGuideBlurb } from '../agent/s
 import { getCredentialStatus } from '../agent/credentials.mjs';
 import { supabaseRest } from '../supabaseUserClient.mjs';
 import {
+  cancelSiliconRun,
+  createSiliconPersonas,
+  createSiliconRun,
+  listSiliconPersonas,
+  resumeSiliconRun,
+  retryFailedSiliconRun,
   listSiliconResponses,
   listSiliconResponsesService,
   listSiliconRuns,
@@ -1098,6 +1104,73 @@ const TOOLS = [
     },
   },
   {
+    name: 'silicon_personas',
+    description: 'List the silicon-sample personas (AI respondents) of an owned project: id, name, prompt (results:read).',
+    inputSchema: {
+      type: 'object',
+      properties: { projectId: { type: 'string' } },
+      required: ['projectId'],
+    },
+  },
+  {
+    name: 'silicon_personas_add',
+    description: 'Add up to 200 silicon-sample personas to an owned project in one call (surveys:write). Each persona: { name (unique), prompt (who this respondent is, in plain words), attributes (optional JSON shown to the model) }. Nothing runs until silicon_start_run.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        projectId: { type: 'string' },
+        personas: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              name: { type: 'string' },
+              prompt: { type: 'string' },
+              attributes: { type: 'object' },
+            },
+            required: ['name'],
+          },
+        },
+      },
+      required: ['projectId', 'personas'],
+    },
+  },
+  {
+    name: 'silicon_start_run',
+    description: 'Start one silicon-sample pretest run on an owned project, exactly as the 硅基 tab does (surveys:write). Uses the user\'s own model key and costs model tokens, so confirm:true is required. Limits per run: 20 personas, 100 responses, 400 answer units, budgetTokens up to 100000 (the run stops as partial when spent; continue it with silicon_run_control resume). Runs of one user go one after another. personaIds or personaNames picks who answers; questionNames limits the questions.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        projectId: { type: 'string' },
+        personaIds: { type: 'array', items: { type: 'string' } },
+        personaNames: { type: 'array', items: { type: 'string' } },
+        questionNames: { type: 'array', items: { type: 'string' } },
+        provider: { type: 'string' },
+        model: { type: 'string' },
+        reasoningEffort: { type: 'string' },
+        budgetTokens: { type: 'number' },
+        repeats: { type: 'number' },
+        seed: { type: 'number' },
+        sourceKind: { type: 'string', enum: ['draft', 'published'] },
+        confirm: { type: 'boolean' },
+      },
+      required: ['projectId', 'confirm'],
+    },
+  },
+  {
+    name: 'silicon_run_control',
+    description: 'Continue, retry or stop one silicon-sample run of an owned project (surveys:write). action resume = continue a partial or stopped run (another budget of tokens), retry_failed = answer failed units again, cancel = stop. resume and retry_failed spend model tokens, so they need confirm:true.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        runId: { type: 'string' },
+        action: { type: 'string', enum: ['resume', 'retry_failed', 'cancel'] },
+        confirm: { type: 'boolean' },
+      },
+      required: ['runId', 'action'],
+    },
+  },
+  {
     name: 'credentials_status',
     description: 'Check whether a Platform Assistant API key is configured (never returns the key). verbose:true adds the provider and model catalog.',
     inputSchema: { type: 'object', properties: { verbose: { type: 'boolean' } } },
@@ -1173,6 +1246,10 @@ const TOOL_ANNOTATIONS = {
   survey_publish: ['Publish the survey to the participant link', CHANGE],
   survey_list_versions: ['List published versions', READ],
   survey_rollback: ['Roll back to a published version', CHANGE],
+  silicon_personas: ['List AI-respondent personas', READ],
+  silicon_personas_add: ['Add AI-respondent personas', ADD],
+  silicon_start_run: ['Start an AI-respondent pretest run', ADD],
+  silicon_run_control: ['Continue or stop an AI-respondent run', CHANGE],
   silicon_list_runs: ['List AI-respondent pretest runs', READ],
   silicon_run_responses: ['Read AI-respondent pretest answers', READ],
   credentials_status: ['Check the assistant API key status', READ],
@@ -1490,6 +1567,55 @@ async function callTool(env, auth, request, name, args = {}) {
       requireScope(auth, 'results:read');
       return toolResult(await listResponses(env, mcpCtx(auth), args.projectId, args));
     }
+    case 'silicon_personas': {
+      requireScope(auth, 'results:read');
+      const listed = await listSiliconPersonas(env, siliconAuth(auth), args.projectId);
+      return toolResult({
+        success: true,
+        personas: (listed.personas || []).map((row) => ({ id: row.id, name: row.name, prompt: row.prompt, attributes: row.attributes })),
+      });
+    }
+    case 'silicon_personas_add': {
+      requireScope(auth, 'surveys:write');
+      return toolResult(await createSiliconPersonas(env, siliconAuth(auth), args));
+    }
+    case 'silicon_start_run': {
+      requireScope(auth, 'surveys:write');
+      if (!args.confirm) return toolResult({ error: 'Set confirm:true: a run spends model tokens on the user\'s own key.' }, true);
+      const sAuth = siliconAuth(auth);
+      let personaIds = Array.isArray(args.personaIds) ? args.personaIds : [];
+      if (!personaIds.length && Array.isArray(args.personaNames) && args.personaNames.length) {
+        const listed = await listSiliconPersonas(env, sAuth, args.projectId);
+        const byName = new Map((listed.personas || []).map((row) => [row.name, row.id]));
+        const missing = args.personaNames.filter((name) => !byName.has(name));
+        if (missing.length) return toolResult({ error: `No persona named: ${missing.join(', ')}` }, true);
+        personaIds = args.personaNames.map((name) => byName.get(name));
+      }
+      const started = await createSiliconRun(env, sAuth, { ...args, personaIds }, request, null, {
+        loadDraft: (projectId) => getDraftViaService(env, auth.userId, projectId, request),
+      });
+      const run = started.run || {};
+      return toolResult({
+        success: true,
+        queued: true,
+        runId: run.id,
+        status: run.status,
+        model: run.model,
+        units: run.progress_total,
+        budgetTokens: run.budget_tokens,
+        next: 'Follow it with silicon_list_runs; read answers with silicon_run_responses.',
+      });
+    }
+    case 'silicon_run_control': {
+      requireScope(auth, 'surveys:write');
+      if (!args.runId) return toolResult({ error: 'runId is required' }, true);
+      const sAuth = siliconAuth(auth);
+      if (args.action === 'cancel') return toolResult(await cancelSiliconRun(env, sAuth, args.runId));
+      if (!args.confirm) return toolResult({ error: 'Set confirm:true: this spends model tokens on the user\'s own key.' }, true);
+      if (args.action === 'resume') return toolResult(await resumeSiliconRun(env, sAuth, args.runId, null));
+      if (args.action === 'retry_failed') return toolResult(await retryFailedSiliconRun(env, sAuth, args.runId, null));
+      return toolResult({ error: 'action must be resume, retry_failed or cancel' }, true);
+    }
     case 'silicon_list_runs': {
       requireScope(auth, 'results:read');
       if (useService) {
@@ -1661,6 +1787,11 @@ async function callTool(env, auth, request, name, args = {}) {
     default:
       return toolResult({ error: `Unknown tool: ${name}` }, true);
   }
+}
+
+/** Silicon handlers read with the user's Supabase token when there is one, else as the owner via the service role. */
+function siliconAuth(auth) {
+  return auth.kind === 'mcp' ? { userId: auth.userId } : { userId: auth.userId, accessToken: auth.accessToken };
 }
 
 async function assertOwned(env, userId, projectId) {
