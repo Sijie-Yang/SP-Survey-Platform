@@ -474,6 +474,8 @@ export function walkSite(html, {
       const broken = [];
       for (const item of contents.slice(0, 120)) {
         const errorsBefore = scriptErrors.length;
+        const seenBefore = sawShowing.length;
+        const completesBefore = completeCalls;
         showing = '';
         // eslint-disable-next-line no-await-in-loop
         const reply = await request('show-screen', { id: item.id }, 8000);
@@ -483,7 +485,11 @@ export function walkSite(html, {
         if (!reply) error = 'no answer';
         else if (!reply.ok) error = String(reply.error || 'show() failed');
         else if (scriptErrors.length > errorsBefore) error = scriptErrors[scriptErrors.length - 1];
-        else if (showing !== item.id) error = showing ? `showing("${showing}")` : 'no showing()';
+        // The end screen: it showed itself and submitted; with nothing answered here the submit is
+        // refused and the page goes back to a question. That screen opens fine.
+        else if (showing !== item.id && !(completeCalls > completesBefore && sawShowing.slice(seenBefore).includes(item.id))) {
+          error = showing ? `showing("${showing}")` : 'no showing()';
+        }
         if (error) broken.push({ id: item.id, title: item.title, error: error.slice(0, 300) });
       }
       return { list: contents, broken };
