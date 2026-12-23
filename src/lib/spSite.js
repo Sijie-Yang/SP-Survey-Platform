@@ -1461,6 +1461,7 @@ export const SP_SITE_SDK_SOURCE = `
     return out;
   }
   var localBalanceNumber = null;
+  var drawCalls = {};
   // This participant's number and the study's seed. Previews, practice runs and the walk-through have no
   // number from the server: they get one at random (as random as before, without the balancing).
   function balance() {
@@ -1523,7 +1524,8 @@ export const SP_SITE_SDK_SOURCE = `
     },
     // That many files of a folder (or items of a list the page gives), none twice, in random order; without a
     // number, all of them. Balanced: across participants every file is drawn equally often (give or take one).
-    // The same call gives the same files again for this participant (a refresh, a second call).
+    // A page load gives the same files again for this participant (a refresh); a second call in the same
+    // load gives other files of the folder (a draw per round), balanced too.
     draw: function (folder, count, options) {
       var o = options || {};
       var fromList = Array.isArray(folder);
@@ -1539,9 +1541,26 @@ export const SP_SITE_SDK_SOURCE = `
       if (o.random === true) return window.SPSite.shuffle(items).slice(0, Math.floor(n));
       var key = String(o.key || (fromList ? 'list:' + items.length : 'folder:' + folder));
       var bal = balance();
-      var picked = balSlice(items.length, Math.floor(n), bal.n, balHash(bal.seed, 'draw', key)).map(function (i) { return items[i]; });
+      // A page may draw from the same folder again (a draw per round): each call takes its own balanced
+      // queue, and what this participant already got from the folder is not given again while others are left.
+      var calls = drawCalls[key] || (drawCalls[key] = { count: 0, seen: {} });
+      var call = calls.count;
+      calls.count += 1;
+      var want = Math.floor(n);
+      var slice = balSlice(items.length, want, bal.n, call ? balHash(bal.seed, 'draw', key, 'call', call) : balHash(bal.seed, 'draw', key));
+      var rand = balRandom(balHash(bal.seed, 'draw-order', key, bal.n, call));
+      var fresh = slice.filter(function (i) { return !calls.seen[i]; });
+      if (fresh.length < want) {
+        var taken = {}; fresh.forEach(function (i) { taken[i] = true; });
+        var spare = [];
+        for (var a = 0; a < items.length; a += 1) if (!calls.seen[a] && !taken[a]) spare.push(a);
+        fresh = fresh.concat(balShuffled(spare, rand).slice(0, want - fresh.length));
+        // Everything in the folder has been seen: start over with this call's own slice.
+        if (fresh.length < want) { calls.seen = {}; fresh = slice; }
+      }
+      fresh.forEach(function (i) { calls.seen[i] = true; });
       // The order inside one participant's draw is their own.
-      return balShuffled(picked, balRandom(balHash(bal.seed, 'draw-order', key, bal.n)));
+      return balShuffled(fresh.map(function (i) { return items[i]; }), rand);
     },
     // One of the choices for this participant (a group, a condition, a version), balanced: across participants
     // every choice is given equally often (give or take one). Kept for the participant: when the study has a
