@@ -500,19 +500,29 @@ async function persistUnitOnResponse(env, run, unit, { answer, images, error }) 
   return firstRow(updated) || envelope;
 }
 
+// An Assistant run row that says "running" but has no live lease and has not moved for this
+// long is a leftover (its worker died), not a run in progress. Same rule as activeRunOf.
+const INTERACTIVE_STALE_MS = 20 * 60 * 1000;
+
+export function interactiveRunBlocks(row, provider, now = Date.now()) {
+  if (!row) return false;
+  if (provider && row.provider && row.provider !== provider) return false;
+  if (row.lease_expires_at) return Date.parse(row.lease_expires_at) > now;
+  const since = Date.parse(row.updated_at || row.started_at || row.created_at || '');
+  if (Number.isFinite(since) && now - since > INTERACTIVE_STALE_MS) return false;
+  return true;
+}
+
 async function interactiveBusy(env, userId, provider) {
   if (!userId) return false;
   try {
     const rows = await supabaseRest(env, {
       path: '/rest/v1/ai_runs',
       serviceRole: true,
-      query: `?user_id=eq.${encodeURIComponent(userId)}&status=eq.running&select=id,provider,claimed_by,lease_expires_at&limit=8`,
+      query: `?user_id=eq.${encodeURIComponent(userId)}&status=eq.running&select=id,provider,claimed_by,lease_expires_at,updated_at,started_at,created_at&limit=8`,
     });
-    return (rows || []).some((row) => {
-      if (provider && row.provider && row.provider !== provider) return false;
-      if (row.lease_expires_at && Date.parse(row.lease_expires_at) <= Date.now()) return false;
-      return true;
-    });
+    const now = Date.now();
+    return (rows || []).some((row) => interactiveRunBlocks(row, provider, now));
   } catch {
     return false;
   }
