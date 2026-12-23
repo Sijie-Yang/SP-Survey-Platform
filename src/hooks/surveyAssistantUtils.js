@@ -375,6 +375,16 @@ export function undoBlockedByNewerEdits(undo, currentConfig) {
   if (!undo?.afterSignature) return false;
   return JSON.stringify(currentConfig) !== undo.afterSignature;
 }
+/** The page HTML inside an undo snapshot's "after" survey ('' when there is none or it cannot be read). */
+export function pageOfSignature(signature) {
+  if (!signature) return '';
+  try {
+    const html = JSON.parse(signature)?.spSite?.html;
+    return typeof html === 'string' ? html : '';
+  } catch {
+    return '';
+  }
+}
 export function isStaleAssistantRequest(request, current) {
   return !request?.projectId || !current?.projectId || request.projectId !== current.projectId || request.generation !== current.generation;
 }

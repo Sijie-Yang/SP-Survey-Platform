@@ -20,6 +20,7 @@ import {
   publishProjectConfig,
   releaseProjectVersion,
   saveProjectDraftOptimistic,
+  getProjectDraftStamp,
   saveProjectFull,
 } from './projectManager';
 import { countOwnerResponses } from './adminResults';
@@ -114,9 +115,26 @@ export async function saveStudioProject(project, config) {
  * draft config. A config-only change carries the draft stamp it was made on;
  * when another write landed in between, the change is applied again to the
  * newer draft.
- * @returns {Promise<{ success: boolean, project?: object, error?: string, unchanged?: boolean }>}
+ *
+ * The page (spSite.html) is never changed by such a write: the AI page writer and an upload save
+ * it on the server. A config whose page is not the stored one was made on an older page, and
+ * saving it would put that older page (and its questions) back over the newer one, so it is
+ * refused with code PAGE_CHANGED. Seen on production (2026-12-23): a fix the AI had just saved
+ * was replaced by the page from before it, and the next fix was made on the old page.
+ * The one exception is undo: `replacesPage` is the page HTML the undo takes back, and the write
+ * goes through only while that very page is still the stored one.
+ * @returns {Promise<{ success: boolean, project?: object, error?: string, unchanged?: boolean, code?: string }>}
  */
-export async function writeStudioProject(projectId, change, { attempts = 3 } = {}) {
+export const pageHtmlOf = (config) => (typeof config?.spSite?.html === 'string' ? config.spSite.html : '');
+
+/** Whether `next` may be saved over `stored` as far as the page goes. */
+export function pageWriteAllowed(next, stored, replacesPage = null) {
+  const storedHtml = pageHtmlOf(stored);
+  if (!storedHtml || pageHtmlOf(next) === storedHtml) return true;
+  return typeof replacesPage === 'string' && replacesPage !== '' && replacesPage === storedHtml;
+}
+
+export async function writeStudioProject(projectId, change, { attempts = 3, replacesPage = null } = {}) {
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     // eslint-disable-next-line no-await-in-loop
     const fresh = await loadStudioProject(projectId);
@@ -126,6 +144,9 @@ export async function writeStudioProject(projectId, change, { attempts = 3 } = {
     const configChanged = Boolean(config) && !sameReleaseValue(config, current);
     if (!fields && !configChanged) return { success: true, project: fresh, unchanged: true };
     const nextConfig = configChanged ? config : current;
+    if (configChanged && !pageWriteAllowed(nextConfig, current, replacesPage)) {
+      return { success: false, code: 'PAGE_CHANGED', project: fresh, error: 'The page was changed after this version was made.' };
+    }
     let result;
     if (!fields && !isStudioLocalMode()) {
       // eslint-disable-next-line no-await-in-loop
@@ -136,6 +157,13 @@ export async function writeStudioProject(projectId, change, { attempts = 3 } = {
         result = await saveProjectFull(storedProject(fresh), nextConfig);
       }
     } else {
+      // This save writes the whole row without a draft stamp: when the draft changed since the read
+      // above (the AI saved a page meanwhile), start again from the newer draft.
+      if (!isStudioLocalMode()) {
+        // eslint-disable-next-line no-await-in-loop
+        const stamp = await getProjectDraftStamp(projectId);
+        if (stamp !== undefined && fresh.draftUpdatedAt && Date.parse(stamp) !== Date.parse(fresh.draftUpdatedAt) && attempt < attempts - 1) continue; // eslint-disable-line no-continue
+      }
       // eslint-disable-next-line no-await-in-loop
       result = await saveProjectFull(storedProject({ ...fresh, ...fields }), nextConfig);
     }

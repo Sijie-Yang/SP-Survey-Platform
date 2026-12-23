@@ -189,6 +189,12 @@ function publishErrorText(result, L) {
 
 function writeErrorText(result, L) {
   if (result.error === 'not found') return L('This study was not found.', '找不到这个研究。');
+  if (result.code === 'PAGE_CHANGED') {
+    return L(
+      'Not saved: the page has been changed since (by the AI or an upload), and the older version was not put back over it. The current page is shown.',
+      '没有保存：页面在这之后已经改过了（AI 或上传），所以没有用旧版本盖掉它。现在显示的是当前页面。',
+    );
+  }
   return L(`Saving failed: ${result.error}`, `保存失败：${result.error}`);
 }
 
@@ -324,18 +330,21 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
   }, [projectId]);
 
   /** Apply one change to a fresh read and show the result. Run it inside `queue`. */
-  const applyWrite = useCallback(async (change) => {
-    const result = await writeStudioProject(projectId, change);
+  const applyWrite = useCallback(async (change, options = {}) => {
+    const result = await writeStudioProject(projectId, change, options);
     if (result.success) {
       setProject(result.project);
       if (!result.unchanged) savedRef.current(result.project);
+    } else if (result.code === 'PAGE_CHANGED' && result.project) {
+      // The study as it is stored now: what was on screen was older.
+      setProject(result.project);
     }
     return result;
   }, [projectId]);
 
   // `quiet`: the caller shows the error itself (the settings dialog).
-  const write = (change, { quiet = false } = {}) => queue(async () => {
-    const result = await applyWrite(change);
+  const write = (change, { quiet = false, replacesPage = null } = {}) => queue(async () => {
+    const result = await applyWrite(change, { replacesPage });
     if (!result.success && !quiet) toastError(writeErrorText(result, L));
     return result.success ? result : { ...result, error: writeErrorText(result, L) };
   });
@@ -681,7 +690,7 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
       config={config}
       defaultMode={kind === 'classic' ? 'agent' : 'spscheme'}
       onSaved={() => queue(reloadStudy)}
-      onSaveConfig={(next) => write(() => ({ config: next }))}
+      onSaveConfig={(next, options) => write(() => ({ config: next }), options)}
       ask={assistantAsk}
       draft={assistantDraft}
       pointed={pointed}

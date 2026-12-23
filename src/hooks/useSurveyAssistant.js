@@ -9,7 +9,7 @@ import { withoutSiteHtml } from '../lib/spSite';
 import { runSurveyQualityChecks } from '../lib/surveyQualityChecks';
 import { addStudyComment, resolveStudyComment, answerAiRunApproval, applyAgentReview, archiveAiSession, estimateAgentReview, cancelAiRun, discardAiInbox, listAiInbox, listAiRunApprovals, steerAiSession, switchSpSchemeEditor } from '../lib/agentApi';
 import { loadSurveyConfigForProject } from '../lib/projectManager';
-import { buildAssistantModelOptions, clearPendingRun, clearSessionId, clearUndoSnapshot, credentialConfigured, hasAppliedSurveyChange, savedResultsAnalysis, studyChangedByRun, studyCopiedByRun, isPlatformMode as detectPlatformMode, isStaleAssistantRequest, latestRunStatus, loadingStatusFromEvents, parseRoute, readPendingRun, readSessionId, readStoredRoute, shouldReplaceAssistantTranscript, readUndoSnapshot, resolveAssistantRoute, sendBlockReason, writePendingRun, writeSessionId, writeStoredRoute, writeUndoSnapshot, undoBlockedByNewerEdits, summarizeDraftDiff } from './surveyAssistantUtils';
+import { buildAssistantModelOptions, clearPendingRun, clearSessionId, clearUndoSnapshot, credentialConfigured, hasAppliedSurveyChange, savedResultsAnalysis, studyChangedByRun, studyCopiedByRun, isPlatformMode as detectPlatformMode, isStaleAssistantRequest, latestRunStatus, loadingStatusFromEvents, parseRoute, readPendingRun, readSessionId, readStoredRoute, shouldReplaceAssistantTranscript, readUndoSnapshot, resolveAssistantRoute, sendBlockReason, writePendingRun, writeSessionId, writeStoredRoute, writeUndoSnapshot, undoBlockedByNewerEdits, pageOfSignature, summarizeDraftDiff } from './surveyAssistantUtils';
 import { classifyUserIntent, initialLoadingStatus, shouldPrepareWrite } from './taskIntent';
 import { RegionContext } from '../contexts/RegionContext';
 import { DEFAULT_REVIEW_SETTINGS, cacheReviewSettings, normalizeClientReviewOptions, normalizeReviewSettings, readCachedReviewSettings, reviewDefaultMessage, reviewOptionsFromSettings } from '../lib/reviewMode';
@@ -785,7 +785,7 @@ export default function useSurveyAssistant({
     } else if (undo.persisted && typeof onSaveRestored === 'function') {
       // A host with no editor of its own (Studio) saves the restored survey itself, shows it, and
       // says how the save went: the note below then says "saved" only when it was.
-      const saved = await onSaveRestored(restored);
+      const saved = await onSaveRestored(restored, { replacesPage: pageOfSignature(undo.afterSignature) });
       if (!saved || saved.ok === false) {
         conversationHistoryRef.current?.addMessage('assistant', saved?.message || uiPair(language, '⚠️ The undo could not be saved to the draft.', '⚠️ 撤销未能写回已保存草稿。'), {
           actionType: 'system',

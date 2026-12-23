@@ -171,8 +171,27 @@ function countAutoFix(projectId) {
 // What the AI was last asked to fix and on which page: the same dead end on a later page means that fix did not work.
 const stuckMark = (found) => (found?.stuck ? `${found.stuck.kind}|${found.stuck.screen || ''}|${found.stuck.button || ''}` : '');
 function noteAsked(projectId, key, found) {
-  try { window.sessionStorage.setItem(`sp_walk_asked:${projectId}`, JSON.stringify({ key, mark: stuckMark(found) })); } catch { /* no storage: nothing to compare with later */ }
+  try { window.sessionStorage.setItem(`sp_walk_asked:${projectId}`, JSON.stringify({ key, mark: stuckMark(found), position: Number(found?.stuck?.position) || 0 })); } catch { /* no storage: nothing to compare with later */ }
 }
+/**
+ * The AI was asked to fix a dead end, the page has changed since, and the walk now stops EARLIER in
+ * the contents than it did: the change broke a screen that worked. Seen on production (2026-12-23):
+ * a fix for screen 7 was saved on a page that was stuck at screen 2 again, and nobody was told.
+ * @returns {{ from: number, to: number } | null} the screen it reached before and where it stops now
+ */
+export function wentBackwards(projectId, key, found) {
+  let before = null;
+  try { before = JSON.parse(window.sessionStorage.getItem(`sp_walk_asked:${projectId}`) || 'null'); } catch { before = null; }
+  const from = Number(before?.position) || 0;
+  const to = Number(found?.stuck?.position) || 0;
+  if (!from || !to || before.key === key || !found?.ran || found.finished || to >= from) return null;
+  return { from, to };
+}
+/** Added to the request when the page went backwards, so the AI repairs that screen and leaves the rest. */
+export const backwardsNote = (back, L) => (back ? L(
+  ` Before the last change the walk-through got past this screen (it reached screen ${back.from} of the contents), so the last change broke it. Repair this screen only; do not change the screens that work.`,
+  `上一次修改之前，试走是能走过这一屏的（当时走到了目录第 ${back.from} 屏），所以是上一次修改把它弄坏了。只修这一屏，不要改动其他已经能走通的屏。`,
+) : '');
 /** The AI was asked to fix this very dead end, the page has changed since, and the walk stops at the same place. */
 export function notFixedYet(projectId, key, found) {
   let before = null;
@@ -408,6 +427,8 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
   const [running, setRunning] = useState(false);
   const [autoAsked, setAutoAsked] = useState(false);
   const [stillThere, setStillThere] = useState(false);
+  // The last change made the page stop earlier than before: { from, to } screens of the contents.
+  const [backwards, setBackwards] = useState(null);
   // A walk that ran out of time while still going forward can be started again.
   const [round, setRound] = useState(0);
   const latest = useRef({});
@@ -416,7 +437,7 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
   useEffect(() => {
     if (!key) { setResult(null); return undefined; }
     const kept = walked.get(key);
-    if (kept) { setResult(kept); setStillThere(notFixedYet(project?.id, key, kept)); return undefined; }
+    if (kept) { setResult(kept); setStillThere(notFixedYet(project?.id, key, kept)); setBackwards(wentBackwards(project?.id, key, kept)); return undefined; }
     let live = true;
     setResult(null);
     setRunning(true);
@@ -437,6 +458,9 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
       setRunning(false);
       setResult(found);
       setStillThere(notFixedYet(p?.id, key, found));
+      // Read before the new request is noted below.
+      const back = wentBackwards(p?.id, key, found);
+      setBackwards(back);
       // The AI wrote this page a moment ago and it is a dead end: ask it to fix it, once.
       // Never for a page the researcher uploaded: seen on production (2026-12-20), a researcher
       // uploading their own page again and again got an AI request after every upload and had to stop each.
@@ -444,11 +468,12 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
         && Date.now() - Date.parse(c?.spSite?.importedAt || 0) < AUTO_FIX_WINDOW_MS;
       // Only going in circles is certain; a refusal or a halt can also be a screen the helper cannot work.
       const dead = found.ran && !found.finished && DEAD_KINDS.has(found.stuck?.kind);
-      if (dead && fresh && latest.current.onAskAi && autoFixCount(p.id) < AUTO_FIX_MAX) {
+      // A page that went backwards gets one more automatic request: the AI itself broke that screen.
+      if (dead && fresh && latest.current.onAskAi && autoFixCount(p.id) < AUTO_FIX_MAX + (back ? 1 : 0)) {
         countAutoFix(p.id);
         noteAsked(p.id, key, found);
         setAutoAsked(true);
-        latest.current.onAskAi(walkFixRequest(found, latest.current.L));
+        latest.current.onAskAi(walkFixRequest(found, latest.current.L) + backwardsNote(back, latest.current.L));
       }
     }, WALK_START_MS);
     return () => { live = false; clearTimeout(timer); if (!walked.has(key)) walking.delete(key); setRunning(false); };
@@ -467,7 +492,7 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
   // Under the text: beside it the button wraps into three lines on a phone.
   const askButton = (label) => (onAskAi ? (
     <Box sx={{ mt: 1 }}>
-      <Button color="inherit" variant="outlined" size="small" startIcon={<AutoAwesome />} onClick={() => { noteAsked(project?.id, key, result); onAskAi(walkFixRequest(result, L)); }} data-testid="studio-walk-fix">
+      <Button color="inherit" variant="outlined" size="small" startIcon={<AutoAwesome />} onClick={() => { noteAsked(project?.id, key, result); onAskAi(walkFixRequest(result, L) + backwardsNote(backwards, L)); }} data-testid="studio-walk-fix">
         {stillThere ? L('Ask the AI once more', '再让 AI 修一次') : label}
       </Button>
     </Box>
@@ -475,6 +500,14 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
   // Under a dead end: whether the last fix worked, and whether the AI has been asked (again).
   const fixLines = (button) => (
     <>
+      {backwards && (
+        <Typography variant="body2" sx={{ mt: 0.5, fontWeight: 600 }} data-testid="studio-walk-backwards">
+          {L(
+            `The AI's last change made the page worse: the walk-through reached screen ${backwards.from} before and now stops at screen ${backwards.to}.`,
+            `AI 上次的修改把页面改坏了：之前能走到第 ${backwards.from} 屏，现在停在第 ${backwards.to} 屏。`,
+          )}
+        </Typography>
+      )}
       {stillThere && (
         <Typography variant="body2" sx={{ mt: 0.5, fontWeight: 600 }} data-testid="studio-walk-still">
           {L('The AI changed the page after the last request, but this problem is still in the same place: it is not fixed yet.', 'AI 上次改过页面了，但这个问题还在同一处，还没修好。')}
