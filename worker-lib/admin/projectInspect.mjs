@@ -11,7 +11,6 @@
  */
 
 import { supabaseRest } from '../supabaseUserClient.mjs';
-import { listPageHistory, readPageHistory } from '../agent/pageHistory.mjs';
 import { checkSiteHtml, flatElements, siteMatchLevel } from '../../src/lib/spSiteCore.js';
 
 const DAY_MS = 86400000;
@@ -420,6 +419,8 @@ function pagePart(row, args) {
  * the list, or one of them with its HTML in chunks (name from the list).
  */
 async function pageHistoryPart(env, row, args) {
+  // Loaded here: this file is also read by browser tests (isWalkCheckMessage), which have no storage client.
+  const { listPageHistory, readPageHistory } = await import('../agent/pageHistory.mjs');
   if (args.name) {
     const kept = await readPageHistory(env, row.id, String(args.name));
     if (!kept) return { none: 'No kept page with this name.' };
