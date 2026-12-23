@@ -38,6 +38,7 @@ import { prepareSpSchemeUpload, summarizeSpSchemeImport } from '../../src/lib/sp
 import { mediaLibraryBrief, mediaLibraryFiles, mediaLibraryText, pageMediaGaps } from '../../src/lib/spSchemeMediaBrief.js';
 import { imageDrawPlan, imageDrawPlanLines } from '../../src/lib/imageDrawPlan.js';
 import { scriptSyntaxProblems, unclosedScript } from './pageScriptSyntax.mjs';
+import { undefinedNameProblems } from './pageUndefinedNames.mjs';
 import { applyEditBlocks, heldDataText, holdPageData, parseEditBlocks, restorePageData } from './spSchemeLargePage.mjs';
 import { cleanPointed, pointedText } from './pointedTargets.mjs';
 import { extractEmbeddedScheme, pagePicksFilesByName, pageReadsAnswers, SITE_RESUME_WARNING } from '../../src/lib/spSiteCore.js';
@@ -196,8 +197,10 @@ export function checkGeneratedPage(html) {
     const summary = summarizeSpSchemeImport(prepared);
     // A script with a syntax error never runs: the page is not fine however good its survey JSON is.
     const syntax = scriptSyntaxProblems(html);
-    const blocking = [...syntax, ...previewProblems(html), ...contentsProblems(html)];
-    return blocking.length ? { ...summary, ok: false, ...(syntax.length ? { scriptErrors: syntax.length } : {}), problems: [...blocking, ...(summary.problems || [])] } : summary;
+    // A name the script uses but never defines stops it on the first screen just the same.
+    const undefinedNames = syntax.length ? [] : undefinedNameProblems(html);
+    const blocking = [...syntax, ...undefinedNames, ...previewProblems(html), ...contentsProblems(html)];
+    return blocking.length ? { ...summary, ok: false, ...(syntax.length || undefinedNames.length ? { scriptErrors: syntax.length + undefinedNames.length } : {}), problems: [...blocking, ...(summary.problems || [])] } : summary;
   } catch (error) {
     return { ok: false, asIs: true, problems: [{ path: '', message: error?.message || String(error) }] };
   }
