@@ -1988,8 +1988,8 @@ function ProjectOverview() {
                     />
                   </TableCell>
                   <TableCell>
-                    <Typography variant="caption">
-                      {p.updated_at ? new Date(p.updated_at).toLocaleDateString(tr('zh-CN', 'en-US')) : '—'}
+                    <Typography variant="caption" sx={{ whiteSpace: 'nowrap' }}>
+                      {p.updated_at ? new Date(p.updated_at).toLocaleString(tr('zh-CN', 'en-US'), { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }) : '—'}
                     </Typography>
                   </TableCell>
                   <TableCell align="center">
