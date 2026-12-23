@@ -191,7 +191,7 @@ export function checkSiteHtml(html, questionNames = [], { allowedHosts = [], raw
     return { errors, warnings };
   }
   if (!/SPSite\.answer\s*\(/.test(text)) errors.push('index.html never calls SPSite.answer(...), so no answers would be recorded.');
-  if (!/SPSite\.complete\s*\(/.test(text)) errors.push('index.html never calls SPSite.complete(), so participants could not submit.');
+  if (!/SPSite\.(complete|flow)\s*\(/.test(text)) errors.push('index.html never calls SPSite.complete(), so participants could not submit.');
   if (/SPSkill\./.test(text)) errors.push('index.html uses the old SPSkill API; use SPSite instead.');
   if (/\b(fetch\s*\(|XMLHttpRequest|WebSocket|EventSource|navigator\.sendBeacon)/.test(text)) {
     const handled = /SPSite\.on(Request|Submit)\s*\(/.test(text);

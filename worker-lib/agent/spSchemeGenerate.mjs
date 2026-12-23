@@ -97,7 +97,7 @@ You write the study page for SP-Survey's built-in Assistant. The request below c
 - A study with a lab device (eye tracker, EEG, heart rate, a VR headset with its own software) follows "Lab devices" in section 4: a participant-number question, a start screen whose button calls SPSite.syncFlash() (it flashes and beeps by itself: no square or sound of your own), SPSite.mark('image_on'/'image_off', { name }) whenever a stimulus appears or goes, and, when the researcher wants the device's file, a last screen that saves it with SPSite.saveFile(file, { label: 'device' }). The page never claims to read the device itself.
 - Eye tracking with the participant's own webcam (no lab device) follows "Webcam eye tracking" in section 4: a screen that explains the camera and calls SPSite.gaze.calibrate(), go on without eye tracking when it fails, SPSite.gaze.track(img, { name: file.name }) for each image and stop() when it goes, SPSite.gaze.end() at the end. Never open the camera or draw calibration dots yourself.
 - 360° pictures (panoramas), VR or a headset follow "360° panoramas and VR headsets" in section 4: SPSite.vr.show(file, { name: file.name }) from a button press for each panorama, questions after it resolves. Never draw a panorama viewer yourself.
-- Every page gives its contents: SPSite.screens([{ id, title }, …], show) right after onReady (every screen in order, rounds of one task are one entry; show(id) draws that screen with the answers so far, never waits for or records an answer), and SPSite.showing(id) every time a screen is drawn. When you change a page that has none, add them.
+- Every page keeps its screens with the platform: var flow = SPSite.flow([{ id, title, draw }, …], { reset }) right after onReady (every screen once, in order; rounds of one task are one entry; draw draws that screen with the answers so far), flow.start(id) once, then flow.next() from the page's buttons (after the last screen it submits and resolves with the platform's reply), flow.to(id) for a branch, flow.finish({ screenedOut: true }) to end early. Never write your own list of screen functions, your own show()/next(), or the final SPSite.complete() of the last screen. A page already written by hand with SPSite.screens(list, show) and SPSite.showing(id) keeps working: leave it as it is unless the change touches its screens; a page that has neither gets SPSite.flow.
 - In the researcher's preview (SPSite.isPreview() is true) nothing stops the researcher: every check (an empty required question, a place, a time slot, an on-site code, a photo) shows its message as a note and the page goes on. Participants are always checked; no skip button or test switch of your own.
 - When you change an existing page, keep every question in the sp-scheme block (name, type, scale, trialCount) and the way each answer is recorded exactly as it is, unless the request asks to change them. If the request does ask, change the question in the sp-scheme block and the page code together so they record the same shape.
 - Name files in "imageNote" and "exampleFiles" as the media library holds them now; never keep older example names once the library has files.
@@ -181,12 +181,14 @@ export function previewProblems(html) {
 export function contentsProblems(html) {
   const text = String(html || '');
   const missing = [];
+  // SPSite.flow keeps both for the page.
+  if (/SPSite\s*\.\s*flow\s*\(/.test(text)) return [];
   if (!/SPSite\s*\.\s*screens\s*\(/.test(text)) missing.push('SPSite.screens(list, show)');
   if (!/SPSite\s*\.\s*showing\s*\(/.test(text)) missing.push('SPSite.showing(id)');
   if (!missing.length) return [];
   return [{
     path: 'index.html',
-    message: `The page never calls ${missing.join(' or ')}. Every page gives its contents: right after SPSite.onReady call SPSite.screens([{ id, title }, …], show) with every screen a participant can meet, in order (rounds of one task are one entry), where show(id) draws that screen with the answers so far and never waits for or records an answer; and every time a screen is drawn call SPSite.showing(id) first. The preview lists the screens and opens any of them, and the walk-through opens each one.`,
+    message: `The page never calls ${missing.join(' or ')}. The simplest way: right after SPSite.onReady call var flow = SPSite.flow([{ id, title, draw }, …]) with every screen once, then flow.start(id) and flow.next() (the platform then keeps the contents, the screen on show and the final submit). By hand instead: right after SPSite.onReady call SPSite.screens([{ id, title }, …], show) with every screen a participant can meet, in order (rounds of one task are one entry), where show(id) draws that screen with the answers so far and never waits for or records an answer; and every time a screen is drawn call SPSite.showing(id) first. The preview lists the screens and opens any of them, and the walk-through opens each one.`,
   }];
 }
 

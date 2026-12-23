@@ -136,7 +136,10 @@ describe('SP-Scheme page writer', () => {
     assert.equal(contentsProblems('<script>SPSite.screens([{ id: "a" }], show); SPSite.showing("a");</script>').length, 0);
     // The spec's own example page gives its contents.
     assert.equal(contentsProblems(buildExampleSite()).length, 0);
-    const check = checkGeneratedPage(buildExampleSite().replace(/SPSite\.showing\(screens\[n\]\.id\);/, ''));
+    // SPSite.flow keeps the contents and the screen on show for the page.
+    assert.equal(contentsProblems('<script>var flow = SPSite.flow([{ id: "a", title: "A", draw: a }]); flow.start();</script>').length, 0);
+    const byHand = '<script>SPSite.onReady(function () { SPSite.screens([{ id: "a" }], function () {}); SPSite.answer("consent", true); SPSite.complete(); });</script>';
+    const check = checkGeneratedPage(buildExampleSite().replace(/<script>\s*SPSite\.onReady[\s\S]*<\/script>/, byHand));
     assert.equal(check.ok, false);
     assert.match(check.problems[0].message, /SPSite\.showing\(id\)/);
   });

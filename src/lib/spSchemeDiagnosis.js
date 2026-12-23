@@ -188,7 +188,7 @@ export function diagnoseSpSchemeProject(project = {}) {
     errors.forEach((e) => add('error', tr('回答记录有问题', "Problem with answer recording"), e));
     warnings.forEach((w) => add('warn', tr('提醒', "Note"), w));
   } else {
-    const completes = /SPSite\s*\.\s*complete\s*\(/.test(html);
+    const completes = /SPSite\s*\.\s*(complete|flow)\s*\(/.test(html);
     add('ok', tr('原样记录：平台保存页面发出的请求和页面自己存的进度', "Recorded as is: the platform stores the page's requests and the progress the page saves itself"),
       completes ? tr('页面会调用 SPSite.complete() 提交。', "The page calls SPSite.complete() to submit.")
         : tr('页面存的进度里出现 done/finished=true 时自动提交，否则参与者要点页面下方平台条上的提交按钮。', "Submits automatically when the page's saved progress has done/finished=true; otherwise participants press the submit button on the platform bar below the page."));
