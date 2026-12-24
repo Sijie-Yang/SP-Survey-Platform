@@ -175,7 +175,7 @@ test('what the walk asks of the AI: check when it cannot be sure, fix when it is
   expect(walkRequestKind(stuckAt({ kind: 'long' }))).toBe('check');
   expect(walkRequestKind({ ran: true, finished: true, steps: 9, neverRecorded: ['q2'] })).toBe('check');
   expect(walkRequestKind({ ran: true, finished: true, steps: 9, imagesGiven: 4, imagesSeen: 0 })).toBe('check');
-  for (const kind of ['mismatch', 'broken', 'early_end', 'repeats', 'overwrites', 'unshown', 'few_files', 'unrecorded', 'screen_broken']) expect(walkRequestKind(stuckAt({ kind }))).toBe('fix');
+  for (const kind of ['mismatch', 'broken', 'early_end', 'repeats', 'overwrites', 'unshown', 'blank', 'few_files', 'unrecorded', 'screen_broken']) expect(walkRequestKind(stuckAt({ kind }))).toBe('fix');
   // The walk found no way past a screen: that proves nothing about the page (a screen the helper cannot work looks the same).
   for (const kind of ['halt', 'stays', 'loop', 'refused']) expect(walkRequestKind(stuckAt({ kind }))).toBe('check');
   // An answer under a name no question declares is certain, whatever the walk called the stop.
@@ -247,6 +247,18 @@ test('scales recorded under another question\'s picture: named, and the AI is to
   expect(onAskAi).toHaveBeenCalledTimes(1);
   expect(onAskAi.mock.calls[0][0]).toContain('keep imageCount on only one question of that screen');
   expect(onAskAi.mock.calls[0][0]).toContain('"type": "rating"');
+});
+
+test('a picture shown with no file address: the screen is named, and the AI is told to read the field it stored', async () => {
+  const onAskAi = jest.fn();
+  const said = 'A picture is on screen with no file address (src="", alt "stop 1") on the screen "Where would you rest?"';
+  const found = { ran: true, finished: false, steps: 20, problems: [], stuck: { kind: 'blank', pictures: [said], screen: '', button: '', answered: [], error: said } };
+  show({ walk: async () => found, onAskAi, config: config(new Date().toISOString()) });
+  await afterWalk();
+  expect(await screen.findByTestId('studio-walk-blank')).toHaveTextContent('on "Where would you rest?" a picture has no file behind it');
+  expect(onAskAi).toHaveBeenCalledTimes(1);
+  expect(onAskAi.mock.calls[0][0]).toContain('read the same field it stored');
+  expect(onAskAi.mock.calls[0][0]).toContain(said);
 });
 
 test('a question answered again on screen after screen: named, and the AI is told to record one entry per screen', async () => {

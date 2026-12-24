@@ -315,6 +315,16 @@ describe('walkStudyPage: what it adds to a walk (stress test, round 3)', () => {
     expect(both.stuck.kind).toBe('overwrites');
   });
 
+  test('a picture the page showed with no file address is reported once the page can be finished', async () => {
+    const said = 'A picture is on screen with no file address (src="") on the screen "Rest stop"';
+    const result = await walkStudyPage(config, [], 'u1/p1/', { walker: async () => ({ ...done, blankPictures: [said] }) });
+    expect(result.finished).toBe(false);
+    expect(result.stuck).toEqual(expect.objectContaining({ kind: 'blank', pictures: [said], error: said }));
+    // Answers stored with pictures nobody saw come first: one thing at a time.
+    const both = await walkStudyPage(config, [], 'u1/p1/', { walker: async () => ({ ...done, unseenMedia: ['b'], blankPictures: [said] }) });
+    expect(both.stuck.kind).toBe('unshown');
+  });
+
   test('a value its question refuses: one more walk lets it through and names every other such question', async () => {
     const stuck = { kind: 'mismatch', screen: 'S', button: 'Next', answered: [], error: 'a trial 0: Expected an object { dimensionId: number }' };
     const walker = jest.fn(async (html, options) => (options.lenient

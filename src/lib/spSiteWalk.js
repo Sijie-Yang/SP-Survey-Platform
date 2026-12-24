@@ -263,6 +263,7 @@ export function walkSite(html, {
     const answers = {};
     const problems = [];
     const scriptErrors = [];
+    const blankPictures = [];
     const pending = {};
     let seq = 0;
     let heard = false;
@@ -349,6 +350,8 @@ export function walkSite(html, {
         if (text && !problems.includes(text)) problems.push(text);
         // Autoplay refused in the hidden frame (no user gesture) is the walk's doing, not the page's.
         if (text && data.kind === 'script' && !AUTOPLAY_REFUSED.test(text) && !scriptErrors.includes(text)) scriptErrors.push(text);
+        // A picture the page put on screen with no file address (the page's own platform script saw it).
+        if (text && data.kind === 'picture' && !blankPictures.includes(text)) blankPictures.push(text);
       } else if (data.type === 'preview-skip-done') {
         const done = pending[data.requestId];
         delete pending[data.requestId];
@@ -648,6 +651,8 @@ export function walkSite(html, {
         overwritten: [...overwrites.entries()].filter(([name, times]) => times >= 2 && !resent.has(name)).map(([name]) => name),
         // Answered while the pictures the platform drew for that question (that round) were never read by the page.
         unseenMedia: [...unseen],
+        // Pictures the page showed with no file address (src="" or "undefined"): an empty frame for the participant.
+        blankPictures: blankPictures.slice(0, 5),
         mismatches,
       });
     };
@@ -687,6 +692,10 @@ export function walkSite(html, {
  *   whose pictures it never read (it showed another question's picture, or
  *   none): `stuck.kind = 'unshown'` (with `questions`). Those answers would be
  *   stored with pictures the participant never saw.
+ * - The page can be finished, and on the way it put a picture on screen with
+ *   no file address (src="" or "undefined": it looked a file up and did not
+ *   find it): `stuck.kind = 'blank'` (with `pictures`, what the page's own
+ *   platform script said). The participant gets an empty frame there.
  * - A walk the page screened out (SPSite.complete({ screenedOut: true })) has
  *   not seen the main part, so the other walk decides; both screened out is
  *   `stuck.kind = 'screened'`.
@@ -706,6 +715,8 @@ export async function walkStudyPage(config, pool = [], projectPrefix = null, { w
   const overwritten = new Set();
   // Image questions answered without the page ever reading their pictures (any of the walks).
   const unshown = new Set();
+  // Pictures some walk saw on screen with no file address (the participant gets an empty frame).
+  const blank = new Set();
   // The page can be finished, and what it stores would be counted wrongly or is lost: said only when nothing else is wrong.
   // Every question some walk recorded, and the script errors the page threw on a walk that reached the end.
   const recorded = new Set();
@@ -725,6 +736,7 @@ export async function walkStudyPage(config, pool = [], projectPrefix = null, { w
     if (repeated.size) return { ...result, finished: false, stuck: { kind: 'repeats', questions: [...repeated], screen: '', button: '', answered: [], error: '' } };
     if (overwritten.size) return { ...result, finished: false, stuck: { kind: 'overwrites', questions: [...overwritten], screen: '', button: '', answered: [], error: '' } };
     if (unshown.size) return { ...result, finished: false, stuck: { kind: 'unshown', questions: [...unshown], screen: '', button: '', answered: [], error: '' } };
+    if (blank.size) return { ...result, finished: false, stuck: { kind: 'blank', pictures: [...blank].slice(0, 5), screen: '', button: '', answered: [], error: [...blank][0] } };
     return result;
   };
   const run = (boot, extra = {}) => walker(html, {
@@ -738,6 +750,7 @@ export async function walkStudyPage(config, pool = [], projectPrefix = null, { w
     (result.repeatedRounds || []).forEach((name) => repeated.add(name));
     (result.overwritten || []).forEach((name) => overwritten.add(name));
     (result.unseenMedia || []).forEach((name) => unshown.add(name));
+    (result.blankPictures || []).forEach((text) => blank.add(text));
     if (Array.isArray(result.recordedNames)) told = true;
     (result.recordedNames || []).forEach((name) => recorded.add(name));
     if (result.ran && result.finished && !result.screenedOut) (result.scriptErrors || []).forEach((text) => errors.add(text));
@@ -824,7 +837,7 @@ export async function walkStudyPage(config, pool = [], projectPrefix = null, { w
 }
 
 // Kinds that name a certain fault of the page: kept over a screen of the contents that does not open.
-const CERTAIN_KINDS = new Set(['mismatch', 'broken', 'early_end', 'repeats', 'overwrites', 'unshown', 'unrecorded', 'few_files']);
+const CERTAIN_KINDS = new Set(['mismatch', 'broken', 'early_end', 'repeats', 'overwrites', 'unshown', 'blank', 'unrecorded', 'few_files']);
 
 /**
  * A walk's result with what opening every screen of the page's contents found: `contents`
