@@ -44,7 +44,7 @@ function world() {
       ai_session_events: [
         { id: 1, session_id: 's1', run_id: 'run-2', seq: 1, type: 'user.message', payload: { content: 'The platform walked through the page several times, with different choices. On one path the page stops at screen 3' }, created_at: daysAgo(1) },
         { id: 2, session_id: 's1', run_id: 'run-2', seq: 2, type: 'tool.call', payload: { name: 'sp_scheme_write_page', argumentOrigin: 'model' }, created_at: daysAgo(1) },
-        { id: 3, session_id: 's1', run_id: 'run-2', seq: 3, type: 'tool.result', payload: { name: 'sp_scheme_write_page', ok: false, summary: 'page check failed' }, created_at: daysAgo(1) },
+        { id: 3, session_id: 's1', run_id: 'run-2', seq: 3, type: 'tool.result', payload: { name: 'sp_scheme_write_page', ok: false, summary: 'page check failed', result: { saved: false, problems: [{ path: 'index.html', message: 'The screen "task" has no way forward.' }, { message: 'x'.repeat(900) }] } }, created_at: daysAgo(1) },
         { id: 4, session_id: 's1', run_id: 'run-2', seq: 4, type: 'assistant.message', payload: { content: 'Fixed.' }, created_at: daysAgo(1) },
       ],
       site_feedback: [{ id: 'f1', created_at: daysAgo(2), category: 'bug', status: 'new', message: 'Images do not load', page_url: '/studio', contact_email: 'x@example.com', user_email: 'y@example.com' }],
@@ -116,6 +116,10 @@ describe('admin read-only tools', () => {
     assert.equal(run.body.steps[0].walkCheck, true);
     assert.deepEqual(run.body.steps.slice(1).map((s) => s.type), ['tool.call', 'tool.result', 'assistant.message']);
     assert.equal(run.body.steps[2].ok, false);
+    // What the check found is shown (clipped), so a failed page check says which check it was.
+    assert.equal(run.body.steps[2].problems[0], 'The screen "task" has no way forward.');
+    assert.ok(run.body.steps[2].problems[1].length <= 501);
+    assert.equal(run.body.steps[2].saved, false);
   });
 
   it('inspect pageHistory: the kept pages, newest first, and one of them', async () => {

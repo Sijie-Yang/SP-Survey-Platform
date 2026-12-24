@@ -482,7 +482,14 @@ async function assistantPart(env, row, args) {
     if (e.type === 'assistant.message') return { ...base, text: clip(p.content, textMax) };
     if (e.type === 'tool.call') return { ...base, tool: p.name, ...(p.argumentOrigin === 'platform' ? { by: 'platform' } : {}) };
     if (e.type === 'tool.result' || e.type === 'tool.outcome.unknown') {
-      return { ...base, tool: p.name, ok: p.ok !== false, summary: clip(p.summary || p.result?.error || '', 300) };
+      // What a check found (the page writer's problems, an import's problems): without them a run that
+      // "did not pass the platform check" cannot be told from any other, and nobody can say which check it was.
+      const found = Array.isArray(p.result?.problems) ? p.result.problems.slice(0, 10).map((x) => clip(x?.message || (typeof x === 'string' ? x : JSON.stringify(x)), 500)) : [];
+      return {
+        ...base, tool: p.name, ok: p.ok !== false, summary: clip(p.summary || p.result?.error || '', 300),
+        ...(found.length ? { problems: found } : {}),
+        ...(p.result?.saved === false ? { saved: false } : {}),
+      };
     }
     if (e.type === 'step.end') return p.reason && p.reason !== 'tool_calls' ? { ...base, reason: p.reason, ...(p.said ? { said: clip(p.said, 300) } : {}) } : null;
     if (e.type === 'run.status') return { ...base, status: p.status, ...(p.error ? { error: clip(p.error, 300) } : {}) };
