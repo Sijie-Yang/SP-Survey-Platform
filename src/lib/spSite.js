@@ -1393,7 +1393,7 @@ export const SP_SITE_SDK_SOURCE = `
       var shownOk = false, shownError = '';
       if (!screenShow) shownError = 'The page has not given its screens (SPSite.screens).';
       else {
-        try { screenShow(String(d.id || '')); shownOk = true; } catch (err) { shownError = String(err && err.message || err); console.error(err); }
+        try { screenShow(String(d.id || ''), d.round == null ? undefined : Math.max(0, Math.floor(Number(d.round)) || 0)); shownOk = true; } catch (err) { shownError = String(err && err.message || err); console.error(err); }
       }
       post({ type: 'show-screen-done', requestId: d.requestId, id: String(d.id || ''), ok: shownOk, error: shownError });
     } else if (d.type === 'gaze-point') {
@@ -1482,21 +1482,23 @@ export const SP_SITE_SDK_SOURCE = `
     getSurvey: function () { return survey; },
     isPreview: function () { return survey.preview === true; },
     // The page's contents: every screen a participant can meet, in order ({ id, title }; rounds of one task are one
-    // screen), and a function that draws the screen with that id. The preview lists them (目录) and its "next
+    // screen, which may say how many: { id, title, rounds }), and a function that draws the screen with that id
+    // (and, for a screen with rounds, the round asked for as its second argument, counted from 0). The preview lists them (目录) and its "next
     // screen" goes to the next one; the walk-through opens each one. Draw it with whatever answers there are.
     screens: function (list, show) {
       screenShow = typeof show === 'function' ? show : null;
       var clean = [];
       (Array.isArray(list) ? list : []).forEach(function (item) {
         var id = item && item.id != null ? String(item.id) : '';
-        if (id && clean.length < 200) clean.push({ id: id.slice(0, 80), title: String(item.title || id).replace(/\\s+/g, ' ').slice(0, 120) });
+        var rounds = Math.min(500, Math.floor(Number(item && item.rounds)) || 1);
+        if (id && clean.length < 200) clean.push({ id: id.slice(0, 80), title: String(item.title || id).replace(/\\s+/g, ' ').slice(0, 120), rounds: rounds > 1 ? rounds : 1 });
       });
       post({ type: 'screens', list: clean, canShow: !!screenShow });
     },
     // The screens kept by the platform: one list of { id, title, draw }, next(), to(id), finish(); see spSiteFlow.js.
     ${SP_SITE_FLOW_SOURCE}
     // Say which screen is on show now (its id from SPSite.screens), each time one is drawn.
-    showing: function (id) { showingNow = String(id == null ? '' : id).slice(0, 80); post({ type: 'showing', id: showingNow }); },
+    showing: function (id, round) { showingNow = String(id == null ? '' : id).slice(0, 80); post({ type: 'showing', id: showingNow, round: Math.max(0, Math.floor(Number(round)) || 0) }); },
     getAnswers: function () { return answers; },
     getData: function (name) {
       // The study's own data files (config.json, a CSV) that came with the page.

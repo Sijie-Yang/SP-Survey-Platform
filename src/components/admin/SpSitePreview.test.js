@@ -57,6 +57,33 @@ test('the preview has a "next screen" button that asks the page to skip one scre
   expect(await screen.findByText(/could not be skipped automatically/)).toBeInTheDocument();
 });
 
+test('the contents show a screen\'s rounds folded under it: unfold, open one round, and the line above says which', async () => {
+  render(<SpSitePreview config={config} />);
+  const showScreen = jest.fn().mockResolvedValue({ ok: true });
+  frameProps.controlRef.current = { showScreen };
+  act(() => {
+    frameProps.onScreens([{ id: 'intro', title: 'Intro', rounds: 1 }, { id: 'rate', title: 'Rate the streets', rounds: 3 }]);
+    frameProps.onShowing('intro', 0);
+  });
+  expect(screen.getByTestId('sp-site-preview-where')).toHaveTextContent('Screen 1 of 2: Intro');
+  fireEvent.click(screen.getByTestId('sp-site-preview-contents'));
+  expect(screen.getAllByTestId('sp-site-preview-contents-item')[1]).toHaveTextContent('2. Rate the streets3 rounds');
+  // Folded until asked: only one screen has rounds, so one fold button.
+  expect(screen.queryAllByTestId('sp-site-preview-contents-round')).toHaveLength(0);
+  fireEvent.click(screen.getByTestId('sp-site-preview-contents-fold'));
+  expect(screen.getAllByTestId('sp-site-preview-contents-round').map((row) => row.textContent)).toEqual(['Round 1', 'Round 2', 'Round 3']);
+  expect(showScreen).not.toHaveBeenCalled();
+  fireEvent.click(screen.getAllByTestId('sp-site-preview-contents-round')[2]);
+  await waitFor(() => expect(showScreen).toHaveBeenCalledWith('rate', 2));
+  act(() => { frameProps.onShowing('rate', 2); });
+  expect(screen.getByTestId('sp-site-preview-where')).toHaveTextContent('Screen 2 of 2: Rate the streets · round 3 of 3');
+  // The screen on show comes unfolded, with its round ticked; it can be folded again.
+  fireEvent.click(screen.getByTestId('sp-site-preview-contents'));
+  expect(screen.getAllByTestId('sp-site-preview-contents-round')[2]).toHaveClass('Mui-selected');
+  fireEvent.click(screen.getByTestId('sp-site-preview-contents-fold'));
+  expect(screen.queryAllByTestId('sp-site-preview-contents-round')).toHaveLength(0);
+});
+
 describe('when the page ends the survey in the preview', () => {
   const withQuestion = { pages: [{ name: 'p1', elements: [{ type: 'text', name: 'age' }] }], spSite: { html: '<p>page</p>', id: 's1' } };
 

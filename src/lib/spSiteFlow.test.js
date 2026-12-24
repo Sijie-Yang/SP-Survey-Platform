@@ -42,6 +42,40 @@ describe('SPSite.flow', () => {
     expect(calls.filter((c) => c[0] === 'complete')).toHaveLength(1);
   });
 
+  it('gives the contents each screen\'s rounds, opens one round for them, and tells again when a number changes', () => {
+    const calls = [];
+    const win = {};
+    // eslint-disable-next-line no-new-func
+    win.SPSite = new Function('window', `return { ${SP_SITE_FLOW_SOURCE}
+      screens: function (list, show) { window.__calls.push(['screens', list.map(function (x) { return x.id + ':' + x.rounds; })]); window.__open = show; },
+      showing: function (id, round) { window.__calls.push(['showing', id, round]); },
+      complete: function () { return Promise.resolve({ ok: true }); }
+    }; `)(win);
+    win.__calls = calls;
+    let photos = 0;
+    const drawn = [];
+    const flow = win.SPSite.flow([
+      { id: 'intro', title: 'Intro', draw: () => drawn.push('intro') },
+      { id: 'rate', title: 'Rate', rounds: () => photos, draw: (round) => drawn.push(`rate${round}`) },
+    ]);
+    expect(calls).toEqual([['screens', ['intro:1', 'rate:1']]]);
+    photos = 4; // the images arrived after the flow was made
+    flow.start();
+    expect(calls.filter((c) => c[0] === 'screens')).toEqual([['screens', ['intro:1', 'rate:1']], ['screens', ['intro:1', 'rate:4']]]);
+    win.__open('rate', 2);
+    expect(drawn).toEqual(['intro', 'rate2']);
+    expect(calls[calls.length - 1]).toEqual(['showing', 'rate', 2]);
+    expect(flow.round()).toBe(2);
+    win.__open('rate'); // no round asked for: stays on the round on show
+    expect(drawn).toEqual(['intro', 'rate2', 'rate2']);
+    win.__open('rate', 99); // past the end: the last round
+    expect(flow.round()).toBe(3);
+    win.__open('intro');
+    win.__open('rate'); // coming from another screen: the first round
+    expect(flow.round()).toBe(0);
+    expect(calls.filter((c) => c[0] === 'screens')).toHaveLength(2);
+  });
+
   it('hands back the platform refusal on the last screen, stays there, and can submit again', async () => {
     const { site, win, calls } = makeSite();
     win.__completeReply = { ok: false, error: 'Required questions are unanswered: q1' };

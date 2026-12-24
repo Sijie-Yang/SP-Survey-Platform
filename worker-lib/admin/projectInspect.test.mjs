@@ -5,7 +5,7 @@
 import { afterEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { baseEnv, callTool, fakeSupabase, projectRow } from '../mcp/fakePlatform.testkit.mjs';
-import { isWalkCheckMessage } from './projectInspect.mjs';
+import { isWalkCheckMessage, runTimesByDay } from './projectInspect.mjs';
 
 let db = null;
 afterEach(() => { db?.restore(); db = null; });
@@ -150,6 +150,20 @@ describe('admin read-only tools', () => {
     const summary = await callTool(baseEnv(), 'admin_project_inspect', { projectId: 'proj_ok_1', part: 'responses' }, { userId: 'admin-1' });
     assert.equal(summary.isError, false, JSON.stringify(summary.body));
     assert.equal(summary.body.n_total, 1);
+  });
+
+  it('run times by day: what a person waited per request, by day and mode, without failed or unfinished runs', () => {
+    const run = (day, seconds, more = {}) => ({ status: 'completed', assistant_mode: 'spscheme', created_at: `${day}T01:00:00.000Z`, finished_at: new Date(Date.parse(`${day}T01:00:00.000Z`) + seconds * 1000).toISOString(), ...more });
+    const times = runTimesByDay([
+      run('2026-12-24', 20), run('2026-12-24', 30), run('2026-12-24', 350), run('2026-12-24', 25, { assistant_mode: 'agent' }),
+      run('2026-12-23', 60), run('2026-12-23', 90, { status: 'failed' }),
+      { status: 'running', assistant_mode: 'spscheme', created_at: '2026-12-24T02:00:00.000Z', finished_at: null },
+    ]);
+    assert.deepEqual(times, [
+      { day: '2026-12-24', mode: 'spscheme', runs: 3, medianSeconds: 30, p90Seconds: 350, longestSeconds: 350, over3min: 1 },
+      { day: '2026-12-24', mode: 'agent', runs: 1, medianSeconds: 25, p90Seconds: 25, longestSeconds: 25, over3min: 0 },
+      { day: '2026-12-23', mode: 'spscheme', runs: 1, medianSeconds: 60, p90Seconds: 60, longestSeconds: 60, over3min: 0 },
+    ]);
   });
 
   it('knows the walk-through fix requests in both languages', () => {

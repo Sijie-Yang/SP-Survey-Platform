@@ -41,14 +41,17 @@
  *   "Submitting…" line in place; it ran after the move and wiped the new
  *   screen, so nobody could finish.)
  * - The function given to S.screens opens a screen for the contents (preview,
- *   walk-through): it draws, and neither submits nor saves the place.
+ *   walk-through): it draws, and neither submits nor saves the place. The
+ *   contents get each screen's number of rounds and can open one round; the
+ *   list is given again when a number of rounds changes (rounds counted from
+ *   images that arrive later).
  *
  * The same source runs in the platform runtime (spSite.js) and in the page's
  * own preview stand-in (spScheme.js): it only uses SPSite's public calls.
  * Plain ES5, no template literals and no backslashes, as it is pasted into both.
  */
 export const SP_SITE_FLOW_SOURCE = `flow: function (list) {
-      var S = window.SPSite, items = [], at = -1, round = 0, ended = null, KEY = 'sp-flow';
+      var S = window.SPSite, items = [], at = -1, round = 0, ended = null, told = null, KEY = 'sp-flow';
       (Array.isArray(list) ? list : []).forEach(function (x) { if (x && x.id != null && typeof x.draw === 'function') items.push(x); });
       function find(id) { for (var i = 0; i < items.length; i += 1) if (String(items[i].id) === String(id)) return i; return -1; }
       function roundsOf(i) {
@@ -70,9 +73,19 @@ export const SP_SITE_FLOW_SOURCE = `flow: function (list) {
         at = i;
         round = Math.max(0, Math.min(roundsOf(i) - 1, Math.floor(Number(r)) || 0));
         if (remember) keep();
-        S.showing(items[i].id);
+        tell();
+        S.showing(items[i].id, round);
         items[i].draw(round, api);
         return true;
+      }
+      function open(id, r) { var i = find(id); if (i < 0) i = 0; show(i, r == null ? (i === at ? round : 0) : r, false); }
+      function tell() {
+        var list = [], sig;
+        for (var i = 0; i < items.length; i += 1) list.push({ id: items[i].id, title: items[i].title, rounds: roundsOf(i) });
+        sig = JSON.stringify(list);
+        if (sig === told) return;
+        told = sig;
+        S.screens(list, open);
       }
       function moved() { return new Promise(function () {}); }
       function nextScreen(from) { for (var i = from + 1; i < items.length; i += 1) if (!items[i].end) return i; return -1; }
@@ -117,6 +130,6 @@ export const SP_SITE_FLOW_SOURCE = `flow: function (list) {
         round: function () { return round; },
         rounds: function () { return at < 0 ? 1 : roundsOf(at); }
       };
-      S.screens(items, function (id) { var i = find(id); if (i < 0) i = 0; show(i, i === at ? round : 0, false); });
+      tell();
       return api;
     },`;
