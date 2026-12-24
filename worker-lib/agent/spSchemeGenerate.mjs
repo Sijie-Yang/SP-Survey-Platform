@@ -631,6 +631,9 @@ export async function writeSpSchemePage(options) {
       ...(large && ranOut ? [cutOffBlocksProblem()] : []),
     ];
     if (more.length) summary = { ...summary, ok: false, problems: [...(summary.problems || []), ...more] };
+    // A whole new page that ran out of room: said first, so the next round writes a page that fits
+    // (without it the round is only told what the missing end would have held, and writes the same length again).
+    if (!large && !html0 && ranOut && !summary.ok) summary = { ...summary, problems: [cutOffPageProblem(), ...(summary.problems || [])] };
     if (large && ranOut && continued < MAX_CONTINUE_ROUNDS) continued += 1;
     const gaps = gapsOf(html);
     const resumes = Boolean(html) && pageReadsAnswers(html);
@@ -748,6 +751,15 @@ export async function writeSpSchemePage(options) {
       emptyFolders: imageFacts?.emptyFolders || [],
       exampleFiles: imageFacts?.exampleFiles || [],
     },
+  };
+}
+
+/** A whole page that stopped before it ended. */
+function cutOffPageProblem() {
+  return {
+    path: 'index.html',
+    cutOff: true,
+    message: 'Your answer was cut off before the page ended (it ran out of room), so the end of the page is missing. Write the whole page again so that it fits in one answer: the same screens and questions, but shorter code (one function for screens that are built alike, short style rules, no repeated markup).',
   };
 }
 
