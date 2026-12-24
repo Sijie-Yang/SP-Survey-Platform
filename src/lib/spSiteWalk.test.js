@@ -159,8 +159,16 @@ describe('walkStudyPage: which walks are made, and what they say together', () =
     const fromOne = { ...past, fromOne: true };
     const counted = jest.fn(async () => ({ ...stuckAt('early_end', { screen: 'Your age', missing: ['duel'] }), extraRounds: [fromOne] }));
     expect((await walkStudyPage(config, pool, 'u1/p1/', { walker: counted })).stuck).toMatchObject({ kind: 'early_end', missing: ['duel'], rounds: fromOne });
-    // Another fault, or a participant who was screened out: left as it is.
-    const other = jest.fn(async () => ({ ...stuckAt('halt'), extraRounds: [past] }));
+    // The walk ran out of time on the long page (or met a screen it could not work) after the round was refused:
+    // the refused round is proved all the same and outranks "may simply be long".
+    for (const kind of ['long', 'halt', 'stays', 'loop', 'slow']) {
+      const unsure = jest.fn(async () => ({ ...stuckAt(kind, { screen: 'Which is safer?' }), extraRounds: [{ ...past, played: 11 }] }));
+      // eslint-disable-next-line no-await-in-loop
+      expect((await walkStudyPage(config, pool, 'u1/p1/', { walker: unsure })).stuck).toMatchObject({ kind: 'mismatch', silent: true, was: kind, rounds: { name: 'duel', declared: 5, played: 11 } });
+    }
+    // Another certain fault, or a participant who was screened out: left as it is.
+    const other = jest.fn(async () => ({ ...stuckAt('broken', { error: 'x is not defined' }), extraRounds: [past] }));
+    expect((await walkStudyPage(config, pool, 'u1/p1/', { walker: other })).stuck).toMatchObject({ kind: 'broken' });
     expect((await walkStudyPage(config, pool, 'u1/p1/', { walker: other })).stuck.rounds).toBeUndefined();
     const screened = jest.fn(async () => ok({ screenedOut: true, extraRounds: [past] }));
     expect((await walkStudyPage(config, pool, 'u1/p1/', { walker: screened })).stuck).toEqual(expect.objectContaining({ kind: 'screened' }));
