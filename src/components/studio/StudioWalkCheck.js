@@ -311,12 +311,16 @@ function walkFixText(result, L) {
     );
   }
   if (stuck.kind === 'stays') {
+    // "For participants keep every requirement" (2026-12-24): the request used to say only that nothing
+    // may stop the researcher in the preview. The free model dropped "in the preview" and made every
+    // forward button of a study always clickable, for participants too: each step could be skipped and
+    // was then stored empty.
     const title = stuck.screenTitle || stuck.screen || '';
     const said = stuck.message ? L(` The page shows: "${stuck.message}".`, `页面显示：“${stuck.message}”。`) : '';
     const tried = stuck.aiTried ? L(' Both the platform and an AI model tried to answer it.', '平台和 AI 模型都试着答过这一屏。') : '';
     return L(
-      `The platform walked through the page as a participant. At the screen "${title}"${whereIn(stuck, L)} the page stays: once the screen was answered, pressing its way forward does not lead on.${said}${tried} In the preview nothing may stop the researcher (SPSite.isPreview() is true there): every check shows what it found as a note and lets them go on. If a participant who answers this screen could not go on either, fix that too. Change nothing else.`,
-      `平台像参与者一样把页面走了一遍。走到「${title}」${whereIn(stuck, L)}时页面停住了：这一屏答完后，按前进也不往下走。${said}${tried}预览里（SPSite.isPreview() 为 true）任何检查都不能拦住研究者：检查结果作为提示显示，然后放行。如果参与者答完这一屏也走不下去，一并修好。其他内容不要改。`,
+      `The platform walked through the page as a participant. At the screen "${title}"${whereIn(stuck, L)} the page stays: once the screen was answered, pressing its way forward does not lead on.${said}${tried} In the researcher's preview, and only there (SPSite.isPreview() is true), nothing may stop the researcher: every check shows what it found as a note and lets them go on. For participants keep every check and every requirement exactly as it is: never take a requirement away, and never make the forward button always clickable. If a participant who answers this screen could not go on either, fix that too. Change nothing else.`,
+      `平台像参与者一样把页面走了一遍。走到「${title}」${whereIn(stuck, L)}时页面停住了：这一屏答完后，按前进也不往下走。${said}${tried}只有在研究者的预览里（SPSite.isPreview() 为 true），检查才不能拦人：检查结果作为提示显示，然后放行。对参与者，每一项检查和必填要求都要原样保留：不能去掉要求，也不能把前进按钮改成永远可点。如果参与者答完这一屏也走不下去，一并修好。其他内容不要改。`,
     );
   }
   if (stuck.kind === 'screen_broken') {

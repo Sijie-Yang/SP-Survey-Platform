@@ -521,6 +521,37 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
     return signature() !== before;
   }
 
+  // A picture that asks for points ("click where you would stop, then where it feels unsafe"): one click
+  // per point, each on another part of the picture, for as long as the forward button stays off.
+  // (2026-12-24, Peter's street and window study: the screen had such a picture and a row of tags under
+  // it. The tags were tapped on and off for ever, the picture was never clicked, the walk said the screen
+  // stays, and the automatic fix answered by making every "next" always clickable: nothing was required
+  // any more.)
+  function pointAreas() {
+    return dragTargets().filter(function (el) { return /crosshair/.test(window.getComputedStyle(el).cursor); });
+  }
+  async function markPoints(here, limit) {
+    var did = false;
+    for (var n = 0; n < limit && lockedForward(); n += 1) {
+      var areas = pointAreas();
+      if (!areas.length) break;
+      for (var i = 0; i < areas.length; i += 1) {
+        var r = areas[i].getBoundingClientRect();
+        var times = drawn && drawn.get(areas[i]) || 0;
+        var spot = SPOTS[times % SPOTS.length];
+        var x = r.left + r.width * spot[0], y = r.top + r.height * spot[1];
+        if (drawn) drawn.set(areas[i], times + 1);
+        pointer(areas[i], 'down', x, y);
+        pointer(areas[i], 'up', x, y);
+        try { areas[i].dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0 })); } catch (e) { /* old browser */ }
+        did = true;
+      }
+      await wait(0);
+      if (scene() !== here) break;
+    }
+    return did;
+  }
+
   // ---- Moving the clock ----------------------------------------------------------
   function endMedia() {
     all('video,audio').forEach(function (el) {
@@ -683,6 +714,9 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
         if (forwardButton()) break;
       } else if (await settle(base)) return 'option';
     }
+    // Still locked after one choice per row, and a picture on the screen asks for points: give it some
+    // before anything else is tapped again (tapping a tag a second time takes it off).
+    if (quick && !forwardButton() && await markPoints(here, 4) && scene() !== here) { await calm(); return 'drag'; }
     // Still locked after one choice per row: a tap-to-rank screen wants every item tapped.
     for (var q = 0; quick && !forwardButton() && q < 60; q += 1) {
       var more = untapped();
