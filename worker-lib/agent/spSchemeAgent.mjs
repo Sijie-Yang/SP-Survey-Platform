@@ -28,6 +28,7 @@ import { keepReplacedPage } from './pageHistory.mjs';
 import { scriptSyntaxProblems } from './pageScriptSyntax.mjs';
 import { undefinedNameProblems } from './pageUndefinedNames.mjs';
 import { flowProblems } from './pageFlowCheck.mjs';
+import { kindProblems } from './pageKindCheck.mjs';
 import { carryOldPageFolders } from '../../src/lib/pageFolderCarry.js';
 import {
   deletePrefixMedia,
@@ -451,7 +452,7 @@ export function pageScriptProblems(html) {
   if (!html) return [];
   try {
     const syntax = scriptSyntaxProblems(html);
-    const found = syntax.length ? syntax : [...undefinedNameProblems(html), ...flowProblems(html)];
+    const found = syntax.length ? syntax : [...undefinedNameProblems(html), ...kindProblems(html), ...flowProblems(html)];
     return found.slice(0, 5).map((problem) => ({ message: problem.message, ...(problem.line ? { line: problem.line } : {}) }));
   } catch {
     return [];
