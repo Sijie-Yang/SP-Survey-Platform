@@ -161,9 +161,12 @@ export function pageReadsAnswers(html) {
  * Whether the page picks or pairs media by file name: it reads folders itself
  * and looks into the files' names (match, endsWith, replace, split, a regular
  * expression on .name). Such a page shows nothing for files named otherwise.
+ * A test of the ending alone (".jpg", ".png") is not that.
  */
 export function pagePicksFilesByName(html) {
-  const text = stripSitePreviewShim(html).replace(/<script\b[^>]*id=["']sp-scheme["'][^>]*>[\s\S]*?<\/script>/i, '');
+  const text = stripSitePreviewShim(html).replace(/<script\b[^>]*id=["']sp-scheme["'][^>]*>[\s\S]*?<\/script>/i, '')
+    // "Is this file a picture" (/\.(jpe?g|png|webp)$/i.test(f.name)) asks for the kind of file only, not for a name.
+    .replace(/\/\\\.\(?[a-z0-9?|]+\)?\$\/[a-z]*\s*\.\s*test\s*\(/gi, 'isKind(');
   if (!/getMedia\s*\(|SPSite\s*\.\s*draw\s*\(/.test(text)) return false;
   return /\.name\s*(?:\|\|\s*['"]{2}\s*\))?\s*\.\s*(?:match|matchAll|replace|endsWith|startsWith|split|indexOf|lastIndexOf|includes|search|slice|substring|toLowerCase|toUpperCase)\s*\(/.test(text)
     || /\.(?:test|exec)\s*\(\s*[\w$.]*\.name\b/.test(text);
