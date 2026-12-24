@@ -111,6 +111,11 @@ export async function findProblems(env, args = {}) {
   const userMessages = sessionIds.length
     ? await restIn(env, 'ai_session_events', 'session_id', sessionIds, `&type=eq.user.message&created_at=gte.${sinceQ}&select=id,session_id,run_id,created_at,payload->content&order=id.asc`, 60, 5000)
     : [];
+  // Runs that wrote a page: a short chat answer and a page written from nothing are different waits.
+  const pageWrites = sessionIds.length
+    ? await restIn(env, 'ai_session_events', 'session_id', sessionIds, `&type=eq.tool.call&payload->>name=eq.sp_scheme_write_page&created_at=gte.${sinceQ}&select=run_id&order=id.asc`, 60, 5000).catch(() => null)
+    : [];
+  const wroteAPage = pageWrites ? new Set(pageWrites.map((e) => e.run_id)) : null;
   const projectOfRun = new Map(runs.map((r) => [r.id, r.project_id]));
   const projectOfSession = new Map(runs.map((r) => [r.session_id, r.project_id]));
   const walkFails = new Map();
@@ -189,7 +194,7 @@ export async function findProblems(env, args = {}) {
     assistantRuns: {
       total: runs.length,
       byStatus,
-      timesByDay: runTimesByDay(runs).slice(0, 60),
+      timesByDay: runTimesByDay(runs, wroteAPage).slice(0, 60),
       failed: runs.filter((r) => r.status === 'failed').slice(0, 10).map((r) => ({
         runId: r.id,
         projectId: r.project_id,
@@ -324,21 +329,29 @@ function runSeconds(r) {
  * from sending it to the end of the run (page writing, repair rounds and saving included).
  * Failed and cancelled runs are left out; the newest day comes first.
  */
-export function runTimesByDay(runs) {
+export function runTimesByDay(runs, wroteAPage = null) {
   const groups = new Map();
   (Array.isArray(runs) ? runs : []).forEach((r) => {
     const seconds = runSeconds(r);
     if (seconds == null || ['failed', 'cancelled', 'voided', 'discarded'].includes(r.status)) return;
     const key = `${String(r.created_at).slice(0, 10)}|${r.assistant_mode || ''}`;
-    const list = groups.get(key) || [];
-    list.push(seconds);
-    groups.set(key, list);
+    const group = groups.get(key) || { all: [], wrote: [] };
+    group.all.push(seconds);
+    if (wroteAPage?.has(r.id)) group.wrote.push(seconds);
+    groups.set(key, group);
   });
   const at = (sorted, share) => sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(sorted.length * share) - 1))];
-  return [...groups.entries()].sort((a, b) => b[0].localeCompare(a[0])).map(([key, list]) => {
+  const line = (list) => {
     const sorted = list.slice().sort((a, b) => a - b);
+    return { runs: sorted.length, medianSeconds: at(sorted, 0.5), p90Seconds: at(sorted, 0.9), longestSeconds: sorted[sorted.length - 1], over3min: sorted.filter((v) => v > 180).length };
+  };
+  return [...groups.entries()].sort((a, b) => b[0].localeCompare(a[0])).map(([key, group]) => {
     const [day, mode] = key.split('|');
-    return { day, mode, runs: sorted.length, medianSeconds: at(sorted, 0.5), p90Seconds: at(sorted, 0.9), longestSeconds: sorted[sorted.length - 1], over3min: sorted.filter((v) => v > 180).length };
+    return {
+      day, mode, ...line(group.all),
+      // Only the runs in which the page writer was called (a chat answer takes seconds, a page does not).
+      ...(wroteAPage && group.wrote.length ? { pageWrites: line(group.wrote) } : {}),
+    };
   });
 }
 

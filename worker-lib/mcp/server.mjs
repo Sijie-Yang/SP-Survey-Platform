@@ -449,7 +449,7 @@ const TOOLS = [
   },
   {
     name: 'admin_find_problems',
-    description: 'PLATFORM ADMINS ONLY, read-only. Find projects of any user that show signs of a bug in the last N days: failed Assistant runs (with the error), pages the Studio walk-through check could not finish, studies published days ago with 0 real responses, a draft changed after publishing while responses keep coming; plus Assistant run counts by status, how long runs took by day and mode (timesByDay: median, 90th percentile and longest seconds a person waited per request) and recent site feedback (no contact details). Signs only: open a project with admin_project_inspect before calling it a bug. Needs surveys:read and results:read.',
+    description: 'PLATFORM ADMINS ONLY, read-only. Find projects of any user that show signs of a bug in the last N days: failed Assistant runs (with the error), pages the Studio walk-through check could not finish, studies published days ago with 0 real responses, a draft changed after publishing while responses keep coming; plus Assistant run counts by status, how long runs took by day and mode (timesByDay: median, 90th percentile and longest seconds a person waited per request; pageWrites = the same for only the runs that called the page writer) and recent site feedback (no contact details). Signs only: open a project with admin_project_inspect before calling it a bug. Needs surveys:read and results:read.',
     inputSchema: {
       type: 'object',
       properties: {
