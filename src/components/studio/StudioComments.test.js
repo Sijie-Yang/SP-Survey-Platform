@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import StudioComments from './StudioComments';
 import { RegionProvider } from '../../contexts/RegionContext';
 
@@ -75,7 +75,55 @@ describe('Studio comments panel', () => {
     expect(rows[0].textContent).toMatch(/Too many steps/); // round 1 before round 5
     expect(rows[1].textContent).toMatch(/round 5/);
     fireEvent.click(screen.getAllByTestId('studio-comment-body')[1]);
-    expect(onGoTo).toHaveBeenCalledWith(where);
+    expect(onGoTo).toHaveBeenCalledWith({ screenId: 'rate', round: 4, step: null });
+  });
+
+  test('the panel is also the contents: screens, rounds and the pages inside a round, each with its number of comments', () => {
+    const trial = { screenId: 'trial', title: 'Trial', rounds: 2, steps: 3 };
+    const comments = [
+      { id: 'c1', text: 'Bigger', kind: 'thing', targets: [{ kind: 'image', text: '', file: 'a.jpg' }], where: { ...trial, round: 1, step: 2, stepTitle: 'Say why' } },
+      { id: 'c2', text: 'Shorter', kind: 'screen', targets: [], where: { ...trial, round: 1, step: 0 } },
+      { id: 'c3', text: 'Friendlier', kind: 'thing', targets: [{ kind: 'button', text: 'Start' }], where: { screenId: 'intro', title: 'Intro', round: 0, rounds: 1 } },
+      { id: 'c4', text: 'Round buttons', kind: 'general', targets: [] },
+    ];
+    const screens = [{ id: 'intro', title: 'Intro', rounds: 1, steps: [] }, { id: 'trial', title: 'Trial', rounds: 2, steps: ['Look', 'Rate', 'Say why'] }];
+    const onGoTo = jest.fn();
+    renderIt({ comments, api: api(), screens, onGoTo, where: { ...trial, round: 1, step: 2 } });
+    fireEvent.click(screen.getByTestId('studio-comments-button'));
+    // The place on show is unfolded down to its step; every level carries its count.
+    const items = screen.getAllByTestId('sp-site-preview-contents-item');
+    expect(items.map((row) => row.textContent)).toEqual(['1. Intro1', '2. Trial2 rounds · 3 steps each2']);
+    expect(screen.getAllByTestId('sp-site-preview-contents-round').map((row) => row.textContent)).toEqual(['Round 1', 'Round 22']);
+    expect(screen.getAllByTestId('sp-site-preview-contents-step').map((row) => row.textContent)).toEqual(['1. Look1', '2. Rate', '3. Say why1']);
+    // A press on a place opens it in the preview.
+    fireEvent.click(screen.getAllByTestId('sp-site-preview-contents-step')[1]);
+    expect(onGoTo).toHaveBeenLastCalledWith({ screenId: 'trial', round: 1, step: 1 });
+    fireEvent.click(items[0]);
+    expect(onGoTo).toHaveBeenLastCalledWith({ screenId: 'intro', round: null, step: null });
+    // A comment names its round and step, and opens exactly that page.
+    const rows = screen.getAllByTestId('studio-comment');
+    expect(rows[2].textContent).toMatch(/round 2 · step 3: Say why/);
+    fireEvent.click(screen.getAllByTestId('studio-comment-body')[2]);
+    expect(onGoTo).toHaveBeenLastCalledWith({ screenId: 'trial', round: 1, step: 2 });
+  });
+
+  test('beside the survey it is a column of its own: drawn into the place Studio keeps for it, open by itself when there is room, and it remembers being closed', () => {
+    window.localStorage.removeItem('studioSideColumn');
+    const host = document.createElement('aside');
+    document.body.appendChild(host);
+    const onOpenChange = jest.fn();
+    const { unmount } = renderIt({ comments: [], api: api(), side: true, host, openAtStart: true, onOpenChange });
+    expect(within(host).getByTestId('studio-comments')).toBeTruthy();
+    expect(onOpenChange).toHaveBeenLastCalledWith(true);
+    fireEvent.click(screen.getByTestId('studio-comments-button'));
+    expect(within(host).queryByTestId('studio-comments')).toBeNull();
+    expect(onOpenChange).toHaveBeenLastCalledWith(false);
+    unmount();
+    // Closed by hand: it stays closed the next time, also where there is room.
+    renderIt({ comments: [], api: api(), side: true, host, openAtStart: true });
+    expect(within(host).queryByTestId('studio-comments')).toBeNull();
+    window.localStorage.removeItem('studioSideColumn');
+    host.remove();
   });
 
   test('one button hands every comment to the AI; not while the AI is at work; the last round shows what became of each', () => {

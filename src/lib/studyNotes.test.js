@@ -1,4 +1,4 @@
-import { groupNotes, MAX_ROUND, noteMarks, noteNumbers, orderNotes, roundMessage, roundOutcome, takeRound, whereLabel } from './studyNotes';
+import { groupNotes, MAX_ROUND, noteCounts, noteMarks, noteNumbers, orderNotes, partLabel, roundMessage, roundOutcome, takeRound, whereLabel } from './studyNotes';
 
 const start = { kind: 'button', tag: 'button', text: 'Start', path: 'div.card > button.btn', id: 'go', screen: 'Welcome' };
 const photo = { kind: 'image', tag: 'img', text: '', file: 'street_03.jpg', path: 'div.pair > img', screen: 'Rate the streets', counter: '3 / 20' };
@@ -78,5 +78,24 @@ describe('Studio notes', () => {
     for (const none of [null, { changed: 'page_unchanged', unchanged: true, pointed: facts.pointed }, { changed: '', pointed: [] }]) {
       expect(roundOutcome(round, none).every((o) => o.result === 'unchanged' && !o.done)).toBe(true);
     }
+  });
+
+  it('knows the page inside a round: the label names the step, and every place of the contents gets its count', () => {
+    const trial = { screenId: 'trial', title: 'Trial', rounds: 8, steps: 3 };
+    const screens = [{ id: 'hello', title: 'Hello', rounds: 1, steps: [] }, { id: 'trial', title: 'Trial', rounds: 8, steps: ['看图', '打分', '说明理由'] }];
+    const notes = [
+      { id: 'a', kind: 'thing', targets: [{ text: 'x' }], where: { ...trial, round: 1, step: 2, stepTitle: 'old title' } },
+      { id: 'b', kind: 'screen', targets: [], where: { ...trial, round: 1, step: 0 } },
+      { id: 'c', kind: 'thing', targets: [{ text: 'y' }], where: { ...trial, round: 0, step: 1 } },
+      { id: 'd', kind: 'thing', targets: [{ text: 'z' }], where: { screenId: 'hello', title: 'Hello', round: 0, rounds: 1 } },
+      { id: 'e', kind: 'general', targets: [] },
+    ];
+    // The step's title comes from the page as it is now; the one kept with the note serves when the page lost it.
+    expect(whereLabel(notes[0].where, screens, 'zh')).toBe('第 2 屏：Trial · 第 2 轮 · 第 3 步：说明理由');
+    expect(partLabel(notes[0].where, null, 'en')).toBe('round 2 · step 3: old title');
+    expect(partLabel(notes[3].where, screens[0], 'zh')).toBe('');
+    expect(Object.fromEntries(noteCounts(notes))).toEqual({ hello: 1, 'hello#0': 1, trial: 3, 'trial#0': 1, 'trial#0#1': 1, 'trial#1': 2, 'trial#1#0': 1, 'trial#1#2': 1 });
+    // Inside a screen: by round, then by step.
+    expect(groupNotes(notes, screens, 'zh')[1].notes.map((n) => n.id)).toEqual(['c', 'b', 'a']);
   });
 });

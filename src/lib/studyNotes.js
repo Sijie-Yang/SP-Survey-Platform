@@ -36,8 +36,39 @@ export function whereLabel(where, screens = [], language = 'zh') {
   const at = (Array.isArray(screens) ? screens : []).findIndex((item) => item.id === where.screenId);
   const title = (at >= 0 ? screens[at].title : '') || where.title || where.screenId;
   const screen = at >= 0 ? (en ? `Screen ${at + 1}: ${title}` : `第 ${at + 1} 屏：${title}`) : title;
-  const round = Number(where.rounds) > 1 ? (en ? ` · round ${Number(where.round) + 1}` : ` · 第 ${Number(where.round) + 1} 轮`) : '';
-  return `${screen}${round}`;
+  return `${screen}${partLabel(where, at >= 0 ? screens[at] : null, language, ' · ')}`;
+}
+
+/** "第 2 轮 · 第 3 步：说明理由" for a place inside a screen ('' for a screen with neither rounds nor steps). */
+export function partLabel(where, screen = null, language = 'zh', lead = '') {
+  if (!where) return '';
+  const en = isEn(language);
+  const parts = [];
+  if (Number(where.rounds) > 1) parts.push(en ? `round ${Number(where.round) + 1}` : `第 ${Number(where.round) + 1} 轮`);
+  if (Number(where.steps) > 1) {
+    const s = Number(where.step) || 0;
+    const title = (Array.isArray(screen?.steps) ? screen.steps[s] : '') || where.stepTitle || '';
+    parts.push((en ? `step ${s + 1}` : `第 ${s + 1} 步`) + (title ? (en ? `: ${title}` : `：${title}`) : ''));
+  }
+  return parts.length ? lead + parts.join(' · ') : '';
+}
+
+/**
+ * How many open notes sit at each place of the contents: key `screen` (everything on that screen),
+ * `screen#round`, and `screen#round#step`. A note on the whole study is at no place.
+ */
+export function noteCounts(notes = []) {
+  const counts = new Map();
+  const add = (key) => counts.set(key, (counts.get(key) || 0) + 1);
+  (Array.isArray(notes) ? notes : []).forEach((note) => {
+    const where = note.kind === 'general' ? null : note.where;
+    if (!where?.screenId) return;
+    const round = Number(where.round) || 0;
+    add(where.screenId);
+    add(`${where.screenId}#${round}`);
+    if (Number(where.steps) > 1) add(`${where.screenId}#${round}#${Number(where.step) || 0}`);
+  });
+  return counts;
 }
 
 /**
@@ -69,7 +100,7 @@ export function groupNotes(notes = [], screens = [], language = 'zh') {
   return [...groups.values()].sort((a, b) => a.rank - b.rank).map(({ key, title, notes: list }) => ({
     key,
     title,
-    notes: list.slice().sort((a, b) => (Number(a.where?.round) || 0) - (Number(b.where?.round) || 0)),
+    notes: list.slice().sort((a, b) => ((Number(a.where?.round) || 0) - (Number(b.where?.round) || 0)) || ((Number(a.where?.step) || 0) - (Number(b.where?.step) || 0))),
   }));
 }
 

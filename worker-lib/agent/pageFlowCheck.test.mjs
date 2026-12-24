@@ -44,6 +44,17 @@ describe('flowProblems', () => {
     assert.deepEqual(flowProblems(viaArgument), []);
   });
 
+  it('reads the pages inside a round one by one: a step that never moves on is named', () => {
+    const STEPS = "{ id: 'scales', title: 'Rating scales', steps: [{ title: 'Look', draw: look }, { title: 'Rate', draw: scales }] }";
+    const withSteps = swap("{ id: 'scales', title: 'Rating scales', draw: scales }", STEPS)
+      .replace('  function scales() {', "  function look() { app.innerHTML = '<button id=\"on\">Go on</button>'; document.getElementById('on').onclick = function () { flow.next(); }; }\n\n  function scales() {");
+    assert.deepEqual(flowProblems(withSteps), []);
+    assert.equal(checkGeneratedPage(withSteps).ok, true);
+    const stuck = flowProblems(swap("document.getElementById('on').onclick = function () { flow.next(); };", '', withSteps));
+    assert.deepEqual(stuck.map((p) => p.deadEnd), ['scales, step 1']);
+    assert.match(stuck[0].message, /Screen "scales, step 1" has no way forward/);
+  });
+
   it('says nothing when it cannot see every move', () => {
     const noEnd = swap('end: true, draw: thanks', 'draw: thanks', withThanks);
     // One handler for the whole page.

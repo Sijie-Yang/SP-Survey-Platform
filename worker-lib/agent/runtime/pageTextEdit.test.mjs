@@ -83,6 +83,9 @@ describe('where a comment was made', () => {
   it('keeps the screen and round as short plain values', () => {
     assert.deepEqual(cleanWhere({ screenId: 'rate', title: ' Rate  the streets ', round: 4, rounds: 20, extra: 'x' }), { screenId: 'rate', title: 'Rate the streets', round: 4, rounds: 20 });
     assert.deepEqual(cleanWhere({ screenId: 'intro' }), { screenId: 'intro', title: '', round: 0, rounds: 1 });
+    // The page inside a round is kept only for a screen that has such pages.
+    assert.deepEqual(cleanWhere({ screenId: 'trial', title: 'Trial', round: 1, rounds: 8, step: 7, steps: 3, stepTitle: ' Say  why ' }), { screenId: 'trial', title: 'Trial', round: 1, rounds: 8, step: 2, steps: 3, stepTitle: 'Say why' });
+    assert.equal('step' in cleanWhere({ screenId: 'trial', step: 2, steps: 1 }), false);
     assert.deepEqual(cleanWhere({ title: 'T', round: 99, rounds: 3 }), { screenId: '', title: 'T', round: 2, rounds: 3 });
     assert.equal(cleanWhere({}), null);
     assert.equal(cleanWhere('x'), null);

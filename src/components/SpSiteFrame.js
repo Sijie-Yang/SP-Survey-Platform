@@ -109,13 +109,13 @@ export default function SpSiteFrame({
         frame.postMessage({ source: 'sp-site-host', type: 'preview-skip', requestId }, '*');
       }),
       // Open one screen of the page's contents by its id: resolves { ok, error }.
-      showScreen: (id, round = null) => new Promise((resolve) => {
+      showScreen: (id, round = null, step = null) => new Promise((resolve) => {
         const frame = frameRef.current?.contentWindow;
         if (!frame) { resolve({ ok: false, error: 'no page' }); return; }
         const requestId = ++shows.current.seq;
         const timer = setTimeout(() => { delete shows.current.pending[requestId]; resolve({ ok: false, error: 'The page did not answer.' }); }, 10000);
         shows.current.pending[requestId] = (result) => { clearTimeout(timer); resolve(result); };
-        frame.postMessage({ source: 'sp-site-host', type: 'show-screen', requestId, id: String(id), ...(round == null ? {} : { round }) }, '*');
+        frame.postMessage({ source: 'sp-site-host', type: 'show-screen', requestId, id: String(id), ...(round == null ? {} : { round }), ...(step == null ? {} : { step }) }, '*');
       }),
       // The open notes' numbers, drawn on the things they are about (Studio's preview only).
       marks: (list) => {
@@ -159,12 +159,12 @@ export default function SpSiteFrame({
         return;
       }
       if (data.type === 'screens') {
-        const list = (Array.isArray(data.list) ? data.list : []).map((item) => ({ id: String(item?.id || ''), title: String(item?.title || item?.id || ''), rounds: Math.max(1, Math.floor(Number(item?.rounds)) || 1) })).filter((item) => item.id);
+        const list = (Array.isArray(data.list) ? data.list : []).map((item) => ({ id: String(item?.id || ''), title: String(item?.title || item?.id || ''), rounds: Math.max(1, Math.floor(Number(item?.rounds)) || 1), steps: (Array.isArray(item?.steps) && item.steps.length > 1 ? item.steps : []).map((title) => String(title || '')) })).filter((item) => item.id);
         latest.current.onScreens?.(list, data.canShow !== false);
         return;
       }
       if (data.type === 'showing') {
-        latest.current.onShowing?.(String(data.id || ''), Math.max(0, Math.floor(Number(data.round)) || 0));
+        latest.current.onShowing?.(String(data.id || ''), Math.max(0, Math.floor(Number(data.round)) || 0), Math.max(0, Math.floor(Number(data.step)) || 0));
         return;
       }
       if (data.type === 'show-screen-done') {

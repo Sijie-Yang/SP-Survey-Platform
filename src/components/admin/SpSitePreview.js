@@ -1,6 +1,6 @@
 import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Box, Button, IconButton, Menu, MenuItem, Tooltip, Typography } from '@mui/material';
-import { AdsClick, ChatBubbleOutline, Check, ExpandLess, ExpandMore, ListAlt, SkipNext } from '@mui/icons-material';
+import { Alert, Box, Button, Popover, Tooltip, Typography } from '@mui/material';
+import { AdsClick, ChatBubbleOutline, ListAlt, SkipNext } from '@mui/icons-material';
 import SpSiteFrame from '../SpSiteFrame';
 import { createMemoryServices } from '../../lib/participantServices';
 import { buildSiteQuestions, siteMatchLevel, siteMediaFolders, sitePreviewMediaFolders } from '../../lib/spSite';
@@ -8,6 +8,7 @@ import { completionCodeOn, studyCompletionCode } from '../../lib/completionCode'
 import { applyPageState, captureRecord, pageSaysFinished } from '../SpSiteSurvey';
 import { RegionContext } from '../../contexts/RegionContext';
 import { uiPair } from '../../lib/uiLanguages';
+import SpSiteContents from '../SpSiteContents';
 import { SP_SITE_PREVIEW_TOOLS_SOURCE } from '../../lib/spSitePreviewTools';
 import { SP_SITE_PICK_SOURCE } from '../../lib/spSitePick';
 
@@ -74,14 +75,15 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
   currentRef.current = current;
   // The round on show (from 0) of a screen with rounds, and which such screens are unfolded in the contents.
   const [currentRound, setCurrentRound] = useState(0);
-  const [unfolded, setUnfolded] = useState({});
+  // The page on show (from 0) inside one round, for a screen whose rounds hold several pages (steps).
+  const [currentStep, setCurrentStep] = useState(0);
   const [contentsAt, setContentsAt] = useState(null);
-  const openScreen = async (id, round = null) => {
+  const openScreen = async (id, round = null, step = null) => {
     if (!control.current?.showScreen) return;
     const startedIn = runRef.current;
     setSkipNote('');
     setUsedSkip(true);
-    const result = await control.current.showScreen(id, round);
+    const result = await control.current.showScreen(id, round, step);
     if (runRef.current !== startedIn) return;
     if (!result?.ok) {
       const title = screens.find((item) => item.id === id)?.title || id;
@@ -90,7 +92,7 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
     }
     // A page that draws the screen without saying so still moved there.
     setCurrent(id);
-    if (round != null) setCurrentRound(round);
+    if (round != null) { setCurrentRound(round); setCurrentStep(step || 0); }
   };
 
   // One press = the next screen. With contents: the next screen in the list. Without (pages made
@@ -172,7 +174,7 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
     setScreens([]);
     setCurrent('');
     setCurrentRound(0);
-    setUnfolded({});
+    setCurrentStep(0);
     setContentsAt(null);
     setRun((n) => n + 1);
   };
@@ -182,8 +184,14 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
   const whereNow = useMemo(() => {
     const item = shownAt >= 0 ? screens[shownAt] : null;
     if (!item) return null;
-    return { screenId: item.id, title: item.title, round: Math.min(currentRound, item.rounds - 1), rounds: item.rounds, index: shownAt, total: screens.length };
-  }, [screens, shownAt, currentRound]);
+    const steps = Array.isArray(item.steps) ? item.steps : [];
+    const step = Math.min(currentStep, Math.max(0, steps.length - 1));
+    return {
+      screenId: item.id, title: item.title, round: Math.min(currentRound, item.rounds - 1), rounds: item.rounds,
+      ...(steps.length > 1 ? { step, steps: steps.length, stepTitle: steps[step] || '' } : {}),
+      index: shownAt, total: screens.length,
+    };
+  }, [screens, shownAt, currentRound, currentStep]);
   const onWhereRef = useRef(onWhere);
   onWhereRef.current = onWhere;
   useEffect(() => { onWhereRef.current?.(whereNow, screens); }, [whereNow, screens]);
@@ -194,12 +202,12 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
     control.current?.marks?.(marks);
     const again = setTimeout(() => control.current?.marks?.(marks), 600);
     return () => clearTimeout(again);
-  }, [marks, run, screens, current, currentRound]);
+  }, [marks, run, screens, current, currentRound, currentStep]);
   // A note in the list was pressed: its screen (and round) is opened.
   const goKey = goTo?.key;
   useEffect(() => {
     if (!goKey || !goTo?.screenId || !screens.some((item) => item.id === goTo.screenId)) return;
-    openScreen(goTo.screenId, goTo.round == null ? null : goTo.round);
+    openScreen(goTo.screenId, goTo.round == null ? null : goTo.round, goTo.step == null ? null : goTo.step);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [goKey]);
   const whereNote = shownAt >= 0
@@ -207,6 +215,7 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
       <span data-testid="sp-site-preview-where">
         {L(`Screen ${shownAt + 1} of ${screens.length}: ${screens[shownAt].title}`, `第 ${shownAt + 1} 屏 / 共 ${screens.length} 屏：${screens[shownAt].title}`)}
         {screens[shownAt].rounds > 1 ? L(` · round ${Math.min(currentRound, screens[shownAt].rounds - 1) + 1} of ${screens[shownAt].rounds}`, ` · 第 ${Math.min(currentRound, screens[shownAt].rounds - 1) + 1} 轮 / 共 ${screens[shownAt].rounds} 轮`) : ''}
+        {whereNow?.steps > 1 ? L(` · step ${whereNow.step + 1} of ${whereNow.steps}${whereNow.stepTitle ? `: ${whereNow.stepTitle}` : ''}`, ` · 第 ${whereNow.step + 1} 步 / 共 ${whereNow.steps} 步${whereNow.stepTitle ? `：${whereNow.stepTitle}` : ''}`) : ''}
       </span>
     )
     : '';
@@ -294,60 +303,15 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
             <Button size="small" variant="outlined" startIcon={<ListAlt />} onClick={(event) => setContentsAt(event.currentTarget)} disabled={pointing} data-testid="sp-site-preview-contents">
               {L('Contents', '目录')}
             </Button>
-            <Menu anchorEl={contentsAt} open={Boolean(contentsAt)} onClose={() => setContentsAt(null)}>
-              {screens.flatMap((item, i) => {
-                const many = item.rounds > 1;
-                // The screen on show is unfolded unless it was folded by hand.
-                const open = many && (unfolded[item.id] ?? item.id === current);
-                const rows = [(
-                  <MenuItem
-                    key={item.id}
-                    dense
-                    selected={item.id === current}
-                    onClick={() => { setContentsAt(null); openScreen(item.id); }}
-                    data-testid="sp-site-preview-contents-item"
-                  >
-                    <Box component="span" sx={{ width: 22, display: 'inline-flex', color: 'primary.main' }}>{item.id === current ? <Check fontSize="small" /> : null}</Box>
-                    <Box component="span" sx={{ flex: 1 }}>{`${i + 1}. ${item.title}`}</Box>
-                    {many && (
-                      <>
-                        <Typography component="span" variant="caption" color="text.secondary" sx={{ ml: 1.5 }}>{L(`${item.rounds} rounds`, `${item.rounds} 轮`)}</Typography>
-                        <IconButton
-                          size="small"
-                          edge="end"
-                          sx={{ ml: 0.5 }}
-                          aria-label={open ? L('Hide the rounds', '收起轮次') : L('Show the rounds', '展开轮次')}
-                          onClick={(event) => { event.stopPropagation(); setUnfolded((was) => ({ ...was, [item.id]: !open })); }}
-                          onKeyDown={(event) => event.stopPropagation()}
-                          data-testid="sp-site-preview-contents-fold"
-                        >
-                          {open ? <ExpandLess fontSize="small" /> : <ExpandMore fontSize="small" />}
-                        </IconButton>
-                      </>
-                    )}
-                  </MenuItem>
-                )];
-                if (open) {
-                  for (let r = 0; r < item.rounds; r += 1) {
-                    const on = item.id === current && r === currentRound;
-                    rows.push(
-                      <MenuItem
-                        key={`${item.id}#${r}`}
-                        dense
-                        selected={on}
-                        onClick={() => { setContentsAt(null); openScreen(item.id, r); }}
-                        sx={{ pl: 5.5, color: on ? 'text.primary' : 'text.secondary' }}
-                        data-testid="sp-site-preview-contents-round"
-                      >
-                        <Box component="span" sx={{ width: 22, display: 'inline-flex', color: 'primary.main' }}>{on ? <Check fontSize="small" /> : null}</Box>
-                        {L(`Round ${r + 1}`, `第 ${r + 1} 轮`)}
-                      </MenuItem>,
-                    );
-                  }
-                }
-                return rows;
-              })}
-            </Menu>
+            <Popover anchorEl={contentsAt} open={Boolean(contentsAt)} onClose={() => setContentsAt(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}>
+              <SpSiteContents
+                screens={screens}
+                current={whereNow}
+                onOpen={(id, round, step) => { setContentsAt(null); openScreen(id, round, step); }}
+                L={L}
+                sx={{ py: 0.75, minWidth: 260, maxWidth: 420, maxHeight: '70vh', overflowY: 'auto' }}
+              />
+            </Popover>
           </>
         )}
         <Button size="small" onClick={restart}>{L('Restart', '重新开始')}</Button>
@@ -428,7 +392,7 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
           requireAnswers={participant}
           controlRef={control}
           onScreens={(list) => setScreens(list)}
-          onShowing={(id, round) => { setCurrent(id); setCurrentRound(round || 0); }}
+          onShowing={(id, round, step) => { setCurrent(id); setCurrentRound(round || 0); setCurrentStep(step || 0); }}
           onPicked={(target) => {
             if (!pointFor) return;
             const purpose = pointFor;

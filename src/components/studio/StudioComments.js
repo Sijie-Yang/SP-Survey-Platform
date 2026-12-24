@@ -1,10 +1,12 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Badge, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, Drawer, IconButton, Snackbar, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography } from '@mui/material';
 import { AdsClick, AutoAwesome, ChatBubbleOutline, Close } from '@mui/icons-material';
+import SpSiteContents from '../SpSiteContents';
 import { useRegion } from '../../contexts/RegionContext';
 import { pointedLabel } from '../../lib/spSitePick';
 import { commentWhere } from '../../lib/sharedChat';
-import { groupNotes, MAX_ROUND, noteNumbers, orderNotes, takeRound, whereLabel } from '../../lib/studyNotes';
+import { groupNotes, MAX_ROUND, noteCounts, noteNumbers, orderNotes, partLabel, takeRound, whereLabel } from '../../lib/studyNotes';
 import { useL } from './studioUi';
 
 function when(iso, language) {
@@ -32,12 +34,33 @@ const RED = '#E5372B';
  * the text is retyped in place (the platform replaces it itself, without the AI). A comment on the
  * whole screen or the whole study starts from the panel.
  *
+ * The panel is also the page's contents: on top, the tree of screens, rounds and the pages inside a
+ * round, each with the number of open comments made there; a press opens that place in the preview
+ * and brings its comments into view. Places and comments are one column, as in a review tool: where
+ * am I, what was said here, what is still open elsewhere.
+ *
+ * On a wide screen the panel is a column of its own beside the survey (`host`: the element Studio
+ * keeps for it, so the survey is never covered); elsewhere it is a drawer over the page.
+ *
  * `api` is filled by the study's assistant (the comments are kept with the study's conversation).
  */
-export default function StudioComments({ comments = [], api, picked = null, onPickedDone, onAskedAi, where = null, screens = [], busy = false, lastRound = null, onGoTo = null, onRetype = null }) {
+const SIDE_KEY = 'studioSideColumn';
+const sideChoice = () => { try { return window.localStorage.getItem(SIDE_KEY) || ''; } catch { return ''; } };
+
+export default function StudioComments({ comments = [], api, picked = null, onPickedDone, onAskedAi, where = null, screens = [], busy = false, lastRound = null, onGoTo = null, onRetype = null, side = false, host = null, openAtStart = false, onOpenChange = null }) {
   const L = useL();
   const { language } = useRegion();
-  const [open, setOpen] = useState(false);
+  // As a column beside the survey it opens by itself when there is room, unless it was closed by hand before.
+  const [open, setOpenState] = useState(() => Boolean(side) && (sideChoice() === 'open' || (Boolean(openAtStart) && sideChoice() !== 'closed')));
+  const setOpen = (next) => setOpenState((was) => {
+    const now = typeof next === 'function' ? next(was) : next;
+    if (side && now !== was) { try { window.localStorage.setItem(SIDE_KEY, now ? 'open' : 'closed'); } catch { /* private mode */ } }
+    return now;
+  });
+  const openChanged = useRef(onOpenChange);
+  openChanged.current = onOpenChange;
+  useEffect(() => { openChanged.current?.(open); }, [open]);
+  const groupEls = useRef({});
   const [text, setText] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -55,6 +78,18 @@ export default function StudioComments({ comments = [], api, picked = null, onPi
   const groups = useMemo(() => groupNotes(comments, screens, language), [comments, screens, language]);
   const round = useMemo(() => takeRound(ordered), [ordered]);
   const inRound = round.withTarget.length + round.rest.length;
+  const counts = useMemo(() => noteCounts(comments), [comments]);
+  // Open a place of the page in the preview. A round or step is named only for a screen that has them.
+  const goWhere = (place) => {
+    if (!onGoTo || !place?.screenId) return;
+    const steps = Number(place.steps) > 1;
+    const parts = Number(place.rounds) > 1 || steps;
+    onGoTo({ screenId: place.screenId, round: parts ? Number(place.round) || 0 : null, step: steps ? Number(place.step) || 0 : null });
+  };
+  const openPlace = (screenId, roundAt, stepAt) => {
+    onGoTo?.({ screenId, round: roundAt, step: stepAt });
+    groupEls.current[`s:${screenId}`]?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+  };
 
   const close = () => { if (saving) return; setAbout(''); if (picked) onPickedDone?.(); };
   const post = async (words, targets, options) => {
@@ -103,7 +138,7 @@ export default function StudioComments({ comments = [], api, picked = null, onPi
   };
   const handToAi = (comment) => {
     api?.current?.handToAi?.(comment);
-    setOpen(false);
+    if (!side) setOpen(false);
     onAskedAi?.();
   };
   const handAll = () => {
@@ -120,24 +155,23 @@ export default function StudioComments({ comments = [], api, picked = null, onPi
     handed: L('handed to the AI', '已交给 AI'),
     unchanged: L('not changed, still open', '没改到，仍在列表'),
   };
-  return (
-    <>
-      <Tooltip title={L('Comments', '评论')}>
-        <IconButton onClick={() => setOpen((was) => !was)} aria-label={L('Comments', '评论')} data-testid="studio-comments-button">
-          <Badge badgeContent={count} color="warning" max={99}>
-            <ChatBubbleOutline />
-          </Badge>
-        </IconButton>
-      </Tooltip>
-
-      {/* Stays open beside the page: more places can be clicked while the list is in view. */}
-      <Drawer anchor="right" variant="persistent" open={open} PaperProps={{ sx: { width: { xs: '100%', sm: 380 }, boxShadow: 8 } }}>
+  const panel = (
         <Box data-testid="studio-comments" sx={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, px: 2, py: 1.5, borderBottom: '1px solid', borderColor: 'divider' }}>
             <ChatBubbleOutline fontSize="small" color="action" />
-            <Typography sx={{ fontWeight: 700, flex: 1 }}>{L(`Comments (${count})`, `评论（${count}）`)}</Typography>
+            <Typography sx={{ fontWeight: 700, flex: 1 }}>{screens.length ? L(`Contents and comments (${count})`, `目录和评论（${count}）`) : L(`Comments (${count})`, `评论（${count}）`)}</Typography>
             <IconButton size="small" onClick={() => setOpen(false)} aria-label={L('Close', '关闭')}><Close fontSize="small" /></IconButton>
           </Box>
+          {screens.length > 0 && (
+            <SpSiteContents
+              screens={screens}
+              current={where}
+              counts={counts}
+              onOpen={openPlace}
+              L={L}
+              sx={{ py: 0.5, maxHeight: '38%', overflowY: 'auto', flexShrink: 0, borderBottom: '1px solid', borderColor: 'divider' }}
+            />
+          )}
           <Box sx={{ display: 'flex', gap: 1, px: 2, pt: 1.25, flexWrap: 'wrap' }}>
             <Button size="small" variant="outlined" color="inherit" onClick={() => startAbout('screen')} disabled={!where || !api?.current?.add} data-testid="studio-comment-screen">
               {L('On this screen', '本屏意见')}
@@ -169,18 +203,18 @@ export default function StudioComments({ comments = [], api, picked = null, onPi
               </Typography>
             )}
             {groups.map((group) => (
-              <Box key={group.key} data-testid="studio-comments-group">
+              <Box key={group.key} data-testid="studio-comments-group" ref={(el) => { groupEls.current[group.key] = el; }}>
                 <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700, display: 'block', mb: 0.5 }}>{group.title}</Typography>
                 <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
                   {group.notes.map((comment) => {
                     const n = numbers.get(comment.id);
                     const place = commentWhere(comment, pointedLabel, language);
-                    const roundOf = Number(comment.where?.rounds) > 1 ? L(`round ${Number(comment.where.round) + 1}`, `第 ${Number(comment.where.round) + 1} 轮`) : '';
+                    const roundOf = partLabel(comment.where, screens.find((item) => item.id === comment.where?.screenId), language);
                     const canGo = Boolean(onGoTo && comment.where?.screenId);
                     return (
                       <Box key={comment.id} data-testid="studio-comment" sx={{ p: 1.25, borderRadius: 2, border: '1px solid', borderColor: 'divider' }}>
                         <Box
-                          onClick={canGo ? () => onGoTo(comment.where) : undefined}
+                          onClick={canGo ? () => goWhere(comment.where) : undefined}
                           sx={{ cursor: canGo ? 'pointer' : 'default' }}
                           title={canGo ? L('Show this screen in the preview', '在预览里打开这一屏') : undefined}
                           data-testid="studio-comment-body"
@@ -230,7 +264,25 @@ export default function StudioComments({ comments = [], api, picked = null, onPi
             </Box>
           )}
         </Box>
-      </Drawer>
+  );
+  return (
+    <>
+      <Tooltip title={screens.length ? L('Contents and comments', '目录和评论') : L('Comments', '评论')}>
+        <IconButton onClick={() => setOpen((was) => !was)} aria-label={L('Comments', '评论')} data-testid="studio-comments-button">
+          <Badge badgeContent={count} color="warning" max={99}>
+            <ChatBubbleOutline />
+          </Badge>
+        </IconButton>
+      </Tooltip>
+
+      {/* Stays open beside the page: more places can be clicked while the list is in view. */}
+      {side
+        ? (open && host ? createPortal(panel, host) : null)
+        : (
+          <Drawer anchor="right" variant="persistent" open={open} PaperProps={{ sx: { width: { xs: '100%', sm: 380 }, boxShadow: 8 } }}>
+            {panel}
+          </Drawer>
+        )}
 
       <Dialog open={boxOpen} onClose={close} fullWidth maxWidth="xs">
         <DialogTitle sx={{ pb: 1 }}>{L('Leave a comment', '留评论')}</DialogTitle>

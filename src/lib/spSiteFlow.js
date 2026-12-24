@@ -12,11 +12,19 @@
  * nothing to leave out. What a screen shows and where it goes next (next, to
  * another screen by id, finish early) stays the page's own choice.
  *
- * A list entry: { id, title, draw, rounds?, end?, screenedOut? }.
+ * A list entry: { id, title, draw, rounds?, steps?, end?, screenedOut? }.
  * - draw(round, flow) draws the screen (round counts from 0; 0 for a screen that
  *   does not repeat).
  * - rounds: N makes next() go through N rounds before the next screen, so the
  *   page keeps no counter of its own.
+ * - steps: [{ title, draw }, …] (two or more) splits one round into pages that
+ *   follow each other (look, rate, say why): next() goes through the steps of a
+ *   round, then to the next round, then to the next screen. Each step has its
+ *   own draw(round, flow, step); a step without one uses the entry's draw. The
+ *   contents list the steps under each round, so a researcher can open "round
+ *   3, step 2" directly. (2026-12-24, Peter: a round often holds several pages,
+ *   and with the page keeping its own step counter the contents could not show
+ *   or open them.)
  * - end: true marks a screen that ends the study (a thank-you, a "you do not
  *   qualify" with screenedOut: true). Going to it SUBMITS first: a page cannot
  *   show "thank you" with nothing saved. A participant then gets the
@@ -51,8 +59,14 @@
  * Plain ES5, no template literals and no backslashes, as it is pasted into both.
  */
 export const SP_SITE_FLOW_SOURCE = `flow: function (list) {
-      var S = window.SPSite, items = [], at = -1, round = 0, ended = null, told = null, KEY = 'sp-flow';
-      (Array.isArray(list) ? list : []).forEach(function (x) { if (x && x.id != null && typeof x.draw === 'function') items.push(x); });
+      var S = window.SPSite, items = [], at = -1, round = 0, step = 0, ended = null, told = null, KEY = 'sp-flow';
+      (Array.isArray(list) ? list : []).forEach(function (x) { if (x && x.id != null && (typeof x.draw === 'function' || stepsIn(x).length)) items.push(x); });
+      function stepsIn(x) {
+        var out = [];
+        (x && Array.isArray(x.steps) ? x.steps : []).forEach(function (s) { if (s && typeof (s.draw || x.draw) === 'function') out.push(s); });
+        return out.length > 1 ? out : [];
+      }
+      function stepsOf(i) { return items[i] ? stepsIn(items[i]) : []; }
       function find(id) { for (var i = 0; i < items.length; i += 1) if (String(items[i].id) === String(id)) return i; return -1; }
       function roundsOf(i) {
         var r = items[i] ? items[i].rounds : 1;
@@ -62,26 +76,34 @@ export const SP_SITE_FLOW_SOURCE = `flow: function (list) {
       }
       function keep() {
         if (S.platform !== true || at < 0 || items[at].end) return;
-        try { window.localStorage.setItem(KEY, JSON.stringify({ id: String(items[at].id), round: round })); } catch (e) { }
+        try { window.localStorage.setItem(KEY, JSON.stringify({ id: String(items[at].id), round: round, step: step })); } catch (e) { }
       }
       function kept() {
         if (S.platform !== true) return null;
         try { var k = JSON.parse(window.localStorage.getItem(KEY) || 'null'); return k && k.id != null ? k : null; } catch (e) { return null; }
       }
-      function show(i, r, remember) {
+      function show(i, r, s, remember) {
+        var parts;
         if (i < 0 || i >= items.length) return false;
         at = i;
+        parts = stepsOf(i);
         round = Math.max(0, Math.min(roundsOf(i) - 1, Math.floor(Number(r)) || 0));
+        step = Math.max(0, Math.min(parts.length - 1, Math.floor(Number(s)) || 0));
         if (remember) keep();
         tell();
-        S.showing(items[i].id, round);
-        items[i].draw(round, api);
+        S.showing(items[i].id, round, step);
+        (parts.length && parts[step].draw ? parts[step] : items[i]).draw(round, api, step);
         return true;
       }
-      function open(id, r) { var i = find(id); if (i < 0) i = 0; show(i, r == null ? (i === at ? round : 0) : r, false); }
+      function open(id, r, s) {
+        var i = find(id), same;
+        if (i < 0) i = 0;
+        same = i === at && r == null;
+        show(i, same ? round : r, s == null ? (same ? step : 0) : s, false);
+      }
       function tell() {
         var list = [], sig;
-        for (var i = 0; i < items.length; i += 1) list.push({ id: items[i].id, title: items[i].title, rounds: roundsOf(i) });
+        for (var i = 0; i < items.length; i += 1) list.push({ id: items[i].id, title: items[i].title, rounds: roundsOf(i), steps: stepsOf(i).map(function (s) { return String(s.title || ''); }) });
         sig = JSON.stringify(list);
         if (sig === told) return;
         told = sig;
@@ -94,41 +116,44 @@ export const SP_SITE_FLOW_SOURCE = `flow: function (list) {
         if (ended) return ended;
         ended = Promise.resolve(S.complete(out ? { screenedOut: true } : undefined)).then(function (reply) {
           if (!reply || reply.ok !== true) { ended = null; return reply || { ok: false, error: 'The answers were not submitted.' }; }
-          if (endAt >= 0 && !(S.platform === true && !(S.isPreview && S.isPreview()))) show(endAt, 0, false);
+          if (endAt >= 0 && !(S.platform === true && !(S.isPreview && S.isPreview()))) show(endAt, 0, 0, false);
           return reply;
         });
         return ended;
       }
       var api = {
-        start: function (id, r) {
+        start: function (id, r, s) {
           var i = -1, k;
-          if (id == null) { k = kept(); if (k) { i = find(k.id); r = k.round; } }
+          if (id == null) { k = kept(); if (k) { i = find(k.id); r = k.round; s = k.step; } }
           else i = typeof id === 'number' ? id : find(id);
-          if (i < 0 || i >= items.length) { i = nextScreen(-1); r = 0; }
-          return show(i < 0 ? 0 : i, r, true);
+          if (i < 0 || i >= items.length) { i = nextScreen(-1); r = 0; s = 0; }
+          return show(i < 0 ? 0 : i, r, s, true);
         },
         next: function () {
           if (ended) return ended;
-          if (at >= 0 && round + 1 < roundsOf(at)) { show(at, round + 1, true); return moved(); }
+          if (at >= 0 && step + 1 < stepsOf(at).length) { show(at, round, step + 1, true); return moved(); }
+          if (at >= 0 && round + 1 < roundsOf(at)) { show(at, round + 1, 0, true); return moved(); }
           var i = nextScreen(at);
-          if (i >= 0) { show(i, 0, true); return moved(); }
+          if (i >= 0) { show(i, 0, 0, true); return moved(); }
           return submit(false, endScreen(false));
         },
-        to: function (id, r) {
+        to: function (id, r, s) {
           var i = find(id);
           if (i < 0) return Promise.resolve({ ok: false, error: 'Unknown screen "' + id + '"' });
           if (items[i].end) return submit(!!items[i].screenedOut, i);
           if (ended) return ended;
-          show(i, r, true);
+          show(i, r, s, true);
           return moved();
         },
         finish: function (opts) { var out = !!(opts && opts.screenedOut); return submit(out, endScreen(out)); },
-        redraw: function () { return show(at, round, false); },
+        redraw: function () { return show(at, round, step, false); },
         current: function () { return at < 0 ? null : String(items[at].id); },
         index: function () { return at; },
         count: function () { return items.length; },
         round: function () { return round; },
-        rounds: function () { return at < 0 ? 1 : roundsOf(at); }
+        rounds: function () { return at < 0 ? 1 : roundsOf(at); },
+        step: function () { return step; },
+        steps: function () { return at < 0 ? 1 : (stepsOf(at).length || 1); }
       };
       tell();
       return api;

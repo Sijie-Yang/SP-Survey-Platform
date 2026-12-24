@@ -24,7 +24,12 @@ export function cleanWhere(raw) {
   if (!id && !title) return null;
   const whole = (value, max) => Math.max(0, Math.min(max, Math.floor(Number(value)) || 0));
   const rounds = Math.max(1, whole(raw.rounds, 500));
-  return { screenId: id, title, round: Math.min(whole(raw.round, 499), rounds - 1), rounds };
+  // The page inside one round (a step), for a screen whose rounds hold several pages.
+  const steps = whole(raw.steps, 20);
+  return {
+    screenId: id, title, round: Math.min(whole(raw.round, 499), rounds - 1), rounds,
+    ...(steps > 1 ? { step: Math.min(whole(raw.step, 19), steps - 1), steps, stepTitle: String(raw.stepTitle == null ? '' : raw.stepTitle).replace(/\s+/g, ' ').trim().slice(0, 80) } : {}),
+  };
 }
 
 /** The comments still open, oldest first: { id, text, targets, author, createdAt }. */
