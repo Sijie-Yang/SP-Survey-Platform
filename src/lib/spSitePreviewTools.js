@@ -753,7 +753,9 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
           if (redrawn) { await calm(); return 'option'; }
           here = scene();
         }
-        if (forwardButton()) break;
+        // The button coming on ends the rows, except on a page that lets the preview through: there it comes
+        // on at the first choice, and the rows after it would be left empty (see "early" above).
+        if (forwardButton() && !(letsPreviewThrough() && waitingRows().length > 0)) break;
       } else if (await settle(base)) return 'option';
     }
     if (early) rowsFirstAt = scene();

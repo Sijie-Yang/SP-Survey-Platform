@@ -41,6 +41,7 @@ import { scriptSyntaxProblems, unclosedScript } from './pageScriptSyntax.mjs';
 import { undefinedNameProblems } from './pageUndefinedNames.mjs';
 import { flowProblems } from './pageFlowCheck.mjs';
 import { pictureProblems } from './pagePictureCheck.mjs';
+import { kindProblems } from './pageKindCheck.mjs';
 import { applyEditBlocks, heldDataText, holdPageData, parseEditBlocks, restorePageData } from './spSchemeLargePage.mjs';
 import { cleanPointed, pointedText } from './pointedTargets.mjs';
 import { extractEmbeddedScheme, pagePicksFilesByName, pageReadsAnswers, SITE_RESUME_WARNING } from '../../src/lib/spSiteCore.js';
@@ -213,7 +214,9 @@ export function checkGeneratedPage(html) {
     const undefinedNames = syntax.length ? [] : undefinedNameProblems(html);
     // A screen of an SPSite.flow page that never moves on or submits: found by reading, as nothing here opens the page.
     const deadEnds = syntax.length ? [] : flowProblems(html);
-    const blocking = [...syntax, ...undefinedNames, ...deadEnds, ...previewProblems(html), ...contentsProblems(html)];
+    // A kind compared with a type name ("comment"): that branch never runs and the question is drawn by the wrong one.
+    const kinds = syntax.length ? [] : kindProblems(html);
+    const blocking = [...syntax, ...undefinedNames, ...kinds, ...deadEnds, ...previewProblems(html), ...contentsProblems(html)];
     return blocking.length ? { ...summary, ok: false, ...(syntax.length || undefinedNames.length ? { scriptErrors: syntax.length + undefinedNames.length } : {}), problems: [...blocking, ...(summary.problems || [])] } : summary;
   } catch (error) {
     return { ok: false, asIs: true, problems: [{ path: '', message: error?.message || String(error) }] };

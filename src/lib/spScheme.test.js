@@ -284,6 +284,9 @@ test('a page that pairs files by name is told apart from one that takes any file
   expect(pagePicksFilesByName(page("var m = /^(.*)_(before|after)\\./.exec(file.name); SPSite.getMedia('s');"))).toBe(true);
   expect(pagePicksFilesByName(page("SPSite.getMedia('s').forEach(function (f) { show(f.url, f.name); })"))).toBe(false);
   expect(pagePicksFilesByName(page("var n = item.name.split('_');"))).toBe(false);
+  // Asking only whether the file is a picture is not picking by name.
+  expect(pagePicksFilesByName(page("var ok = SPSite.getMedia('s').filter(function (f) { return f.type === 'image' || /\\.(jpe?g|png|webp|gif|bmp)$/i.test(f.name || ''); });"))).toBe(false);
+  expect(pagePicksFilesByName(page("SPSite.getMedia('s').filter(function (f) { return /_before\\.(jpe?g|png)$/i.test(f.name); })"))).toBe(true);
 });
 
 describe('a question declared as hand-picked files with nothing picked', () => {
