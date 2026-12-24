@@ -28,7 +28,7 @@ describe('setting a page\'s data aside', () => {
     const { page: slim, held } = holdPageData(page);
     assert.deepEqual(held.map((h) => h.kind), ['base64', 'json']);
     assert.equal(held[1].text, TABLE);
-    assert.ok(slim.length < 28000, `slim page is ${slim.length} characters`);
+    assert.ok(slim.length < 30500, `slim page is ${slim.length} characters`);
     assert.ok(slim.includes('var CITY_DISTANCES = [[SP-DATA-2]];'));
     assert.ok(slim.includes('src="data:image/png;base64,[[SP-DATA-1]]"'));
     assert.deepEqual(restorePageData(slim, held), { html: page });
@@ -133,7 +133,7 @@ describe('the page writer on a large page', () => {
     assert.ok(out.html.includes(`var CITY_DISTANCES = ${TABLE};`));
     assert.deepEqual(out.largePage, { blocks: 1, dataKept: 1, dataChars: TABLE.length });
     const first = calls[0].messages[1].content;
-    assert.ok(first.length < 30000, `the model was sent ${first.length} characters`);
+    assert.ok(first.length < 32500, `the model was sent ${first.length} characters`);
     assert.ok(first.includes('var CITY_DISTANCES = [[SP-DATA-1]];'));
     assert.ok(first.includes('answer with SEARCH/REPLACE blocks'));
     assert.match(calls[0].messages[0].content, /change it with SEARCH\/REPLACE blocks/);

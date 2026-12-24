@@ -25,6 +25,9 @@ import { supabaseRest } from '../supabaseUserClient.mjs';
 import { createProject, guardQuery, sameDraftStamp, saveDraft } from './projectHandlers.mjs';
 import { deleteOwnedProject, loadOwned } from './projectLifecycle.mjs';
 import { keepReplacedPage } from './pageHistory.mjs';
+import { scriptSyntaxProblems } from './pageScriptSyntax.mjs';
+import { undefinedNameProblems } from './pageUndefinedNames.mjs';
+import { flowProblems } from './pageFlowCheck.mjs';
 import { carryOldPageFolders } from '../../src/lib/pageFolderCarry.js';
 import {
   deletePrefixMedia,
@@ -443,6 +446,18 @@ function retiredKeys(removed, nextLibrary, published, prefix, env) {
       && !published.configText.includes(key));
 }
 
+/** What reading a page's script finds that would stop a participant (no code is run); [] for no page. */
+export function pageScriptProblems(html) {
+  if (!html) return [];
+  try {
+    const syntax = scriptSyntaxProblems(html);
+    const found = syntax.length ? syntax : [...undefinedNameProblems(html), ...flowProblems(html)];
+    return found.slice(0, 5).map((problem) => ({ message: problem.message, ...(problem.line ? { line: problem.line } : {}) }));
+  } catch {
+    return [];
+  }
+}
+
 /**
  * sp_scheme_import: { projectId?, expectedDraftUpdatedAt?, name?, html?, uploadId?, allowHosts? }.
  * The page is checked first, and a page that fails is refused before anything
@@ -641,6 +656,9 @@ export async function importSpScheme(env, ctx, args = {}, request) {
   }
 
   const links = linksFor(appOrigin(request, env), projectId, row);
+  // Nothing here opens the page, so its script is read instead: a syntax error, a name never defined, or a
+  // screen with no way forward stops participants although the import itself is fine. Said, not refused.
+  const pageProblems = pageScriptProblems(savedSite?.html);
   return {
     success: true,
     imported: true,
@@ -648,9 +666,11 @@ export async function importSpScheme(env, ctx, args = {}, request) {
     projectId,
     draftUpdatedAt: saved.draftUpdatedAt,
     summary,
+    ...(pageProblems.length ? { pageProblems } : {}),
     media: { ...mediaReport, folders: summary.media.folders, ...(notes.length ? { note: notes.join(' ') } : {}) },
     links,
     next: [
+      ...(pageProblems.length ? [`The page was imported, but reading its script found ${pageProblems.length === 1 ? 'a problem that stops' : 'problems that stop'} participants (pageProblems). Fix ${pageProblems.length === 1 ? 'it' : 'them'} and import again with projectId "${projectId}" and expectedDraftUpdatedAt "${saved.draftUpdatedAt}" before publishing.`] : []),
       // eslint-disable-next-line no-nested-ternary
       !summary.hasSite
         ? 'No page came with this package, so the survey uses the platform\'s standard look.'

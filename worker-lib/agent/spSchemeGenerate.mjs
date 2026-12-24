@@ -33,12 +33,13 @@
  */
 
 import { strToU8 } from 'fflate';
-import { buildSpSchemeText, normalizeExampleFiles, normalizeUnusedMedia, readSpSchemeUpload } from '../../src/lib/spScheme.js';
+import { buildSpSchemeText, collapsePreviewShim, normalizeExampleFiles, normalizeUnusedMedia, readSpSchemeUpload, withPreviewShim } from '../../src/lib/spScheme.js';
 import { prepareSpSchemeUpload, summarizeSpSchemeImport } from '../../src/lib/spSchemeImport.js';
 import { mediaLibraryBrief, mediaLibraryFiles, mediaLibraryText, pageMediaGaps } from '../../src/lib/spSchemeMediaBrief.js';
 import { imageDrawPlan, imageDrawPlanLines } from '../../src/lib/imageDrawPlan.js';
 import { scriptSyntaxProblems, unclosedScript } from './pageScriptSyntax.mjs';
 import { undefinedNameProblems } from './pageUndefinedNames.mjs';
+import { flowProblems } from './pageFlowCheck.mjs';
 import { applyEditBlocks, heldDataText, holdPageData, parseEditBlocks, restorePageData } from './spSchemeLargePage.mjs';
 import { cleanPointed, pointedText } from './pointedTargets.mjs';
 import { extractEmbeddedScheme, pagePicksFilesByName, pageReadsAnswers, SITE_RESUME_WARNING } from '../../src/lib/spSiteCore.js';
@@ -88,7 +89,7 @@ You write the study page for SP-Survey's built-in Assistant. The request below c
   - A scale of 1 to 5 or 1 to 7 is a row of equal buttons (grid, gap 6px, border-radius 8px), the chosen one filled with the accent and white text, the two end labels below in muted .85rem. Sliders are full width, with the value next to the label.
   - Buttons: primary = accent fill, white text, border-radius 10px, padding 12px 22px, font-weight 600, opacity .45 when disabled. Secondary = white with an accent border.
   - Type: font 16px/1.5 system-ui; explanations in var(--muted); nothing under 13px; headings line-height 1.25.
-  - Welcome screen: the title as h1, two or three short sentences (what to do, how long it takes, no right or wrong answers), then the consent row and the start button in one card. Last screen: a thank-you card.
+  - Welcome screen: the title as h1, two or three short sentences (what to do, how long it takes, no right or wrong answers), then the consent row and the start button in one card. No thank-you screen of your own: after the submit the platform shows its completion page (thanks and completion code, in the participant's language), and a page that adds one gives participants two last pages.
   - The look never changes what is recorded: questions, types, scales and SPSite calls stay as the other rules say.
 - Declare every answer with the platform's own question types so Results can chart it: a rating scale is "rating" with "rateMin" and "rateMax" (never "min"/"max") and the two end labels in "minRateDescription"/"maxRateDescription"; several scales about the same picture are one "rating" question per scale (same trialCount), not one question holding them all. Use "custom" only when no type in section 3 fits.
 - A slider starts with no answer: show "–" instead of a number and keep the button off until the participant has moved every slider on the screen (the starting point is not a rating). Show the two end labels under every slider.
@@ -97,7 +98,8 @@ You write the study page for SP-Survey's built-in Assistant. The request below c
 - A study with a lab device (eye tracker, EEG, heart rate, a VR headset with its own software) follows "Lab devices" in section 4: a participant-number question, a start screen whose button calls SPSite.syncFlash() (it flashes and beeps by itself: no square or sound of your own), SPSite.mark('image_on'/'image_off', { name }) whenever a stimulus appears or goes, and, when the researcher wants the device's file, a last screen that saves it with SPSite.saveFile(file, { label: 'device' }). The page never claims to read the device itself.
 - Eye tracking with the participant's own webcam (no lab device) follows "Webcam eye tracking" in section 4: a screen that explains the camera and calls SPSite.gaze.calibrate(), go on without eye tracking when it fails, SPSite.gaze.track(img, { name: file.name }) for each image and stop() when it goes, SPSite.gaze.end() at the end. Never open the camera or draw calibration dots yourself.
 - 360° pictures (panoramas), VR or a headset follow "360° panoramas and VR headsets" in section 4: SPSite.vr.show(file, { name: file.name }) from a button press for each panorama, questions after it resolves. Never draw a panorama viewer yourself.
-- Every page keeps its screens with the platform: var flow = SPSite.flow([{ id, title, draw }, …], { reset }) right after onReady (every screen once, in order; rounds of one task are one entry; draw draws that screen with the answers so far), flow.start(id) once, then flow.next() from the page's buttons (after the last screen it submits and resolves with the platform's reply), flow.to(id) for a branch, flow.finish({ screenedOut: true }) to end early. Never write your own list of screen functions, your own show()/next(), or the final SPSite.complete() of the last screen. A page already written by hand with SPSite.screens(list, show) and SPSite.showing(id) keeps working: leave it as it is unless the change touches its screens; a page that has neither gets SPSite.flow.
+- Do not copy the preview shim of section 5 into your answer: right after the sp-scheme block write only its two marker lines, <!-- sp-site-preview:start --> and <!-- sp-site-preview:end -->, with nothing between them. The platform puts the stand-in there itself. A current page that shows only these two lines is complete: keep them as they are.
+- Every page keeps its screens with the platform: var flow = SPSite.flow([{ id, title, draw }, …]) right after onReady (every screen once, in order), then flow.start() once with no argument (the platform opens the first screen, or the screen and round where a returning participant stopped), and flow.next() from the page's buttons. A task that repeats is ONE entry with rounds: N (for platform-drawn rounds, the question's trialCount) and draw(round) with round from 0; flow.next() goes round by round and then to the next screen, so keep no round counter. After the last screen flow.next() submits and the platform shows its own completion page: write no thank-you or goodbye screen. flow.to(id) for a branch; flow.finish({ screenedOut: true }) to end early for someone who does not qualify or declines. If the page does list a closing screen, its entry must carry end: true (plus screenedOut: true for someone who does not qualify): going to it submits first, and it is drawn in previews only. After the last screen flow.next() resolves with the platform's reply: when ok is false show its error on that screen. draw draws from what is recorded (ctx.answers), never from a variable an earlier screen set, because a returning participant starts at that screen. Never write your own list of screen functions, your own show()/next(), a round counter, or the final SPSite.complete(). A page already written by hand with SPSite.screens(list, show) and SPSite.showing(id) stays that way when you change it (keep its list, its show and its SPSite.complete()): do not rewrite it with SPSite.flow unless the request asks to rebuild the whole page, and never use both in one page. A page that has neither gets SPSite.flow.
 - In the researcher's preview (SPSite.isPreview() is true) nothing stops the researcher: every check (an empty required question, a place, a time slot, an on-site code, a photo) shows its message as a note and the page goes on. Participants are always checked; no skip button or test switch of your own.
 - When you change an existing page, keep every question in the sp-scheme block (name, type, scale, trialCount) and the way each answer is recorded exactly as it is, unless the request asks to change them. If the request does ask, change the question in the sp-scheme block and the page code together so they record the same shape.
 - Name files in "imageNote" and "exampleFiles" as the media library holds them now; never keep older example names once the library has files.
@@ -180,15 +182,22 @@ export function previewProblems(html) {
  */
 export function contentsProblems(html) {
   const text = String(html || '');
+  const byHand = ['screens', 'showing'].filter((name) => new RegExp(`SPSite\\s*\\.\\s*${name}\\s*\\(`).test(text));
+  // SPSite.flow keeps both for the page; a page that also keeps them by hand has two lists that can disagree.
+  if (/SPSite\s*\.\s*flow\s*\(/.test(text)) {
+    if (!byHand.length) return [];
+    return [{
+      path: 'index.html',
+      message: `The page uses SPSite.flow and also calls ${byHand.map((name) => `SPSite.${name}()`).join(' and ')} itself. Keep ONE way: with SPSite.flow the platform lists the screens and says which one is on show, so remove the page's own SPSite.screens / SPSite.showing calls and its own show()/next(); a page kept by hand does not call SPSite.flow at all.`,
+    }];
+  }
   const missing = [];
-  // SPSite.flow keeps both for the page.
-  if (/SPSite\s*\.\s*flow\s*\(/.test(text)) return [];
-  if (!/SPSite\s*\.\s*screens\s*\(/.test(text)) missing.push('SPSite.screens(list, show)');
-  if (!/SPSite\s*\.\s*showing\s*\(/.test(text)) missing.push('SPSite.showing(id)');
+  if (!byHand.includes('screens')) missing.push('SPSite.screens(list, show)');
+  if (!byHand.includes('showing')) missing.push('SPSite.showing(id)');
   if (!missing.length) return [];
   return [{
     path: 'index.html',
-    message: `The page never calls ${missing.join(' or ')}. The simplest way: right after SPSite.onReady call var flow = SPSite.flow([{ id, title, draw }, …]) with every screen once, then flow.start(id) and flow.next() (the platform then keeps the contents, the screen on show and the final submit). By hand instead: right after SPSite.onReady call SPSite.screens([{ id, title }, …], show) with every screen a participant can meet, in order (rounds of one task are one entry), where show(id) draws that screen with the answers so far and never waits for or records an answer; and every time a screen is drawn call SPSite.showing(id) first. The preview lists the screens and opens any of them, and the walk-through opens each one.`,
+    message: `The page never calls ${missing.join(' or ')}. The simplest way: right after SPSite.onReady call var flow = SPSite.flow([{ id, title, draw }, …]) with every screen once (a repeated task as one entry with rounds: N; no thank-you screen), then flow.start() and, from the buttons, flow.next() (the platform then keeps the contents, the screen and round on show, the return after a refresh and the submit). By hand instead: right after SPSite.onReady call SPSite.screens([{ id, title }, …], show) with every screen a participant can meet, in order (rounds of one task are one entry), where show(id) draws that screen with the answers so far and never waits for or records an answer; and every time a screen is drawn call SPSite.showing(id) first. The preview lists the screens and opens any of them, and the walk-through opens each one.`,
   }];
 }
 
@@ -201,7 +210,9 @@ export function checkGeneratedPage(html) {
     const syntax = scriptSyntaxProblems(html);
     // A name the script uses but never defines stops it on the first screen just the same.
     const undefinedNames = syntax.length ? [] : undefinedNameProblems(html);
-    const blocking = [...syntax, ...undefinedNames, ...previewProblems(html), ...contentsProblems(html)];
+    // A screen of an SPSite.flow page that never moves on or submits: found by reading, as nothing here opens the page.
+    const deadEnds = syntax.length ? [] : flowProblems(html);
+    const blocking = [...syntax, ...undefinedNames, ...deadEnds, ...previewProblems(html), ...contentsProblems(html)];
     return blocking.length ? { ...summary, ok: false, ...(syntax.length || undefinedNames.length ? { scriptErrors: syntax.length + undefinedNames.length } : {}), problems: [...blocking, ...(summary.problems || [])] } : summary;
   } catch (error) {
     return { ok: false, asIs: true, problems: [{ path: '', message: error?.message || String(error) }] };
@@ -469,7 +480,7 @@ function resumeMessage() {
   return [
     `The platform read your page: ${SITE_RESUME_WARNING}`,
     '',
-    'In SPSite.onReady, look at ctx.answers before showing anything: skip consent and every question that is recorded, continue a loop at the first round without a value (ctx.answers[name].trials), and for media your page draws itself skip the items whose key is recorded. Math.random() gives the same participant the same numbers after a refresh, so a draw made once at start comes out the same. Change nothing else and answer with the complete corrected index.html in one ```html block.',
+    'If the page keeps its screens with SPSite.flow: call flow.start() with no argument (the platform continues at the screen and round where the participant stopped) and let every draw function draw from ctx.answers. A page kept by hand: in SPSite.onReady, look at ctx.answers before showing anything: skip consent and every question that is recorded, continue a loop at the first round without a value (ctx.answers[name].trials), and for media your page draws itself skip the items whose key is recorded. Math.random() gives the same participant the same numbers after a refresh, so a draw made once at start comes out the same. Change nothing else and answer with the complete corrected index.html in one ```html block.',
   ].join('\n');
 }
 
@@ -556,7 +567,7 @@ export async function writeSpSchemePage(options) {
 
   const messages = [
     { role: 'system', content: buildSpSchemeText() + BUILT_IN_RULES + (large ? (tooLong || forceBlocks ? EDIT_INTRO_LARGE : EDIT_INTRO_POINTED) + EDIT_RULES : '') },
-    { role: 'user', content: buildFirstMessage({ request: text, currentHtml: large ? large.page : html0, libraryText, heldText: large ? heldDataText(large.held) : '', edit: Boolean(large), pointed: pointedNote }) },
+    { role: 'user', content: buildFirstMessage({ request: text, currentHtml: large ? large.page : collapsePreviewShim(html0), libraryText, heldText: large ? heldDataText(large.held) : '', edit: Boolean(large), pointed: pointedNote }) },
   ];
   let best = null;
   let reply = '';
@@ -602,7 +613,8 @@ export async function writeSpSchemePage(options) {
       return { ...again, rounds: rounds + again.rounds, cutOffWholePage: true };
     }
     const taken = takePage(answer);
-    const html = taken.html;
+    // The stand-in is the platform's: whatever the model wrote between its markers (a shortened copy, or nothing) is replaced.
+    const html = taken.html ? withPreviewShim(taken.html) : taken.html;
     if (round === 0 || (roundWhy === 'images-first' && html)) reply = extractReply(answer);
     if (awaitingFactsAnswer) unusedAnswer = extractUnusedMedia(answer);
     // "OK" to the image facts: the page stands as it is.

@@ -59,7 +59,7 @@ describe('finding the clicked thing in the page\'s code', () => {
     const where = locatePointed(GOOD, COUNTER);
     assert.equal(where.how, 'pieces');
     assert.equal(where.sure, true);
-    assert.deepEqual(where.places.map((p) => p.line), [lineOf(GOOD, "Pair ' + (trial + 1) + ' of '")]);
+    assert.deepEqual(where.places.map((p) => p.line), [lineOf(GOOD, "Pair ' + (round + 1) + ' of '")]);
   });
 
   it('the same pieces with other words between them are not the counter', () => {
@@ -191,7 +191,7 @@ describe('saying afterwards whether the pointed place changed', () => {
   });
 
   it('something else was changed and the line is as it was: not changed', () => {
-    const elsewhere = GOOD.replace('<h1>Thank you</h1>', '<h1>Thanks</h1>');
+    const elsewhere = GOOD.replace('<p>Submitting your answers…</p>', '<p>Sending your answers…</p>');
     assert.deepEqual(pointedOutcome(GOOD, elsewhere, [START, COUNTER]), [{ n: 1, located: true, changed: false }, { n: 2, located: true, changed: false }]);
   });
 
@@ -200,7 +200,7 @@ describe('saying afterwards whether the pointed place changed', () => {
   });
 
   it('the tool tells the model which pointed thing was left as it was', () => {
-    const elsewhere = GOOD.replace('<h1>Thank you</h1>', '<h1>Thanks</h1>');
+    const elsewhere = GOOD.replace('<p>Submitting your answers…</p>', '<p>Sending your answers…</p>');
     const result = pointedResult(GOOD, elsewhere, [START]);
     assert.match(result.pointedNote, /is exactly as before/);
     assert.equal(pointedResult(GOOD, after, [START]).pointedNote, undefined);
@@ -298,7 +298,7 @@ describe('the write tool with something pointed at', () => {
 
   it('a change made somewhere else: saved, and the model is told the pointed place is as before', async () => {
     const saved = [];
-    const { chat } = fakeChat([`好了。\n\n${block('<h1>Thank you</h1>', '<h1>Thanks</h1>')}`]);
+    const { chat } = fakeChat([`好了。\n\n${block('<p>Submitting your answers…</p>', '<p>Sending your answers…</p>')}`]);
     const tool = createSpSchemePageTool({ env: {}, userId: 'u1', getProjectId: () => 'p1', route: ROUTE, chat, io: io(saved), pointed: [START] });
     const result = await tool.execute({ request: '把这个按钮改成“开始调查”' });
     assert.deepEqual(result.pointed, [{ n: 1, located: true, changed: false }]);
@@ -307,7 +307,7 @@ describe('the write tool with something pointed at', () => {
 
   it('nothing pointed at: the result says nothing about pointing', async () => {
     const saved = [];
-    const whole = GOOD.replace('<h1>Thank you</h1>', '<h1>Thanks</h1>');
+    const whole = GOOD.replace('<p>Submitting your answers…</p>', '<p>Sending your answers…</p>');
     const { chat } = fakeChat([`\`\`\`html\n${whole}\n\`\`\``]);
     const tool = createSpSchemePageTool({ env: {}, userId: 'u1', getProjectId: () => 'p1', route: ROUTE, chat, io: io(saved) });
     const result = await tool.execute({ request: 'Say Thanks at the end' });

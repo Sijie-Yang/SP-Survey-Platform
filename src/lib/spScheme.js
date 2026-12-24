@@ -254,6 +254,49 @@ export const SP_SITE_PREVIEW_SHIM = `${SITE_SHIM_START}
 </script>
 ${SITE_SHIM_END}`;
 
+/**
+ * The page with the platform's own preview stand-in between its markers. A page written by a model
+ * carries the model's copy of it (shortened, or only the two marker lines the built-in writer asks
+ * for): that copy is replaced, so every page has the current stand-in (SPSite.flow included) when
+ * it is opened by itself. A page with no markers gets it right after its sp-scheme block; a page
+ * with neither, or with a stand-in that is cut off, is returned as it is.
+ */
+export function withPreviewShim(html) {
+  const text = String(html || '');
+  const start = text.indexOf(SITE_SHIM_START);
+  if (start >= 0) {
+    const end = text.indexOf(SITE_SHIM_END, start);
+    if (end < 0) return text;
+    const rest = text.slice(end + SITE_SHIM_END.length);
+    // A second copy further down would define SPSite twice.
+    let tail = rest;
+    for (;;) {
+      const a = tail.indexOf(SITE_SHIM_START);
+      const b = a < 0 ? -1 : tail.indexOf(SITE_SHIM_END, a);
+      if (b < 0) break;
+      tail = tail.slice(0, a) + tail.slice(b + SITE_SHIM_END.length);
+    }
+    return text.slice(0, start) + SP_SITE_PREVIEW_SHIM + tail;
+  }
+  const block = /<script\b[^>]*id=["']sp-scheme["'][^>]*>[\s\S]*?<\/script\s*>/i.exec(text);
+  if (!block) return text;
+  const at = block.index + block[0].length;
+  return `${text.slice(0, at)}\n${SP_SITE_PREVIEW_SHIM}${text.slice(at)}`;
+}
+
+/** The page as the built-in writer shows it to the model: the stand-in cut down to its two marker lines. */
+export function collapsePreviewShim(html) {
+  let text = String(html || '');
+  let from = 0;
+  for (;;) {
+    const start = text.indexOf(SITE_SHIM_START, from);
+    const end = start < 0 ? -1 : text.indexOf(SITE_SHIM_END, start);
+    if (end < 0) return text;
+    text = `${text.slice(0, start)}${SITE_SHIM_START}\n${text.slice(end)}`;
+    from = start + SITE_SHIM_START.length + 1 + SITE_SHIM_END.length;
+  }
+}
+
 const EXAMPLE_SURVEY = {
   title: 'Street perception study',
   description: 'You will compare street images and rate one scene. About 3 minutes.',
@@ -354,26 +397,14 @@ __SHIM__
 SPSite.onReady(function (ctx) {
   var app = document.getElementById('app');
   var esc = function (s) { var d = document.createElement('div'); d.textContent = s == null ? '' : s; return d.innerHTML; };
-  var trial = 0;
   // ONE list holds every screen: its id, its title for the contents, and the function that draws it.
-  // The platform keeps the rest: which screen is on show, going on, the contents, and submitting after the last screen.
-  // Add, remove or reorder screens here and nowhere else.
+  // The platform keeps the rest: which screen and which round is on show, going on, coming back after a
+  // refresh, and submitting. Add, remove or reorder screens here and nowhere else.
   var flow = SPSite.flow([
     { id: 'welcome', title: 'Welcome and consent', draw: welcome },
-    { id: 'pairs', title: 'Which street feels safer', draw: duel },
+    { id: 'pairs', title: 'Which street feels safer', rounds: SPSite.getQuestion('safety_duel').trialCount, draw: duel },
     { id: 'scales', title: 'Rating scales', draw: scales }
-  ], { reset: function () { trial = 0; } });  // reset runs each time another screen opens (not at start)
-
-  // A participant who refreshes or comes back continues where they stopped:
-  // ctx.answers holds what is already recorded.
-  function start() {
-    var done = ctx.answers || {};
-    var rounds = done.safety_duel && done.safety_duel.trials ? done.safety_duel.trials : [];
-    var answered = rounds.filter(function (t) { return t && t.value != null; }).length;
-    if (done.consent !== true) { flow.start('welcome'); return; }
-    if (answered < SPSite.getQuestion('safety_duel').trialCount) { trial = answered; flow.start('pairs'); return; }
-    flow.start('scales');
-  }
+  ]);  // no thank-you screen: after the last screen the platform submits and shows its own completion page
 
   function welcome() {
     var q = SPSite.getQuestion('consent');
@@ -389,23 +420,23 @@ SPSite.onReady(function (ctx) {
     };
   }
 
-  function duel() {
+  // A screen with rounds is drawn once per round: round counts from 0, and flow.next() goes to the next
+  // round, then to the next screen. No counter of the page's own.
+  function duel(round) {
     var q = SPSite.getQuestion('safety_duel');
-    var round = q.trials[trial];
-    app.innerHTML = '<div class="count">Pair ' + (trial + 1) + ' of ' + q.trialCount + '</div>'
-      + '<div class="bar"><i style="width:' + (100 * trial / q.trialCount) + '%"></i></div>'
+    var pair = q.trials[round];
+    app.innerHTML = '<div class="count">Pair ' + (round + 1) + ' of ' + q.trialCount + '</div>'
+      + '<div class="bar"><i style="width:' + (100 * round / q.trialCount) + '%"></i></div>'
       + '<h1>' + esc(q.title) + '</h1><div class="duel"></div>';
-    round.choices.forEach(function (choice, i) {
+    pair.choices.forEach(function (choice, i) {
       var b = document.createElement('button');
       b.type = 'button';
       b.innerHTML = '<img alt="Street ' + (i + 1) + '" src="' + choice.imageUrl + '"><span>' + 'AB'.charAt(i) + '</span>';
       b.onclick = function () {
         var both = app.querySelectorAll('.duel button');
         both.forEach(function (x) { x.disabled = true; });
-        SPSite.answer('safety_duel', choice.value, { trial: trial }).then(function (r) {
-          if (!r.ok) { both.forEach(function (x) { x.disabled = false; }); return; }
-          trial += 1;
-          if (trial < q.trialCount) duel(); else flow.next();
+        SPSite.answer('safety_duel', choice.value, { trial: round }).then(function (r) {
+          if (r.ok) flow.next(); else both.forEach(function (x) { x.disabled = false; });
         });
       };
       app.querySelector('.duel').appendChild(b);
@@ -436,17 +467,19 @@ SPSite.onReady(function (ctx) {
     finish.onclick = function () {
       finish.disabled = true;
       SPSite.answer('scene_scales', values)
-        // After the last screen flow.next() submits (SPSite.complete) and hands back the platform's reply.
+        // After the last screen flow.next() submits; the platform then shows its completion page. A refused submit comes back here.
         .then(function (r) { if (!r.ok) throw new Error(r.error); return flow.next(); })
         .then(function (r) {
-          if (!r.ok) { finish.disabled = false; document.getElementById('err').textContent = r.error; return; }
-          app.innerHTML = '<h1>Thank you</h1><div class="card"><p>Submitting your answers…</p></div>';
+          if (!r.ok) throw new Error(r.error);
+          app.innerHTML = '<div class="card"><p>Submitting your answers…</p></div>';
         })
         .catch(function (err) { finish.disabled = false; document.getElementById('err').textContent = err.message; });
     };
   }
 
-  start();
+  // A new participant starts at the first screen; one who refreshed or came back continues at the screen
+  // and round where they stopped.
+  flow.start();
 });
 </script>
 </body>
@@ -597,8 +630,8 @@ SPSite.assign('group', ['A', 'B', 'C']);       // this participant's group or co
 SPSite.assign('group', ['A', 'B'], { weights: [7, 3] });  // unequal shares when the researcher asks; { random: true } = independent pick per person
 SPSite.shuffle(list);                          // a new list in random order (one person's order only); use it instead of writing your own shuffle
 SPSite.answer('task_a', 2, { key: 'IMG0279', shown: ['IMG0279.jpg'] });  // page-drawn media: one record per item
-var flow = SPSite.flow([{ id: 'welcome', title: 'Welcome', draw: welcome }, …]);  // required: every screen once; the platform keeps the contents, the current screen and the final submit
-flow.start('welcome'); flow.next(); flow.to('thanks'); flow.finish({ screenedOut: true });  // start where the participant stopped; next() after the last screen submits
+var flow = SPSite.flow([{ id: 'welcome', title: 'Welcome', draw: welcome }, { id: 'pairs', title: 'Compare', rounds: 10, draw: pair }, { id: 'details', title: 'About you', draw: details }]);  // required: every screen once; the platform keeps the contents, the screen and round on show, the return after a refresh and the submit
+flow.start(); flow.next(); flow.to('details'); flow.finish({ screenedOut: true });  // start (a returning participant continues where they stopped); next round, then next screen, and after the last one submit
 SPSite.showing('welcome');                     // required: which screen is on show, each time one is drawn
 SPSite.complete();                             // Promise of { ok, missing, error }
 SPSite.complete({ screenedOut: true });        // end early for a participant who does not qualify (see below)
@@ -629,13 +662,18 @@ SPSite.vr.show(file, { name: file.name });     // full screen, drag / turn the p
 A question object: \`{ name, type, kind, answerShape, title, description, required, trialCount, media: [{ url, name, type }], choices: [{ value, text, imageUrl? }], trials: [{ media, choices }] /* when trialCount > 1 */ }\` plus, by kind, \`min/max\`, \`rateMin/rateMax/rateValues/minLabel/maxLabel\`, \`labelTrue/labelFalse\`, \`dimensions: [{ id, label, left, right, min, max, step }]\`, \`rows/columns\`, \`budget\`, \`rankCount\` (a ranking declared with \`maxSelectedChoices: N\`: record exactly the top N, best first), \`tools/labels/minShapes/maxShapes\`. \`media[].type\` is \`image\`, \`video\` or \`audio\`.
 
 - Call \`SPSite.answer\` whenever an answer is made or changed. Check \`ok\`; on \`ok: false\` show \`error\` and let the participant fix it (it means the value did not fit the question). A required answer the participant can leave as it starts (a language the page opens in, a choice already selected) is still recorded when they go on: record the value they go on with, or the submit at the end is refused. Never record a value the participant did not choose and did not see selected: a scale or choice with nothing selected stays unanswered, and the participant stays on that screen until they answer.
-- Call \`SPSite.complete()\` once at the end, when the participant reaches the last screen or presses its finish button; without it the platform never knows the survey is over. A page that keeps its answers in localStorage instead must save a top-level \`"done": true\` in that saved object at the end (the platform then submits). Never tell participants their data stays only in their browser: it is sent to the researcher's project. On \`ok: true\` the platform submits and shows its thank-you screen, so show only a short "Submitting…" state. On \`ok: false\`, \`missing\` lists required questions still unanswered; take the participant back to them.
+- With \`SPSite.flow\` the platform calls \`SPSite.complete()\` for you (after the last screen, or when an \`end: true\` screen opens). A page kept by hand calls \`SPSite.complete()\` once at the end, when the participant reaches the last screen or presses its finish button; without it the platform never knows the survey is over. A page that keeps its answers in localStorage instead must save a top-level \`"done": true\` in that saved object at the end (the platform then submits). Never tell participants their data stays only in their browser: it is sent to the researcher's project. On \`ok: true\` the platform submits and shows its thank-you screen, so show only a short "Submitting…" state. On \`ok: false\`, \`missing\` lists required questions still unanswered; take the participant back to them.
 - **A completion code.** When the researcher turns completion codes on, the platform's thank-you page shows one after the answers are saved and stores it with the response (\`completion_code\` in Results and in the export): a random one for each participant, or, when the researcher has set one fixed code for the study (a panel's code that everyone who finishes gets), that code. Off by default. Both are settings of the study, not part of your page: set with the \`survey_set_completion_code\` tool or in the study's Settings. Never print a completion or payment code in your page and never ask participants to type one: a page shows it before anything is saved, and the platform shows its own right after, so participants would see two.
-- **Ending early.** When a screening answer means the participant does not qualify (wrong age, does not live in the study area), or they do not agree to take part, end with \`SPSite.complete({ screenedOut: true })\`: the platform accepts the response without the questions that were never shown and marks it as screened out. A plain \`SPSite.complete()\` there is refused (required questions are unanswered) and that participant could never submit; a last screen shown without any \`SPSite.complete()\` saves nothing at all. A question only some participants see (a follow-up shown after one particular answer) is declared without \`isRequired\`; your page checks it itself when it is shown.
-- **Screens (required): use \`SPSite.flow\`.** Right after \`SPSite.onReady\`, call \`var flow = SPSite.flow([{ id, title, draw }, …], { reset })\` with every screen a participant can meet, in order (a task that repeats in rounds is one entry; \`draw\` is the function that draws it with the answers recorded so far, and never waits for or records an answer by itself). Then \`flow.start(id)\` once (the screen where this participant stopped, see resume), and from the page's buttons \`flow.next()\`: it opens the next screen, and after the LAST screen it submits (\`SPSite.complete()\`) and resolves with the platform's reply (\`{ ok }\`, or \`{ ok: false, error }\` to show). For branches use \`flow.to(id)\`; to end early \`flow.finish({ screenedOut: true })\`. \`reset\` (optional) runs each time another screen opens, to zero the page's round counter. Do not keep your own list of screens, your own \`show\`/\`next\`, or call \`SPSite.screens\`/\`SPSite.showing\` yourself: flow does all of it, and a page that writes them by hand can leave one out and stop. The older hand-written form still works for existing pages:
+- **Ending early.** When a screening answer means the participant does not qualify (wrong age, does not live in the study area), or they do not agree to take part, end with \`SPSite.complete({ screenedOut: true })\` (with \`SPSite.flow\`: \`flow.finish({ screenedOut: true })\`): the platform accepts the response without the questions that were never shown and marks it as screened out. A plain \`SPSite.complete()\` there is refused (required questions are unanswered) and that participant could never submit; a last screen shown without any \`SPSite.complete()\` saves nothing at all. A question only some participants see (a follow-up shown after one particular answer) is declared without \`isRequired\`; your page checks it itself when it is shown.
+- **Screens (required): use \`SPSite.flow\`.** Right after \`SPSite.onReady\`, call \`var flow = SPSite.flow([{ id, title, draw }, …])\` with every screen a participant can meet, in order, then \`flow.start()\` once, and from the page's buttons \`flow.next()\`. \`draw\` draws its screen with the answers recorded so far and never waits for or records an answer by itself. The platform keeps the rest:
+  - **Rounds.** A task that repeats is ONE entry with \`rounds: N\` (for platform-drawn rounds \`rounds: SPSite.getQuestion(name).trialCount\`). \`draw(round)\` draws one round, \`round\` counting from 0 (\`question.trials[round]\`, \`SPSite.answer(name, value, { trial: round })\`); \`flow.next()\` goes to the next round and after the last round to the next screen. Keep no round counter of your own.
+  - **The end.** After the last screen \`flow.next()\` submits (\`SPSite.complete()\`) and resolves with the platform's reply: \`{ ok: true }\`, or \`{ ok: false, error }\` to show on that screen. On \`ok: true\` the platform shows its own completion page (thanks, completion code, in the participant's language), so write NO thank-you or goodbye screen: participants would get two last pages. To end early for someone who does not qualify or declines: \`flow.finish({ screenedOut: true })\`. If a page does list a closing screen, its entry must carry \`end: true\` (and \`screenedOut: true\` for someone who does not qualify): going to it submits first, \`flow.next()\` never walks into it on the way, and it is drawn in previews only. A closing screen without \`end: true\` would be read with nothing saved.
+  - **Refresh and return.** \`flow.start()\` opens the first screen for a new participant and, for one who refreshed or came back, the screen and round where they stopped. So \`draw\` draws from what is recorded (\`ctx.answers\`), never from a variable an earlier screen set.
+  - **Branches.** \`flow.to(id)\` opens any screen; \`flow.next()\` from there goes on in list order.
+  Do not keep your own list of screens, your own \`show\`/\`next\`, a round counter, or call \`SPSite.screens\`, \`SPSite.showing\` or the final \`SPSite.complete()\` yourself, and never use both forms in one page: a page that writes them by hand can leave one out and stop. The older hand-written form still works for existing pages:
 - **Contents by hand (older pages).** Right after \`SPSite.onReady\`, call \`SPSite.screens(list, show)\` with every screen a participant can meet, in order, each \`{ id, title }\` (the title in the researcher's words: "Consent", "Step 2 · Pick up the device", "Thank you"). A task that repeats in rounds is one entry. \`show(id)\` draws that screen as the participant would see it, with the answers recorded so far (for rounds: the first round not done, else round 1); it never waits for an answer, never records one, never calls \`SPSite.complete()\`. Every time a screen is drawn, by \`show\` or by the page's own buttons, call \`SPSite.showing(id)\` first. The preview lists these screens (its contents and its "next screen" go through \`show\`, nothing is filled in for the researcher) and the walk-through opens each one; a screen that is missing or does not open is reported as an error.
 - **In the preview nothing stops the researcher.** The researcher tries the page in a preview, at a desk, often without answering, and for a field task not at the street, not in the booked hour, without the on-site code. \`SPSite.isPreview()\` (also \`ctx.preview\`) is \`true\` there and in the platform's walk-through, never on a participant's link. When it is true, every check of your page still runs and shows what it found (an empty required question, a position too far away, the wrong time, a missing code or photo), then lets the researcher go on with a visible note "Preview: not checked" (in the page's language); the platform does not refuse \`SPSite.complete()\` for empty questions there either. Participants are always checked. Do not add a skip button, a test switch or a hidden shortcut of your own.
-- **Refresh and return.** A participant may refresh the page or come back later. The platform then starts your page again and hands it the answers already recorded: \`ctx.answers[name]\` (the same as \`SPSite.getAnswers()[name]\`) is the stored value; for a question answered in rounds it is \`{ trials: [...] }\`, with one entry per round and \`value: null\` until answered (platform-drawn rounds, same images as before), or one entry per recorded item with its \`key\` (page-drawn media). A choice comes back as text, also when your page sent a number: choice 2 is \`"2"\`, right after \`SPSite.answer\` too (it updates the same object). When a later screen depends on an earlier answer, compare as text (\`String(ctx.answers.owns_car) === '2'\`), never \`=== 2\`, or that screen is silently skipped. Do not start at the first screen again: skip what is recorded (consent, finished rounds, items whose \`key\` is there) and show the first screen that has no answer yet. \`Math.random()\` gives the same participant the same numbers after a refresh, so a draw you make once at start comes out the same.
+- **Refresh and return.** A participant may refresh the page or come back later. The platform then starts your page again and hands it the answers already recorded: \`ctx.answers[name]\` (the same as \`SPSite.getAnswers()[name]\`) is the stored value; for a question answered in rounds it is \`{ trials: [...] }\`, with one entry per round and \`value: null\` until answered (platform-drawn rounds, same images as before), or one entry per recorded item with its \`key\` (page-drawn media). A choice comes back as text, also when your page sent a number: choice 2 is \`"2"\`, right after \`SPSite.answer\` too (it updates the same object). When a later screen depends on an earlier answer, compare as text (\`String(ctx.answers.owns_car) === '2'\`), never \`=== 2\`, or that screen is silently skipped. With \`SPSite.flow\`, \`flow.start()\` already opens the screen and round where the participant stopped. A page kept by hand does it itself and never starts at the first screen again: skip what is recorded (consent, finished rounds, items whose \`key\` is there) and show the first screen that has no answer yet. \`Math.random()\` gives the same participant the same numbers after a refresh, so a draw you make once at start comes out the same.
 - Record timing or extra behaviour only through declared questions (for example a \`number\` question for a reaction time in milliseconds).
 - **One record per round.** In a task that repeats, every \`SPSite.answer\` call carries that round only (its own choice, rating and time), never the list of all rounds so far: the platform keeps one record per call, so a growing list is stored again in every record and every count comes out too high.
 - **Decide once.** Decide which files and which rounds a participant gets once (at start, or when a round is first shown) and keep that. Drawing a screen again (a language switch, a back button, a refresh) must show the same files in the same places, not a new draw.
@@ -690,11 +728,11 @@ ${EXAMPLE_SITE_HTML.trim()}
 5. Every answer goes through \`SPSite.answer(name, value)\` (with \`{ trial }\` for platform-drawn rounds, or \`{ key, shown }\` when the page draws media itself) in the shape of its kind, and the end calls \`SPSite.complete()\`.
 6. Questions the platform cannot analyse are declared as \`custom\`, not squeezed into a native type.
 7. No network calls, external scripts outside the allowed hosts, or credentials.
-8. After a refresh the page continues at the first screen without an answer (it reads \`ctx.answers\`), not at the welcome screen.
+8. After a refresh the page continues where the participant stopped, not at the welcome screen: \`flow.start()\` with no argument (a page kept by hand reads \`ctx.answers\` and opens the first screen without an answer).
 9. Every path ends: a participant who is screened out or declines ends with \`SPSite.complete({ screenedOut: true })\`, and a question only some participants see is not \`isRequired\`.
 10. Every screen leads to the next one once it is answered: go through the page as a participant, button by button, from the first screen to \`SPSite.complete()\`. A task that repeats (one image after another) runs a fixed number of rounds and then goes on. The platform presses through the page the same way after the import and reports the screen it cannot get past.
 11. One press, one answer: a button that records an answer or goes to the next screen is switched off (\`disabled\`) the moment it is pressed, and on again only when the platform refuses the answer. A participant who double-clicks must not record twice or jump over a screen.
-12. \`SPSite.flow\` lists every screen once and the page moves only with \`flow.start\`, \`flow.next\`, \`flow.to\`, \`flow.finish\` (an older page: \`SPSite.screens\` lists every screen and every screen drawn first calls \`SPSite.showing(id)\`).
+12. \`SPSite.flow\` lists every screen once (a task that repeats as one entry with \`rounds\`; no thank-you screen, and any closing screen with \`end: true\`) and the page moves only with \`flow.start\`, \`flow.next\`, \`flow.to\`, \`flow.finish\` (an older page: \`SPSite.screens\` lists every screen and every screen drawn first calls \`SPSite.showing(id)\`).
 `;
 }
 
