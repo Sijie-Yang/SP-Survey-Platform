@@ -1,4 +1,4 @@
-import { withScreens, recordCountsOf, walkBoot, walkJudge, walkPlaceholder, walkStudyPage } from './spSiteWalk';
+import { withScreens, recordCountsOf, walkBoot, walkJudge, walkPlaceholder, walkStudyPage, WALK_FRAME_STYLE } from './spSiteWalk';
 
 const random = { imageSelectionMode: 'huggingface_random', randomImageSelection: true };
 const file = (folder, name) => ({ url: `https://media.example/u1/p1/${folder ? `${folder}/` : ''}${name}`, name, folder });
@@ -58,6 +58,20 @@ describe('walkJudge: when the walk calls a page a dead end', () => {
     expect(judge(press({ state: 'b' }))).toBeNull();
     expect(judge(press({ moved: false }))).toBeNull();
     expect(judge(press({ state: 'c' }))).toBeNull();
+  });
+});
+
+describe('where the walk\'s frame sits', () => {
+  // A browser slows a frame it counts as out of view to about one timer a second: the walk then takes
+  // 3 to 5 seconds a press. So the frame stays inside the window, and is hidden without `visibility`.
+  test('inside the window, see-through and never pressed', () => {
+    expect(WALK_FRAME_STYLE.position).toBe('fixed');
+    expect(parseFloat(WALK_FRAME_STYLE.left)).toBe(0);
+    expect(parseFloat(WALK_FRAME_STYLE.top)).toBe(0);
+    expect(WALK_FRAME_STYLE.visibility).toBeUndefined();
+    expect(WALK_FRAME_STYLE.display).toBeUndefined();
+    expect(WALK_FRAME_STYLE.opacity).toBe('0');
+    expect(WALK_FRAME_STYLE.pointerEvents).toBe('none');
   });
 });
 
