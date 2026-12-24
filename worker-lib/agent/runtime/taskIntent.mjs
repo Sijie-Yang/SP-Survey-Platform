@@ -16,6 +16,8 @@ const PUBLISH_HOLD = /(?:别|不要|不用|先不|暂不|暂时不|不想|取消
 // They are not part of the survey, so asking for them is never a draft edit (in SP-Scheme mode a draft edit rewrites the page).
 const STUDY_NAME = /(?:(?:研究|项目|问卷|调查)(?:的)?(?:名称|名字)|项目名|研究名|study name|survey name|name of (?:the|this|my) (?:study|project|survey))/i;
 const STUDY_RENAME = /(?:改名|重命名|改个名|换个名|rename (?:the|this|my) (?:project|study|survey)|rename (?:it|this)\b)/i;
+// "把下一步按钮改名叫继续": a thing on the page gets other words, the study keeps its name.
+const PAGE_THING = /(?:按钮|题目|这道题|选项|标签|量表|滑块|输入框|这一屏|这一页|\b(?:button|question|option|label|slider|scale|field|heading)\b)/i;
 const STUDY_DESCRIPTION = /(?:(?:研究|项目)(?:的)?(?:描述|简介|说明|备注)|study description|description of (?:the|this|my) (?:study|project))/i;
 const RESPONSE_LIMIT = /(?:答卷上限|(?:答卷|回答|作答|回收|样本|收集|份数|人数|参与者)(?:数量|数目|数|量)?(?:的)?(?:上限|限额|配额)|最多(?:只)?(?:收集?|回收|接受)\s*\d+\s*(?:份|人|个)|(?:收|回收|收集)(?:满|够|到|齐)\s*\d+\s*(?:份|人|个)|response (?:limit|quota|cap)|(?:limit|cap) (?:the )?(?:number of )?responses|(?:at most|no more than|up to|maximum of|max(?:imum)?) \d+ (?:responses|participants)|(?:stop|close)[^.;]{0,30}(?:at|after|when|once)[^.;]{0,20}\d+ (?:responses|participants))/i;
 const LIMIT_VALUE = /(?:\d|不限|无上限|没有上限|取消|去掉|no limit|unlimited|remove)/i;
@@ -175,7 +177,7 @@ function asksRecruitment(clause) {
 /** The clause asks to change the study's name, its description or its response limit. */
 function asksStudySetting(clause) {
   if (RESPONSE_LIMIT.test(clause)) return DRAFT_ACTION.test(clause) || LIMIT_VALUE.test(clause);
-  if (STUDY_RENAME.test(clause)) return true;
+  if (STUDY_RENAME.test(clause)) return !PAGE_THING.test(clause);
   return (PROJECT_META.test(clause) || STUDY_NAME.test(clause) || STUDY_DESCRIPTION.test(clause)) && DRAFT_ACTION.test(clause);
 }
 
@@ -219,6 +221,7 @@ function classifyClauseBase(clause, { publish = true, media = true } = {}) {
   if (DELETE.test(clause)) return 'delete';
   if (publish && PUBLISH.test(clause)) return 'publish';
   if (asksStudySetting(clause)) return 'project_meta';
+  if (STUDY_RENAME.test(clause) && PAGE_THING.test(clause)) return 'draft_edit';
   if (asksRecruitment(clause)) return 'recruitment';
   if (GENERATE.test(clause)) return 'draft_edit';
   if (/(?:加一[页题]|加一道|知情同意|add (?:a )?(?:page|question))/i.test(clause)) {
@@ -254,12 +257,25 @@ export const isWalkFixRequest = (message) => {
   return WALK_FIX_STARTS.some((start) => text.startsWith(start));
 };
 
+/**
+ * A round of comments handed to the AI (Studio's "hand all to the AI"). Each comment is the
+ * researcher's own words about a place on the page, so they hold words that read as other asks
+ * (production 2026-12-24: "下一步按钮改名叫“继续”" read as renaming the study; after the page was
+ * changed the model was reminded of a setting it had not changed, and its last words said nothing
+ * had been done). A round asks for the page to be changed, nothing else.
+ */
+export const isNotesRound = (message) => /^(?:Please change the page for these \d+ notes\.|请按下面 \d+ 条批注修改页面。)/.test(String(message || '').trimStart());
+/** The message points at things on the page (the line Studio adds for "point it out to the AI"). */
+export const pointsAtPage = (message) => /(?:^|\n)\[(?:指着页面上的：|Pointing at: )[^\n]+\]\s*$/.test(String(message || ''));
+
 export function classifyUserIntent(message, assistantMode = 'agent') {
   const text = textOf(message);
   // A walk-through fix request names screens, the contents (目录) and the media it met: words that
   // would read as other asks (seen 2026-12-23: "目录第 7 屏" read as organising the image library,
   // and the reply after the fix talked about the library). It asks for the page to be fixed, nothing else.
-  const walkFix = isWalkFixRequest(text);
+  const walkFix = isWalkFixRequest(text) || isNotesRound(text);
+  // What is pointed at is on the page: "rename it", "its name" are about that thing, not about the study.
+  const pointed = pointsAtPage(text);
   const continuePrior = !walkFix && requestsContinuePriorTask(text);
   const clauses = walkFix ? [] : splitClauses(text);
   const parts = walkFix ? ['draft_edit'] : (clauses.length ? clauses : [text]).flatMap(classifyClause).filter(Boolean);
@@ -267,6 +283,7 @@ export function classifyUserIntent(message, assistantMode = 'agent') {
   const explanation = !walkFix && isExplanationOrNegation(text);
   const pageCount = isPageCountQuestion(text);
   let goals = unique;
+  if (pointed && goals.includes('project_meta')) goals = [...new Set(goals.map((goal) => (goal === 'project_meta' ? 'draft_edit' : goal)))];
   if (continuePrior && !goals.includes('draft_edit')) goals = ['draft_edit', ...goals];
   if (explanation) {
     goals = goals.map((goal) => (goal === 'publish' || goal === 'delete' || goal === 'draft_edit' || goal === 'results_analysis' || goal === 'recruitment' || goal === 'media_library' || goal === 'version_restore' || goal === 'study_copy' || goal === 'data_download'

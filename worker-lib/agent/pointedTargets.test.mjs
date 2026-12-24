@@ -330,3 +330,27 @@ describe('the bench description for pointing', () => {
     assert.equal(changedLineCount('a\nb', 'a\nb'), 0);
   });
 });
+
+describe('a clicked box of several things', () => {
+  const page = (button) => [
+    '<script>',
+    'function attention() {',
+    "  app.innerHTML = '<div class=\"card\"><img id=\"pic\">'",
+    "    + '<p class=\"note\" id=\"hint\">点击图片任意位置即可标记。</p>'",
+    `    + '<button class="btn" id="go" disabled>${button}</button></div>'`,
+    '}',
+    'function ratings() {',
+    "  app.innerHTML = '<div class=\"card\"><div id=\"scales\"></div>'",
+    "    + '<button class=\"btn\" id=\"go\" disabled>下一步</button></div>'",
+    '}',
+    '</script>',
+  ].join('\n');
+  const box = { kind: 'text', tag: 'div', text: '点击图片任意位置即可标记。 下一步', classes: ['card'] };
+  it('counts as changed when the part the platform did not find by is changed (production 2026-12-24)', () => {
+    assert.deepEqual(pointedOutcome(page('下一步'), page('继续'), [box]), [{ n: 1, located: true, changed: true }]);
+  });
+  it('stays unchanged when nothing of the box changed', () => {
+    const after = page('下一步').replace('<div id=\\"scales\\"></div>', '<div id=\\"scales\\" class=\\"wide\\"></div>');
+    assert.deepEqual(pointedOutcome(page('下一步'), after, [box]), [{ n: 1, located: true, changed: false }]);
+  });
+});

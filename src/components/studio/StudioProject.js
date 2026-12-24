@@ -309,6 +309,8 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
   const sideColumn = Boolean(wide && aiChat && !localMode);
   const [sideHost, setSideHost] = useState(null);
   const [sideOpen, setSideOpen] = useState(false);
+  // The preview's "Contents" button opens and folds the contents-and-comments panel (StudioComments owns the panel).
+  const [sideAsk, setSideAsk] = useState(null);
   const noteMarksList = useMemo(() => noteMarks(orderNotes(comments, previewAt.screens)), [comments, previewAt.screens]);
   const onPreviewWhere = useCallback((where, screens) => setPreviewAt({ where: where || null, screens: Array.isArray(screens) ? screens : [] }), []);
   // On a phone the assistant is a tab of its own; on a wide screen it is always beside the tabs.
@@ -675,6 +677,9 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
               onFillSaved={counts.reload}
               onPointSite={pointAi}
               onCommentSite={aiChat && kind === 'page' && !localMode ? setCommentAt : null}
+              onSiteContents={aiChat && kind === 'page' && !localMode ? () => setSideAsk({ key: Date.now(), open: 'toggle' }) : null}
+              siteContentsOpen={sideOpen}
+              siteCommentCount={aiChat && kind === 'page' && !localMode ? comments.length : 0}
               siteMarks={aiChat && kind === 'page' && !localMode ? noteMarksList : null}
               onSiteWhere={onPreviewWhere}
               siteGoTo={previewGoTo}
@@ -809,6 +814,8 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
               host={sideHost}
               openAtStart={roomy && kind === 'page'}
               onOpenChange={setSideOpen}
+              openAsk={sideAsk}
+              ownButton={kind !== 'page'}
               onRetype={kind === 'page' ? async (original, replacement) => {
                 const made = await retypePageText(projectId, original, replacement);
                 if (made?.changed) queue(reloadStudy);

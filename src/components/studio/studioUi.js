@@ -27,6 +27,26 @@ export function useWriteQueue() {
   return { busy: pending > 0, queue };
 }
 
+/**
+ * Studio's three side areas (my studies, the AI assistant, contents and comments) are one kind of
+ * thing and look it: a white column with a hairline to the page and this header on top: an icon,
+ * the column's name, then its own buttons.
+ */
+export const PANEL_HEADER_HEIGHT = 49;
+export const panelSx = { bgcolor: 'background.paper', borderColor: 'divider' };
+export function StudioPanelHeader({ icon = null, title, children = null, ...rest }) {
+  return (
+    <Box
+      sx={{ height: PANEL_HEADER_HEIGHT, flexShrink: 0, px: 1.5, display: 'flex', alignItems: 'center', gap: 1, borderBottom: '1px solid', borderColor: 'divider', '& > .MuiSvgIcon-root': { fontSize: 20, color: 'primary.main' } }}
+      {...rest}
+    >
+      {icon}
+      <Typography component="h2" sx={{ fontWeight: 700, fontSize: 15, flex: 1, minWidth: 0 }} noWrap>{title}</Typography>
+      {children}
+    </Box>
+  );
+}
+
 export const SOFT_SHADOW = '0 2px 12px rgba(0,0,0,0.06)';
 
 /** A Studio card: white, rounded, with a soft shadow (homepage style). */

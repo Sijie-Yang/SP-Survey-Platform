@@ -7,7 +7,7 @@ import useSurveyAssistant, { chatPropsFromAssistant } from '../../hooks/useSurve
 import { chatHeaderSx } from '../../lib/chatLook';
 import { firstRunStage, liveProgressLine, localizeLoadingStatus } from '../../lib/assistantStatus';
 import { useRegion } from '../../contexts/RegionContext';
-import { StudioCard, useL } from './studioUi';
+import { StudioCard, StudioPanelHeader, useL } from './studioUi';
 import { walkFactsFor } from './StudioWalkCheck';
 import { messageWithPointed, pointedLabel, pointedMark } from '../../lib/spSitePick';
 import { roundMessage, roundOutcome, takeRound } from '../../lib/studyNotes';
@@ -283,7 +283,7 @@ export default function StudioAssistant({ project, config, defaultMode = 'spsche
   // the conversation over, and the assistant's settings.
   const hasChat = (assistant.messages?.length || 0) > 0;
   const titleActions = (
-    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.25, flexShrink: 0, my: -0.5, mr: -0.5 }}>
+    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.25, flexShrink: 0, my: -0.5, mr: -0.5 }} data-testid="studio-assistant-actions">
       {hasChat && (
         <Tooltip title={L('Clear the conversation', '清空对话')}>
           <span>
@@ -447,11 +447,15 @@ export default function StudioAssistant({ project, config, defaultMode = 'spsche
           ...(card ? { border: '1px solid', borderColor: 'divider', borderRadius: '14px', overflow: 'hidden' } : {}),
         }}
       >
-        <Box sx={chatHeaderSx}>
-          <AutoAwesome color="primary" fontSize="small" />
-          <Typography sx={{ fontWeight: 700, flex: 1, minWidth: 0 }} noWrap>{L('AI assistant', 'AI 助手')}</Typography>
-          {titleActions}
-        </Box>
+        {card ? (
+          <Box sx={chatHeaderSx}>
+            <AutoAwesome color="primary" fontSize="small" />
+            <Typography sx={{ fontWeight: 700, flex: 1, minWidth: 0 }} noWrap>{L('AI assistant', 'AI 助手')}</Typography>
+            {titleActions}
+          </Box>
+        ) : (
+          <StudioPanelHeader icon={<AutoAwesome />} title={L('AI assistant', 'AI 助手')}>{titleActions}</StudioPanelHeader>
+        )}
         <Box sx={{ flex: 1, minHeight: { xs: 480, lg: 0 }, display: 'flex', flexDirection: 'column' }}>
           {chat}
         </Box>

@@ -1,13 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Badge, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, Drawer, IconButton, Snackbar, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography } from '@mui/material';
-import { AdsClick, AutoAwesome, ChatBubbleOutline, Close } from '@mui/icons-material';
+import { AdsClick, AutoAwesome, ChatBubbleOutline, Close, ListAlt, ViewSidebarOutlined } from '@mui/icons-material';
 import SpSiteContents from '../SpSiteContents';
 import { useRegion } from '../../contexts/RegionContext';
 import { pointedLabel } from '../../lib/spSitePick';
 import { commentWhere } from '../../lib/sharedChat';
 import { groupNotes, MAX_ROUND, noteCounts, noteNumbers, orderNotes, partLabel, takeRound, whereLabel } from '../../lib/studyNotes';
-import { useL } from './studioUi';
+import { StudioPanelHeader, useL } from './studioUi';
 
 function when(iso, language) {
   const t = Date.parse(iso || '');
@@ -47,7 +47,7 @@ const RED = '#E5372B';
 const SIDE_KEY = 'studioSideColumn';
 const sideChoice = () => { try { return window.localStorage.getItem(SIDE_KEY) || ''; } catch { return ''; } };
 
-export default function StudioComments({ comments = [], api, picked = null, onPickedDone, onAskedAi, where = null, screens = [], busy = false, lastRound = null, onGoTo = null, onRetype = null, side = false, host = null, openAtStart = false, onOpenChange = null }) {
+export default function StudioComments({ comments = [], api, picked = null, onPickedDone, onAskedAi, where = null, screens = [], busy = false, lastRound = null, onGoTo = null, onRetype = null, side = false, host = null, openAtStart = false, onOpenChange = null, openAsk = null, ownButton = true }) {
   const L = useL();
   const { language } = useRegion();
   // As a column beside the survey it opens by itself when there is room, unless it was closed by hand before.
@@ -60,6 +60,14 @@ export default function StudioComments({ comments = [], api, picked = null, onPi
   const openChanged = useRef(onOpenChange);
   openChanged.current = onOpenChange;
   useEffect(() => { openChanged.current?.(open); }, [open]);
+  // The survey preview's own "Contents" and "Comment" buttons open and close this panel (`openAsk`:
+  // { key, open: true | 'toggle' }): the buttons and the panel are one thing, not two.
+  const askKey = openAsk?.key;
+  useEffect(() => {
+    if (!askKey) return;
+    setOpen(openAsk.open === 'toggle' ? (was) => !was : true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [askKey]);
   const groupEls = useRef({});
   const [text, setText] = useState('');
   const [saving, setSaving] = useState(false);
@@ -157,11 +165,16 @@ export default function StudioComments({ comments = [], api, picked = null, onPi
   };
   const panel = (
         <Box data-testid="studio-comments" sx={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, px: 2, py: 1.5, borderBottom: '1px solid', borderColor: 'divider' }}>
-            <ChatBubbleOutline fontSize="small" color="action" />
-            <Typography sx={{ fontWeight: 700, flex: 1 }}>{screens.length ? L(`Contents and comments (${count})`, `目录和评论（${count}）`) : L(`Comments (${count})`, `评论（${count}）`)}</Typography>
-            <IconButton size="small" onClick={() => setOpen(false)} aria-label={L('Close', '关闭')}><Close fontSize="small" /></IconButton>
-          </Box>
+          <StudioPanelHeader
+            icon={screens.length ? <ListAlt /> : <ChatBubbleOutline />}
+            title={screens.length ? L(`Contents and comments (${count})`, `目录和评论（${count}）`) : L(`Comments (${count})`, `评论（${count}）`)}
+          >
+            <Tooltip title={L('Fold', '收起')}>
+              <IconButton size="small" onClick={() => setOpen(false)} aria-label={L('Close', '关闭')} data-testid="studio-comments-close">
+                {side ? <ViewSidebarOutlined fontSize="small" /> : <Close fontSize="small" />}
+              </IconButton>
+            </Tooltip>
+          </StudioPanelHeader>
           {screens.length > 0 && (
             <SpSiteContents
               screens={screens}
@@ -267,13 +280,15 @@ export default function StudioComments({ comments = [], api, picked = null, onPi
   );
   return (
     <>
-      <Tooltip title={screens.length ? L('Contents and comments', '目录和评论') : L('Comments', '评论')}>
-        <IconButton onClick={() => setOpen((was) => !was)} aria-label={L('Comments', '评论')} data-testid="studio-comments-button">
-          <Badge badgeContent={count} color="warning" max={99}>
-            <ChatBubbleOutline />
-          </Badge>
-        </IconButton>
-      </Tooltip>
+      {ownButton && (
+        <Tooltip title={screens.length ? L('Contents and comments', '目录和评论') : L('Comments', '评论')}>
+          <IconButton onClick={() => setOpen((was) => !was)} aria-label={L('Comments', '评论')} data-testid="studio-comments-button">
+            <Badge badgeContent={count} color="warning" max={99}>
+              <ChatBubbleOutline />
+            </Badge>
+          </IconButton>
+        </Tooltip>
+      )}
 
       {/* Stays open beside the page: more places can be clicked while the list is in view. */}
       {side

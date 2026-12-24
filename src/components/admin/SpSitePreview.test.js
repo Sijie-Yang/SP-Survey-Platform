@@ -188,3 +188,26 @@ test('participant (the template try link): the page alone, required answers aske
   expect(end).not.toHaveTextContent('Nothing is submitted from the preview');
   expect(screen.getByTestId('sp-site-preview-end-restart')).toHaveTextContent('Do it again');
 });
+
+test('in Studio the Contents button opens the contents column instead of its own list, and the pick buttons keep the row as it is', () => {
+  const onContents = jest.fn();
+  render(<SpSitePreview config={config} onContents={onContents} contentsOpen onPoint={() => {}} onComment={() => {}} commentCount={3} />);
+  act(() => {
+    frameProps.onScreens([{ id: 'intro', title: 'Intro', rounds: 1 }, { id: 'rate', title: 'Rate the streets', rounds: 3 }]);
+    frameProps.onShowing('intro', 0);
+  });
+  const contents = screen.getByTestId('sp-site-preview-contents');
+  expect(contents).toHaveAttribute('aria-pressed', 'true');
+  fireEvent.click(contents);
+  expect(onContents).toHaveBeenCalledTimes(1);
+  expect(screen.queryAllByTestId('sp-site-preview-contents-item')).toHaveLength(0);
+  // The number of open comments sits on the Comment button.
+  expect(screen.getByTestId('sp-site-preview-comment-count')).toHaveTextContent('3');
+  // Pointing: both buttons stay in the row (the other one off), so nothing under the row moves.
+  fireEvent.click(screen.getByTestId('sp-site-preview-comment'));
+  expect(screen.getByTestId('sp-site-preview-comment')).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByTestId('sp-site-preview-comment')).toHaveTextContent('Cancel');
+  expect(screen.getByTestId('sp-site-preview-point')).toBeDisabled();
+  fireEvent.click(screen.getByTestId('sp-site-preview-comment'));
+  expect(screen.getByTestId('sp-site-preview-point')).not.toBeDisabled();
+});
