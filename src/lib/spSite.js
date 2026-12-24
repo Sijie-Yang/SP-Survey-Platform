@@ -596,6 +596,18 @@ export function exampleNamesFor(examples = [], folder = '', count = 0) {
  */
 export function applySiteAnswer(question, previous, value, { trial, shown, key, screen, shownAt, answeredAt } = {}, mediaIndex = null) {
   if (!question) return fail('Unknown question');
+  // A question declared once (no trialCount) but answered by round ({ trial: 1, 2 … }):
+  // each round used to overwrite the one before, so only the last round was kept.
+  // Keep one entry per round instead (key "trial:N"); a plain first answer becomes round 0.
+  if (key == null && shown == null && trial != null && !(question.trialCount > 1)) {
+    const round = Number(trial);
+    if (Number.isInteger(round) && round >= 0 && (round >= 1 || isTrialsAnswer(previous))) {
+      key = `trial:${round}`;
+      if (!isTrialsAnswer(previous) && previous != null) {
+        previous = { trials: [{ value: previous, shown_images: [], shown_media_ids: [], key: 'trial:0' }] };
+      }
+    }
+  }
   // When the round was put on screen and answered, as a standard survey records
   // them for each round (the long pairwise export reads them as response_ms).
   const timing = roundTiming(shownAt, answeredAt);
