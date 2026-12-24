@@ -350,7 +350,9 @@ test('a screen of the contents where the page stays is named with its place and 
   expect(alert).toHaveTextContent('Too far from the street (2422 m).');
   expect(alert).toHaveTextContent('The platform and an AI model both tried.');
   expect(onAskAi).toHaveBeenCalledTimes(1);
-  expect(onAskAi.mock.calls[0][0]).toMatch(/In the preview nothing may stop the researcher/);
+  expect(onAskAi.mock.calls[0][0]).toMatch(/In the researcher's preview, and only there \(SPSite\.isPreview\(\) is true\), nothing may stop the researcher/);
+  // What a participant must do stays: the model once answered this request by making every button always clickable.
+  expect(onAskAi.mock.calls[0][0]).toMatch(/For participants keep every check and every requirement exactly as it is: never take a requirement away, and never make the forward button always clickable/);
 });
 
 test('screens of the contents that do not open are listed with their error', async () => {
