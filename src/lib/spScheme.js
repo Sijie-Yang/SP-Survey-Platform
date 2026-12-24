@@ -217,7 +217,7 @@ export const SP_SITE_PREVIEW_SHIM = `${SITE_SHIM_START}
         if (rec.trials.length) answers[name] = rec; else delete answers[name];
       } else if (q.trialCount > 1) {
         var t = options && options.trial;
-        if (typeof t !== 'number' || t < 0 || t >= q.trialCount) return done({ ok: false, error: name + ' repeats ' + q.trialCount + ' times: pass { trial: 0…' + (q.trialCount - 1) + ' }' });
+        if (typeof t !== 'number' || t < 0 || t >= q.trialCount) return done({ ok: false, error: name + ' repeats ' + q.trialCount + ' times' + (t >= q.trialCount ? ' and the page passed { trial: ' + t + ' }' : '') + ': pass { trial: 0…' + (q.trialCount - 1) + ' }' + (t >= q.trialCount ? ' (the first round is 0)' : '') });
         var cur = answers[name] || { trials: [] };
         while (cur.trials.length < q.trialCount) cur.trials.push({ value: null, shown_images: [] });
         cur.trials[t] = { value: value == null ? null : value, shown_images: value == null ? [] : q.trials[t].media.map(function (m) { return m.url.slice(0, 40) + '…'; }) };

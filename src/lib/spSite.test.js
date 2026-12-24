@@ -90,6 +90,14 @@ describe('answers', () => {
     expect(validateSiteAnswer(q('scales'), { other: 5 }).ok).toBe(false);
   });
 
+  test('a round past the declared number is refused and said as such, not as a missing { trial }', () => {
+    const rate = { name: 'rate', kind: 'rating', type: 'rating', rateMin: 1, rateMax: 7, trialCount: 3 };
+    expect(applySiteAnswer(rate, undefined, 4, {})).toMatchObject({ ok: false, reason: 'rate repeats 3 times: pass { trial: 0…2 }' });
+    expect(applySiteAnswer(rate, undefined, 4, { trial: 2 }).ok).toBe(true);
+    expect(applySiteAnswer(rate, undefined, 4, { trial: 3 })).toMatchObject({ ok: false, reason: 'rate repeats 3 times and the page passed { trial: 3 }: pass { trial: 0…2 } (the first round is 0)' });
+    expect(applySiteAnswer(rate, undefined, 4, { trial: -1 })).toMatchObject({ ok: false, reason: 'rate repeats 3 times: pass { trial: 0…2 }' });
+  });
+
   test('a question asked once but answered by round keeps every round', () => {
     const rate = { name: 'rate', kind: 'rating', type: 'rating', rateMin: 1, rateMax: 7 };
     // A plain answer, or { trial: 0 } alone, stays the plain value it always was.

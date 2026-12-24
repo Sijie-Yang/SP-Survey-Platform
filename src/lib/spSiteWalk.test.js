@@ -143,6 +143,30 @@ describe('walkStudyPage: which walks are made, and what they say together', () =
     expect(calls).toEqual([{ files: 10, alt: false, edge: false }, { files: 10, alt: true, edge: false }, { files: 10, alt: false, edge: true }]);
   });
 
+  test('a page that passes rounds its question does not have: named by its rounds, also when the page went on and reached the end', async () => {
+    const past = { name: 'duel', declared: 5, played: 6, fromOne: false };
+    const refusal = 'duel repeats 5 times and the page passed { trial: 5 }: pass { trial: 0…4 } (the first round is 0)';
+    // The page stops at the refused round: the walk that lets refused values through sees how far the page would play.
+    const stops = jest.fn(async (page, options) => (options.lenient
+      ? ok({ mismatches: [{ name: 'duel', error: refusal }], extraRounds: [{ ...past, played: 12 }] })
+      : { ...stuckAt('mismatch', { screen: 'Which is safer?', error: refusal }), extraRounds: [past] }));
+    expect((await walkStudyPage(config, pool, 'u1/p1/', { walker: stops })).stuck).toMatchObject({ kind: 'mismatch', screen: 'Which is safer?', rounds: { name: 'duel', declared: 5, played: 12, fromOne: false } });
+    // The page goes on all the same and reaches the end: the answers of those rounds were never stored.
+    const goesOn = jest.fn(async () => ok({ extraRounds: [{ ...past, played: 12 }] }));
+    const silent = await walkStudyPage(config, pool, 'u1/p1/', { walker: goesOn });
+    expect(silent).toMatchObject({ finished: false, stuck: { kind: 'mismatch', silent: true, rounds: { name: 'duel', declared: 5, played: 12 } } });
+    // Rounds counted from 1, and the page goes on: the submit is refused for that question, and the reason is kept with it.
+    const fromOne = { ...past, fromOne: true };
+    const counted = jest.fn(async () => ({ ...stuckAt('early_end', { screen: 'Your age', missing: ['duel'] }), extraRounds: [fromOne] }));
+    expect((await walkStudyPage(config, pool, 'u1/p1/', { walker: counted })).stuck).toMatchObject({ kind: 'early_end', missing: ['duel'], rounds: fromOne });
+    // Another fault, or a participant who was screened out: left as it is.
+    const other = jest.fn(async () => ({ ...stuckAt('halt'), extraRounds: [past] }));
+    expect((await walkStudyPage(config, pool, 'u1/p1/', { walker: other })).stuck.rounds).toBeUndefined();
+    const screened = jest.fn(async () => ok({ screenedOut: true, extraRounds: [past] }));
+    expect((await walkStudyPage(config, pool, 'u1/p1/', { walker: screened })).stuck).toEqual(expect.objectContaining({ kind: 'screened' }));
+    expect((await walkStudyPage(config, pool, 'u1/p1/', { walker: screened })).stuck.rounds).toBeUndefined();
+  });
+
   test('only the third walk ends the survey early: reported; a third walk that merely gets stuck changes nothing', async () => {
     const early = stuckAt('early_end', { screen: 'Thank you', missing: ['ratings'] });
     const walker = jest.fn(async (page, options) => (options.edge ? early : ok()));
