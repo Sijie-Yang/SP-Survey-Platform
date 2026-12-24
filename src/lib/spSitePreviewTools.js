@@ -436,8 +436,12 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
     var cands = optionItems();
     var groups = [];
     cands.forEach(function (el) {
-      var g = groups.filter(function (x) { return x.parent === el.parentElement; })[0];
-      if (!g) groups.push(g = { parent: el.parentElement, items: [] });
+      // A grid drawn as a table has one choice per cell: the row of the table is the row of choices. Taken
+      // cell by cell, every choice was a row of its own, so no row was seen waiting (see "early" in act).
+      var parent = el.parentElement;
+      if (parent && /^(TD|TH)$/.test(parent.tagName) && parent.parentElement) parent = parent.parentElement;
+      var g = groups.filter(function (x) { return x.parent === parent; })[0];
+      if (!g) groups.push(g = { parent: parent, items: [] });
       g.items.push(el);
     });
     function isOn(el) {
