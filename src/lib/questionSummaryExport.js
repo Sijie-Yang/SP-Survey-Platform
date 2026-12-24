@@ -1708,9 +1708,12 @@ function buildSummaryObjects(question, responses) {
     pushStats(out, question, nResponses, 'overall', 'overall', nums);
     const freq = {};
     nums.forEach((n) => { freq[n] = (freq[n] || 0) + 1; });
+    // The share is of the ratings given: a question rated in several rounds has more
+    // ratings than responses, and a share of the responses could pass 100%.
+    const given = nums.length;
     Object.entries(freq).forEach(([k, count]) => {
-      out.push(summaryRow(question, nResponses, k, k, 'count', count, nResponses));
-      out.push(summaryRow(question, nResponses, k, k, 'pct', nResponses ? count / nResponses : 0, nResponses));
+      out.push(summaryRow(question, nResponses, k, k, 'count', count, given));
+      out.push(summaryRow(question, nResponses, k, k, 'pct', given ? count / given : 0, given));
     });
     longRowsByShownImage(longObjs).forEach((rows, key) => {
       pushStats(out, question, nResponses, key, key, rows.map((r) => Number(r.value)).filter((n) => !Number.isNaN(n)));
