@@ -366,3 +366,13 @@ describe('a page that records under a name no question declares', () => {
     expect(pageUndeclaredAnswerNames("<script>SPSite.answer('a',1);SPSite . answer( 'b' ,2);SPSite.answer('b',3);SPSite.answer('c')</script>", ['a'])).toEqual(['b', 'c']);
   });
 });
+
+test('SPSite.getMedia() with no folder on a page that names no folder is refused: the page would be handed no files', () => {
+  const pkg = (survey = {}) => ({ format: 'sp-scheme', spScheme: '2.0', survey: { ...survey, pages: [{ name: 'p', elements: [{ type: 'custom', name: 'a' }] }] } });
+  const page = (call) => `<html><body><script>SPSite.onReady(function (ctx) { ctx.answers; var pool = ${call}; SPSite.answer("a", pool.length); SPSite.complete(); });</script></body></html>`;
+  const errorsOf = (survey, call) => validateSpSchemePackage(pkg(survey), { siteHtml: page(call) }).errors.map((e) => e.message || String(e)).join('\n');
+  expect(errorsOf({}, 'SPSite.getMedia()')).toMatch(/SPSite\.getMedia\(\) with no folder name, and no folder is declared/);
+  // A folder named in the block or in the page: the page is handed that folder, nothing is said.
+  expect(errorsOf({ mediaFolders: ['images'] }, 'SPSite.getMedia()')).not.toMatch(/no folder name/);
+  expect(errorsOf({}, "SPSite.getMedia('images')")).not.toMatch(/no folder name/);
+});

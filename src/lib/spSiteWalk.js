@@ -297,6 +297,8 @@ export function walkSite(html, {
     const plainAt = new Map();
     const overwrites = new Map();
     const resent = new Set();
+    // Questions answered about pictures the page never read (the page's runtime says so with the answer).
+    const unseen = new Set();
     let againThisPress = [];
     // lenient: values a question refuses are let through and listed, to find every such question in one walk.
     const mismatches = [];
@@ -347,6 +349,7 @@ export function walkSite(html, {
         if (result.ok) {
           accepted += 1;
           if (result.stored == null) delete answers[data.name]; else answers[data.name] = result.stored;
+          if (data.unseen === true) unseen.add(data.name);
           const marks = recordedMarks.get(data.name) || new Set();
           // Files the platform made out in what the page says it showed (not times or other notes put there).
           const newest = result.stored?.trials?.[result.stored.trials.length - 1];
@@ -631,6 +634,8 @@ export function walkSite(html, {
         ran: true, finished, steps, stuck: finished ? null : stuck, hasContents: Boolean(contents && contents.length), aiHelped: aiHelped.slice(0, 10), imagesSeen: seenPics.size, recordedNames: Object.keys(answers), recordCounts: recordCountsOf(answers, questions), scriptErrors: scriptErrors.slice(0, 5), screenedOut: finished && screenedOut, skippedRequired: finished && !screenedOut ? skippedRequired : null, repeatedRounds: questionsWithRepeatedRounds(answers),
         // Recorded again on two or more other screens: every earlier answer of these questions was replaced.
         overwritten: [...overwrites.entries()].filter(([name, times]) => times >= 2 && !resent.has(name)).map(([name]) => name),
+        // Answered while the pictures the platform drew for that question (that round) were never read by the page.
+        unseenMedia: [...unseen],
         mismatches,
       });
     };
@@ -666,6 +671,10 @@ export function walkSite(html, {
  * - The page can be finished, and in a task that repeats it sent all earlier
  *   rounds again with every round: `stuck.kind = 'repeats'` (with `questions`).
  *   Every count of that question would come out too high.
+ * - The page can be finished, and it recorded answers for an image question
+ *   whose pictures it never read (it showed another question's picture, or
+ *   none): `stuck.kind = 'unshown'` (with `questions`). Those answers would be
+ *   stored with pictures the participant never saw.
  * - A walk the page screened out (SPSite.complete({ screenedOut: true })) has
  *   not seen the main part, so the other walk decides; both screened out is
  *   `stuck.kind = 'screened'`.
@@ -683,6 +692,8 @@ export async function walkStudyPage(config, pool = [], projectPrefix = null, { w
   const repeated = new Set();
   // Questions that hold one answer and were answered again on screen after screen (any of the walks).
   const overwritten = new Set();
+  // Image questions answered without the page ever reading their pictures (any of the walks).
+  const unshown = new Set();
   // The page can be finished, and what it stores would be counted wrongly or is lost: said only when nothing else is wrong.
   // Every question some walk recorded, and the script errors the page threw on a walk that reached the end.
   const recorded = new Set();
@@ -701,6 +712,7 @@ export async function walkStudyPage(config, pool = [], projectPrefix = null, { w
     if (!(result.ran && result.finished)) return result;
     if (repeated.size) return { ...result, finished: false, stuck: { kind: 'repeats', questions: [...repeated], screen: '', button: '', answered: [], error: '' } };
     if (overwritten.size) return { ...result, finished: false, stuck: { kind: 'overwrites', questions: [...overwritten], screen: '', button: '', answered: [], error: '' } };
+    if (unshown.size) return { ...result, finished: false, stuck: { kind: 'unshown', questions: [...unshown], screen: '', button: '', answered: [], error: '' } };
     return result;
   };
   const run = (boot, extra = {}) => walker(html, {
@@ -713,6 +725,7 @@ export async function walkStudyPage(config, pool = [], projectPrefix = null, { w
   }).then((result) => {
     (result.repeatedRounds || []).forEach((name) => repeated.add(name));
     (result.overwritten || []).forEach((name) => overwritten.add(name));
+    (result.unseenMedia || []).forEach((name) => unshown.add(name));
     if (Array.isArray(result.recordedNames)) told = true;
     (result.recordedNames || []).forEach((name) => recorded.add(name));
     if (result.ran && result.finished && !result.screenedOut) (result.scriptErrors || []).forEach((text) => errors.add(text));
@@ -799,7 +812,7 @@ export async function walkStudyPage(config, pool = [], projectPrefix = null, { w
 }
 
 // Kinds that name a certain fault of the page: kept over a screen of the contents that does not open.
-const CERTAIN_KINDS = new Set(['mismatch', 'broken', 'early_end', 'repeats', 'overwrites', 'unrecorded', 'few_files']);
+const CERTAIN_KINDS = new Set(['mismatch', 'broken', 'early_end', 'repeats', 'overwrites', 'unshown', 'unrecorded', 'few_files']);
 
 /**
  * A walk's result with what opening every screen of the page's contents found: `contents`

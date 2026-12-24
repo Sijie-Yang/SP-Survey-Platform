@@ -575,7 +575,7 @@ Put this block inside \`<head>\`, before the preview shim:
 \`\`\`
 
 - One element per thing you record, with a native \`type\` from section 3. The type decides the answer format and the analysis the researcher gets; your page decides how it looks. For example a two-image "tap the safer street" game is an \`imagepicker\` with \`imageCount: 2\` (analysed with TrueSkill rankings), a swipe-left/right card is an \`imageboolean\`, a drag-to-sort board is an \`imageranking\`, a set of dials is an \`imageslidergroup\`. Rating one image on a few labelled options ("clean / minor issues / vacant") is an \`imagerating\` with \`imageCount: 1\`, \`rateMin\`/\`rateMax\` and \`rateLabels\` (one label per option); an \`imagepicker\` is only for choosing between two or more images.
-- A rating scale is \`"type": "rating"\` (or \`imagerating\`) with its ends in \`rateMin\` / \`rateMax\` (never \`min\` / \`max\`), the same range your page offers. Several scales about the same picture are one rating question per scale. Use \`custom\` only when no native type fits.
+- A rating scale is \`"type": "rating"\` (or \`imagerating\`) with its ends in \`rateMin\` / \`rateMax\` (never \`min\` / \`max\`), the same range your page offers. Several scales about the same picture are one rating question per scale, on the same page of the scheme with the same \`trialCount\`, and only one of them carries the picture (\`imagerating\` with \`imageCount\`); the others are plain \`rating\` with no \`imageCount\`, shown under that picture and recorded with the same \`{ trial: i }\` (Results then gives each of them per picture). Every question with \`imageCount\` gets pictures of its own: never record it under another question's picture. Use \`custom\` only when no native type fits.
 - A slider has no answer until the participant moves it: show no number at first and keep the forward button off until every slider on the screen was moved. The platform refuses an answer while a slider on screen was never touched.
 - Every element has a unique, stable \`name\` (lowercase letters, digits, underscores). Choice, row, column and dimension ids must be unique within their question.
 - \`title\` / \`description\` hold the wording, in the survey's \`locale\` language; your page may show them or its own text.
@@ -1233,6 +1233,16 @@ export function validateSpSchemePackage(pkg, { siteHtml = null, allowedHosts = [
     if (undeclared.length) {
       const list = undeclared.slice(0, 8).map((name) => `"${name}"`).join(', ');
       issue(errors, 'index.html', `index.html records answers under ${undeclared.length === 1 ? 'a name' : 'names'} that no question declares: ${list}. SPSite.answer refuses a name that is not in the sp-scheme block, so the participant would be stuck on that screen. For each one: if it is something to keep (for example the group the page assigned), declare it as a question in the sp-scheme block ("type": "custom" stores the value as the page records it); if it is only the page's own state (for example "intro shown"), keep it in a variable and remove the SPSite.answer call.`);
+    }
+    // SPSite.getMedia() with no folder name, on a page that names no folder anywhere: a page is handed the
+    // folders it names, so this one is handed no file at all and runs without pictures or stops ("not
+    // enough photos"). Seen from an AI-written page that took it for the whole library.
+    const ownCode = stripSitePreviewShim(html);
+    const namesAFolder = /SPSite\s*\.\s*(?:getMedia|draw)\s*\(\s*['"`][^'"`]/.test(ownCode)
+      || normalizeMediaFolders(survey.mediaFolders).length > 0
+      || questions.some(({ element }) => Array.isArray(element.mediaFolders) && element.mediaFolders.length > 0);
+    if (/SPSite\s*\.\s*getMedia\s*\(\s*\)/.test(ownCode) && !namesAFolder) {
+      issue(errors, 'index.html', 'index.html calls SPSite.getMedia() with no folder name, and no folder is declared: the page would be handed no files. Name the folder in both places: "mediaFolders": ["images"] at the survey level of the sp-scheme block, and SPSite.getMedia(\'images\') in the page (a list of { url, name, type }).');
     }
     if (pkg.__embeddedNames && pkg.__embeddedNames.join(',') !== [...names].sort().join(',')) {
       issue(warnings, 'index.html', 'The questions embedded in index.html differ from sp-scheme.json; sp-scheme.json is used.');
