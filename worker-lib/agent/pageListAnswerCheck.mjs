@@ -9,14 +9,15 @@
  *
  * Cautious on purpose. Only a question of kind "choice", and only when what is sent is plainly a
  * list: a list written out (`[a, b]`), a copy of one (`x.slice()`), or a name that the page only
- * ever sets up as a list (`var picked = []`, `var values = picked.map(…)`). A name that is set up
+ * ever sets up as a list (`var picked = []`, `var values = picked.map(…)`, a chain on a copy such as
+ * `picked.slice().sort(…).map(…)`, `Array.from(…)`). A name that is set up
  * as anything else anywhere in the page is left alone.
  */
 import { answerKindOf, extractEmbeddedScheme, flatElements } from '../../src/lib/spSiteCore.js';
 import { inlineScripts } from './pageScriptSyntax.mjs';
 
 const CALL = /SPSite\s*\.\s*answer\(\s*(['"])([\w-]+)\1\s*,\s*([^,)]{0,80})/g;
-const LIST_START = /^(\[|[\w$.]+\.(slice\(\)?$|map\(|filter\())/;
+const LIST_START = /^(\[|[\w$.]+\.(slice\(\)?$|map\(|filter\()|[\w$.]+\.slice\(\)\.(sort|map|filter|reverse|concat)\(|Array\.from\()/;
 
 function setUpOnlyAsList(code, name) {
   const re = new RegExp(`\\b(?:var|let|const)\\s+${name.replace(/\$/g, '\\$')}\\s*=\\s*([^;\\n]{0,60})`, 'g');
