@@ -223,6 +223,14 @@ const LATE_PROBLEM_MS = 450;
 
 const noWalk = (reason) => ({ ran: false, finished: false, steps: 0, stuck: null, problems: [], imagesSeen: 0, reason });
 
+// Where the walk's frame sits: inside the window, see-through, behind the page and never pressed.
+// Not off-screen and not `visibility: hidden`: a browser slows a frame it counts as out of view to about
+// one timer a second (measured in Chrome: ten 8 ms waits took 7 s instead of 0.09 s), which made every
+// press of the walk take seconds and a page of a dozen screens run into the time limit.
+export const WALK_FRAME_STYLE = Object.freeze({
+  position: 'fixed', left: '0', top: '0', width: '1024px', height: '768px', border: '0', opacity: '0', pointerEvents: 'none', zIndex: '-1',
+});
+
 /**
  * Press through the page until it calls SPSite.complete() or stops moving.
  * @returns {Promise<{
@@ -260,7 +268,7 @@ export function walkSite(html, {
     frame.setAttribute('sandbox', 'allow-scripts allow-forms');
     frame.setAttribute('aria-hidden', 'true');
     frame.tabIndex = -1;
-    Object.assign(frame.style, { position: 'fixed', left: '-12000px', top: '0', width: '1024px', height: '768px', border: '0', visibility: 'hidden' });
+    Object.assign(frame.style, WALK_FRAME_STYLE);
     const byName = new Map(questions.map((q) => [q.name, q]));
     const answers = {};
     const problems = [];
