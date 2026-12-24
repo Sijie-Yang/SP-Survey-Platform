@@ -40,6 +40,7 @@ import { imageDrawPlan, imageDrawPlanLines } from '../../src/lib/imageDrawPlan.j
 import { scriptSyntaxProblems, unclosedScript } from './pageScriptSyntax.mjs';
 import { undefinedNameProblems } from './pageUndefinedNames.mjs';
 import { flowProblems } from './pageFlowCheck.mjs';
+import { pictureProblems } from './pagePictureCheck.mjs';
 import { applyEditBlocks, heldDataText, holdPageData, parseEditBlocks, restorePageData } from './spSchemeLargePage.mjs';
 import { cleanPointed, pointedText } from './pointedTargets.mjs';
 import { extractEmbeddedScheme, pagePicksFilesByName, pageReadsAnswers, SITE_RESUME_WARNING } from '../../src/lib/spSiteCore.js';
@@ -91,7 +92,7 @@ You write the study page for SP-Survey's built-in Assistant. The request below c
   - Type: font 16px/1.5 system-ui; explanations in var(--muted); nothing under 13px; headings line-height 1.25.
   - Welcome screen: the title as h1, two or three short sentences (what to do, how long it takes, no right or wrong answers), then the consent row and the start button in one card. No thank-you screen of your own: after the submit the platform shows its completion page (thanks and completion code, in the participant's language), and a page that adds one gives participants two last pages.
   - The look never changes what is recorded: questions, types, scales and SPSite calls stay as the other rules say.
-- Declare every answer with the platform's own question types so Results can chart it: a rating scale is "rating" with "rateMin" and "rateMax" (never "min"/"max") and the two end labels in "minRateDescription"/"maxRateDescription"; several scales about the same picture are one question per scale (same trialCount, same page of the scheme), not one question holding them all, and only ONE of them carries the picture ("imagerating" with "imageCount"): the others are plain "rating" with no "imageCount", shown under that picture and recorded with the same { trial: i } (Results then gives each of them per picture). Every question with "imageCount" gets pictures of its own from the platform: never record such a question under another question's picture. Use "custom" only when no type in section 3 fits.
+- Declare every answer with the platform's own question types so Results can chart it: a rating scale is "rating" with "rateMin" and "rateMax" (never "min"/"max") and the two end labels in "minRateDescription"/"maxRateDescription"; several scales about the same picture are one question per scale (same trialCount, same page of the scheme), not one question holding them all, and only ONE of them carries the picture ("imagerating" with "imageCount"): the others are plain "rating" with no "imageCount", shown under that picture and recorded with the same { trial: i } (Results then gives each of them per picture). Every question with "imageCount" gets pictures of its own from the platform: never record such a question under another question's picture. The same holds for the steps of one round (click a place on the picture, then rate that picture): the round has ONE question with pictures, the first one shown; every later step shows that same picture again (SPSite.getQuestion(first).trials[round].media) and asks plain questions ("rating", "radiogroup", "custom") with the same trialCount. Two image questions in one round are two different pictures. Use "custom" only when no type in section 3 fits.
 - A slider starts with no answer: show "–" instead of a number and keep the button off until the participant has moved every slider on the screen (the starting point is not a rating). Show the two end labels under every slider.
 - When the page shows images it read with SPSite.getMedia, pass the file it showed with every answer: SPSite.answer(name, value, { trial: i, shown: [file.name] }). Never write your own shuffle or random pick, and never call Math.random(): SPSite.draw(folder, n) returns n files of a folder in random order with none twice (for several rounds, draw once and cut the list into rounds), SPSite.draw(list, n, { key }) does the same for a list the page holds (pairs, scenarios), SPSite.assign(name, choices) puts the participant in a group or condition (and records it under the question name when the survey declares one), and SPSite.shuffle(list) returns one person's order. Draws and assignments are balanced across participants (every image, pair and group gets as many participants, give or take one); Math.random() is not, and with tens of participants some images get twice the views of others. When the researcher asks for another way, do what they ask: unequal shares with SPSite.assign(name, choices, { weights: [7, 3] }), an independent pick for each person with { random: true } on SPSite.draw or SPSite.assign, a fixed or rule-based assignment written as that rule. Make every random choice once (a draw, an order, which of several tied items to take) and keep the result, with whatever the page stores to go on after a reload: a screen shown again, or the page loaded again, reads the kept result and never chooses again. SPSite.getMedia returns the list at once (no .then).
 - A task over several steps or visits (pick something up, go somewhere, take a photo there, record a route, book a time, come back another day) follows "Tasks over several steps or visits" in section 4: every step answered as soon as it is done, the current step kept in localStorage, the continue link shown, photos through SPSite.saveFile, positions through SPSite.location / watchLocation, shared places through SPSite.shared. Never pretend: no made-up position, no photo that is not uploaded, no booking kept only in the page.
@@ -581,11 +582,12 @@ export async function writeSpSchemePage(options) {
   const wantImages = !html0 && !asksTextOnly(text);
   let askedImagesFirst = false;
   let askedBalanced = false;
+  let askedPictures = false;
   let unusedAnswer = null;
   let unapplied = null;
   let continued = 0;
   // The refresh round, the image-facts round and the rounds that carry on a cut-off answer are outside the repair budget.
-  const lastRound = () => MAX_REPAIR_ROUNDS + (askedImageFacts ? 1 : 0) + (askedToResume ? 1 : 0) + (askedImagesFirst ? 1 : 0) + (askedBalanced ? 1 : 0) + continued;
+  const lastRound = () => MAX_REPAIR_ROUNDS + (askedImageFacts ? 1 : 0) + (askedToResume ? 1 : 0) + (askedImagesFirst ? 1 : 0) + (askedBalanced ? 1 : 0) + (askedPictures ? 1 : 0) + continued;
   for (let round = 0; round <= lastRound(); round += 1) {
     rounds += 1;
     const roundWhy = why;
@@ -642,7 +644,11 @@ export async function writeSpSchemePage(options) {
     // Picking with Math.random: asked once to use the balanced calls. Never a reason to refuse the page
     // (Math.random also makes ids and animations), so a page that keeps it is still saved.
     const unbalanced = html ? unbalancedRandomProblems(html, html0 || (large ? large.page : ''), text) : [];
-    const score = pageScore(summary) + gaps.length + (resumes ? 0 : 0.5) + (noMedia ? 0.75 : 0) + (unbalanced.length ? 0.25 : 0);
+    // Pictures declared in a way the page does not use (its own draw beside the platform's, or one draw per
+    // question within one round): asked once to put right, in a new page and in a change that brings it in.
+    // Like Math.random never a reason to refuse the page: the page that keeps it is what was saved until now.
+    const pictures = html && !pictureProblems(html0 || (large ? large.page : '')).length ? pictureProblems(html) : [];
+    const score = pageScore(summary) + gaps.length + (resumes ? 0 : 0.5) + (noMedia ? 0.75 : 0) + (unbalanced.length ? 0.25 : 0) + (pictures.length ? 0.6 : 0);
     if (html && (!best || score < best.score)) best = { html, summary, gaps, score, resumes };
     // Blocks that could not be applied: that is all there is to fix this round.
     const fixes = large && !html ? summary.problems : pageFixList(summary);
@@ -655,6 +661,14 @@ export async function writeSpSchemePage(options) {
       why = 'images-first';
       messages.push({ role: 'assistant', content: answer.slice(0, 200000) || '(empty answer)' });
       messages.push(ask(imagesFirstMessage()));
+      continue;
+    }
+    if (pageFine && pictures.length && !askedPictures) {
+      askedPictures = true;
+      why = 'repair';
+      found = pictures.length;
+      messages.push({ role: 'assistant', content: answer.slice(0, 200000) || '(empty answer)' });
+      messages.push(ask(problemsMessage(pictures)));
       continue;
     }
     if (pageFine && unbalanced.length && !askedBalanced && !large) {
@@ -724,6 +738,8 @@ export async function writeSpSchemePage(options) {
     // repairs = rounds spent fixing problems or fitting the library; imageCheck = the image-facts round: 'none' | 'ok' | 'changed'.
     repairs,
     imageCheck,
+    // pictureCheck = the one-picture-per-round question: 'none' (not asked) | 'fixed' | 'kept' (asked, the page still has it).
+    pictureCheck: !askedPictures ? 'none' : (pictureProblems(best.html).length ? 'kept' : 'fixed'),
     // A new study written without images was asked once to show images: 'added' or 'kept-text' (the model did not).
     ...(askedImagesFirst ? { imagesFirst: pageShowsMedia(best.html) ? 'added' : 'kept-text' } : {}),
     // A large page: changed with blocks (how many were applied), its data set aside meanwhile (how many pieces).

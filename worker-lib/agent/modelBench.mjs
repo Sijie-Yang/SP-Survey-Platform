@@ -409,6 +409,7 @@ export async function runModelBenchJob(env, job, { chat, write, resolveRoute = b
       mediaNotes: written.check.mediaNotes || [],
       repairs: written.repairs,
       imageCheck: written.imageCheck,
+      pictureCheck: written.pictureCheck,
       imagePlan: written.check.imagePlan || [],
       imageNote: written.check.imageNote || '',
       unusedMedia: written.check.unusedMedia || [],
