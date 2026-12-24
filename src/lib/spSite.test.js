@@ -47,8 +47,8 @@ describe('buildSiteQuestions', () => {
     expect(byName.duel.trials).toHaveLength(2);
     expect(byName.duel.trials[1].media.map((m) => m.name)).toEqual(['t1_0.jpg', 't1_1.jpg']);
     expect(byName.duel.trials[1].choices).toEqual([
-      { value: 'image_0', text: 'image_0', imageUrl: media(2, 't1_')[0].url },
-      { value: 'image_1', text: 'image_1', imageUrl: media(2, 't1_')[1].url },
+      { value: 'image_0', text: 'image_0', imageUrl: media(2, 't1_')[0].url, name: 't1_0.jpg' },
+      { value: 'image_1', text: 'image_1', imageUrl: media(2, 't1_')[1].url, name: 't1_1.jpg' },
     ]);
   });
 
