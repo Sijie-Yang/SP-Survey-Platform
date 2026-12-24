@@ -40,6 +40,7 @@ import { imageDrawPlan, imageDrawPlanLines } from '../../src/lib/imageDrawPlan.j
 import { scriptSyntaxProblems, unclosedScript } from './pageScriptSyntax.mjs';
 import { undefinedNameProblems } from './pageUndefinedNames.mjs';
 import { flowProblems } from './pageFlowCheck.mjs';
+import { pictureProblems } from './pagePictureCheck.mjs';
 import { applyEditBlocks, heldDataText, holdPageData, parseEditBlocks, restorePageData } from './spSchemeLargePage.mjs';
 import { cleanPointed, pointedText } from './pointedTargets.mjs';
 import { extractEmbeddedScheme, pagePicksFilesByName, pageReadsAnswers, SITE_RESUME_WARNING } from '../../src/lib/spSiteCore.js';
@@ -581,11 +582,12 @@ export async function writeSpSchemePage(options) {
   const wantImages = !html0 && !asksTextOnly(text);
   let askedImagesFirst = false;
   let askedBalanced = false;
+  let askedPictures = false;
   let unusedAnswer = null;
   let unapplied = null;
   let continued = 0;
   // The refresh round, the image-facts round and the rounds that carry on a cut-off answer are outside the repair budget.
-  const lastRound = () => MAX_REPAIR_ROUNDS + (askedImageFacts ? 1 : 0) + (askedToResume ? 1 : 0) + (askedImagesFirst ? 1 : 0) + (askedBalanced ? 1 : 0) + continued;
+  const lastRound = () => MAX_REPAIR_ROUNDS + (askedImageFacts ? 1 : 0) + (askedToResume ? 1 : 0) + (askedImagesFirst ? 1 : 0) + (askedBalanced ? 1 : 0) + (askedPictures ? 1 : 0) + continued;
   for (let round = 0; round <= lastRound(); round += 1) {
     rounds += 1;
     const roundWhy = why;
@@ -642,7 +644,11 @@ export async function writeSpSchemePage(options) {
     // Picking with Math.random: asked once to use the balanced calls. Never a reason to refuse the page
     // (Math.random also makes ids and animations), so a page that keeps it is still saved.
     const unbalanced = html ? unbalancedRandomProblems(html, html0 || (large ? large.page : ''), text) : [];
-    const score = pageScore(summary) + gaps.length + (resumes ? 0 : 0.5) + (noMedia ? 0.75 : 0) + (unbalanced.length ? 0.25 : 0);
+    // Pictures declared in a way the page does not use (its own draw beside the platform's, or one draw per
+    // question within one round): asked once to put right, in a new page and in a change that brings it in.
+    // Like Math.random never a reason to refuse the page: the page that keeps it is what was saved until now.
+    const pictures = html && !pictureProblems(html0 || (large ? large.page : '')).length ? pictureProblems(html) : [];
+    const score = pageScore(summary) + gaps.length + (resumes ? 0 : 0.5) + (noMedia ? 0.75 : 0) + (unbalanced.length ? 0.25 : 0) + (pictures.length ? 0.6 : 0);
     if (html && (!best || score < best.score)) best = { html, summary, gaps, score, resumes };
     // Blocks that could not be applied: that is all there is to fix this round.
     const fixes = large && !html ? summary.problems : pageFixList(summary);
@@ -655,6 +661,14 @@ export async function writeSpSchemePage(options) {
       why = 'images-first';
       messages.push({ role: 'assistant', content: answer.slice(0, 200000) || '(empty answer)' });
       messages.push(ask(imagesFirstMessage()));
+      continue;
+    }
+    if (pageFine && pictures.length && !askedPictures) {
+      askedPictures = true;
+      why = 'repair';
+      found = pictures.length;
+      messages.push({ role: 'assistant', content: answer.slice(0, 200000) || '(empty answer)' });
+      messages.push(ask(problemsMessage(pictures)));
       continue;
     }
     if (pageFine && unbalanced.length && !askedBalanced && !large) {
@@ -724,6 +738,8 @@ export async function writeSpSchemePage(options) {
     // repairs = rounds spent fixing problems or fitting the library; imageCheck = the image-facts round: 'none' | 'ok' | 'changed'.
     repairs,
     imageCheck,
+    // pictureCheck = the one-picture-per-round question: 'none' (not asked) | 'fixed' | 'kept' (asked, the page still has it).
+    pictureCheck: !askedPictures ? 'none' : (pictureProblems(best.html).length ? 'kept' : 'fixed'),
     // A new study written without images was asked once to show images: 'added' or 'kept-text' (the model did not).
     ...(askedImagesFirst ? { imagesFirst: pageShowsMedia(best.html) ? 'added' : 'kept-text' } : {}),
     // A large page: changed with blocks (how many were applied), its data set aside meanwhile (how many pieces).

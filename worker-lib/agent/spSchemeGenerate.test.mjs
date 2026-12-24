@@ -630,6 +630,36 @@ describe('pages pick with SPSite.draw / SPSite.assign, not Math.random', () => {
   });
 });
 
+describe('pictures declared once per round', () => {
+  // The example page with a second question with pictures asked in the same round of the comparison.
+  const TWO = GOOD
+    .replace('"choices": [],\n            "isRequired": true\n          }', '"choices": [],\n            "isRequired": true\n          },\n          { "type": "imagerating", "name": "safety_sure", "title": "How sure are you?", "imageCount": 1, "trialCount": 3, "imageSelectionMode": "huggingface_random", "randomImageSelection": true, "rateMin": 1, "rateMax": 5 }')
+    .replace("var pair = q.trials[round];", "var pair = q.trials[round];\n    var sure = SPSite.getQuestion('safety_sure');");
+
+  it('the writer asks once to keep one picture per round, and never refuses the page for it', async () => {
+    assert.notEqual(TWO, GOOD);
+    assert.equal(checkGeneratedPage(TWO).ok, true);
+    const fixed = fakeChat([fenced(TWO), fenced(GOOD)]);
+    const out = await writeSpSchemePage({ chat: fixed.chat, route: ROUTE, request: 'Compare street images' });
+    assert.equal(out.html, GOOD);
+    assert.match(fixed.calls[1].messages.at(-1).content, /One round of "pairs" is about one picture, but "safety_duel", "safety_sure"/);
+    // The model keeps it: asked once, and the page is saved as it was until now.
+    const kept = fakeChat([fenced(TWO)]);
+    const same = await writeSpSchemePage({ chat: kept.chat, route: ROUTE, request: 'Compare street images' });
+    assert.equal(same.passed, true);
+    assert.equal(same.html, TWO);
+    assert.equal(kept.calls.filter((c) => /is about one picture/.test(c.messages.at(-1).content)).length, 1);
+  });
+
+  it('a change to a page that already had it is not asked to redo the researcher\'s design', async () => {
+    const changed = TWO.replace('Street perception study', 'Street study');
+    const edit = fakeChat([fenced(changed)]);
+    const out = await writeSpSchemePage({ chat: edit.chat, route: ROUTE, request: 'Shorten the title', currentHtml: TWO });
+    assert.equal(out.html, changed);
+    assert.ok(edit.calls.every((c) => !/is about one picture/.test(c.messages.at(-1).content)));
+  });
+});
+
 describe('a change that drops the page\'s own draw', () => {
   const drawn = "var files = SPSite.getMedia('streets');\nvar chosen = SPSite.draw(files, 4);";
   const inOrder = "var files = SPSite.getMedia('streets');\nvar chosen = files.slice(0, 4);";
