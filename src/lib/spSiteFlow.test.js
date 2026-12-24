@@ -35,7 +35,7 @@ describe('SPSite.flow', () => {
     expect(calls[0]).toEqual(['screens', ['a', 'b']]);
     flow.start();
     expect(flow.current()).toBe('a');
-    await expect(flow.next()).resolves.toEqual({ ok: true, moved: true });
+    flow.next();
     expect(drawn).toEqual(['a', 'b']);
     await expect(flow.next()).resolves.toEqual({ ok: true });
     expect(calls.filter((c) => c[0] === 'showing').map((c) => c[1])).toEqual(['a', 'b']);
@@ -70,12 +70,31 @@ describe('SPSite.flow', () => {
     ]);
     flow.start();
     expect(flow.rounds()).toBe(3);
-    await flow.next();
-    await flow.next();
+    flow.next();
+    flow.next();
     expect(flow.round()).toBe(2);
-    await flow.next();
+    flow.next();
     expect(drawn).toEqual(['pairs0', 'pairs1', 'pairs2', 'after0']);
     expect(flow.current()).toBe('after');
+  });
+
+  it('answers only about a submit: what a screen planned for after next() never runs over the next screen', async () => {
+    const { site } = makeSite();
+    let screen = '';
+    const flow = site.flow([
+      { id: 'scales', title: 'Scales', draw: () => { screen = 'scales'; } },
+      { id: 'voice', title: 'Voice', draw: () => { screen = 'voice'; } },
+    ]);
+    flow.start();
+    // The old last screen, left as it was when a screen was added after it.
+    const after = (reply) => { if (reply.ok) screen = 'Submitting your answers…'; };
+    flow.next().then(after);
+    flow.to('scales').then(after);
+    flow.to('voice').then(after);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen).toBe('voice');
+    await flow.next().then(after); // the real last screen: now it is a submit, and the line runs
+    expect(screen).toBe('Submitting your answers…');
   });
 
   it('submits before an end screen is shown, once, and never walks into one on the way', async () => {
@@ -88,7 +107,7 @@ describe('SPSite.flow', () => {
       { id: 'thanks', title: 'Thank you', end: true, draw: () => drawn.push('thanks') },
     ]);
     flow.start();
-    await flow.next(); // passes the not-eligible screen
+    flow.next(); // passes the not-eligible screen
     expect(flow.current()).toBe('task');
     expect(calls.some((c) => c[0] === 'complete')).toBe(false);
     const first = flow.next(); // after the last ordinary screen: submit, then the thank-you screen
@@ -148,8 +167,8 @@ describe('SPSite.flow', () => {
       { id: 'thanks', title: 'Thank you', end: true, draw: () => {} },
     ]);
     flow.start();
-    await flow.next();
-    await flow.next();
+    flow.next();
+    flow.next();
     expect(JSON.parse(win.__store['sp-flow'])).toEqual({ id: 'b', round: 1 });
     win.__open('thanks');
     expect(flow.current()).toBe('thanks');
