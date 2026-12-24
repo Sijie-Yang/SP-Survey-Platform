@@ -90,6 +90,19 @@ describe('answers', () => {
     expect(validateSiteAnswer(q('scales'), { other: 5 }).ok).toBe(false);
   });
 
+  test('a question asked once but answered by round keeps every round', () => {
+    const rate = { name: 'rate', kind: 'rating', type: 'rating', rateMin: 1, rateMax: 7 };
+    // A plain answer, or { trial: 0 } alone, stays the plain value it always was.
+    expect(applySiteAnswer(rate, undefined, 3, { trial: 0 })).toEqual({ ok: true, stored: 3 });
+    let stored = applySiteAnswer(rate, 3, 5, { trial: 1 }).stored;
+    expect(stored.trials.map((t) => [t.key, t.value])).toEqual([['trial:0', 3], ['trial:1', 5]]);
+    stored = applySiteAnswer(rate, stored, 6, { trial: 2 }).stored;
+    stored = applySiteAnswer(rate, stored, 2, { trial: 1 }).stored; // the same round again replaces it
+    expect(stored.trials.map((t) => [t.key, t.value])).toEqual([['trial:0', 3], ['trial:1', 2], ['trial:2', 6]]);
+    expect(applySiteAnswer(rate, stored, 9, { trial: 3 }).ok).toBe(false);
+    expect(missingRequired([{ ...rate, required: true }], { rate: stored })).toEqual([]);
+  });
+
   test('records trials with what was shown and rejects URLs as choices', () => {
     const duel = q('duel');
     expect(applySiteAnswer(duel, undefined, 'image_0').ok).toBe(false);
