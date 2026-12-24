@@ -845,9 +845,42 @@ export const SP_SITE_SDK_SOURCE = `
     seenProblems[text] = true; problemCount += 1;
     post({ type: 'problem', kind: kind, message: text });
   }
+  // An address that names no file: empty, or what a missing value turns into when it is put in a string.
+  function noAddress(value) {
+    var text = String(value).trim();
+    if (!text) return true;
+    var last = text.split(/[?#]/)[0].split('/').pop();
+    return /^(undefined|null|NaN|.object Object.)$/.test(last);
+  }
+  function onScreen(el) {
+    if (!document.contains(el)) return false;
+    var box = el.tagName === 'SOURCE' && el.parentNode && el.parentNode.getClientRects ? el.parentNode : el;
+    if (!box.getClientRects || !box.getClientRects().length) return false;
+    var style = window.getComputedStyle ? window.getComputedStyle(box) : null;
+    return !style || (style.visibility !== 'hidden' && style.opacity !== '0');
+  }
   window.addEventListener('error', function (e) {
     var el = e && e.target;
     if (el && el !== window && el.tagName) {
+      // A picture, video or sound the page put on screen with no address at all (src="", "undefined",
+      // "null"): the page looked a file up and did not find it (an answer stored under one name and read
+      // under another). The participant sees an empty frame and answers blind. Said apart from a file
+      // that only failed to load: this one the page itself wrote.
+      var given = el.getAttribute ? el.getAttribute('src') : null;
+      if (given != null && /^(img|video|audio|source)$/i.test(el.tagName) && noAddress(given)) {
+        if (!onScreen(el)) return;
+        // Where it was seen is read now (the screen may be gone when it is said).
+        var head = document.querySelector('h1,h2,h3,legend');
+        var title = head ? String(head.innerText || head.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 80) : '';
+        var alt = String(el.getAttribute('alt') || '').replace(/\\s+/g, ' ').trim().slice(0, 60);
+        // Looked at again a moment later: a frame the page fills in right after drawing it is not a fault.
+        laterTimer(function () {
+          var now = el.getAttribute('src');
+          if (now == null || !noAddress(now)) return;
+          problem('picture', 'A picture is on screen with no file address (src="' + String(now).slice(0, 60) + '"' + (alt ? ', alt "' + alt + '"' : '') + ')' + (title ? ' on the screen "' + title + '"' : ''));
+        }, 300);
+        return;
+      }
       var src = el.currentSrc || el.src || el.href;
       if (src && !/^data:/.test(src)) problem('resource', 'Could not load ' + String(src).slice(0, 200));
       return;

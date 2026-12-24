@@ -95,7 +95,7 @@ export function smokeTestSite(html, {
       heard = true;
       // A file that does not load (a logo the page's server used to serve) is
       // worth showing but does not stop the page; script errors and stuck requests do.
-      if (data.type === 'problem' && data.kind === 'resource') { if (!warnings.includes(data.message)) warnings.push(String(data.message || '')); }
+      if (data.type === 'problem' && (data.kind === 'resource' || data.kind === 'picture')) { if (!warnings.includes(data.message)) warnings.push(String(data.message || '')); }
       else if (data.type === 'problem') add(String(data.message || ''));
       else if (data.type === 'net' && data.phase === 'start') pending.set(data.id, `${data.method} ${data.url}`);
       else if (data.type === 'net' && data.phase === 'end') pending.delete(data.id);

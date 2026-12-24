@@ -104,7 +104,8 @@ export function undeclaredAnswerName(stuck) {
 //   (several scales under one picture, each declared with a draw of its own): stored with pictures nobody saw.
 // unrecorded: the page reaches its submit and it is refused every time: required questions it never records.
 // screen_broken: a screen of the page's contents does not open.
-const DEAD_KINDS = new Set(['mismatch', 'broken', 'early_end', 'repeats', 'overwrites', 'unshown', 'unrecorded', 'screen_broken']);
+// blank: the page can be finished, but on the way it showed a picture with no file address (an empty frame).
+const DEAD_KINDS = new Set(['mismatch', 'broken', 'early_end', 'repeats', 'overwrites', 'unshown', 'blank', 'unrecorded', 'screen_broken']);
 // halt: nothing more to press. stays: a screen of the contents was answered, pressed on, and the page stays.
 // loop: the page records and comes back to the same screen. refused: what the page recorded was refused in a
 // way a half-done screen also gives (a ranking with items left). long: out of steps or time.
@@ -355,6 +356,13 @@ function walkFixText(result, L) {
     return L(
       `The platform walked through the page to the end and looked at what it records. ${names}: declared as image questions (imageCount), so the platform draws pictures of their own for them, but the page never reads those pictures (SPSite.getQuestion(name).trials[i].media): it records their answers under another question's picture. Each answer would be stored with a picture the participant never saw. If these questions are about the picture already on screen, keep imageCount on only one question of that screen and declare the others without it: "type": "rating" (or the plain type that fits) with the same trialCount, in the same page of the scheme, still recorded with { trial: i }; Results then shows them per picture. If each is meant to have its own picture, show that question's own picture when it is asked. Change nothing else.`,
       `平台把页面走到了提交，并检查了它记录的内容。${names}：这几道题声明成了图片题（带 imageCount），平台会给它们各自另抽一组图片，但页面从来没有读取这些图片（SPSite.getQuestion(名字).trials[i].media），而是在另一道题的图片下面记录它们的答案。这样每个答案都会和一张参与者根本没看到的图片存在一起。如果这几道题问的就是屏幕上已有的那张图：这一屏只留一道题带 imageCount，其余的去掉它，声明成 "type": "rating"（或合适的普通题型），trialCount 相同，放在方案的同一页里，记录时仍带 { trial: i }；结果页会按图片给出它们的统计。如果每道题本来就该有自己的图片，就在问这道题时显示它自己的图片。其他内容不要改。`,
+    );
+  }
+  if (stuck.kind === 'blank') {
+    const seen = (stuck.pictures || []).join(' | ');
+    return L(
+      `The platform walked through the page to the end as a participant. On the way the page put a picture on screen with no file address, so the participant sees an empty frame there and answers without seeing it: ${seen}. The page looked a file up and found nothing: usually an earlier answer is stored under one field name and read back under another, or a file is looked up by a name the library does not have. Make that screen read the same field it stored, show the picture, and when a file really cannot be found show its name as text instead of an empty picture. Change nothing else.`,
+      `平台以参与者身份把页面走到了提交。途中页面在屏幕上放了没有文件地址的图片，参与者在那里只看到空框，等于没看图就作答：${seen}。原因是页面去找文件却没找到：通常是前面存答案用的字段名和后面读取时用的字段名不一样，或者按图片库里没有的名字去找文件。请让这一屏按存的时候同一个字段去读，把图片显示出来；确实找不到文件时显示文件名文字，不要放空图片。其他内容不要改。`,
     );
   }
   if (stuck.kind === 'few_files') {
@@ -696,6 +704,20 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
         {L(
           `The page can be finished, but ${names} is recorded under another question's picture, while the platform drew other pictures for it. Its results would be about pictures the participant never saw. Only one question of a screen should hold the picture.`,
           `页面能走到提交，但 ${names} 是在另一道题的图片下面作答的，而平台给它另抽了别的图片。它的结果会对应到参与者没看到的图片上。一屏里只应有一道题带图片。`,
+        )}
+        {fixLines(askButton(L('Let AI fix it', '让 AI 修好')))}
+      </Alert>
+    );
+  }
+  if (stuck.kind === 'blank') {
+    const first = String((stuck.pictures || [])[0] || '');
+    const at = /on the screen "([^"]+)"/.exec(first)?.[1] || '';
+    return (
+      <Alert severity="error" sx={{ mb: 1.5 }} data-testid="studio-walk-blank">
+        <AlertTitle>{L('A picture does not show', '有图片没显示出来')}</AlertTitle>
+        {L(
+          `The page can be finished, but ${at ? `on "${at}"` : 'on one screen'} a picture has no file behind it, so participants see an empty frame and answer without seeing it.`,
+          `页面能走到提交，但${at ? `「${at}」这一屏` : '有一屏'}的图片后面没有文件，参与者只看到空框，等于没看图就作答。`,
         )}
         {fixLines(askButton(L('Let AI fix it', '让 AI 修好')))}
       </Alert>
