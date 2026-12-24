@@ -528,7 +528,16 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
   // stays, and the automatic fix answered by making every "next" always clickable: nothing was required
   // any more.)
   function pointAreas() {
-    return dragTargets().filter(function (el) { return /crosshair/.test(window.getComputedStyle(el).cursor); });
+    var marked = dragTargets().filter(function (el) { return /crosshair/.test(window.getComputedStyle(el).cursor); });
+    if (marked.length) return marked;
+    // A picture that takes the click with nothing on it to say so (img.onclick, production 2026-12-24:
+    // "click the place that draws your eye" on a plain image, and the walk said it could not go on by
+    // itself). Only reached while the forward button is locked and nothing else has opened it: the
+    // large pictures of the screen. A click on a picture that takes none does nothing.
+    return all('img,canvas,svg').filter(function (el) {
+      var r = el.getBoundingClientRect();
+      return r.width >= 120 && r.height >= 80;
+    }).slice(0, 3);
   }
   async function markPoints(here, limit) {
     var did = false;
