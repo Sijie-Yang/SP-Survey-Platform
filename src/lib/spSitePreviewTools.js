@@ -211,6 +211,11 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
   var LATER_RE = /稍后|以后再|先离开|暂时离开|保存并离开|下次再|\b(later|save and (exit|leave|quit)|leave for now|come back)\b/i;
   var FINISH_RE = /提交|完成|\b(submit|finish)\b/i;
   function leavesForNow(t) { return LATER_RE.test(t) && !FINISH_RE.test(t); }
+  // A button that only shows the picture larger ("放大看细节", "zoom"). It is no choice: pressed as one, it
+  // opened a large view over the screen, the walk took that for a new screen and began again at the same
+  // button, and the 1–7 rows under the picture were never answered (production 2026-12-24, a street rating
+  // study that works for participants was reported as a screen that cannot be finished).
+  var ZOOM_RE = /放大|大图|原图|看细节|全屏|\b(zoom|enlarge|magnify|full ?screen|view larger|larger)\b|🔍/i;
   function forwardButton() {
     var buttons = clickables().filter(function (b) { var t = label(b); return t && !BACK_RE.test(t) && !leavesForNow(t) && (langOk || !languageSwitch(b)) && (window.__SP_WALK_ALT__ || !declines(t)); });
     var forward = buttons.filter(function (b) { return FORWARD_RE.test(label(b)); });
@@ -419,7 +424,7 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
     var forward = forwardButton();
     var areas = dragTargets().filter(drawingArea);
     var cands = all('button,[role=button],[role=radio],[role=option],[role=slider],[data-v],[data-value],img,figure,.opt,.option,.choice,.card,div,span,li,td').filter(function (el) {
-      if (el === forward || el.disabled || BACK_RE.test(label(el)) || leavesForNow(label(el))) return false;
+      if (el === forward || el.disabled || BACK_RE.test(label(el)) || leavesForNow(label(el)) || ZOOM_RE.test(label(el))) return false;
       if (!langOk && languageSwitch(el)) return false;
       if (el.querySelector('input,select,textarea') || el.closest('label')) return false;
       if (el.closest('a[href]:not([href="#"])')) return false;
