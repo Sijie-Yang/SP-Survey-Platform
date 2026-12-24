@@ -305,6 +305,16 @@ describe('walkStudyPage: what it adds to a walk (stress test, round 3)', () => {
     expect(result.stuck).toEqual(expect.objectContaining({ kind: 'overwrites', questions: ['a'] }));
   });
 
+  test('answers recorded for pictures the page never read are reported once the page can be finished', async () => {
+    const walker = jest.fn(async () => ({ ...done, unseenMedia: ['b'] }));
+    const result = await walkStudyPage(config, [], 'u1/p1/', { walker });
+    expect(result.finished).toBe(false);
+    expect(result.stuck).toEqual(expect.objectContaining({ kind: 'unshown', questions: ['b'] }));
+    // A page that also overwrites is told about that first: one thing at a time.
+    const both = await walkStudyPage(config, [], 'u1/p1/', { walker: async () => ({ ...done, overwritten: ['a'], unseenMedia: ['b'] }) });
+    expect(both.stuck.kind).toBe('overwrites');
+  });
+
   test('a value its question refuses: one more walk lets it through and names every other such question', async () => {
     const stuck = { kind: 'mismatch', screen: 'S', button: 'Next', answered: [], error: 'a trial 0: Expected an object { dimensionId: number }' };
     const walker = jest.fn(async (html, options) => (options.lenient

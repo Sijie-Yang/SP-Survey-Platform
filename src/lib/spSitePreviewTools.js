@@ -168,13 +168,14 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
   }
   // What makes a screen this screen: its pictures, fields, headings and trial counter. A message that comes up
   // ("please answer every row") or a choice that lights up leaves it as it is.
-  function scene() {
+  function sceneBody() {
     var parts = [];
     all('img,video,audio,canvas').forEach(function (el) { parts.push(el.tagName + ':' + (el.currentSrc || el.src || el.width)); });
     all('input,select,textarea').forEach(function (el) { parts.push((el.name || el.id || el.type) + ':' + el.type); });
     all('h1,h2,h3,h4,legend').forEach(function (el) { parts.push(label(el)); });
-    return parts.join('|') + '#' + counters();
+    return parts.join('|');
   }
+  function scene() { return sceneBody() + '#' + counters(); }
 
   var BACK_RE = /\b(back|previous|prev|undo|again|over|restart|reset|close|pause|cancel|clear|remove|delete|replay)\b|上一|返回|重新|撤销|清除|删除|关闭|暂停|✕|×|‹|&lsaquo;/i;
   var FORWARD_RE = /\b(next|continue|start|begin|submit|finish|finished|done|proceed|go|ok|okay|i agree|agree|enter|confirm|save|send|complete|play|show|ready)\b|下一|继续|开始|提交|完成|确定|确认|进入|同意|保存|›|→|»|▶/i;
@@ -624,6 +625,7 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
     // same screen, same button, rows still without a choice. Answer the rows and press it again.
     var told = false;
     var here = scene();
+    var hereBody = sceneBody();
     if (b) {
       press(b);
       if (await settle(base)) {
@@ -639,6 +641,7 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
     // With a locked forward button the rows are answered in one go; without
     // one each press may itself be the step forward, so wait after each.
     var quick = !b && lockedForward();
+    var locked = quick ? lockedForwardButton() : null;
     // Where each tapped choice sits among the choices: a page that draws the screen anew after every tap
     // has new elements in the same places.
     var places = optionItems();
@@ -667,7 +670,16 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
         if (scene() !== here || !document.contains(b)) { await calm(); return 'option'; }
       } else if (quick) {
         await wait(0);
-        if (scene() !== here) { await calm(); return 'option'; }
+        if (scene() !== here) {
+          // A number beside the row that shows the choice just made ("4 / 7") reads like a trial counter.
+          // The same pictures, fields and headings, with the choice and the forward button still the
+          // very same elements: the page drew nothing new, so this is the same screen and the next
+          // row is answered. (It was taken for the next trial, the first row was answered again and
+          // again, and the walk stopped on a page that works.)
+          var redrawn = sceneBody() !== hereBody || !document.contains(items[from]) || !document.contains(locked);
+          if (redrawn) { await calm(); return 'option'; }
+          here = scene();
+        }
         if (forwardButton()) break;
       } else if (await settle(base)) return 'option';
     }

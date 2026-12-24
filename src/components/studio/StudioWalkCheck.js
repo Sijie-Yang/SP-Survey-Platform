@@ -90,10 +90,12 @@ export function undeclaredAnswerName(stuck) {
 // early_end: on another path the page ends the survey with required questions unanswered (the page said so itself).
 // repeats: the page can be finished, but with every round it stores all earlier rounds again (seen in what it sent).
 // overwrites: the page can be finished, but a question that holds one answer is answered again on screen after screen.
+// unshown: the page can be finished, but it records answers for an image question whose pictures it never read
+//   (several scales under one picture, each declared with a draw of its own): stored with pictures nobody saw.
 // unrecorded: the page reaches its submit and it is refused every time: required questions it never records.
 // stays: with the page's contents the walk knows the screen: answered, pressed on, and the page stays there.
 // screen_broken: a screen of the page's contents does not open.
-const DEAD_KINDS = new Set(['loop', 'mismatch', 'broken', 'early_end', 'repeats', 'overwrites', 'unrecorded', 'stays', 'screen_broken']);
+const DEAD_KINDS = new Set(['loop', 'mismatch', 'broken', 'early_end', 'repeats', 'overwrites', 'unshown', 'unrecorded', 'stays', 'screen_broken']);
 
 // What the page is asked to add when it gives no contents (SPSite.screens / SPSite.showing).
 export function contentsRequest(L) {
@@ -343,6 +345,13 @@ function walkFixText(result, L) {
     return L(
       `The platform walked through the page to the end and looked at what it records. ${names}: the page records this on several screens in a row with a plain SPSite.answer(name, value), and the question is declared to hold one answer, so each screen replaces the answer of the screen before and only the last one is saved. Record one entry per screen: pass { key: <the file or step this screen is about>, shown: [<the file on screen>] } with each call (or declare trialCount and pass { trial: i }). Change nothing else.`,
       `平台把页面走到了提交，并检查了它记录的内容。${names}：页面连着好几屏都用 SPSite.answer(名字, 值) 记录这道题，而这道题声明的是只存一个答案，所以每一屏都把上一屏的答案盖掉，最后只存下最后一屏的。请改成每一屏记一条：每次调用带上 { key: 这一屏对应的文件或步骤, shown: [这一屏显示的文件] }（或者声明 trialCount，并带上 { trial: i }）。其他内容不要改。`,
+    );
+  }
+  if (stuck.kind === 'unshown') {
+    const names = (stuck.questions || []).join(L(', ', '、'));
+    return L(
+      `The platform walked through the page to the end and looked at what it records. ${names}: declared as image questions (imageCount), so the platform draws pictures of their own for them, but the page never reads those pictures (SPSite.getQuestion(name).trials[i].media): it records their answers under another question's picture. Each answer would be stored with a picture the participant never saw. If these questions are about the picture already on screen, keep imageCount on only one question of that screen and declare the others without it: "type": "rating" (or the plain type that fits) with the same trialCount, in the same page of the scheme, still recorded with { trial: i }; Results then shows them per picture. If each is meant to have its own picture, show that question's own picture when it is asked. Change nothing else.`,
+      `平台把页面走到了提交，并检查了它记录的内容。${names}：这几道题声明成了图片题（带 imageCount），平台会给它们各自另抽一组图片，但页面从来没有读取这些图片（SPSite.getQuestion(名字).trials[i].media），而是在另一道题的图片下面记录它们的答案。这样每个答案都会和一张参与者根本没看到的图片存在一起。如果这几道题问的就是屏幕上已有的那张图：这一屏只留一道题带 imageCount，其余的去掉它，声明成 "type": "rating"（或合适的普通题型），trialCount 相同，放在方案的同一页里，记录时仍带 { trial: i }；结果页会按图片给出它们的统计。如果每道题本来就该有自己的图片，就在问这道题时显示它自己的图片。其他内容不要改。`,
     );
   }
   if (stuck.kind === 'few_files') {
@@ -675,6 +684,19 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
         {L(
           `The page can be finished, but ${names} is answered on several screens and holds one answer, so each screen replaces the one before. The page should record one entry per screen.`,
           `页面能走到提交，但 ${names} 在好几屏上都要回答，而它只存一个答案，每一屏都会把上一屏的盖掉。页面应当每一屏记一条。`,
+        )}
+        {fixLines(askButton(L('Let AI fix it', '让 AI 修好')))}
+      </Alert>
+    );
+  }
+  if (stuck.kind === 'unshown') {
+    const names = (stuck.questions || []).join(L(', ', '、'));
+    return (
+      <Alert severity="error" sx={{ mb: 1.5 }} data-testid="studio-walk-unshown">
+        <AlertTitle>{L('Answers are stored with pictures nobody saw', '答案被记到了没显示过的图片上')}</AlertTitle>
+        {L(
+          `The page can be finished, but ${names} is recorded under another question's picture, while the platform drew other pictures for it. Its results would be about pictures the participant never saw. Only one question of a screen should hold the picture.`,
+          `页面能走到提交，但 ${names} 是在另一道题的图片下面作答的，而平台给它另抽了别的图片。它的结果会对应到参与者没看到的图片上。一屏里只应有一道题带图片。`,
         )}
         {fixLines(askButton(L('Let AI fix it', '让 AI 修好')))}
       </Alert>

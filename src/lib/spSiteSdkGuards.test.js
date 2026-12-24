@@ -10,10 +10,22 @@ function startSdk({ questions, media = {} }) {
   // jsdom lays nothing out: every element counts as on screen.
   const rects = Element.prototype.getClientRects;
   Element.prototype.getClientRects = function () { return [{ width: 10, height: 10 }]; };
+  // What this SDK listens to goes again with it: one document serves every test here, and an SDK left
+  // listening (with answers of its test never replied to) would take part in the presses of the next.
+  const listening = [];
+  [document, window].forEach((target) => {
+    const add = target.addEventListener;
+    target.addEventListener = function (...args) { listening.push([target, args]); return add.apply(target, args); };
+    listening.push([target, null, add]);
+  });
   new Function(SP_SITE_SDK_SOURCE)(); // eslint-disable-line no-new-func
+  listening.filter((entry) => !entry[1]).forEach(([target, , add]) => { target.addEventListener = add; });
   return {
     sent,
-    restore() { window.parent.postMessage = realPost; Element.prototype.getClientRects = rects; delete window.__SP_SITE_BOOT__; },
+    restore() {
+      window.parent.postMessage = realPost; Element.prototype.getClientRects = rects; delete window.__SP_SITE_BOOT__;
+      listening.filter((entry) => entry[1]).forEach(([target, args]) => target.removeEventListener(...args));
+    },
   };
 }
 
@@ -30,6 +42,18 @@ test('getMedia gives the list at once and also works as a promise', async () => 
   const viaThen = await window.SPSite.getMedia('streets').then((files) => files.length);
   expect(viaThen).toBe(2);
   expect(JSON.stringify(window.SPSite.getMedia('streets'))).toContain('a.jpg');
+  sdk.restore();
+});
+
+test('getMedia() with no folder: every folder by name, and usable as one list of all files', () => {
+  const two = { ...lib, parks: [{ url: 'https://media.sp-survey.org/u/p/parks/c.jpg', name: 'c.jpg', type: 'image' }], __page_files__: [{ url: 'x', name: 'logo.png', type: 'image' }] };
+  const sdk = startSdk({ questions: [rating], media: two });
+  const all = window.SPSite.getMedia();
+  expect(Object.keys(all)).toEqual(['streets', 'parks', '__page_files__']);
+  expect(all.parks.map((m) => m.name)).toEqual(['c.jpg']);
+  // As an AI-written page used it: (pool || []).filter(...), pool.length.
+  expect((all || []).filter((f) => f.type === 'image').map((f) => f.name)).toEqual(['a.jpg', 'b.jpg', 'c.jpg']);
+  expect(all.length).toBe(3);
   sdk.restore();
 });
 
@@ -149,6 +173,122 @@ describe('what the page showed, made exact before it is sent', () => {
     window.SPSite.complete({ screenedOut: true });
     window.SPSite.complete();
     expect(sdk.sent.filter((m) => m.type === 'complete').map((m) => m.screenedOut)).toEqual([true, false]);
+    sdk.restore();
+  });
+});
+
+describe('answers about pictures the page never read', () => {
+  const pic = (n) => ({ url: `https://media.sp-survey.org/u/p/streets/${n}.jpg`, name: `${n}.jpg`, type: 'image' });
+  const scale = (name, from) => ({ name, kind: 'rating', type: 'imagerating', rateMin: 1, rateMax: 7, trialCount: 2, trials: [{ media: [pic(from)] }, { media: [pic(from + 1)] }] });
+  const answersSent = (sdk) => sdk.sent.filter((m) => m.type === 'answer').map((m) => [m.name, m.trial, m.unseen === true]);
+
+  test('three scales under one picture, each with a draw of its own: only the scale whose picture was read is clean', () => {
+    const sdk = startSdk({ questions: [scale('crowding', 1), scale('comfort', 3), scale('character', 5)] });
+    // As a page does it: the first question's picture on screen, every scale recorded under it.
+    const qs = ['crowding', 'comfort', 'character'].map((n) => window.SPSite.getQuestion(n));
+    document.body.innerHTML = `<img src="${qs[0].trials[0].media[0].url}">`;
+    qs.forEach((q) => window.SPSite.answer(q.name, 4, { trial: 0 }));
+    expect(answersSent(sdk)).toEqual([['crowding', 0, false], ['comfort', 0, true], ['character', 0, true]]);
+    sdk.restore();
+  });
+
+  test('read once is read: by round, from the list of all questions, or from what onReady is given', () => {
+    const sdk = startSdk({ questions: [scale('crowding', 1), scale('comfort', 3), scale('character', 5)] });
+    // Round 0 of comfort read, round 1 not.
+    expect(window.SPSite.getQuestion('comfort').trials[0].media[0].name).toBe('3.jpg');
+    window.SPSite.answer('comfort', 4, { trial: 0 });
+    window.SPSite.answer('comfort', 4, { trial: 1 });
+    // A page that copies everything first (JSON) has read every picture.
+    let given = null;
+    window.SPSite.onReady((ctx) => { given = ctx.questions; });
+    expect(JSON.parse(JSON.stringify(given)).find((q) => q.name === 'character').trials[1].media[0].name).toBe('6.jpg');
+    window.SPSite.answer('character', 2, { trial: 1 });
+    expect(answersSent(sdk)).toEqual([['comfort', 0, false], ['comfort', 1, true], ['character', 1, false]]);
+    // The same object every time, and what the page writes on it stays.
+    expect(window.SPSite.getQuestion('comfort')).toBe(window.SPSite.getQuestions()[1]);
+    window.SPSite.getQuestion('comfort').trials[1].media = [];
+    expect(window.SPSite.getQuestion('comfort').trials[1].media).toEqual([]);
+    sdk.restore();
+  });
+
+  test('nothing is said for a page that names what it showed, for questions with no picture, or for picture choices read from the choices', () => {
+    const duel = { name: 'duel', kind: 'choice', type: 'imagepicker', trialCount: 2, trials: [1, 3].map((n) => ({ media: [pic(n), pic(n + 1)], choices: [{ value: 'image_0', text: 'A', imageLink: pic(n).url }, { value: 'image_1', text: 'B', imageLink: pic(n + 1).url }] })) };
+    const single = { name: 'one', kind: 'rating', type: 'imagerating', rateMin: 1, rateMax: 5, media: [pic(9)] };
+    const sdk = startSdk({ questions: [scale('comfort', 3), rating, duel, single], media: lib });
+    window.SPSite.answer('comfort', { rating: 4 }, { key: 'a.jpg', shown: ['a.jpg'] });
+    window.SPSite.answer('safety', 4, { trial: 0 });
+    expect(window.SPSite.getQuestion('duel').trials[0].choices[1].imageLink).toMatch(/2\.jpg$/);
+    window.SPSite.answer('duel', 'image_1', { trial: 0 });
+    window.SPSite.answer('duel', 'image_1', { trial: 1 });
+    window.SPSite.answer('one', 3);
+    expect(window.SPSite.getQuestion('one').media[0].name).toBe('9.jpg');
+    window.SPSite.answer('one', 3);
+    expect(sdk.sent.filter((m) => m.type === 'answer').map((m) => [m.name, m.unseen === true])).toEqual([
+      ['comfort', false], ['safety', false], ['duel', false], ['duel', true], ['one', true], ['one', false],
+    ]);
+    sdk.restore();
+  });
+});
+
+describe('a forward button pressed again while its answers are being saved', () => {
+  // The button is let go one turn after the last reply (the page's own "then" runs first).
+  const tick = () => new Promise((resolve) => { setTimeout(() => setTimeout(resolve, 0), 0); });
+  const reply = (msg, ok = true) => window.dispatchEvent(new MessageEvent('message', { source: window.parent, data: { source: 'sp-site-host', type: 'result', requestId: msg.requestId, name: msg.name, stored: msg.value, result: ok ? { ok: true } : { ok: false, error: 'no' } } }));
+  // The page as AI-written pages do it: Next switches itself off, saves, and goes on; a tap on a rating switches Next on again.
+  function page() {
+    document.body.innerHTML = '<button id="opt">4</button><button id="next">Next</button>';
+    const next = document.getElementById('next');
+    const state = { saves: 0, moved: 0 };
+    document.getElementById('opt').onclick = () => { next.disabled = false; };
+    next.onclick = () => {
+      next.disabled = true;
+      state.saves += 1;
+      window.SPSite.answer('safety', 4, { trial: 0 }).then((r) => { if (r.ok) state.moved += 1; else next.disabled = false; });
+    };
+    return { next, opt: document.getElementById('opt'), state };
+  }
+
+  test('the second press does nothing until the first is saved', async () => {
+    const sdk = startSdk({ questions: [rating], media: lib });
+    const { next, opt, state } = page();
+    next.click();
+    await tick();
+    opt.click();
+    expect(next.disabled).toBe(false);
+    next.click();
+    expect(state.saves).toBe(1);
+    reply(sdk.sent.filter((m) => m.type === 'answer')[0]);
+    await tick();
+    expect(state.moved).toBe(1);
+    // Saved: the button is the page's again.
+    opt.click();
+    next.click();
+    expect(state.saves).toBe(2);
+    sdk.restore();
+  });
+
+  test('a save that failed gives the button back for another try', async () => {
+    const sdk = startSdk({ questions: [rating], media: lib });
+    const { next, state } = page();
+    next.click();
+    await tick();
+    reply(sdk.sent.filter((m) => m.type === 'answer')[0], false);
+    await tick();
+    expect(next.disabled).toBe(false);
+    next.click();
+    expect(state.saves).toBe(2);
+    sdk.restore();
+  });
+
+  test('a button the page leaves on (a stepper that records every press) is never held', async () => {
+    const sdk = startSdk({ questions: [rating], media: lib });
+    document.body.innerHTML = '<button id="plus">+</button>';
+    let presses = 0;
+    document.getElementById('plus').onclick = () => { presses += 1; window.SPSite.answer('safety', presses, { trial: 0 }); };
+    document.getElementById('plus').click();
+    await tick();
+    document.getElementById('plus').click();
+    expect(presses).toBe(2);
     sdk.restore();
   });
 });

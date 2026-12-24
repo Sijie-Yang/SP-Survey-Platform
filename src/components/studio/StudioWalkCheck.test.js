@@ -136,7 +136,7 @@ test('what the walk asks of the AI: check when it cannot be sure, fix when it is
   expect(walkRequestKind(stuckAt({ kind: 'long' }))).toBe('check');
   expect(walkRequestKind({ ran: true, finished: true, steps: 9, neverRecorded: ['q2'] })).toBe('check');
   expect(walkRequestKind({ ran: true, finished: true, steps: 9, imagesGiven: 4, imagesSeen: 0 })).toBe('check');
-  for (const kind of ['loop', 'mismatch', 'broken', 'early_end', 'repeats', 'overwrites', 'few_files', 'refused', 'unrecorded', 'stays', 'screen_broken']) expect(walkRequestKind(stuckAt({ kind }))).toBe('fix');
+  for (const kind of ['loop', 'mismatch', 'broken', 'early_end', 'repeats', 'overwrites', 'unshown', 'few_files', 'refused', 'unrecorded', 'stays', 'screen_broken']) expect(walkRequestKind(stuckAt({ kind }))).toBe('fix');
   // An answer under a name no question declares is certain, whatever the walk called the stop.
   expect(walkRequestKind(stuckAt({ kind: 'halt', error: 'Unknown question "group"' }))).toBe('fix');
   // Every "check" message ends by allowing no change; no "fix" message does.
@@ -195,6 +195,17 @@ test('a walk still pressing at its limit says so and offers to let the AI check,
   fireEvent.click(screen.getByTestId('studio-walk-fix'));
   expect(onAskAi.mock.calls[0][0]).toContain('pressed through the page 150 times and had not reached the end; it was at the screen "Consent"');
   expect(onAskAi.mock.calls[0][0]).toContain('If the study is simply that long, tell me so and change nothing.');
+});
+
+test('scales recorded under another question\'s picture: named, and the AI is told to keep the picture on one question', async () => {
+  const onAskAi = jest.fn();
+  const found = { ran: true, finished: false, steps: 20, problems: [], stuck: { kind: 'unshown', questions: ['comfort', 'character'], screen: '', button: '', answered: [], error: '' } };
+  show({ walk: async () => found, onAskAi, config: config(new Date().toISOString()) });
+  await afterWalk();
+  expect(await screen.findByTestId('studio-walk-unshown')).toHaveTextContent('comfort, character is recorded under another question\'s picture');
+  expect(onAskAi).toHaveBeenCalledTimes(1);
+  expect(onAskAi.mock.calls[0][0]).toContain('keep imageCount on only one question of that screen');
+  expect(onAskAi.mock.calls[0][0]).toContain('"type": "rating"');
 });
 
 test('a question answered again on screen after screen: named, and the AI is told to record one entry per screen', async () => {

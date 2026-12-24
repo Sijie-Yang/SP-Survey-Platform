@@ -804,6 +804,25 @@ export const SP_SITE_SDK_SOURCE = `
   }
   function tellPageSoon() { dropTimer(pageTimer); pageTimer = laterTimer(tellPage, 500); }
   document.addEventListener('click', tellPageSoon, true);
+  // A button the page switched off when it was pressed (so that it is not pressed twice) stays off until
+  // the answers of that press are saved, also when another tap on the screen switches it on again in the
+  // meantime. Pressed again in that moment, the page sent the round a second time and went on twice: a
+  // round was skipped and the participant could not submit at the end.
+  // Never for longer than HOLD_MS: a reply that does not come must not lock the button for good.
+  var held = null, heldAt = 0, inFlight = 0, HOLD_MS = 15000;
+  function pressedButton(e) { var t = e.target; return t && t.closest ? t.closest('button,[role=button],input[type=submit],input[type=button]') : null; }
+  function letGo() { if (held && (!inFlight || !document.contains(held) || Date.now() - heldAt > HOLD_MS)) held = null; }
+  document.addEventListener('click', function (e) {
+    letGo();
+    if (held && inFlight && pressedButton(e) === held) { e.stopImmediatePropagation(); e.preventDefault(); }
+  }, true);
+  document.addEventListener('click', function (e) {
+    var el = pressedButton(e);
+    if (!el || el === held || !(el.disabled === true || el.getAttribute('aria-disabled') === 'true')) return;
+    held = el;
+    heldAt = Date.now();
+    laterTimer(function () { letGo(); }, 0);
+  });
   if (document.readyState === 'complete') tellPageSoon(); else window.addEventListener('load', tellPageSoon);
   // Script errors and failed requests go to the platform (shown in the Builder
   // preview, and fed back to the model when a page is converted).
@@ -1365,7 +1384,56 @@ export const SP_SITE_SDK_SOURCE = `
     ]).then(function (r) { dropTimer(timer); return r || { ok: false, error: 'no_answer' }; });
   }
   // preview: true only in the researcher's preview and the walk-through (the host says so); never on a participant's link.
-  function detail() { return { questions: questions, survey: survey, answers: answers, preview: survey.preview === true }; }
+  // What the page is handed: the questions, with a note taken whenever the page reads the pictures of
+  // a question (of one round). An answer about pictures the page never read was given on a screen that
+  // cannot have shown them: the host hears "unseen" with it, and the walk-through reports the page.
+  var handed = [], readMedia = {};
+  function tracked(target, key, source, mark) {
+    Object.defineProperty(target, key, {
+      enumerable: true,
+      configurable: true,
+      get: function () { mark(); return source[key]; },
+      set: function (v) { mark(); Object.defineProperty(target, key, { value: v, writable: true, enumerable: true, configurable: true }); }
+    });
+  }
+  function holdsMedia(choices, items) {
+    var urls = (items || []).map(function (m) { return m && m.url; });
+    return (choices || []).some(function (c) { return c && typeof c === 'object' && Object.keys(c).some(function (k) { return typeof c[k] === 'string' && urls.indexOf(c[k]) >= 0; }); });
+  }
+  function handOut() {
+    readMedia = {};
+    handed = questions.map(function (q) {
+      var own = q && ((q.media || []).length || (q.trials || []).some(function (t) { return (t.media || []).length; }));
+      if (!own) return q;
+      var seen = readMedia[q.name] = { all: false, rounds: {} };
+      function all() { seen.all = true; }
+      var copy = {};
+      Object.keys(q).forEach(function (k) { copy[k] = q[k]; });
+      if (q.media) tracked(copy, 'media', q, all);
+      if (q.choices && holdsMedia(q.choices, q.media)) tracked(copy, 'choices', q, all);
+      if (q.trials) copy.trials = q.trials.map(function (t, i) {
+        // Rounds that share one set of pictures: reading it once is reading it for all of them.
+        var mark = t.media === q.media ? all : function () { seen.rounds[i] = true; };
+        var round = {};
+        Object.keys(t).forEach(function (k) { round[k] = t[k]; });
+        tracked(round, 'media', t, mark);
+        if (holdsMedia(t.choices, t.media)) tracked(round, 'choices', t, mark);
+        return round;
+      });
+      return copy;
+    });
+  }
+  function rawQuestion(name) { for (var i = 0; i < questions.length; i += 1) if (questions[i].name === name) return questions[i]; return null; }
+  // True when the platform drew pictures for this answer (this round) and the page never read them.
+  function unreadMedia(q, trial) {
+    var seen = q && readMedia[q.name];
+    if (!seen || seen.all) return false;
+    if (!q.trials) return true;
+    var i = Number(trial);
+    if (trial == null || !(i >= 0) || !q.trials[i] || !(q.trials[i].media || []).length) return false;
+    return !seen.rounds[i];
+  }
+  function detail() { return { questions: handed, survey: survey, answers: answers, preview: survey.preview === true }; }
   function fire() {
     var d = detail();
     waiters.splice(0).forEach(function (cb) { try { cb(d); } catch (err) { console.error(err); } });
@@ -1376,6 +1444,7 @@ export const SP_SITE_SDK_SOURCE = `
     // Questions and media are known before the page's own scripts run.
     questions = boot.questions || []; survey = boot.survey || {}; answers = boot.answers || {}; media = boot.media || {};
     indexMedia();
+    handOut();
     ready = true;
     whenDom(fire);
   }
@@ -1386,6 +1455,7 @@ export const SP_SITE_SDK_SOURCE = `
       if (ready) return;
       questions = d.questions || []; survey = d.survey || {}; answers = d.answers || {}; media = d.media || {};
       indexMedia();
+      handOut();
       ready = true;
       whenDom(fire);
     } else if (d.type === 'show-screen') {
@@ -1477,8 +1547,8 @@ export const SP_SITE_SDK_SOURCE = `
     platform: true,
     allowedHosts: allowedHosts.slice(),
     onReady: function (cb) { if (ready) cb(detail()); else waiters.push(cb); },
-    getQuestions: function () { return questions; },
-    getQuestion: function (name) { for (var i = 0; i < questions.length; i += 1) if (questions[i].name === name) return questions[i]; return null; },
+    getQuestions: function () { return handed; },
+    getQuestion: function (name) { for (var i = 0; i < handed.length; i += 1) if (handed[i] && handed[i].name === name) return handed[i]; return null; },
     getSurvey: function () { return survey; },
     isPreview: function () { return survey.preview === true; },
     // The page's contents: every screen a participant can meet, in order ({ id, title }; rounds of one task are one
@@ -1513,7 +1583,17 @@ export const SP_SITE_SDK_SOURCE = `
       return text;
     },
     getMedia: function (folder) {
-      if (folder === undefined) { var all = {}; Object.keys(media).forEach(function (k) { all[k] = media[k].slice(); }); return thenable(all); }
+      if (folder === undefined) {
+        var all = {}, flat = [];
+        Object.keys(media).forEach(function (k) { all[k] = media[k].slice(); if (k !== '__page_files__') flat = flat.concat(media[k]); });
+        // Every folder by its name. A page that takes this for one list of all files (all.filter, all.length)
+        // used to stop with a script error: the list's own methods work on it too, over the files of all folders.
+        ['filter', 'map', 'forEach', 'slice', 'some', 'every', 'find', 'reduce', 'concat', 'indexOf'].forEach(function (m) {
+          if (!(m in all)) Object.defineProperty(all, m, { value: function () { return flat[m].apply(flat, arguments); } });
+        });
+        if (!('length' in all)) Object.defineProperty(all, 'length', { value: flat.length });
+        return thenable(all);
+      }
       var key = String(folder || '').replace(/^[/]+|[/]+$/g, '');
       if (media[key]) return thenable(media[key].slice());
       var hit = Object.keys(media).filter(function (k) { return k === key || k.slice(-(key.length + 1)) === '/' + key; })[0];
@@ -1593,12 +1673,12 @@ export const SP_SITE_SDK_SOURCE = `
         ? list[slots[Math.floor(Math.random() * slots.length)]]
         : list[slots[balSlice(slots.length, 1, bal.n, balHash(bal.seed, 'assign', key))[0]]];
       answers[key] = value;
-      if (window.SPSite.getQuestion(key)) window.SPSite.answer(key, value);
+      if (rawQuestion(key)) window.SPSite.answer(key, value);
       return value;
     },
     answer: function (name, value, options) {
       var o = options || {};
-      var q = window.SPSite.getQuestion(name);
+      var q = rawQuestion(name);
       var stop = value == null ? '' : untouchedSlider(q, value);
       if (stop) {
         notice(stop);
@@ -1610,7 +1690,11 @@ export const SP_SITE_SDK_SOURCE = `
       // Only for a repeated question answered by round ({ trial }): a page-drawn record would otherwise change shape.
       if (shown == null && o.key == null && value != null && o.trial != null && q && q.trialCount > 1) shown = shownOnScreen(q);
       var told = value == null ? { shown: shown } : describeShown(shown);
-      return call('answer', { name: name, value: value === undefined ? null : value, trial: o.trial, shown: told.shown, key: o.key, screen: told.screen, page: pageLanguage() });
+      var sent = { name: name, value: value === undefined ? null : value, trial: o.trial, shown: told.shown, key: o.key, screen: told.screen, page: pageLanguage() };
+      // The page says itself what it showed ({ shown } / { key }): then that is what counts.
+      if (value != null && o.shown == null && o.key == null && unreadMedia(q, o.trial)) sent.unseen = true;
+      inFlight += 1;
+      return call('answer', sent).then(function (r) { inFlight -= 1; if (!inFlight) laterTimer(function () { letGo(); }, 0); return r; });
     },
     imageSlot: function (name, fallback) {
       // A page's own image list (e.g. PHOTO_URLS). Files the page names itself
