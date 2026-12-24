@@ -14,6 +14,12 @@ const loop = {
   stuck: { kind: 'loop', screen: 'Street walk', button: 'Next', answered: ['consent', 'walk_impression'], error: '' },
 };
 
+// What the page itself proved wrong (a script error): a dead end. A loop only says the walk found no way on.
+const dead = {
+  ran: true, finished: false, steps: 18, problems: [],
+  stuck: { kind: 'broken', screen: 'Street walk', button: 'Next', answered: ['consent', 'walk_impression'], error: 'rounds is not defined' },
+};
+
 function show(props) {
   return render(<RegionProvider><StudioWalkCheck project={project} config={config()} {...props} /></RegionProvider>);
 }
@@ -40,16 +46,16 @@ test('a page that reaches the end says so, with the number of steps', async () =
 
 test('a dead end names the screen and the button, and one click asks the AI to fix it', async () => {
   const onAskAi = jest.fn();
-  show({ walk: async () => loop, onAskAi });
+  show({ walk: async () => dead, onAskAi });
   await afterWalk();
   const alert = await screen.findByTestId('studio-walk-stuck');
   expect(alert).toHaveTextContent('This page cannot be finished');
-  expect(alert).toHaveTextContent('stops at the screen "Street walk": after pressing "Next" the page stays on this screen');
+  expect(alert).toHaveTextContent('The page stops with a script error (rounds is not defined)');
   // An old page: nothing is sent by itself.
   expect(onAskAi).not.toHaveBeenCalled();
   fireEvent.click(screen.getByTestId('studio-walk-fix'));
   expect(onAskAi).toHaveBeenCalledTimes(1);
-  expect(onAskAi.mock.calls[0][0]).toMatch(/It stops at the screen "Street walk" after pressing "Next"/);
+  expect(onAskAi.mock.calls[0][0]).toMatch(/The page stops with a script error \(rounds is not defined\)/);
   expect(onAskAi.mock.calls[0][0]).toMatch(/Recorded so far: consent, walk_impression\./);
   expect(onAskAi.mock.calls[0][0]).toMatch(/Change nothing else\.$/);
 });
@@ -57,7 +63,7 @@ test('a dead end names the screen and the button, and one click asks the AI to f
 test('a dead end in a page the AI wrote a moment ago is sent back to the AI by itself, at most twice', async () => {
   const onAskAi = jest.fn();
   const fresh = (id) => ({ pages: [], spSite: { html: page, id, importedAt: new Date().toISOString(), writtenBy: 'assistant' } });
-  const open = (id) => render(<RegionProvider><StudioWalkCheck project={project} config={fresh(id)} walk={async () => loop} onAskAi={onAskAi} /></RegionProvider>);
+  const open = (id) => render(<RegionProvider><StudioWalkCheck project={project} config={fresh(id)} walk={async () => dead} onAskAi={onAskAi} /></RegionProvider>);
   const { unmount } = open('site-1');
   await afterWalk();
   await waitFor(() => expect(onAskAi).toHaveBeenCalledTimes(1));
@@ -84,7 +90,7 @@ test('a dead end in a page the AI wrote a moment ago is sent back to the AI by i
 test('a dead end in a page the researcher uploaded is never sent to the AI by itself, only by the button', async () => {
   const onAskAi = jest.fn();
   const uploaded = { pages: [], spSite: { html: page, id: 'own-1', importedAt: new Date().toISOString() } };
-  render(<RegionProvider><StudioWalkCheck project={{ ...project, id: 'proj_uploaded' }} config={uploaded} walk={async () => loop} onAskAi={onAskAi} /></RegionProvider>);
+  render(<RegionProvider><StudioWalkCheck project={{ ...project, id: 'proj_uploaded' }} config={uploaded} walk={async () => dead} onAskAi={onAskAi} /></RegionProvider>);
   await afterWalk();
   expect(await screen.findByTestId('studio-walk-fix')).toBeInTheDocument();
   expect(screen.queryByTestId('studio-walk-auto')).not.toBeInTheDocument();
@@ -96,9 +102,42 @@ test('a screen the walk cannot work is a soft note, never an error and never sen
   const halt = { ran: true, finished: false, steps: 6, problems: [], stuck: { kind: 'halt', screen: 'Draw your route', button: '', answered: [], error: '' } };
   render(<RegionProvider><StudioWalkCheck project={project} config={config(new Date().toISOString())} walk={async () => halt} onAskAi={onAskAi} /></RegionProvider>);
   await afterWalk();
-  expect(await screen.findByTestId('studio-walk-halt')).toHaveTextContent('could not go on by itself');
+  expect(await screen.findByTestId('studio-walk-halt')).toHaveTextContent('did not get past the screen "Draw your route". It may simply not manage this screen');
   expect(screen.queryByTestId('studio-walk-stuck')).not.toBeInTheDocument();
   expect(onAskAi).not.toHaveBeenCalled();
+});
+
+// 2026-12-24: three pages that work were reported as dead ends in one day, and each time the AI was sent to
+// repair them. A stop only says the walk found no way on; a screen the helper cannot work looks the same.
+test('a page that stays or goes round at a screen is a quiet line too: no error, nothing sent by itself, the AI on a click to check', async () => {
+  const zh = (en, cn) => cn;
+  const stays = { ran: true, finished: false, steps: 15, problems: [], contents: { total: 8, titles: [], broken: [] }, stuck: { kind: 'stays', screen: 'Step 5', screenTitle: 'Step 5 · Confirm the place', position: 6, total: 8, button: 'Next', answered: ['consent'], message: 'Too far from the street (2422 m).', aiTried: true, error: '' } };
+  for (const [id, found, says] of [['p-stays', stays, 'did not get past "Step 5 · Confirm the place" (screen 6 of 8 in the contents): the page shows "Too far from the street (2422 m)."'], ['p-loop', loop, 'did not get past the screen "Street walk"']]) {
+    const onAskAi = jest.fn();
+    const view = render(<RegionProvider><StudioWalkCheck project={{ ...project, id }} config={config(new Date().toISOString())} walk={async () => found} onAskAi={onAskAi} /></RegionProvider>);
+    // eslint-disable-next-line no-await-in-loop
+    await afterWalk();
+    // eslint-disable-next-line no-await-in-loop
+    expect(await screen.findByTestId('studio-walk-unsure')).toHaveTextContent(says);
+    expect(screen.queryByTestId('studio-walk-stuck')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    // The AI wrote this page a moment ago, and still nothing is sent by itself.
+    expect(onAskAi).not.toHaveBeenCalled();
+    expect(walkVerdict({ ...project, id }, config())).toBe('unsure');
+    fireEvent.click(screen.getByTestId('studio-walk-fix'));
+    expect(onAskAi).toHaveBeenCalledWith(walkFixRequest(found, L));
+    view.unmount();
+  }
+  for (const text of [walkFixRequest(stays, L), walkFixRequest(stays, zh), walkFixRequest(loop, L), walkFixRequest(loop, zh)]) {
+    expect(text).toMatch(/not proof that the page is wrong|不能说明页面有问题/);
+    expect(text).toMatch(/tell me so and change nothing|请告诉我，不要改动/);
+    // What a participant must do stays: the model once answered such a request by making every button always clickable.
+    expect(text).toMatch(/never make the forward button always clickable|不能把前进按钮改成永远可点/);
+    expect(text).not.toMatch(/Please fix it|请修好/);
+    expect(isWalkCheckMessage(text)).toBe(true);
+  }
+  expect(walkFixRequest(stays, L)).toMatch(/got stuck at the screen "Step 5 · Confirm the place" \(screen 6 of 8 in the contents\) after pressing "Next": nothing it pressed there moved the page on\. The page shows: "Too far from the street \(2422 m\)\.". An AI model tried the screen as well\./);
+  expect(walkFixRequest(loop, L)).toMatch(/the page recorded an answer and came back to the same screen, again and again/);
 });
 
 test('a plain halt asks the AI to check the screen, and says the walk may simply not manage it', async () => {
@@ -136,30 +175,32 @@ test('what the walk asks of the AI: check when it cannot be sure, fix when it is
   expect(walkRequestKind(stuckAt({ kind: 'long' }))).toBe('check');
   expect(walkRequestKind({ ran: true, finished: true, steps: 9, neverRecorded: ['q2'] })).toBe('check');
   expect(walkRequestKind({ ran: true, finished: true, steps: 9, imagesGiven: 4, imagesSeen: 0 })).toBe('check');
-  for (const kind of ['loop', 'mismatch', 'broken', 'early_end', 'repeats', 'overwrites', 'unshown', 'few_files', 'refused', 'unrecorded', 'stays', 'screen_broken']) expect(walkRequestKind(stuckAt({ kind }))).toBe('fix');
+  for (const kind of ['mismatch', 'broken', 'early_end', 'repeats', 'overwrites', 'unshown', 'few_files', 'unrecorded', 'screen_broken']) expect(walkRequestKind(stuckAt({ kind }))).toBe('fix');
+  // The walk found no way past a screen: that proves nothing about the page (a screen the helper cannot work looks the same).
+  for (const kind of ['halt', 'stays', 'loop', 'refused']) expect(walkRequestKind(stuckAt({ kind }))).toBe('check');
   // An answer under a name no question declares is certain, whatever the walk called the stop.
   expect(walkRequestKind(stuckAt({ kind: 'halt', error: 'Unknown question "group"' }))).toBe('fix');
   // Every "check" message ends by allowing no change; no "fix" message does.
   const zh = (en, cn) => cn;
-  for (const result of [stuckAt({ kind: 'halt' }), stuckAt({ kind: 'halt', same: true }), stuckAt({ kind: 'long' }), { ran: true, finished: true, steps: 9, neverRecorded: ['q2'] }, { ran: true, finished: true, steps: 9, imagesGiven: 4, imagesSeen: 0 }]) {
+  for (const result of [stuckAt({ kind: 'halt' }), stuckAt({ kind: 'stays' }), stuckAt({ kind: 'loop' }), stuckAt({ kind: 'refused', error: 'rank: Rank all 12 items' }), stuckAt({ kind: 'halt', same: true }), stuckAt({ kind: 'long' }), { ran: true, finished: true, steps: 9, neverRecorded: ['q2'] }, { ran: true, finished: true, steps: 9, imagesGiven: 4, imagesSeen: 0 }]) {
     expect(walkFixRequest(result, L)).toMatch(/change nothing\./);
     expect(walkFixRequest(result, zh)).toMatch(/不要改动/);
   }
-  expect(walkFixRequest(stuckAt({ kind: 'loop' }), L)).not.toMatch(/and change nothing\./);
+  expect(walkFixRequest(stuckAt({ kind: 'broken', error: 'x is not defined' }), L)).not.toMatch(/and change nothing\./);
 });
 
 test('a certain dead end sent to the AI is never marked as a request to check', async () => {
-  show({ walk: async () => loop });
+  show({ walk: async () => dead });
   await afterWalk();
   await screen.findByTestId('studio-walk-stuck');
-  expect(walkFactsFor(project, config(), walkFixRequest(loop, L)).asked).toBeUndefined();
+  expect(walkFactsFor(project, config(), walkFixRequest(dead, L)).asked).toBeUndefined();
 });
 
 test('a certain dead end is told to the AI as certain', async () => {
-  show({ walk: async () => loop });
+  show({ walk: async () => dead });
   await afterWalk();
   await screen.findByTestId('studio-walk-stuck');
-  expect(walkFactsFor(project, config())).toMatchObject({ verdict: 'stuck', kind: 'loop', certain: true });
+  expect(walkFactsFor(project, config())).toMatchObject({ verdict: 'stuck', kind: 'broken', certain: true });
 });
 
 test('a refused answer is shown with the reason', async () => {
@@ -271,9 +312,9 @@ test('a study without a page shows nothing and walks nothing', () => {
 
 test('the request to the AI says where the page stops and what the platform refused', () => {
   const text = walkFixRequest({ problems: ['ReferenceError: showScreen is not defined'], stuck: { kind: 'refused', screen: 'Pick one', button: 'Next', answered: ['consent'], error: 'choice: Expected one of a, b' } }, L);
-  expect(text).toMatch(/what the page records there is refused \(choice: Expected one of a, b\)/);
+  expect(text).toMatch(/what the page recorded there was refused \(choice: Expected one of a, b\)/);
   expect(text).toMatch(/Script errors on the page: ReferenceError: showScreen is not defined\./);
-  expect(text).toMatch(/the last screen calls SPSite\.complete\(\)/);
+  expect(text).toMatch(/If the screen works, tell me so and change nothing\./);
 });
 
 test('a walk that reached the end without ever seeing one of the study\'s images says so', async () => {
@@ -337,22 +378,6 @@ test('a submit refused every time for a question the page never records is an er
   expect(asked).toMatch(/never recorded on the way: language/);
   expect(asked).toMatch(/also when the participant keeps what is already selected/);
   expect(asked).not.toMatch(/screenedOut/);
-});
-
-test('a screen of the contents where the page stays is named with its place and what the page says', async () => {
-  const onAskAi = jest.fn();
-  const stays = { ran: true, finished: false, steps: 15, problems: [], contents: { total: 8, titles: [], broken: [] }, stuck: { kind: 'stays', screen: 'Step 5', screenTitle: 'Step 5 · Confirm the place', position: 6, total: 8, button: 'Next', answered: ['consent'], message: 'Too far from the street (2422 m).', aiTried: true, error: '' } };
-  render(<RegionProvider><StudioWalkCheck project={project} config={config(new Date().toISOString())} walk={async () => stays} onAskAi={onAskAi} /></RegionProvider>);
-  await afterWalk();
-  const alert = await screen.findByTestId('studio-walk-stuck');
-  expect(alert).toHaveTextContent('The page stops at one screen');
-  expect(alert).toHaveTextContent('"Step 5 · Confirm the place" (screen 6 of 8 in the contents)');
-  expect(alert).toHaveTextContent('Too far from the street (2422 m).');
-  expect(alert).toHaveTextContent('The platform and an AI model both tried.');
-  expect(onAskAi).toHaveBeenCalledTimes(1);
-  expect(onAskAi.mock.calls[0][0]).toMatch(/In the researcher's preview, and only there \(SPSite\.isPreview\(\) is true\), nothing may stop the researcher/);
-  // What a participant must do stays: the model once answered this request by making every button always clickable.
-  expect(onAskAi.mock.calls[0][0]).toMatch(/For participants keep every check and every requirement exactly as it is: never take a requirement away, and never make the forward button always clickable/);
 });
 
 test('screens of the contents that do not open are listed with their error', async () => {
@@ -476,13 +501,21 @@ test('a page that records an undeclared question says so by name, to the researc
 test('walkVerdict: running while the walk is under way, then what it found', async () => {
   expect(walkVerdict(project, config())).toBe('none');
   expect(walkVerdict(project, { pages: [] })).toBe('none');
-  const view = show({ walk: jest.fn(async () => loop), onAskAi: jest.fn() });
+  const view = show({ walk: jest.fn(async () => dead), onAskAi: jest.fn() });
   expect(walkVerdict(project, config())).toBe('running');
   await afterWalk();
   await screen.findByTestId('studio-walk-stuck');
   expect(walkVerdict(project, config())).toBe('stuck');
   view.unmount();
   expect(walkVerdict(project, config())).toBe('stuck');
+
+  // A screen the walk could not get past: its own word, so publishing asks to click through, not "participants may get stuck".
+  forgetWalks();
+  show({ walk: jest.fn(async () => loop), onAskAi: jest.fn() });
+  await afterWalk();
+  await screen.findByTestId('studio-walk-unsure');
+  expect(walkVerdict(project, config())).toBe('unsure');
+  expect(walkFactsFor(project, config())).toMatchObject({ verdict: 'stuck', kind: 'loop', certain: false });
 
   forgetWalks();
   show({ walk: jest.fn(async () => ({ ran: true, finished: true, steps: 9, stuck: null, problems: [] })), onAskAi: jest.fn() });
@@ -512,12 +545,12 @@ test('walkVerdict: a walk that left before finishing, or that could not be judge
 test('after a fix that moved the dead end elsewhere, nothing says "not fixed yet"', async () => {
   const onAskAi = jest.fn();
   const at = (id) => ({ pages: [], spSite: { html: page, id, importedAt: '2026-11-01T00:00:00Z' } });
-  const first = render(<RegionProvider><StudioWalkCheck project={project} config={at('site-1')} walk={async () => loop} onAskAi={onAskAi} /></RegionProvider>);
+  const first = render(<RegionProvider><StudioWalkCheck project={project} config={at('site-1')} walk={async () => dead} onAskAi={onAskAi} /></RegionProvider>);
   await afterWalk();
   fireEvent.click(await screen.findByTestId('studio-walk-fix'));
   expect(screen.queryByTestId('studio-walk-still')).not.toBeInTheDocument();
   first.unmount();
-  const later = { ...loop, stuck: { ...loop.stuck, screen: 'About you' } };
+  const later = { ...dead, stuck: { ...dead.stuck, screen: 'About you' } };
   render(<RegionProvider><StudioWalkCheck project={project} config={at('site-2')} walk={async () => later} onAskAi={onAskAi} /></RegionProvider>);
   await afterWalk();
   expect(await screen.findByTestId('studio-walk-stuck')).toBeInTheDocument();
@@ -621,15 +654,13 @@ test('no question asked once per image: no line about records', async () => {
   expect(screen.queryByTestId('studio-walk-counts')).toBeNull();
 });
 
-test('a page without contents that stops where the AI could not go on either: said as certain, contents asked too', async () => {
+test('a page without contents that stops where the AI could not go on either: a quiet line, and asking the AI asks for contents too', async () => {
   const onAskAi = jest.fn();
   const stays = { ran: true, finished: false, steps: 32, problems: [], noContents: true, stuck: { kind: 'stays', screen: 'Step 5 · Confirm the place', button: 'Next', answered: ['consent'], message: 'Too far from the street (2422 m).', aiTried: true, error: '' } };
   render(<RegionProvider><StudioWalkCheck project={{ ...project, id: 'p-stays-bare' }} config={config('2026-01-01T00:00:00Z')} walk={async () => stays} onAskAi={onAskAi} /></RegionProvider>);
   await afterWalk();
-  const alert = await screen.findByTestId('studio-walk-stuck');
-  expect(alert).toHaveTextContent('The page stops at one screen');
-  expect(alert).toHaveTextContent('Too far from the street (2422 m).');
-  expect(alert).toHaveTextContent('The platform and an AI model both tried.');
+  expect(await screen.findByTestId('studio-walk-unsure')).toHaveTextContent('did not get past "Step 5 · Confirm the place": the page shows "Too far from the street (2422 m)."');
+  expect(screen.queryByTestId('studio-walk-stuck')).not.toBeInTheDocument();
   expect(screen.getByTestId('studio-walk-no-contents')).toHaveTextContent('no contents yet');
   fireEvent.click(screen.getByTestId('studio-walk-fix'));
   expect(onAskAi.mock.calls[0][0]).toMatch(/SPSite\.screens/);

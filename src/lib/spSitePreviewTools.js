@@ -441,12 +441,8 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
     var cands = optionItems();
     var groups = [];
     cands.forEach(function (el) {
-      // A grid drawn as a table has one choice per cell: the row of the table is the row of choices. Taken
-      // cell by cell, every choice was a row of its own, so no row was seen waiting (see "early" in act).
-      var parent = el.parentElement;
-      if (parent && /^(TD|TH)$/.test(parent.tagName) && parent.parentElement) parent = parent.parentElement;
-      var g = groups.filter(function (x) { return x.parent === parent; })[0];
-      if (!g) groups.push(g = { parent: parent, items: [] });
+      var g = groups.filter(function (x) { return x.parent === el.parentElement; })[0];
+      if (!g) groups.push(g = { parent: el.parentElement, items: [] });
       g.items.push(el);
     });
     function isOn(el) {
@@ -666,24 +662,6 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
     if (!cancelled && document.contains(el)) el.click();
   }
 
-  // Does the page ask whether it runs in the researcher's preview (and so may let an unanswered screen pass)?
-  var asksPreview = null;
-  function letsPreviewThrough() {
-    // The page's own scripts only: the platform's (SPSite itself, its preview stand-in, this helper) all speak of the preview.
-    if (asksPreview === null) asksPreview = Array.prototype.slice.call(document.querySelectorAll('script:not([src])')).some(function (el) {
-      var text = el.textContent || '';
-      if (/window\.SPSite\s*=|__SP_PREVIEW_TOOLS__|version:\s*'preview'/.test(text)) return false;
-      return /SPSite\s*\.\s*isPreview\b|\.preview\b/.test(text);
-    });
-    return asksPreview;
-  }
-  // Rows of choices (two or more side by side) with none chosen yet. A lone button is no row.
-  function waitingRows() {
-    return optionGroups().filter(function (g) { return !g.answered && g.items.length >= 2; });
-  }
-  // The screen whose rows were answered before its button (see act): not done twice for one screen.
-  var rowsFirstAt = null;
-
   // Try what a participant would do on this screen. Returns how it moved on, or ''.
   async function act(base, tapAll) {
     langOk = !!tapAll;
@@ -693,13 +671,7 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
     var told = false;
     var here = scene();
     var hereBody = sceneBody();
-    // A page that lets the researcher's preview through (SPSite.isPreview()) leaves its forward button on
-    // while rows are still without a choice, and records nothing for them. Pressed first, the button led the
-    // walk to the end with every required rating empty, and a page that works for participants was reported
-    // as one that cannot be submitted. There the rows are answered before the button, once per screen.
-    var early = !!b && here !== rowsFirstAt && letsPreviewThrough() && waitingRows().length > 0;
-    if (early) told = true;
-    if (b && !early) {
+    if (b) {
       press(b);
       if (await settle(base)) {
         if (!(document.contains(b) && visible(b) && scene() === here && emptyGroups())) return 'button';
@@ -710,7 +682,7 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
     // Clickable choices. First one per group (a rating row, a pair of
     // pictures); the page often moves on at once, or unlocks its forward
     // button when every row has an answer.
-    var groups = early ? waitingRows() : optionGroups();
+    var groups = optionGroups();
     // With a locked forward button the rows are answered in one go; without
     // one each press may itself be the step forward, so wait after each.
     var quick = !b && lockedForward();
@@ -737,11 +709,7 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
       if (window.__SP_WALK_EDGE__) from = ((items.length >= 4 ? 0 : items.length - 1) + g) % items.length;
       tapped[places.indexOf(items[from])] = true;
       press(items[from]);
-      if (early) {
-        // Every waiting row gets its choice; only a screen that is gone ends this.
-        await wait(0);
-        if (!document.contains(b)) { await calm(); return 'option'; }
-      } else if (told) {
+      if (told) {
         // The message may go away at the first choice; that is not the next screen.
         await wait(0);
         if (scene() !== here || !document.contains(b)) { await calm(); return 'option'; }
@@ -757,12 +725,9 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
           if (redrawn) { await calm(); return 'option'; }
           here = scene();
         }
-        // The button coming on ends the rows, except on a page that lets the preview through: there it comes
-        // on at the first choice, and the rows after it would be left empty (see "early" above).
-        if (forwardButton() && !(letsPreviewThrough() && waitingRows().length > 0)) break;
+        if (forwardButton()) break;
       } else if (await settle(base)) return 'option';
     }
-    if (early) rowsFirstAt = scene();
     // Still locked after one choice per row, and a picture on the screen asks for points: give it some
     // before anything else is tapped again (tapping a tag a second time takes it off).
     if (quick && !forwardButton() && await markPoints(here, 4) && scene() !== here) { await calm(); return 'drag'; }
