@@ -77,7 +77,10 @@ function itemList(items, lang) {
     const value = String(item.value ?? item.id ?? item.text ?? '');
     if (!value) return null;
     const out = { value, text: localText(item.text ?? item.label, lang) || value };
-    if (item.imageLink) out.imageUrl = item.imageLink;
+    if (item.imageLink) {
+      out.imageUrl = item.imageLink;
+      out.name = siteMediaName(item.imageName || String(item.imageLink).split('?')[0].split('/').pop());
+    }
     return out;
   }).filter(Boolean);
 }
@@ -237,6 +240,24 @@ function asValue(item) {
   return String(typeof item === 'object' && item ? item.value ?? item.text : item);
 }
 
+/**
+ * The choice value a page meant. Pages that draw the platform's pictures often answer
+ * with what they showed (the file name from question.media) instead of the choice value
+ * image_N; the name points at exactly one drawn file, so it is taken as that file's value.
+ */
+function choiceValueOf(item, choices) {
+  const v = asValue(item);
+  const list = choices || [];
+  if (list.some((c) => c.value === v)) return v;
+  // A file name only (a URL stays refused, as before).
+  const plain = typeof item === 'object' && item ? item.name : v;
+  if (!plain || /[/:?]/.test(String(plain))) return v;
+  // Two drawn files can carry the same name (same file name in two folders): then the name
+  // does not say which one was meant, and the answer is refused rather than guessed.
+  const hits = list.filter((c) => c.imageUrl && c.name === siteMediaName(String(plain)));
+  return hits.length === 1 ? hits[0].value : v;
+}
+
 /** Check one answer (one trial for repeated questions) against its question. */
 export function validateSiteAnswer(question, value, choices = question?.choices) {
   const kind = question?.kind;
@@ -279,7 +300,7 @@ export function validateSiteAnswer(question, value, choices = question?.choices)
       if (typeof value !== 'boolean') return fail('Expected true or false');
       return { ok: true, value };
     case 'choice': {
-      const v = asValue(value);
+      const v = choiceValueOf(value, choices);
       if (!allowed.includes(v)) return fail(`Expected one of ${allowed.join(', ')}`);
       // The "no preference" button is offered to the page under its label;
       // it is stored as the platform's tie value, so analysis counts it as a tie.
@@ -288,14 +309,14 @@ export function validateSiteAnswer(question, value, choices = question?.choices)
     }
     case 'multiChoice': {
       if (!Array.isArray(value)) return fail('Expected an array of choice values');
-      const list = value.map(asValue);
+      const list = value.map((item) => choiceValueOf(item, choices));
       if (list.some((v) => !allowed.includes(v))) return fail(`Every item must be one of ${allowed.join(', ')}`);
       if (new Set(list).size !== list.length) return fail('Choice values must be unique');
       return { ok: true, value: list };
     }
     case 'ranking': {
       if (!Array.isArray(value)) return fail('Expected an array of choice values, best first');
-      const list = value.map(asValue);
+      const list = value.map((item) => choiceValueOf(item, choices));
       const ranked = allowed.filter((v) => !(choices || []).find((c) => c.value === v)?.tie);
       if (new Set(list).size !== list.length) return fail('Ranking items must be unique');
       if (list.some((v) => !ranked.includes(v))) return fail(`Every item must be one of ${ranked.join(', ')}`);
