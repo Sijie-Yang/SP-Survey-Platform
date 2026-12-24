@@ -143,15 +143,17 @@ export function extractEmbeddedScheme(html) {
   }
 }
 
-export const SITE_RESUME_WARNING = 'index.html never reads the answers already recorded (ctx.answers in SPSite.onReady, or SPSite.getAnswers()), so a participant who refreshes the page or comes back later starts again from the first screen. Continue at the first screen that has no answer yet.';
+export const SITE_RESUME_WARNING = 'index.html never continues where a participant stopped (flow.start() with no argument on a page that uses SPSite.flow, or reading ctx.answers in SPSite.onReady / SPSite.getAnswers()), so a participant who refreshes the page or comes back later starts again from the first screen. Continue at the first screen that has no answer yet.';
 
 /**
- * Whether the page looks at the answers recorded so far, which it needs to
- * continue after a refresh. The embedded survey JSON and the preview shim
+ * Whether the page continues after a refresh: it looks at the answers recorded
+ * so far, or lets SPSite.flow open the screen where the participant stopped. The embedded survey JSON and the preview shim
  * (which defines getAnswers itself) do not count.
  */
 export function pageReadsAnswers(html) {
   const text = stripSitePreviewShim(html).replace(/<script\b[^>]*id=["']sp-scheme["'][^>]*>[\s\S]*?<\/script>/i, '');
+  // SPSite.flow started with no argument continues at the screen and round the platform kept.
+  if (/SPSite\s*\.\s*flow\s*\(/.test(text) && /\.start\s*\(\s*\)/.test(text)) return true;
   return /\.answers\b|getAnswers\s*\(/.test(text);
 }
 
@@ -191,7 +193,7 @@ export function checkSiteHtml(html, questionNames = [], { allowedHosts = [], raw
     return { errors, warnings };
   }
   if (!/SPSite\.answer\s*\(/.test(text)) errors.push('index.html never calls SPSite.answer(...), so no answers would be recorded.');
-  if (!/SPSite\.complete\s*\(/.test(text)) errors.push('index.html never calls SPSite.complete(), so participants could not submit.');
+  if (!/SPSite\.(complete|flow)\s*\(/.test(text)) errors.push('index.html never calls SPSite.complete(), so participants could not submit.');
   if (/SPSkill\./.test(text)) errors.push('index.html uses the old SPSkill API; use SPSite instead.');
   if (/\b(fetch\s*\(|XMLHttpRequest|WebSocket|EventSource|navigator\.sendBeacon)/.test(text)) {
     const handled = /SPSite\.on(Request|Submit)\s*\(/.test(text);

@@ -105,7 +105,7 @@ describe('validateSpSchemePackage', () => {
     const report = check(readSpSchemeUpload(buildExampleZip()));
     expect(messages(report.errors)).toBe('');
     expect(report.summary).toMatchObject({ pageCount: 3, questionCount: 3, hasSite: true });
-    expect(report.site.html).toContain('SPSite.complete');
+    expect(report.site.html).toContain('SPSite.flow(');
     expect(report.site.html).not.toContain('sp-site-preview');
     expect(report.site.id).toMatch(/^site-[0-9a-f]{16}$/);
   });

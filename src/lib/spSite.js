@@ -10,6 +10,7 @@
  */
 
 import { rankCountOf } from './rankingStats.js';
+import { SP_SITE_FLOW_SOURCE } from './spSiteFlow.js';
 import { applyMediaToElement } from './surveyMediaInjection';
 import { sliderScale } from './sliderScale';
 import { normalizeMediaEntry } from './mediaUtils';
@@ -1492,6 +1493,8 @@ export const SP_SITE_SDK_SOURCE = `
       });
       post({ type: 'screens', list: clean, canShow: !!screenShow });
     },
+    // The screens kept by the platform: one list of { id, title, draw }, next(), to(id), finish(); see spSiteFlow.js.
+    ${SP_SITE_FLOW_SOURCE}
     // Say which screen is on show now (its id from SPSite.screens), each time one is drawn.
     showing: function (id) { showingNow = String(id == null ? '' : id).slice(0, 80); post({ type: 'showing', id: showingNow }); },
     getAnswers: function () { return answers; },

@@ -136,7 +136,10 @@ describe('SP-Scheme page writer', () => {
     assert.equal(contentsProblems('<script>SPSite.screens([{ id: "a" }], show); SPSite.showing("a");</script>').length, 0);
     // The spec's own example page gives its contents.
     assert.equal(contentsProblems(buildExampleSite()).length, 0);
-    const check = checkGeneratedPage(buildExampleSite().replace(/SPSite\.showing\(ids\[n\]\);/, ''));
+    // SPSite.flow keeps the contents and the screen on show for the page.
+    assert.equal(contentsProblems('<script>var flow = SPSite.flow([{ id: "a", title: "A", draw: a }]); flow.start();</script>').length, 0);
+    const byHand = '<script>SPSite.onReady(function () { SPSite.screens([{ id: "a" }], function () {}); SPSite.answer("consent", true); SPSite.complete(); });</script>';
+    const check = checkGeneratedPage(buildExampleSite().replace(/<script>\s*SPSite\.onReady[\s\S]*<\/script>/, byHand));
     assert.equal(check.ok, false);
     assert.match(check.problems[0].message, /SPSite\.showing\(id\)/);
   });
@@ -355,13 +358,13 @@ describe('SP-Scheme page writer', () => {
 });
 
 describe('a page that would start over after a refresh', () => {
-  // Passes the check but never looks at the recorded answers.
-  const STARTS_OVER = GOOD.replaceAll('ctx.answers', 'ctx.earlier');
+  // Passes the check but always opens its first screen: it neither lets SPSite.flow continue nor reads the recorded answers.
+  const STARTS_OVER = GOOD.replace('  flow.start();', "  flow.start('welcome');");
 
   it('gets one round to continue where the answers stop', async () => {
     const { chat, calls } = fakeChat([fenced(STARTS_OVER, 'Made it.'), fenced(GOOD, 'Now it continues.'), 'OK']);
     const out = await writeSpSchemePage({ chat, route: ROUTE, request: 'Rate street safety' });
-    assert.match(calls[1].messages.at(-1).content, /never reads the answers already recorded/);
+    assert.match(calls[1].messages.at(-1).content, /never continues where a participant stopped/);
     assert.equal(out.html, GOOD);
     assert.equal(out.check.resumes, true);
     assert.equal(out.passed, true);
@@ -370,7 +373,7 @@ describe('a page that would start over after a refresh', () => {
   it('is asked once and still saved when the model does not manage', async () => {
     const { chat, calls } = fakeChat([fenced(STARTS_OVER, 'Made it.'), fenced(STARTS_OVER, 'Same.'), 'OK']);
     const out = await writeSpSchemePage({ chat, route: ROUTE, request: 'Rate street safety' });
-    assert.equal(calls.filter((c) => /never reads the answers already recorded/.test(c.messages.at(-1).content)).length, 1);
+    assert.equal(calls.filter((c) => /never continues where a participant stopped/.test(c.messages.at(-1).content)).length, 1);
     assert.equal(out.passed, true);
     assert.equal(out.check.resumes, false);
   });

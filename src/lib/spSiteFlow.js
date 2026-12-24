@@ -1,0 +1,115 @@
+/**
+ * SPSite.flow: the part of a page that is the same in every study, kept by the
+ * platform instead of written again by each page: which screen and which round
+ * is on show, going on, coming back after a refresh, the contents the preview
+ * and the walk-through read, and submitting at the end.
+ *
+ * Why (2026-12-24): pages written by a model kept their screens in several
+ * lists that had to agree and wrote their own next(); one page dropped a list
+ * and stopped on its first screen ("screens is not defined"), another went
+ * "next" after its last round and never called SPSite.complete(), so nobody
+ * could submit. With flow a page gives ONE list and says next(); there is
+ * nothing to leave out. What a screen shows and where it goes next (next, to
+ * another screen by id, finish early) stays the page's own choice.
+ *
+ * A list entry: { id, title, draw, rounds?, end?, screenedOut? }.
+ * - draw(round, flow) draws the screen (round counts from 0; 0 for a screen that
+ *   does not repeat).
+ * - rounds: N makes next() go through N rounds before the next screen, so the
+ *   page keeps no counter of its own.
+ * - end: true marks a screen that ends the study (a thank-you, a "you do not
+ *   qualify" with screenedOut: true). Going to it SUBMITS first: a page cannot
+ *   show "thank you" with nothing saved. A participant then gets the
+ *   platform's own completion page and never the page's end screen as well (two
+ *   last pages); the end screen is drawn only in a preview, once the submit is
+ *   accepted. next() never walks into an end screen on the way.
+ * - start() with no argument continues where this participant stopped: the
+ *   platform keeps the page's storage with their draft.
+ *
+ * Inside the source (kept free of comments, as every page carries a copy):
+ * - roundsOf: rounds may be a number or a function that gives one; 1 when absent.
+ * - keep/kept: the place is saved on the platform only (S.platform); a page
+ *   opened by itself starts afresh, as its answers do. End screens are not kept.
+ * - submit: one submit; a second press, or an end screen with a button of its
+ *   own, gets the same reply; a refused submit stays where it was and may be
+ *   tried again.
+ * - The function given to S.screens opens a screen for the contents (preview,
+ *   walk-through): it draws, and neither submits nor saves the place.
+ *
+ * The same source runs in the platform runtime (spSite.js) and in the page's
+ * own preview stand-in (spScheme.js): it only uses SPSite's public calls.
+ * Plain ES5, no template literals and no backslashes, as it is pasted into both.
+ */
+export const SP_SITE_FLOW_SOURCE = `flow: function (list) {
+      var S = window.SPSite, items = [], at = -1, round = 0, ended = null, KEY = 'sp-flow';
+      (Array.isArray(list) ? list : []).forEach(function (x) { if (x && x.id != null && typeof x.draw === 'function') items.push(x); });
+      function find(id) { for (var i = 0; i < items.length; i += 1) if (String(items[i].id) === String(id)) return i; return -1; }
+      function roundsOf(i) {
+        var r = items[i] ? items[i].rounds : 1;
+        if (typeof r === 'function') { try { r = r(); } catch (e) { r = 1; } }
+        r = Math.floor(Number(r));
+        return r > 1 ? r : 1;
+      }
+      function keep() {
+        if (S.platform !== true || at < 0 || items[at].end) return;
+        try { window.localStorage.setItem(KEY, JSON.stringify({ id: String(items[at].id), round: round })); } catch (e) { }
+      }
+      function kept() {
+        if (S.platform !== true) return null;
+        try { var k = JSON.parse(window.localStorage.getItem(KEY) || 'null'); return k && k.id != null ? k : null; } catch (e) { return null; }
+      }
+      function show(i, r, remember) {
+        if (i < 0 || i >= items.length) return false;
+        at = i;
+        round = Math.max(0, Math.min(roundsOf(i) - 1, Math.floor(Number(r)) || 0));
+        if (remember) keep();
+        S.showing(items[i].id);
+        items[i].draw(round, api);
+        return true;
+      }
+      function moved() { return Promise.resolve({ ok: true, moved: true }); }
+      function nextScreen(from) { for (var i = from + 1; i < items.length; i += 1) if (!items[i].end) return i; return -1; }
+      function endScreen(out) { for (var i = 0; i < items.length; i += 1) if (items[i].end && !!items[i].screenedOut === out) return i; return -1; }
+      function submit(out, endAt) {
+        if (ended) return ended;
+        ended = Promise.resolve(S.complete(out ? { screenedOut: true } : undefined)).then(function (reply) {
+          if (!reply || reply.ok !== true) { ended = null; return reply || { ok: false, error: 'The answers were not submitted.' }; }
+          if (endAt >= 0 && !(S.platform === true && !(S.isPreview && S.isPreview()))) show(endAt, 0, false);
+          return reply;
+        });
+        return ended;
+      }
+      var api = {
+        start: function (id, r) {
+          var i = -1, k;
+          if (id == null) { k = kept(); if (k) { i = find(k.id); r = k.round; } }
+          else i = typeof id === 'number' ? id : find(id);
+          if (i < 0 || i >= items.length) { i = nextScreen(-1); r = 0; }
+          return show(i < 0 ? 0 : i, r, true);
+        },
+        next: function () {
+          if (ended) return ended;
+          if (at >= 0 && round + 1 < roundsOf(at)) { show(at, round + 1, true); return moved(); }
+          var i = nextScreen(at);
+          if (i >= 0) { show(i, 0, true); return moved(); }
+          return submit(false, endScreen(false));
+        },
+        to: function (id, r) {
+          var i = find(id);
+          if (i < 0) return Promise.resolve({ ok: false, error: 'Unknown screen "' + id + '"' });
+          if (items[i].end) return submit(!!items[i].screenedOut, i);
+          if (ended) return ended;
+          show(i, r, true);
+          return moved();
+        },
+        finish: function (opts) { var out = !!(opts && opts.screenedOut); return submit(out, endScreen(out)); },
+        redraw: function () { return show(at, round, false); },
+        current: function () { return at < 0 ? null : String(items[at].id); },
+        index: function () { return at; },
+        count: function () { return items.length; },
+        round: function () { return round; },
+        rounds: function () { return at < 0 ? 1 : roundsOf(at); }
+      };
+      S.screens(items, function (id) { var i = find(id); if (i < 0) i = 0; show(i, i === at ? round : 0, false); });
+      return api;
+    },`;
