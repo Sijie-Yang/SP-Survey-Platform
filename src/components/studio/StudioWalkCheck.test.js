@@ -272,6 +272,38 @@ test('a question answered again on screen after screen: named, and the AI is tol
   expect(onAskAi.mock.calls[0][0]).toContain('pass { key: <the file or step this screen is about>, shown: [<the file on screen>] }');
 });
 
+test('more rounds than declared: the question, both numbers and what happens are named, and the AI is asked to change the page', async () => {
+  const rounds = { name: 'pair_preference', declared: 5, played: 20, fromOne: false };
+  const error = 'pair_preference repeats 5 times and the page passed { trial: 5 }: pass { trial: 0…4 } (the first round is 0)';
+  const stops = { ran: true, finished: false, steps: 9, problems: [], stuck: { kind: 'mismatch', screen: 'Which do you prefer?', button: '', answered: ['consent'], error, rounds } };
+  const sent = walkFixRequest(stops, L);
+  expect(sent).toContain('"pair_preference" is declared with 5 rounds, and the page played on to round 20. The platform takes 5 rounds only, so participants are stuck at round 6.');
+  expect(sent).toContain('Change the page, not the declaration: "pair_preference" must play exactly 5 rounds.');
+  expect(sent).toContain('SPSite.getQuestion("pair_preference").trialCount');
+  expect(sent).not.toContain('Put them right in the sp-scheme block');
+  expect(sent).not.toContain('does not say which round');
+  // The page went on all the same: nothing stops, the answers of the extra rounds are lost.
+  const silent = { ...stops, stuck: { ...stops.stuck, silent: true, screen: '' } };
+  expect(walkFixRequest(silent, L)).toContain('the answers from round 6 on are not saved');
+  expect(walkRequestKind(silent)).toBe('fix');
+  // Rounds counted from 1.
+  const fromOne = { ...stops, stuck: { ...stops.stuck, rounds: { ...rounds, played: 6, fromOne: true } } };
+  expect(walkFixRequest(fromOne, L)).toContain('the page counts them 1 to 5 where the platform counts 0 to 4');
+  expect(walkFixRequest(fromOne, L)).toContain('the first round passes { trial: 0 } and the last { trial: 4 }');
+  const submit = { ...fromOne, stuck: { ...fromOne.stuck, kind: 'early_end', missing: ['pair_preference'], error: 'SPSite.complete() was refused: required questions are unanswered: pair_preference' } };
+  expect(walkFixRequest(submit, L)).toContain('the first is never filled, so participants cannot submit');
+  // Other questions found on the same walk keep their own advice (the declaration).
+  const more = { ...stops, stuck: { ...stops.stuck, others: [{ name: 'comfort', error: 'comfort: Expected a number from 1 to 5' }] } };
+  expect(walkFixRequest(more, L)).toContain('1. comfort: Expected a number from 1 to 5. To do: the page records a number outside the declared range');
+  // On the banner.
+  const walk = jest.fn(async () => silent);
+  show({ walk, onAskAi: jest.fn() });
+  await afterWalk();
+  expect(screen.getByTestId('studio-walk-stuck')).toHaveTextContent('Some answers are not saved');
+  expect(screen.getByTestId('studio-walk-rounds')).toHaveTextContent('declared with 5 rounds, and the page played on to round 20');
+  expect(screen.getByTestId('studio-walk-stuck')).not.toHaveTextContent('lowest and highest');
+});
+
 test('several questions that refuse what the page records are listed together, each with what to change', () => {
   const found = {
     ran: true, finished: false, steps: 6, problems: [],

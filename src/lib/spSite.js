@@ -637,7 +637,9 @@ export function applySiteAnswer(question, previous, value, { trial, shown, key, 
   if (question.trialCount > 1) {
     const index = Number(trial);
     if (!Number.isInteger(index) || index < 0 || index >= question.trialCount) {
-      return fail(`${question.name} repeats ${question.trialCount} times: pass { trial: 0…${question.trialCount - 1} }`);
+      // A round past the declared number (or rounds counted from 1): said as such, so it is not taken for a missing { trial }.
+      const past = Number.isInteger(index) && index >= question.trialCount ? ` and the page passed { trial: ${index} }` : '';
+      return fail(`${question.name} repeats ${question.trialCount} times${past}: pass { trial: 0…${question.trialCount - 1} }${past ? ' (the first round is 0)' : ''}`);
     }
     const slot = question.trials?.[index] || {};
     const next = isTrialsAnswer(previous) && previous.trials.length === question.trialCount

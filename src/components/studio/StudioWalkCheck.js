@@ -163,10 +163,49 @@ export function mismatchAdvice(error, L) {
   return L('declare the question as the type the page really records', '按页面实际记录的内容声明题型');
 }
 
+/**
+ * A page that passes rounds its question does not have (`stuck.rounds` of the walk): what happens to
+ * participants and what the AI is to change. More rounds than declared, or rounds counted from 1.
+ * Here the page is put right, not the declaration: the declared number is what the researcher asked for.
+ * @returns {{ what: string, ask: string }|null}
+ */
+export function roundsFault(stuck, L) {
+  const r = stuck?.rounds;
+  if (!r || !r.name || !(r.declared > 1)) return null;
+  const last = r.declared - 1;
+  const effect = stuck.kind === 'early_end' ? 'submit' : stuck.silent ? 'lost' : 'stuck';
+  if (r.fromOne) {
+    const then = {
+      stuck: L(' The platform refuses the last round, so participants are stuck there.', '最后一轮平台不收，参与者会卡在那里。'),
+      lost: L(' The platform refuses the last round, so its answer is not saved.', '最后一轮平台不收，那一轮的回答存不下来。'),
+      submit: L(' The platform refuses the last round and the first is never filled, so participants cannot submit.', '最后一轮平台不收，第一轮的位置一直空着，参与者交不了卷。'),
+    }[effect];
+    return {
+      what: L(`"${r.name}" is declared with ${r.declared} rounds, and the page counts them 1 to ${r.declared} where the platform counts 0 to ${last}.`, `「${r.name}」声明了 ${r.declared} 轮，页面把轮次从 1 数到 ${r.declared}，平台是从 0 数到 ${last}。`) + then,
+      ask: L(
+        `Change the page, not the declaration: count the rounds of "${r.name}" from 0, so that the first round passes { trial: 0 } and the last { trial: ${last} }.`,
+        `请改页面，不要改声明："${r.name}" 的轮次从 0 开始数，第一轮传 { trial: 0 }，最后一轮传 { trial: ${last} }。`,
+      ),
+    };
+  }
+  const then = {
+    stuck: L(` The platform takes ${r.declared} rounds only, so participants are stuck at round ${r.declared + 1}.`, `平台只收 ${r.declared} 轮，参与者会卡在第 ${r.declared + 1} 轮。`),
+    lost: L(` The platform takes ${r.declared} rounds only: the answers from round ${r.declared + 1} on are not saved.`, `平台只收 ${r.declared} 轮，第 ${r.declared + 1} 轮起的回答存不下来。`),
+    submit: L(` The platform takes rounds 0 to ${last} only, so one round stays empty and participants cannot submit.`, `平台只收第 0 到 ${last} 轮，有一轮一直空着，参与者交不了卷。`),
+  }[effect];
+  return {
+    what: L(`"${r.name}" is declared with ${r.declared} rounds, and the page played on to round ${r.played}.`, `「${r.name}」声明了 ${r.declared} 轮，页面却播放到了第 ${r.played} 轮。`) + then,
+    ask: L(
+      `Change the page, not the declaration: "${r.name}" must play exactly ${r.declared} rounds. Take that number from the question (SPSite.getQuestion("${r.name}").trialCount), not from how many files or pairs the media library holds. Only if the researcher asked for more rounds, set trialCount to that number instead.`,
+      `请改页面，不要改声明："${r.name}" 必须正好播放 ${r.declared} 轮，轮数从题目读（SPSite.getQuestion("${r.name}").trialCount），不要按素材库里有多少文件或多少对来定。只有研究者明确要过更多轮，才把 trialCount 改成那个数。`,
+    ),
+  };
+}
+
 /** "name (reason): what to do" for every question whose recorded value was refused. */
-function mismatchList(stuck, L) {
+function mismatchList(stuck, L, { othersOnly = false } = {}) {
   const first = { name: /^([^\s:]+)( trial \d+)?:/.exec(String(stuck?.error || ''))?.[1] || '', error: String(stuck?.error || '') };
-  return [first, ...(stuck?.others || [])].map((m, i) => `${i + 1}. ${m.name ? `${m.name}: ` : ''}${m.error.replace(/^[^\s:]+( trial \d+)?: /, '')}${L('. To do: ', '。改法：')}${mismatchAdvice(m.error, L)}`).join('\n');
+  return [...(othersOnly ? [] : [first]), ...(stuck?.others || [])].map((m, i) => `${i + 1}. ${m.name ? `${m.name}: ` : ''}${m.error.replace(/^[^\s:]+( trial \d+)?: /, '')}${L('. To do: ', '。改法：')}${mismatchAdvice(m.error, L)}`).join('\n');
 }
 
 /** "streets 10, parks 6": what each folder holds now. */
@@ -281,6 +320,13 @@ function walkFixText(result, L) {
   const stuck = result?.stuck || {};
   const screen = stuck.screen ? L(`the screen "${stuck.screen}"`, `「${stuck.screen}」这一屏`) : L('one screen', '某一屏');
   const button = stuck.button ? L(` after pressing "${stuck.button}"`, `，按“${stuck.button}”之后`) : L('', '');
+  const rounds = roundsFault(stuck, L);
+  if (rounds) {
+    const also = (stuck.others || []).length
+      ? L(`\nThe walk also found these questions, whose declaration does not accept what the page records. Put these right in the sp-scheme block and leave the page's controls as they are:\n${mismatchList(stuck, L, { othersOnly: true })}\n`, `\n试走还发现下面这些题的声明不接受页面记录的值。这些请在 sp-scheme 里把声明改对，页面上的控件保持原样：\n${mismatchList(stuck, L, { othersOnly: true })}\n`)
+      : ' ';
+    return L(`The platform walked through the page as a participant. ${rounds.what} ${rounds.ask}${also}Change nothing else.`, `平台以参与者的身份把页面走了一遍。${rounds.what}${rounds.ask}${also.trim() ? also : ''}其他内容不要改。`);
+  }
   if (stuck.kind === 'early_end') {
     const missing = (stuck.missing || []).join(L(', ', '、'));
     if (stuck.recovered) {
@@ -724,7 +770,8 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
     );
   }
   const dead = DEAD_KINDS.has(stuck.kind);
-  const undeclared = undeclaredAnswerName(stuck);
+  const rounds = roundsFault(stuck, L);
+  const undeclared = rounds ? '' : undeclaredAnswerName(stuck);
   const screen = stuck.screen ? L(`the screen "${stuck.screen}"`, `「${stuck.screen}」这一屏`) : L('one screen', '某一屏');
   const fix = askButton(dead ? L('Let AI fix it', '让 AI 修好') : L('Let AI check it', '让 AI 看看'));
   // A page without contents: said under every result, and the AI request asks for them as well.
@@ -768,12 +815,13 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
   }
   return (
     <Alert severity="error" sx={{ mb: 1.5 }} data-testid="studio-walk-stuck">
-      <AlertTitle>{stuck.kind === 'screen_broken' ? L('Some screens do not open', '有几屏打不开') : stuck.kind === 'unrecorded' ? L('Participants cannot submit', '参与者交不了卷') : stuck.kind === 'early_end' ? (stuck.silent ? L('Some participants\' answers are not saved', '有一部分参与者的回答存不下来') : L('Some participants cannot submit', '有一部分参与者交不了卷')) : L('This page cannot be finished', '这个页面走不到最后')}</AlertTitle>
+      <AlertTitle>{rounds && stuck.silent ? L('Some answers are not saved', '有些回答存不下来') : stuck.kind === 'screen_broken' ? L('Some screens do not open', '有几屏打不开') : stuck.kind === 'unrecorded' ? L('Participants cannot submit', '参与者交不了卷') : stuck.kind === 'early_end' ? (stuck.silent ? L('Some participants\' answers are not saved', '有一部分参与者的回答存不下来') : L('Some participants cannot submit', '有一部分参与者交不了卷')) : L('This page cannot be finished', '这个页面走不到最后')}</AlertTitle>
+      {rounds && <span data-testid="studio-walk-rounds">{rounds.what}</span>}
       {stuck.kind === 'mismatch' && undeclared && L(
         `The automatic walk-through stops at ${screen}: the page records an answer named "${undeclared}", but no question with that name is declared, so the platform refuses it and the page does not go on. Every participant would be stuck here.`,
         `自动试走停在${screen}：页面在这里记录了一个名叫“${undeclared}”的答案，但问卷里没有声明这道题，平台不接受，页面就走不下去。每位参与者都会卡在这里。`,
       )}
-      {stuck.kind === 'mismatch' && !undeclared && L(
+      {stuck.kind === 'mismatch' && !undeclared && !rounds && L(
         `The walk-through tried the lowest and highest answer at ${screen}, and the platform refused what the page recorded (${stuck.error}). Participants who give that answer would be stuck here.`,
         `自动试走在${screen}试了最低和最高的答案，平台拒绝了页面记录的值（${stuck.error}）。给出这个答案的参与者会卡在这里。`,
       )}
@@ -789,19 +837,19 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
         `The page stops with a script error (${stuck.error}), so participants may see only "Loading…" or a screen that does not go on.`,
         `页面出了脚本错误（${stuck.error}），参与者可能只看到“Loading…”，或者停在某一屏走不下去。`,
       )}
-      {stuck.kind === 'early_end' && stuck.recovered && L(
+      {stuck.kind === 'early_end' && !rounds && stuck.recovered && L(
         `With some choices the page skips required questions (${(stuck.missing || []).join(', ')}), and the submit at the end is refused. Those participants have to go back and answer what they were meant to skip.`,
         `选某些选项时，页面跳过了必答题（${(stuck.missing || []).join('、')}），最后提交被拒绝。这些参与者要回头把本该跳过的题补答完才能交卷。`,
       )}
-      {stuck.kind === 'early_end' && stuck.silent && L(
+      {stuck.kind === 'early_end' && !rounds && stuck.silent && L(
         `With some choices the page stops at ${screen} and never submits. Participants who take that path see a last screen, but their answers are not saved.`,
         `选某些选项时，页面停在${screen}，没有提交。走这条路的参与者看到的是结束画面，但他们的回答没有存下来。`,
       )}
-      {stuck.kind === 'early_end' && !stuck.recovered && !stuck.silent && !(stuck.refused || []).length && L(
+      {stuck.kind === 'early_end' && !rounds && !stuck.recovered && !stuck.silent && !(stuck.refused || []).length && L(
         `With some choices the page ends the survey at ${screen} while required questions are unanswered (${(stuck.missing || []).join(', ')}). Participants who take that path could never submit.`,
         `选某些选项时，页面在${screen}就结束了问卷，但必答题还没有答（${(stuck.missing || []).join('、')}）。走这条路的参与者永远交不了卷。`,
       )}
-      {stuck.kind === 'early_end' && !stuck.recovered && !stuck.silent && (stuck.refused || []).length > 0 && L(
+      {stuck.kind === 'early_end' && !rounds && !stuck.recovered && !stuck.silent && (stuck.refused || []).length > 0 && L(
         `The page recorded ${stuck.refused.map((item) => item.name).join(', ')} on the way, but the platform refused those answers${stuck.refused[0].message ? ` ("${stuck.refused[0].message}")` : ''} and the page went on all the same. At ${screen} these required questions are still unanswered, so participants could never submit.`,
         `页面在途中记录了 ${stuck.refused.map((item) => item.name).join('、')}，但平台拒绝了这些答案${stuck.refused[0].message ? `（“${stuck.refused[0].message}”）` : ''}，页面却照样往下走了。到${screen}时这些必答题仍然没有答案，参与者永远交不了卷。`,
       )}

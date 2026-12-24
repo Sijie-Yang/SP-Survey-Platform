@@ -321,6 +321,11 @@ export function walkSite(html, {
     const order = new Map(questions.map((q, i) => [q.name, i]));
     const seenPics = new Set();
     const sdkRefused = new Map();
+    // Per question with a declared number of rounds: the rounds the page recorded, and the highest round
+    // it passed beyond that number (refused by the platform): the page plays more rounds than it declares,
+    // or counts them from 1.
+    const roundsDone = new Map();
+    const roundsPast = new Map();
     const post = (message) => frame.contentWindow?.postMessage({ source: 'sp-site-host', ...message }, '*');
     // Position, files, records and the shared table answer from memory; the position is a made-up
     // point, so the walk never asks the researcher's browser for theirs.
@@ -363,6 +368,11 @@ export function walkSite(html, {
         const result = question
           ? applySiteAnswer(question, answers[data.name], data.value, { trial: data.trial, shown: data.shown, key: data.key, screen: data.screen }, media)
           : { ok: false, reason: `Unknown question "${data.name}"` };
+        const round = question?.trialCount > 1 && data.key == null && data.trial != null ? Number(data.trial) : NaN;
+        if (result.ok && Number.isInteger(round)) roundsDone.set(data.name, (roundsDone.get(data.name) || new Set()).add(round));
+        if (!result.ok && Number.isInteger(round) && round >= question.trialCount && /repeats \d+ times/.test(String(result.reason))) {
+          roundsPast.set(data.name, Math.max(round, roundsPast.get(data.name) ?? -1));
+        }
         if (result.ok) {
           accepted += 1;
           if (result.stored == null) delete answers[data.name]; else answers[data.name] = result.stored;
@@ -659,6 +669,12 @@ export function walkSite(html, {
         // Pictures the page showed with no file address (src="" or "undefined"): an empty frame for the participant.
         blankPictures: blankPictures.slice(0, 5),
         mismatches,
+        // Rounds the page passed beyond the declared number: { name, declared, played, fromOne }.
+        // fromOne: only the round right after the last one, and round 0 never came: the page counts from 1.
+        extraRounds: [...roundsPast.entries()].map(([name, top]) => {
+          const declared = byName.get(name).trialCount;
+          return { name, declared, played: top + 1, fromOne: top === declared && !(roundsDone.get(name) || new Set()).has(0) };
+        }),
       });
     };
     window.addEventListener('message', onMessage);
@@ -722,6 +738,8 @@ export async function walkStudyPage(config, pool = [], projectPrefix = null, { w
   const unshown = new Set();
   // Pictures some walk saw on screen with no file address (the participant gets an empty frame).
   const blank = new Set();
+  // Questions for which the page passed a round beyond the declared number (any of the walks): the widest seen.
+  const extraRounds = new Map();
   // The page can be finished, and what it stores would be counted wrongly or is lost: said only when nothing else is wrong.
   // Every question some walk recorded, and the script errors the page threw on a walk that reached the end.
   const recorded = new Set();
@@ -735,8 +753,23 @@ export async function walkStudyPage(config, pool = [], projectPrefix = null, { w
     const neverRecorded = padded.questions.filter((q) => q.kind !== 'display' && !recorded.has(q.name)).map((q) => q.name);
     return { ...result, neverRecorded, scriptErrors: [...errors].slice(0, 3) };
   };
+  // The page passed a round its question does not have (more rounds than declared, or counted from 1).
+  // Where a walk stopped on it, or the submit was refused for it, that fault is named by its rounds; a
+  // page that went on all the same reaches the end, and those rounds' answers were never stored (`silent`).
+  const extraRound = (result) => {
+    if (!result.ran || !extraRounds.size) return result;
+    const stuck = result.stuck;
+    if (!result.finished) {
+      const named = stuck?.kind === 'mismatch' ? [...extraRounds.values()].find((item) => String(stuck.error || '').startsWith(`${item.name} repeats `))
+        : stuck?.kind === 'early_end' ? [...extraRounds.values()].find((item) => (stuck.missing || []).includes(item.name)) : null;
+      return named ? { ...result, stuck: { ...stuck, rounds: named } } : result;
+    }
+    if (result.screenedOut) return result;
+    const [first] = extraRounds.values();
+    return { ...result, finished: false, stuck: { kind: 'mismatch', silent: true, rounds: first, screen: '', button: '', answered: [], error: `${first.name} repeats ${first.declared} times and the page passed { trial: ${first.played - 1} }` } };
+  };
   const storedTwice = (found) => {
-    const result = unmet(found);
+    const result = extraRound(unmet(found));
     if (!(result.ran && result.finished)) return result;
     if (repeated.size) return { ...result, finished: false, stuck: { kind: 'repeats', questions: [...repeated], screen: '', button: '', answered: [], error: '' } };
     if (overwritten.size) return { ...result, finished: false, stuck: { kind: 'overwrites', questions: [...overwritten], screen: '', button: '', answered: [], error: '' } };
@@ -756,6 +789,10 @@ export async function walkStudyPage(config, pool = [], projectPrefix = null, { w
     (result.overwritten || []).forEach((name) => overwritten.add(name));
     (result.unseenMedia || []).forEach((name) => unshown.add(name));
     (result.blankPictures || []).forEach((text) => blank.add(text));
+    (result.extraRounds || []).forEach((item) => {
+      const before = extraRounds.get(item.name);
+      if (!before || item.played > before.played) extraRounds.set(item.name, item);
+    });
     if (Array.isArray(result.recordedNames)) told = true;
     (result.recordedNames || []).forEach((name) => recorded.add(name));
     if (result.ran && result.finished && !result.screenedOut) (result.scriptErrors || []).forEach((text) => errors.add(text));
