@@ -33,6 +33,13 @@
  * - submit: one submit; a second press, or an end screen with a button of its
  *   own, gets the same reply; a refused submit stays where it was and may be
  *   tried again.
+ * - moved: next() and to() answer ONLY about a submit ({ ok: true } or the
+ *   refusal). When they opened another screen or round their promise stays
+ *   open for good: the screen that asked is gone, and whatever it had planned
+ *   for "after next()" must not run over the new screen. (2026-12-24: a model
+ *   added a screen after the last one and left the old last screen's
+ *   "Submitting…" line in place; it ran after the move and wiped the new
+ *   screen, so nobody could finish.)
  * - The function given to S.screens opens a screen for the contents (preview,
  *   walk-through): it draws, and neither submits nor saves the place.
  *
@@ -67,7 +74,7 @@ export const SP_SITE_FLOW_SOURCE = `flow: function (list) {
         items[i].draw(round, api);
         return true;
       }
-      function moved() { return Promise.resolve({ ok: true, moved: true }); }
+      function moved() { return new Promise(function () {}); }
       function nextScreen(from) { for (var i = from + 1; i < items.length; i += 1) if (!items[i].end) return i; return -1; }
       function endScreen(out) { for (var i = 0; i < items.length; i += 1) if (items[i].end && !!items[i].screenedOut === out) return i; return -1; }
       function submit(out, endAt) {
