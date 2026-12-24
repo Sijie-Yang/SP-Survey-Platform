@@ -869,13 +869,14 @@ export const SP_SITE_SDK_SOURCE = `
       var given = el.getAttribute ? el.getAttribute('src') : null;
       if (given != null && /^(img|video|audio|source)$/i.test(el.tagName) && noAddress(given)) {
         if (!onScreen(el)) return;
+        // Where it was seen is read now (the screen may be gone when it is said).
+        var head = document.querySelector('h1,h2,h3,legend');
+        var title = head ? String(head.innerText || head.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 80) : '';
+        var alt = String(el.getAttribute('alt') || '').replace(/\\s+/g, ' ').trim().slice(0, 60);
         // Looked at again a moment later: a frame the page fills in right after drawing it is not a fault.
         laterTimer(function () {
           var now = el.getAttribute('src');
           if (now == null || !noAddress(now)) return;
-          var head = document.querySelector('h1,h2,h3,legend');
-          var title = head ? String(head.innerText || head.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 80) : '';
-          var alt = String(el.getAttribute('alt') || '').replace(/\\s+/g, ' ').trim().slice(0, 60);
           problem('picture', 'A picture is on screen with no file address (src="' + String(now).slice(0, 60) + '"' + (alt ? ', alt "' + alt + '"' : '') + ')' + (title ? ' on the screen "' + title + '"' : ''));
         }, 300);
         return;

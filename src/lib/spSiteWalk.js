@@ -219,6 +219,8 @@ const PROGRESS_STEPS = 30;
 const PROGRESS_SHARE = 0.5;
 const LIMIT_STRETCH = 5;
 
+const LATE_PROBLEM_MS = 450;
+
 const noWalk = (reason) => ({ ran: false, finished: false, steps: 0, stuck: null, problems: [], imagesSeen: 0, reason });
 
 /**
@@ -645,6 +647,9 @@ export function walkSite(html, {
         if (said?.message) stuck = { ...stuck, message: String(said.message).slice(0, 300) };
       }
       if (!finished && stuck && aiAsked.size) stuck = { ...stuck, aiTried: true };
+      // The page's platform script says a picture has no file address a moment after it is drawn (it looks
+      // twice, LATE_PROBLEM_MS apart): a last screen answered and submitted in one press is waited for.
+      if (finished) await new Promise((done) => { setTimeout(done, LATE_PROBLEM_MS); });
       close({
         ran: true, finished, steps, stuck: finished ? null : stuck, hasContents: Boolean(contents && contents.length), aiHelped: aiHelped.slice(0, 10), imagesSeen: seenPics.size, recordedNames: Object.keys(answers), recordCounts: recordCountsOf(answers, questions), scriptErrors: scriptErrors.slice(0, 5), screenedOut: finished && screenedOut, skippedRequired: finished && !screenedOut ? skippedRequired : null, repeatedRounds: questionsWithRepeatedRounds(answers),
         // Recorded again on two or more other screens: every earlier answer of these questions was replaced.
