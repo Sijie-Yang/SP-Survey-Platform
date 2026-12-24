@@ -1393,7 +1393,7 @@ export const SP_SITE_SDK_SOURCE = `
       var shownOk = false, shownError = '';
       if (!screenShow) shownError = 'The page has not given its screens (SPSite.screens).';
       else {
-        try { screenShow(String(d.id || ''), d.round == null ? undefined : Math.max(0, Math.floor(Number(d.round)) || 0)); shownOk = true; } catch (err) { shownError = String(err && err.message || err); console.error(err); }
+        try { screenShow(String(d.id || ''), d.round == null ? undefined : Math.max(0, Math.floor(Number(d.round)) || 0), d.step == null ? undefined : Math.max(0, Math.floor(Number(d.step)) || 0)); shownOk = true; } catch (err) { shownError = String(err && err.message || err); console.error(err); }
       }
       post({ type: 'show-screen-done', requestId: d.requestId, id: String(d.id || ''), ok: shownOk, error: shownError });
     } else if (d.type === 'gaze-point') {
@@ -1491,14 +1491,16 @@ export const SP_SITE_SDK_SOURCE = `
       (Array.isArray(list) ? list : []).forEach(function (item) {
         var id = item && item.id != null ? String(item.id) : '';
         var rounds = Math.min(500, Math.floor(Number(item && item.rounds)) || 1);
-        if (id && clean.length < 200) clean.push({ id: id.slice(0, 80), title: String(item.title || id).replace(/\\s+/g, ' ').slice(0, 120), rounds: rounds > 1 ? rounds : 1 });
+        // The pages inside one round (their titles), when the screen has them.
+        var steps = (item && Array.isArray(item.steps) ? item.steps : []).slice(0, 20).map(function (t) { return String(t == null ? '' : t).replace(/\\s+/g, ' ').slice(0, 80); });
+        if (id && clean.length < 200) clean.push({ id: id.slice(0, 80), title: String(item.title || id).replace(/\\s+/g, ' ').slice(0, 120), rounds: rounds > 1 ? rounds : 1, steps: steps.length > 1 ? steps : [] });
       });
       post({ type: 'screens', list: clean, canShow: !!screenShow });
     },
     // The screens kept by the platform: one list of { id, title, draw }, next(), to(id), finish(); see spSiteFlow.js.
     ${SP_SITE_FLOW_SOURCE}
     // Say which screen is on show now (its id from SPSite.screens), each time one is drawn.
-    showing: function (id, round) { showingNow = String(id == null ? '' : id).slice(0, 80); post({ type: 'showing', id: showingNow, round: Math.max(0, Math.floor(Number(round)) || 0) }); },
+    showing: function (id, round, step) { showingNow = String(id == null ? '' : id).slice(0, 80); post({ type: 'showing', id: showingNow, round: Math.max(0, Math.floor(Number(round)) || 0), step: Math.max(0, Math.floor(Number(step)) || 0) }); },
     getAnswers: function () { return answers; },
     getData: function (name) {
       // The study's own data files (config.json, a CSV) that came with the page.

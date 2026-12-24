@@ -74,7 +74,7 @@ test('the contents show a screen\'s rounds folded under it: unfold, open one rou
   expect(screen.getAllByTestId('sp-site-preview-contents-round').map((row) => row.textContent)).toEqual(['Round 1', 'Round 2', 'Round 3']);
   expect(showScreen).not.toHaveBeenCalled();
   fireEvent.click(screen.getAllByTestId('sp-site-preview-contents-round')[2]);
-  await waitFor(() => expect(showScreen).toHaveBeenCalledWith('rate', 2));
+  await waitFor(() => expect(showScreen).toHaveBeenCalledWith('rate', 2, null));
   act(() => { frameProps.onShowing('rate', 2); });
   expect(screen.getByTestId('sp-site-preview-where')).toHaveTextContent('Screen 2 of 2: Rate the streets · round 3 of 3');
   // The screen on show comes unfolded, with its round ticked; it can be folded again.
@@ -82,6 +82,35 @@ test('the contents show a screen\'s rounds folded under it: unfold, open one rou
   expect(screen.getAllByTestId('sp-site-preview-contents-round')[2]).toHaveClass('Mui-selected');
   fireEvent.click(screen.getByTestId('sp-site-preview-contents-fold'));
   expect(screen.queryAllByTestId('sp-site-preview-contents-round')).toHaveLength(0);
+});
+
+test('the contents go three levels deep: a round that holds several pages lists them, and one can be opened', async () => {
+  render(<SpSitePreview config={config} />);
+  const showScreen = jest.fn().mockResolvedValue({ ok: true });
+  frameProps.controlRef.current = { showScreen };
+  act(() => {
+    frameProps.onScreens([
+      { id: 'intro', title: 'Intro', rounds: 1, steps: ['Read', 'Agree'] },
+      { id: 'trial', title: 'Trial', rounds: 2, steps: ['Look', 'Rate', 'Say why'] },
+    ]);
+    frameProps.onShowing('trial', 1, 1);
+  });
+  expect(screen.getByTestId('sp-site-preview-where')).toHaveTextContent('Screen 2 of 2: Trial · round 2 of 2 · step 2 of 3: Rate');
+  fireEvent.click(screen.getByTestId('sp-site-preview-contents'));
+  const items = screen.getAllByTestId('sp-site-preview-contents-item');
+  expect(items[0]).toHaveTextContent('1. Intro2 steps');
+  expect(items[1]).toHaveTextContent('2. Trial2 rounds · 3 steps each');
+  // The place on show comes unfolded down to its step, which is ticked.
+  expect(screen.getAllByTestId('sp-site-preview-contents-round').map((row) => row.textContent)).toEqual(['Round 1', 'Round 2']);
+  expect(screen.getAllByTestId('sp-site-preview-contents-step').map((row) => row.textContent)).toEqual(['1. Look', '2. Rate', '3. Say why']);
+  expect(screen.getAllByTestId('sp-site-preview-contents-step')[1]).toHaveClass('Mui-selected');
+  fireEvent.click(screen.getAllByTestId('sp-site-preview-contents-step')[2]);
+  await waitFor(() => expect(showScreen).toHaveBeenCalledWith('trial', 1, 2));
+  // A screen that does not repeat lists its steps right under it.
+  fireEvent.click(screen.getByTestId('sp-site-preview-contents'));
+  fireEvent.click(screen.getAllByTestId('sp-site-preview-contents-fold')[0]);
+  fireEvent.click(screen.getAllByTestId('sp-site-preview-contents-step')[1]);
+  await waitFor(() => expect(showScreen).toHaveBeenCalledWith('intro', 0, 1));
 });
 
 describe('when the page ends the survey in the preview', () => {

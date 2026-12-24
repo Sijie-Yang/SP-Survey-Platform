@@ -28,6 +28,8 @@ import EthicsPackDialog from '../admin/EthicsPackDialog';
 import { Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
 import SurveyPreview from '../admin/SurveyPreview';
 import { addPointed } from '../../lib/spSitePick';
+import { noteMarks, orderNotes } from '../../lib/studyNotes';
+import { retypePageText } from '../../lib/agentApi';
 import StudioWalkCheck, { walkVerdict } from './StudioWalkCheck';
 import ConfirmDialog from '../layout/ConfirmDialog';
 import { useOptionalAuth } from '../../contexts/AuthContext';
@@ -60,6 +62,7 @@ import StudioImportFlow, { CopySpecButton } from './StudioImport';
 import StudioMediaTab from './StudioMediaTab';
 import StudioAssistant from './StudioAssistant';
 import StudioComments from './StudioComments';
+import OneLineAlert from './OneLineAlert';
 import ProjectCollaboratorsBar from '../admin/ProjectCollaboratorsBar';
 import StudioLinkCard from './StudioLinkCard';
 import { imageDrawPlan } from '../../lib/imageDrawPlan';
@@ -71,6 +74,9 @@ import { StatusChip, StudioCard, useL, useWriteQueue } from './studioUi';
 
 const STUDIO_TABS = ['survey', 'media', 'results'];
 const AI_PANEL_WIDTH = 400;
+// The column for the contents and comments beside the survey; it opens by itself only where the survey keeps enough room.
+const SIDE_COLUMN_WIDTH = 320;
+const ROOMY = '(min-width:1500px)';
 // The site header above Studio.
 const HEADER_HEIGHT = 64;
 
@@ -246,6 +252,7 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
   const [menuAnchor, setMenuAnchor] = useState(null);
   const theme = useTheme();
   const wide = useMediaQuery(theme.breakpoints.up('lg'), { noSsr: true });
+  const roomy = useMediaQuery(ROOMY, { noSsr: true });
   const savedRef = useRef(onProjectSaved);
   savedRef.current = onProjectSaved;
 
@@ -293,6 +300,17 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
   const [comments, setComments] = useState([]);
   const commentsApi = useRef(null);
   const [commentAt, setCommentAt] = useState(null);
+  // For the comments panel: where the preview is now and its contents, a screen a comment asks to open,
+  // and from the assistant whether the AI is at work and what became of the last round handed to it.
+  const [previewAt, setPreviewAt] = useState({ where: null, screens: [] });
+  const [previewGoTo, setPreviewGoTo] = useState(null);
+  const [notesState, setNotesState] = useState({ busy: false, lastRound: null });
+  // Wide screens keep a column beside the survey for the contents and comments, so the survey is never covered.
+  const sideColumn = Boolean(wide && aiChat && !localMode);
+  const [sideHost, setSideHost] = useState(null);
+  const [sideOpen, setSideOpen] = useState(false);
+  const noteMarksList = useMemo(() => noteMarks(orderNotes(comments, previewAt.screens)), [comments, previewAt.screens]);
+  const onPreviewWhere = useCallback((where, screens) => setPreviewAt({ where: where || null, screens: Array.isArray(screens) ? screens : [] }), []);
   // On a phone the assistant is a tab of its own; on a wide screen it is always beside the tabs.
   useEffect(() => { if (wide && tab === 'ai') setTab('survey'); }, [wide, tab]);
   // "Open preview" under a change the AI saved (the chat sends this; the classic editor opens its own preview).
@@ -657,6 +675,9 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
               onFillSaved={counts.reload}
               onPointSite={pointAi}
               onCommentSite={aiChat && kind === 'page' && !localMode ? setCommentAt : null}
+              siteMarks={aiChat && kind === 'page' && !localMode ? noteMarksList : null}
+              onSiteWhere={onPreviewWhere}
+              siteGoTo={previewGoTo}
               siteQuiet
               siteBarEnd={kind === 'page' ? (
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, ml: 'auto' }} data-testid="studio-preview-tools">
@@ -699,6 +720,7 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
       othersPresent={othersPresent}
       commentsApi={commentsApi}
       onCommentsChange={setComments}
+      onNotesState={setNotesState}
       bare
       card={!wide}
     />
@@ -778,6 +800,20 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
               picked={commentAt}
               onPickedDone={() => setCommentAt(null)}
               onAskedAi={() => { if (!wide) setTab('ai'); }}
+              where={kind === 'page' ? previewAt.where : null}
+              screens={previewAt.screens}
+              busy={notesState.busy}
+              lastRound={notesState.lastRound}
+              onGoTo={(place) => { setTab('survey'); setPreviewGoTo({ screenId: place.screenId, round: place.round ?? null, step: place.step ?? null, key: Date.now() }); }}
+              side={sideColumn}
+              host={sideHost}
+              openAtStart={roomy && kind === 'page'}
+              onOpenChange={setSideOpen}
+              onRetype={kind === 'page' ? async (original, replacement) => {
+                const made = await retypePageText(projectId, original, replacement);
+                if (made?.changed) queue(reloadStudy);
+                return made;
+              } : null}
             />
           )}
           <Tooltip title={L('Settings', '设置')}>
@@ -818,7 +854,7 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
   const alerts = (
     <>
       {nextStep?.step === 'upload' && tab !== 'media' && (
-        <Alert
+        <OneLineAlert
           severity="warning"
           data-testid="studio-next-step"
           data-step="upload"
@@ -850,10 +886,10 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
               'Until then the preview shows the platform\'s sample images.',
               '在这之前，预览里是平台的示例图片。',
             ))}
-        </Alert>
+        </OneLineAlert>
       )}
       {nextStep?.step === 'publish' && (
-        <Alert
+        <OneLineAlert
           severity="info"
           data-testid="studio-next-step"
           data-step="publish"
@@ -866,10 +902,10 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
         >
           <strong>{L('Next: publish, then send the link to participants. ', '下一步：发布，然后把链接发给参与者。')}</strong>
           {L('Once published, participants get that version; later changes take effect when you publish again.', '发布后参与者看到的就是这个版本，之后的修改要再发布才生效。')}
-        </Alert>
+        </OneLineAlert>
       )}
       {nextStep?.step === 'share' && (
-        <Alert
+        <OneLineAlert
           severity="info"
           data-testid="studio-next-step"
           data-step="share"
@@ -882,24 +918,24 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
         >
           <strong>{L('Next: send the link to participants. ', '下一步：把链接发给参与者。')}</strong>
           {L('Their answers show up on the Results tab as they come in.', '有人提交后，回答会出现在“结果”页。')}
-        </Alert>
+        </OneLineAlert>
       )}
       {linkShowsSamples && tab === 'media' && (
-        <Alert severity="warning" data-testid="studio-link-no-images" sx={{ mb: 2 }}>
+        <OneLineAlert severity="warning" data-testid="studio-link-no-images" sx={{ mb: 2 }}>
           {L(
             'The image library is empty: the link now shows the platform\'s sample images, and a fill is kept only as a test fill, not counted in the results. Fills count as responses once you have uploaded your images.',
             '图片库还是空的：现在打开链接看到的是平台示例图片，这时填的只算试填，不计入结果。上传自己的图片后，填的才算正式回答。',
           )}
-        </Alert>
+        </OneLineAlert>
       )}
       {classicUnsaved && (
-        <Alert severity="warning" data-testid="studio-classic-unsaved" sx={{ mb: 2 }}>
+        <OneLineAlert severity="warning" data-testid="studio-classic-unsaved" sx={{ mb: 2 }}>
           {L('The classic editor still has changes that are not saved. ', '经典编辑器里还有未保存的修改，')}
           <Link component="button" type="button" onClick={() => openClassic()} sx={{ verticalAlign: 'baseline' }}>
             {L('Open the classic editor', '打开经典编辑器')}
           </Link>
           {L(' to save or drop them.', '保存或放弃。')}
-        </Alert>
+        </OneLineAlert>
       )}
     </>
   );
@@ -916,7 +952,7 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
   // Wide screens: the assistant on the left for the whole height, the study on the right.
   // Narrower screens: one column, the assistant is the first tab.
   const layoutBody = wide && aiChat ? (
-    <Box sx={{ display: 'grid', gridTemplateColumns: `${AI_PANEL_WIDTH}px minmax(0, 1fr)`, minHeight: '100%' }}>
+    <Box sx={{ display: 'grid', gridTemplateColumns: `${AI_PANEL_WIDTH}px minmax(0, 1fr)${sideColumn && sideOpen ? ` ${SIDE_COLUMN_WIDTH}px` : ''}`, minHeight: '100%' }}>
       <Box
         component="aside"
         aria-label={L('AI assistant', 'AI 助手')}
@@ -925,6 +961,16 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
         {assistant}
       </Box>
       <Box sx={{ minWidth: 0 }}>{header}{content}</Box>
+      {/* The contents and comments, as a column of their own beside the survey (StudioComments draws into it). */}
+      {sideColumn && (
+        <Box
+          component="aside"
+          ref={setSideHost}
+          aria-label={L('Contents and comments', '目录和评论')}
+          data-testid="studio-side-column"
+          sx={{ display: sideOpen ? 'block' : 'none', borderLeft: '1px solid', borderColor: 'divider', bgcolor: 'background.paper', position: 'sticky', top: HEADER_HEIGHT, height: `calc(100vh - ${HEADER_HEIGHT}px)`, minWidth: 0, overflow: 'hidden' }}
+        />
+      )}
     </Box>
   ) : (<>{header}{content}</>);
 

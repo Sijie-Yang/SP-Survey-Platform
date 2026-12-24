@@ -277,10 +277,21 @@ export async function inviteStudyCollaborator(projectId, email, language = null)
 }
 
 /** Leave a comment on a study, pointing at things on its page (shared with everyone on the study). */
-export async function addStudyComment(projectId, text, targets = []) {
+export async function addStudyComment(projectId, text, targets = [], { kind = 'thing', where = null } = {}) {
   return agentFetch(`/api/agent/projects/${encodeURIComponent(projectId)}/comments`, {
     method: 'POST',
-    body: JSON.stringify({ text, targets }),
+    body: JSON.stringify({ text, targets, kind, ...(where ? { where } : {}) }),
+  });
+}
+
+/**
+ * Retype a piece of the page's text in place, without the AI: the platform replaces `original`
+ * with `replacement` when it stands in the page's code exactly once. { success, changed, reason }.
+ */
+export async function retypePageText(projectId, original, replacement) {
+  return agentFetch(`/api/agent/projects/${encodeURIComponent(projectId)}/page-text`, {
+    method: 'POST',
+    body: JSON.stringify({ original, replacement }),
   });
 }
 

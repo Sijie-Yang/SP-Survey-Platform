@@ -227,7 +227,7 @@ describe('a study\'s AI conversation shared with the people on it', () => {
     const { result } = renderHook(() => useSurveyAssistant({ currentProject: project('p1'), surveyConfig: {}, onSurveyConfigChange: jest.fn() }));
     await waitFor(() => expect(result.current.comments.map((c) => c.id)).toEqual(['c1']));
     await act(async () => { await result.current.handleAddComment('Bigger buttons', [{ kind: 'button', text: 'Next' }]); });
-    expect(mockAddStudyComment).toHaveBeenCalledWith('p1', 'Bigger buttons', [{ kind: 'button', text: 'Next' }]);
+    expect(mockAddStudyComment).toHaveBeenCalledWith('p1', 'Bigger buttons', [{ kind: 'button', text: 'Next' }], {});
     expect(result.current.comments.map((c) => c.id)).toEqual(['c1', 'c2']);
     await act(async () => { await result.current.handleResolveComment('c1', 'resolved'); });
     expect(mockResolveStudyComment).toHaveBeenCalledWith('p1', 'c1', 'resolved');

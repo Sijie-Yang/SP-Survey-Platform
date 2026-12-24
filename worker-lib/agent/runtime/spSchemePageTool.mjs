@@ -74,6 +74,17 @@ export function requestWithQuotedError(request, userMessage) {
   return `${request}\n\nThe researcher's message quotes this script error from the current page: ${error}\nFind what causes it in the page's code and correct it. A line number in it may count platform code placed before the page, so go by the error text.`;
 }
 
+/**
+ * A round of notes handed over in one go (Studio's 全部交给 AI): the page writer gets the
+ * researcher's notes word for word, complete. The assistant model writes the request, and a
+ * summary of twelve notes loses some of them.
+ */
+export function requestWithNotes(request, userMessage) {
+  const notes = String(userMessage || '').trim().slice(0, 8000);
+  if (!notes || String(request).includes(notes)) return request;
+  return `${request}\n\nThe researcher handed over these notes on the page in one go. Their own words, complete; make the change each note asks for, and leave everything no note names as it is:\n${notes}`;
+}
+
 const STOPPED = Symbol('stopped');
 
 /** What the tool returns when the researcher pressed stop before the page was saved. */
@@ -154,6 +165,8 @@ export function createSpSchemePageTool({
   userMessage = '',
   // What the researcher pointed at in the preview, sent by Studio with this message.
   pointed = null,
+  // This message is a round of notes handed over in one go.
+  notesRound = false,
 }) {
   const load = io.loadOwned || loadOwned;
   const save = io.importSpScheme || importSpScheme;
@@ -203,7 +216,7 @@ export function createSpSchemePageTool({
       const written = await untilStopped(writeSpSchemePage({
         chat: chatFn,
         route,
-        request: requestWithQuotedError(text, userMessage),
+        request: requestWithQuotedError(notesRound ? requestWithNotes(text, userMessage) : text, userMessage),
         currentHtml,
         mediaLibrary,
         // An empty library: the writer is told so, and what the preview shows in its place.

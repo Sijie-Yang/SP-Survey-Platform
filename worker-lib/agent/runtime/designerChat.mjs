@@ -718,6 +718,8 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
         route: pageRoute,
         userMessage: message,
         pointed: body?.editorContext?.pointed || null,
+        // Studio's "hand all notes to the AI": the notes reach the page writer in the researcher's own words.
+        notesRound: body?.editorContext?.notesRound === true,
       }),
     ]
     : [...coreTools, ...domainTools, ...analysisTools];

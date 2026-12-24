@@ -104,14 +104,29 @@ export function flowProblems(html) {
     const id = entryValue(element, 'id');
     const draw = entryValue(element, 'draw');
     const end = entryValue(element, 'end');
-    if (!id || id.type !== 'Literal' || !draw) return [];
-    let fns = null;
-    if (FUNCTION_TYPES.has(draw.type)) fns = [draw];
-    else if (draw.type === 'Identifier') fns = named.get(draw.name) || null;
-    else return [];
-    // The flow object is also handed to draw as its second argument.
-    (fns || []).forEach((fn) => { if (fn.params[1]?.type === 'Identifier') flowNames.add(fn.params[1].name); });
-    screens.push({ id: String(id.value), fns, drawName: draw.type === 'Identifier' ? draw.name : '', mayEnd: Boolean(end) && !(end.type === 'Literal' && !end.value) });
+    const steps = entryValue(element, 'steps');
+    if (!id || id.type !== 'Literal' || (!draw && !steps)) return [];
+    const mayEnd = Boolean(end) && !(end.type === 'Literal' && !end.value);
+    const add = (drawNode, label) => {
+      let fns = null;
+      if (FUNCTION_TYPES.has(drawNode.type)) fns = [drawNode];
+      else if (drawNode.type === 'Identifier') fns = named.get(drawNode.name) || null;
+      else return false;
+      // The flow object is also handed to draw as its second argument.
+      (fns || []).forEach((fn) => { if (fn.params[1]?.type === 'Identifier') flowNames.add(fn.params[1].name); });
+      screens.push({ id: label, fns, drawName: drawNode.type === 'Identifier' ? drawNode.name : '', mayEnd });
+      return true;
+    };
+    if (!steps) {
+      if (!add(draw, String(id.value))) return [];
+      continue;
+    }
+    // The pages inside one round: every step is a screen of its own here (a step without a draw uses the entry's).
+    if (steps.type !== 'ArrayExpression' || steps.elements.some((step) => !step || step.type !== 'ObjectExpression' || step.properties.some((p) => p.type !== 'Property' || p.computed))) return [];
+    for (let k = 0; k < steps.elements.length; k += 1) {
+      const stepDraw = entryValue(steps.elements[k], 'draw') || draw;
+      if (!stepDraw || !add(stepDraw, `${id.value}, step ${k + 1}`)) return [];
+    }
   }
 
   // Pass 2: where the moves are, which named functions each function mentions, and whether the flow object escapes.

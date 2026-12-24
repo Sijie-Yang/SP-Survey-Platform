@@ -31,6 +31,7 @@ import { useAgentRuntime } from './runtime/flags.mjs';
 import { queuedPayload, startDesignerRun, startNextQueued } from './runtime/designerChat.mjs';
 import { authorOf } from './runtime/projectAccess.mjs';
 import { addStudyComment, openComments, resolveStudyComment } from './runtime/studyComments.mjs';
+import { retypeStudyPageText } from './runtime/pageTextEdit.mjs';
 import { inviteToStudy } from './runtime/studyInvite.mjs';
 import {
   applyAssistantModeToTools,
@@ -759,8 +760,21 @@ export async function handleAgentAndMcpRoutes(request, env, ctx = null) {
         projectId,
         text: body?.text,
         targets: body?.targets,
+        kind: body?.kind,
+        where: body?.where,
         author: authorOf(auth.user),
       }), { status: 201 });
+    }
+    // Retype a piece of the page's text in place (Studio's notes): the platform replaces it itself, no AI.
+    const pageText = pathname.match(/^\/api\/agent\/projects\/([^/]+)\/page-text$/);
+    if (pageText && request.method === 'POST') {
+      if (auth.kind !== 'supabase') return errorResponse(Object.assign(new Error('Forbidden'), { status: 403 }));
+      const body = await request.json().catch(() => ({}));
+      return jsonResponse(await retypeStudyPageText(env, { accessToken: auth.accessToken, userId: auth.userId }, {
+        projectId: decodeURIComponent(pageText[1]),
+        original: body?.original,
+        replacement: body?.replacement,
+      }, request));
     }
     if (pathname.startsWith('/api/agent/sessions/') && pathname.endsWith('/steer') && request.method === 'POST') {
       if (auth.kind !== 'supabase') return errorResponse(Object.assign(new Error('Forbidden'), { status: 403 }));

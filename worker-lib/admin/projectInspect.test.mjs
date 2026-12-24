@@ -166,6 +166,16 @@ describe('admin read-only tools', () => {
     ]);
   });
 
+  it('run times by day: runs that wrote a page are also counted on their own', () => {
+    const run = (id, seconds) => ({ id, status: 'completed', assistant_mode: 'spscheme', created_at: '2026-12-24T01:00:00.000Z', finished_at: new Date(Date.parse('2026-12-24T01:00:00.000Z') + seconds * 1000).toISOString() });
+    const [day] = runTimesByDay([run('a', 4), run('b', 6), run('c', 40), run('d', 200)], new Set(['c', 'd']));
+    assert.equal(day.runs, 4);
+    assert.equal(day.medianSeconds, 6);
+    assert.deepEqual(day.pageWrites, { runs: 2, medianSeconds: 40, p90Seconds: 200, longestSeconds: 200, over3min: 1 });
+    // A day without a page write has no such line.
+    assert.equal(runTimesByDay([run('a', 4)], new Set())[0].pageWrites, undefined);
+  });
+
   it('knows the walk-through fix requests in both languages', () => {
     assert.ok(isWalkCheckMessage('平台用几组不同的选项把页面各走了一遍。'));
     assert.ok(isWalkCheckMessage('The platform\'s automatic walk-through got stuck at the screen "Rate"'));

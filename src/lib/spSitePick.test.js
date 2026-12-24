@@ -64,7 +64,7 @@ describe('the script put into the preview', () => {
   });
 
   it('acts only on the platform\'s own message and reports back as the page does', () => {
-    expect(SP_SITE_PICK_SOURCE).toContain("data.source !== 'sp-site-host' || data.type !== 'pick-mode'");
+    expect(SP_SITE_PICK_SOURCE).toContain("data.source !== 'sp-site-host'");
     expect(SP_SITE_PICK_SOURCE).toContain("message.source = 'sp-site'");
   });
 

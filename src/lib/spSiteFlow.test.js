@@ -112,6 +112,63 @@ describe('SPSite.flow', () => {
     expect(flow.current()).toBe('after');
   });
 
+  it('keeps the pages inside one round: next() goes step by step, then round by round, then to the next screen', async () => {
+    const win = {};
+    const calls = [];
+    // eslint-disable-next-line no-new-func
+    win.SPSite = new Function('window', `return { ${SP_SITE_FLOW_SOURCE}
+      screens: function (list, show) { window.__calls.push(['screens', JSON.stringify(list)]); window.__open = show; },
+      showing: function (id, round, step) { window.__calls.push(['showing', id + '/' + round + '/' + step]); },
+      complete: function () { return Promise.resolve({ ok: true }); }
+    }; `)(win);
+    win.__calls = calls;
+    win.SPSite.platform = true;
+    const store = {};
+    win.localStorage = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } };
+    const drawn = [];
+    const list = () => [
+      { id: 'hello', title: 'Hello', draw: () => drawn.push('hello') },
+      {
+        id: 'trial', title: 'Trial', rounds: 2,
+        // A step without a draw of its own uses the entry's.
+        draw: (round, flow, step) => drawn.push(`trial${round}.${step}(entry)`),
+        steps: [
+          { title: 'Look', draw: (round, flow, step) => drawn.push(`look${round}.${step}`) },
+          { title: 'Rate', draw: (round) => drawn.push(`rate${round}`) },
+          { title: 'Say why' },
+        ],
+      },
+      { id: 'about', title: 'About you', steps: [{ title: 'Only one', draw: () => drawn.push('never') }], draw: () => drawn.push('about') },
+    ];
+    const flow = win.SPSite.flow(list());
+    // The contents get the titles of the steps; one step alone is no step.
+    expect(JSON.parse(calls[0][1])).toEqual([
+      { id: 'hello', title: 'Hello', rounds: 1, steps: [] },
+      { id: 'trial', title: 'Trial', rounds: 2, steps: ['Look', 'Rate', 'Say why'] },
+      { id: 'about', title: 'About you', rounds: 1, steps: [] },
+    ]);
+    flow.start();
+    for (let i = 0; i < 7; i += 1) flow.next();
+    expect(drawn).toEqual(['hello', 'look0.0', 'rate0', 'trial0.2(entry)', 'look1.0', 'rate1', 'trial1.2(entry)', 'about']);
+    expect(calls.filter((c) => c[0] === 'showing').map((c) => c[1]).slice(0, 5)).toEqual(['hello/0/0', 'trial/0/0', 'trial/0/1', 'trial/0/2', 'trial/1/0']);
+    // The contents open one step of one round; a round alone opens its first step; the screen alone stays where it is.
+    drawn.length = 0;
+    win.__open('trial', 1, 2);
+    expect([flow.round(), flow.step(), flow.steps()]).toEqual([1, 2, 3]);
+    win.__open('trial', 0);
+    expect([flow.round(), flow.step()]).toEqual([0, 0]);
+    win.__open('trial', 1, 1);
+    win.__open('trial');
+    expect([flow.round(), flow.step()]).toEqual([1, 1]);
+    expect(drawn).toEqual(['trial1.2(entry)', 'look0.0', 'rate1', 'rate1']);
+    // A returning participant comes back to the step, not to the start of the round.
+    flow.to('trial', 1, 1);
+    expect(JSON.parse(store['sp-flow'])).toEqual({ id: 'trial', round: 1, step: 1 });
+    drawn.length = 0;
+    win.SPSite.flow(list()).start();
+    expect(drawn).toEqual(['rate1']);
+  });
+
   it('answers only about a submit: what a screen planned for after next() never runs over the next screen', async () => {
     const { site } = makeSite();
     let screen = '';
@@ -203,12 +260,12 @@ describe('SPSite.flow', () => {
     flow.start();
     flow.next();
     flow.next();
-    expect(JSON.parse(win.__store['sp-flow'])).toEqual({ id: 'b', round: 1 });
+    expect(JSON.parse(win.__store['sp-flow'])).toEqual({ id: 'b', round: 1, step: 0 });
     win.__open('thanks');
     expect(flow.current()).toBe('thanks');
     expect(calls.some((c) => c[0] === 'complete')).toBe(false);
     win.__open('a');
-    expect(JSON.parse(win.__store['sp-flow'])).toEqual({ id: 'b', round: 1 });
+    expect(JSON.parse(win.__store['sp-flow'])).toEqual({ id: 'b', round: 1, step: 0 });
     expect((await flow.to('nope')).ok).toBe(false);
   });
 
