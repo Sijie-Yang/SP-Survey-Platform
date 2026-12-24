@@ -762,7 +762,16 @@ export async function walkStudyPage(config, pool = [], projectPrefix = null, { w
     if (!result.finished) {
       const named = stuck?.kind === 'mismatch' ? [...extraRounds.values()].find((item) => String(stuck.error || '').startsWith(`${item.name} repeats `))
         : stuck?.kind === 'early_end' ? [...extraRounds.values()].find((item) => (stuck.missing || []).includes(item.name)) : null;
-      return named ? { ...result, stuck: { ...stuck, rounds: named } } : result;
+      if (named) return { ...result, stuck: { ...stuck, rounds: named } };
+      // The walk only did not get to the end (time ran out on a long page, a screen it could not work):
+      // the refused round is proved all the same, and it outranks "may simply be long" (seen in Studio on
+      // production, 2026-12-24: 20 rounds with real pictures did not fit the walk's time, and the page got
+      // the grey line while rounds 6 to 11 had already been refused).
+      if (stuck && !CERTAIN_KINDS.has(stuck.kind) && stuck.kind !== 'screened') {
+        const [first] = extraRounds.values();
+        return { ...result, stuck: { kind: 'mismatch', silent: true, rounds: first, was: stuck.kind, screen: stuck.screen || '', button: '', answered: stuck.answered || [], error: `${first.name} repeats ${first.declared} times and the page passed { trial: ${first.played - 1} }` } };
+      }
+      return result;
     }
     if (result.screenedOut) return result;
     const [first] = extraRounds.values();
@@ -869,6 +878,8 @@ export async function walkStudyPage(config, pool = [], projectPrefix = null, { w
   const onReal = await both(real);
   const plainStuck = (result) => result.ran && !result.finished && !['early_end', 'screened', 'slow'].includes(result.stuck?.kind);
   if (!plainStuck(onReal)) return withContents(storedTwice(onReal));
+  // Stopped without proof of a fault, and a round past the declared number was refused on the way: that is said now.
+  if (extraRounds.size && !CERTAIN_KINDS.has(onReal.stuck.kind)) return withContents(storedTwice(onReal));
   const onPadded = await both(padded);
   if (onPadded.ran && !plainStuck(onPadded) && !['long', 'slow', 'loop'].includes(onReal.stuck.kind)) {
     const folders = Object.entries(real.media || {}).filter(([folder]) => folder !== '__page_files__')
