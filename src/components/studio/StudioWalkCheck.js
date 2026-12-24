@@ -28,7 +28,8 @@ function walkKey(project, config) {
  * may simply be long, or the page goes round somewhere. 'unmet' when it reached
  * the end, some declared questions were never recorded on the way and the page
  * showed a sign of trouble (walkSkippedPart).
- * @returns {'running'|'stuck'|'long'|'unmet'|'ok'|'none'}
+ * 'unsure' when it could not get past a screen and nothing shows the page is wrong.
+ * @returns {'running'|'stuck'|'unsure'|'long'|'unmet'|'ok'|'none'}
  */
 export function walkVerdict(project, config) {
   const key = walkKey(project, config);
@@ -42,7 +43,9 @@ export function walkVerdict(project, config) {
   // slow: still going forward when time ran out. Nothing to say about the page.
   if (found.stuck?.kind === 'slow') return 'none';
   // long: still pressing at the limit. Not proof of a dead end, but the end was not seen.
-  return found.stuck?.kind === 'long' ? 'long' : 'stuck';
+  if (found.stuck?.kind === 'long') return 'long';
+  // unsure: the walk found no way past a screen, which a screen it cannot work gives too.
+  return UNSURE_KINDS.has(found.stuck?.kind) ? 'unsure' : 'stuck';
 }
 
 /**
@@ -63,7 +66,8 @@ export function walkFactsFor(project, config, message = '') {
   const asksToCheck = Boolean(sent) && walkRequestKind(found) === 'check'
     && [(en) => en, (en, zh) => zh].some((L) => walkFixRequest(found, L).trim() === sent);
   return {
-    verdict,
+    // To the AI an unsure stop is a stop that is not certain (see `certain` below).
+    verdict: verdict === 'unsure' ? 'stuck' : verdict,
     // The AI may answer that the page is right and change nothing: the server then does not insist on a change.
     ...(asksToCheck ? { asked: 'check' } : {}),
     steps: Number(found.steps) || 0,
@@ -85,17 +89,26 @@ export function undeclaredAnswerName(stuck) {
   return hit ? hit[1] : '';
 }
 
-// Certain dead ends: going in circles, a value the question refuses, a script error. A plain
-// refusal or halt can also be a screen the helper cannot work, so those only advise.
+// What the page itself proved wrong, on a way a participant can take too: a script error, a value its
+// own question refuses, a submit the platform refuses, answers stored twice or over one another. Shown
+// in red, and the AI is asked to fix it.
+// What only says that the walk found no way forward proves nothing about the page: a screen the helper
+// cannot work looks the same (a zoom button taken for a choice, a map to mark, a recording). Those are
+// UNSURE_KINDS below: one quiet line naming the screen, and the AI is asked only when the researcher says so.
+// (Until 2026-12-24 "stays" and "loop" were dead ends too. Each false one sent the AI to repair a page that
+// worked, and it once "repaired" one by making every forward button clickable for participants.)
 // early_end: on another path the page ends the survey with required questions unanswered (the page said so itself).
 // repeats: the page can be finished, but with every round it stores all earlier rounds again (seen in what it sent).
 // overwrites: the page can be finished, but a question that holds one answer is answered again on screen after screen.
 // unshown: the page can be finished, but it records answers for an image question whose pictures it never read
 //   (several scales under one picture, each declared with a draw of its own): stored with pictures nobody saw.
 // unrecorded: the page reaches its submit and it is refused every time: required questions it never records.
-// stays: with the page's contents the walk knows the screen: answered, pressed on, and the page stays there.
 // screen_broken: a screen of the page's contents does not open.
-const DEAD_KINDS = new Set(['loop', 'mismatch', 'broken', 'early_end', 'repeats', 'overwrites', 'unshown', 'unrecorded', 'stays', 'screen_broken']);
+const DEAD_KINDS = new Set(['mismatch', 'broken', 'early_end', 'repeats', 'overwrites', 'unshown', 'unrecorded', 'screen_broken']);
+// halt: nothing more to press. stays: a screen of the contents was answered, pressed on, and the page stays.
+// loop: the page records and comes back to the same screen. refused: what the page recorded was refused in a
+// way a half-done screen also gives (a ranking with items left). long: out of steps or time.
+const UNSURE_KINDS = new Set(['halt', 'stays', 'loop', 'refused', 'long']);
 
 // What the page is asked to add when it gives no contents (SPSite.screens / SPSite.showing).
 export function contentsRequest(L) {
@@ -236,9 +249,8 @@ export const walkSkippedPart = (result) => walkMissedQuestions(result).length > 
 export function walkRequestKind(result) {
   if (walkMissedQuestions(result).length || walkSawNoImage(result)) return 'check';
   const stuck = result?.stuck || {};
-  if (stuck.kind === 'long') return 'check';
   if (undeclaredAnswerName(stuck)) return 'fix';
-  return stuck.kind === 'halt' ? 'check' : 'fix';
+  return UNSURE_KINDS.has(stuck.kind) ? 'check' : 'fix';
 }
 
 /** What the walk found, as the message the researcher sends to the AI (their language). */
@@ -308,19 +320,6 @@ function walkFixText(result, L) {
     return L(
       `The platform walked through the page several times, with different choices. On one path the page ends the survey (SPSite.complete()) at ${screen} while required questions have no answer (${missing}), so the platform refuses and that participant can never submit. If this path ends the survey early on purpose (the participant does not qualify, or declines), call SPSite.complete({ screenedOut: true }) there: the platform then accepts the response and marks it as screened out. If a missing question is one that only some participants are shown, declare it without isRequired. Change nothing else.`,
       `平台用几组不同的选项把页面各走了一遍。其中一条路上，页面在${screen}就结束问卷（SPSite.complete()），但必答题还没有答（${missing}），平台会拒绝，这位参与者永远交不了卷。如果这条路是有意提前结束（参与者不符合条件，或不同意参加），请在那里调用 SPSite.complete({ screenedOut: true })：平台会收下这份回答并标记为“被筛掉”。如果没答的题只有一部分参与者会看到，请把它声明成非必答（去掉 isRequired）。其他内容不要改。`,
-    );
-  }
-  if (stuck.kind === 'stays') {
-    // "For participants keep every requirement" (2026-12-24): the request used to say only that nothing
-    // may stop the researcher in the preview. The free model dropped "in the preview" and made every
-    // forward button of a study always clickable, for participants too: each step could be skipped and
-    // was then stored empty.
-    const title = stuck.screenTitle || stuck.screen || '';
-    const said = stuck.message ? L(` The page shows: "${stuck.message}".`, `页面显示：“${stuck.message}”。`) : '';
-    const tried = stuck.aiTried ? L(' Both the platform and an AI model tried to answer it.', '平台和 AI 模型都试着答过这一屏。') : '';
-    return L(
-      `The platform walked through the page as a participant. At the screen "${title}"${whereIn(stuck, L)} the page stays: once the screen was answered, pressing its way forward does not lead on.${said}${tried} In the researcher's preview, and only there (SPSite.isPreview() is true), nothing may stop the researcher: every check shows what it found as a note and lets them go on. For participants keep every check and every requirement exactly as it is: never take a requirement away, and never make the forward button always clickable. If a participant who answers this screen could not go on either, fix that too. Change nothing else.`,
-      `平台像参与者一样把页面走了一遍。走到「${title}」${whereIn(stuck, L)}时页面停住了：这一屏答完后，按前进也不往下走。${said}${tried}只有在研究者的预览里（SPSite.isPreview() 为 true），检查才不能拦人：检查结果作为提示显示，然后放行。对参与者，每一项检查和必填要求都要原样保留：不能去掉要求，也不能把前进按钮改成永远可点。如果参与者答完这一屏也走不下去，一并修好。其他内容不要改。`,
     );
   }
   if (stuck.kind === 'screen_broken') {
@@ -394,10 +393,21 @@ function walkFixText(result, L) {
   // also a working screen the walk cannot operate. Seen on production (2026-12-17): the walk stopped at a
   // row of 1–7 buttons it mistook, the request said "the page stays on this screen… Please fix it", and
   // the AI rewrote a page that worked and answered that it was fixed. So the request says what is known.
-  if (stuck.kind === 'halt') {
+  if (UNSURE_KINDS.has(stuck.kind)) {
+    const title = stuck.screenTitle || stuck.screen || '';
+    const at = stuck.kind === 'stays' && title ? L(`the screen "${title}"${whereIn(stuck, L)}`, `「${title}」这一屏${whereIn(stuck, L)}`) : screen;
+    const why = stuck.kind === 'refused'
+      ? L(`what the page recorded there was refused (${stuck.error})`, `页面在这里记录的答案被平台拒绝了（${stuck.error}）`)
+      : stuck.kind === 'loop'
+        ? L('the page recorded an answer and came back to the same screen, again and again', '页面记录了答案，却一次次回到同一屏')
+        : L('nothing it pressed there moved the page on', '它在这一屏点过的东西都没有让页面往下走');
+    const said = stuck.message ? L(` The page shows: "${stuck.message}".`, `页面显示：“${stuck.message}”。`) : '';
+    const tried = stuck.aiTried ? L(' An AI model tried the screen as well.', 'AI 模型也试着做过这一屏。') : '';
+    // "For participants keep every requirement" (2026-12-24): asked only to let the walk through, the free
+    // model made every forward button of a study always clickable, for participants too.
     return L(
-      `The platform's automatic walk-through got stuck at ${screen}${button}: nothing it pressed there moved the page on. The walk-through cannot work every kind of screen, so this is not proof that the page is wrong.${answered}${errors} Please check this screen: can a participant answer it and go on (every control responds to a click, the forward button can be pressed once the screen is answered, the answer is recorded with SPSite.answer)? If something is wrong, fix exactly that and tell me what it was. If the screen works, tell me so and change nothing.`,
-      `平台的自动试走卡在${screen}${button}：它在这一屏点过的东西都没有让页面往下走。自动试走不是每种界面都会操作，所以这不能说明页面有问题。${answered}${errors}请检查这一屏：参与者能不能作答并进入下一屏（每个控件点了有反应，答完之后“下一步”能按，答案用 SPSite.answer 记录）？如果确实有问题，只修这一处，并告诉我问题在哪。如果这一屏本身没有问题，请告诉我，不要改动。`,
+      `The platform's automatic walk-through went through the page as a participant and got stuck at ${at}${button}: ${why}.${said}${tried} The walk-through cannot work every kind of screen, so this is not proof that the page is wrong.${answered}${errors} Please check this screen: can a participant answer it and go on (every control responds to a click, the forward button can be pressed once the screen is answered, the answer is recorded with SPSite.answer)? If something is wrong, fix exactly that and tell me what it was. Keep every check and every requirement for participants as it is: never take one away, and never make the forward button always clickable. If the screen works, tell me so and change nothing.`,
+      `平台的自动试走以参与者的身份走页面，卡在${at}${button}：${why}。${said}${tried}自动试走不是每种界面都会操作，所以这不能说明页面有问题。${answered}${errors}请检查这一屏：参与者能不能作答并进入下一屏（每个控件点了有反应，答完之后“下一步”能按，答案用 SPSite.answer 记录）？如果确实有问题，只修这一处，并告诉我问题在哪。对参与者的每一项检查和必填要求都要原样保留：不能去掉要求，也不能把前进按钮改成永远可点。如果这一屏本身没有问题，请告诉我，不要改动。`,
     );
   }
   const what = stuck.kind === 'mismatch'
@@ -410,12 +420,7 @@ function walkFixText(result, L) {
         `The page stops with a script error (${stuck.error}) and the platform could not walk through it to the end; participants may see only "Loading…".`,
         `页面运行时出了脚本错误（${stuck.error}），平台没能把它走到提交；参与者可能只看到“Loading…”。`,
       )
-      : stuck.kind === 'refused'
-    ? L(
-      `The platform walked through the page and could not reach the end. It stops at ${screen}${button}: what the page records there is refused (${stuck.error}), so the page does not go on.`,
-      `平台自动把页面走了一遍，没能走到提交。停在${screen}${button}：页面在这里记录的答案被平台拒绝了（${stuck.error}），所以走不下去。`,
-    )
-    : L(
+      : L(
       `The platform walked through the page and could not reach the end. It stops at ${screen}${button}: the page stays on this screen, so nothing after it can be reached.`,
       `平台自动把页面走了一遍，没能走到提交。停在${screen}${button}：页面一直留在这一屏，后面的内容到不了。`,
     );
@@ -428,9 +433,10 @@ function walkFixText(result, L) {
 /**
  * Walk-through check on the study page: the platform presses through the
  * saved page in a hidden frame (see spSiteWalk) and says whether a participant
- * can reach the end. A page that cannot be finished is named with the screen
- * it stops at, and the AI is asked to fix it: by the researcher with one
- * click, or by itself once when the AI wrote the page a moment ago.
+ * can reach the end. What the page itself proved wrong is named and the AI is
+ * asked to fix it: by the researcher with one click, or by itself once when
+ * the AI wrote the page a moment ago. A screen the walk merely could not get
+ * past is named in one quiet line, and the AI is asked only on a click.
  * @param {((text: string) => void)|null} onAskAi sends a message to the AI assistant
  */
 export default function StudioWalkCheck({ project, config, onAskAi = null, walk = walkStudyPage }) {
@@ -479,7 +485,7 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
       // uploading their own page again and again got an AI request after every upload and had to stop each.
       const fresh = c?.spSite?.writtenBy === 'assistant'
         && Date.now() - Date.parse(c?.spSite?.importedAt || 0) < AUTO_FIX_WINDOW_MS;
-      // Only going in circles is certain; a refusal or a halt can also be a screen the helper cannot work.
+      // Only what the page proved wrong; a screen the walk could not get past can be one the helper cannot work.
       const dead = found.ran && !found.finished && DEAD_KINDS.has(found.stuck?.kind);
       // A page that went backwards gets one more automatic request: the AI itself broke that screen.
       if (dead && fresh && latest.current.onAskAi && autoFixCount(p.id) < AUTO_FIX_MAX + (back ? 1 : 0)) {
@@ -634,17 +640,6 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
       </Box>
     );
   }
-  if (stuck.kind === 'long') {
-    return (
-      <Alert severity="warning" sx={{ mb: 1.5 }} data-testid="studio-walk-long">
-        {L(
-          `The automatic walk-through pressed ${result.steps} times and had not reached the end${stuck.screen ? ` (it was at "${stuck.screen}")` : ''}. The study may simply be long, or the page may be going round at one place. Please click through the page below once and check that you reach the end.`,
-          `自动试走点了 ${result.steps} 步还没有走到提交${stuck.screen ? `（当时在「${stuck.screen}」）` : ''}。可能是问卷本来就长，也可能是页面在某个地方打转。请自己在下面点一遍，确认能走到提交。`,
-        )}
-        {askButton(L('Let AI check it', '让 AI 检查'))}
-      </Alert>
-    );
-  }
   if (stuck.kind === 'few_files') {
     return (
       <Alert severity="warning" sx={{ mb: 1.5 }} data-testid="studio-walk-fewfiles">
@@ -709,52 +704,49 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
   const dead = DEAD_KINDS.has(stuck.kind);
   const undeclared = undeclaredAnswerName(stuck);
   const screen = stuck.screen ? L(`the screen "${stuck.screen}"`, `「${stuck.screen}」这一屏`) : L('one screen', '某一屏');
-  const fix = askButton(stuck.kind === 'halt' ? L('Let AI check it', '让 AI 检查') : L('Let AI fix it', '让 AI 修好'));
+  const fix = askButton(dead ? L('Let AI fix it', '让 AI 修好') : L('Let AI check it', '让 AI 看看'));
   // A page without contents: said under every result, and the AI request asks for them as well.
   const contentsNote = result.noContents ? (
     <Typography variant="body2" sx={{ mt: 0.5 }} data-testid="studio-walk-no-contents">
       {L('This page also has no contents yet, so the preview cannot list or open its screens; asking the AI includes adding them.', '这个页面还没有目录，预览没法列出各屏、跳到某一屏；让 AI 修时会一并补上。')}
     </Typography>
   ) : null;
-  if (stuck.kind === 'refused') {
-    return (
-      <Alert severity="warning" sx={{ mb: 1.5 }} data-testid="studio-walk-refused">
-        {L(
-          `The automatic walk-through stops at ${screen}: what the page records there is refused (${stuck.error}), so it does not go on. If this screen needs dragging or sorting, the walk-through may simply not manage it: click through the page below once to check.`,
-          `自动试走停在${screen}：页面在这里记录的答案被平台拒绝了（${stuck.error}），所以走不下去。如果这一屏需要拖动或排序，也可能只是自动试走不会操作，请自己在下面点一遍确认。`,
-        )}
-        {contentsNote}
-        {fix}
-      </Alert>
-    );
-  }
-  if (!dead && stuck.same) {
-    return (
-      <Alert severity="warning" sx={{ mb: 1.5 }} data-testid="studio-walk-same">
-        {L(
-          `The automatic walk-through pressed ${result.steps} times and stayed at ${screen}: after every press the screen says the same thing again and the page records nothing. The walk-through may not manage this screen, or the screen cannot be finished. Please do this screen yourself in the page below and check that it goes on.`,
-          `自动试走点了 ${result.steps} 步，一直停在${screen}：每点一次，这一屏又回到同样的内容，页面什么也没有记录。可能是自动试走不会做这一屏，也可能是这一屏本身做不完。请自己在下面把这一屏做一遍，确认能进入下一屏。`,
-        )}
-        {contentsNote}
-        {fix}
-      </Alert>
-    );
-  }
   if (!dead) {
+    // The walk found no way past a screen. That proves nothing about the page (see UNSURE_KINDS): one quiet
+    // line naming the screen, and the AI only on a click.
+    const place = stuck.kind === 'stays' && (stuck.screenTitle || stuck.screen)
+      ? L(`"${stuck.screenTitle || stuck.screen}"${whereIn(stuck, L)}`, `「${stuck.screenTitle || stuck.screen}」${whereIn(stuck, L)}`)
+      : screen;
+    const text = stuck.kind === 'long'
+      ? L(
+        `The automatic walk-through pressed ${result.steps} times and had not reached the end${stuck.screen ? ` (it was at "${stuck.screen}")` : ''}. The study may simply be long. Please click through the page below once and check that you reach the end.`,
+        `自动试走点了 ${result.steps} 步还没有走到提交${stuck.screen ? `（当时在「${stuck.screen}」）` : ''}，问卷可能本来就长。请自己在下面点一遍，确认能走到提交。`,
+      )
+      : stuck.kind === 'refused'
+        ? L(
+          `The automatic walk-through did not get past ${screen}: what the page recorded there was refused (${stuck.error}). If this screen needs dragging or sorting, the walk-through may simply not manage it. Please do this screen yourself in the page below.`,
+          `自动试走没走过${screen}：页面在这里记录的答案被平台拒绝了（${stuck.error}）。如果这一屏需要拖动或排序，可能只是自动试走不会操作。请自己在下面把这一屏做一遍。`,
+        )
+        : stuck.same
+          ? L(
+            `The automatic walk-through pressed ${result.steps} times and stayed at ${screen}: after every press the screen says the same thing again and the page records nothing. It may simply not manage this screen. Please do this screen yourself in the page below.`,
+            `自动试走点了 ${result.steps} 步，一直停在${screen}：每点一次，这一屏又回到同样的内容，页面什么也没有记录。可能只是它不会做这一屏。请自己在下面把这一屏做一遍。`,
+          )
+          : L(
+            `The automatic walk-through did not get past ${place}${stuck.message ? `: the page shows "${stuck.message}"` : ''}. It may simply not manage this screen (one that needs dragging, drawing or recording, for example). Please do this screen yourself in the page below.`,
+            `自动试走没走过${place}${stuck.message ? `：页面显示“${stuck.message}”` : ''}。可能只是它不会操作这一屏（比如需要拖动、画图或录音）。请自己在下面把这一屏做一遍。`,
+          );
     return (
-      <Alert severity="info" sx={{ mb: 1.5 }} data-testid="studio-walk-halt">
-        {L(
-          `The automatic walk-through stopped at ${screen} and could not go on by itself (a screen that needs dragging or drawing, for example). Please click through the page below once and check that you reach the end.`,
-          `自动试走在${screen}停住了，没能替你继续点下去（比如这一屏需要拖动或画图）。请自己在下面点一遍，确认能走到提交。`,
-        )}
-        {contentsNote}
+      <Box sx={{ mb: 1.5 }} data-testid={`studio-walk-${stuck.kind === 'long' ? 'long' : stuck.kind === 'refused' ? 'refused' : stuck.same ? 'same' : 'halt'}`}>
+        <Typography variant="body2" color="text.secondary" data-testid="studio-walk-unsure">{text}</Typography>
+        {contentsNote && <Box sx={{ color: 'text.secondary' }}>{contentsNote}</Box>}
         {fix}
-      </Alert>
+      </Box>
     );
   }
   return (
     <Alert severity="error" sx={{ mb: 1.5 }} data-testid="studio-walk-stuck">
-      <AlertTitle>{stuck.kind === 'stays' ? L('The page stops at one screen', '页面停在了一屏') : stuck.kind === 'screen_broken' ? L('Some screens do not open', '有几屏打不开') : stuck.kind === 'unrecorded' ? L('Participants cannot submit', '参与者交不了卷') : stuck.kind === 'early_end' ? (stuck.silent ? L('Some participants\' answers are not saved', '有一部分参与者的回答存不下来') : L('Some participants cannot submit', '有一部分参与者交不了卷')) : L('This page cannot be finished', '这个页面走不到最后')}</AlertTitle>
+      <AlertTitle>{stuck.kind === 'screen_broken' ? L('Some screens do not open', '有几屏打不开') : stuck.kind === 'unrecorded' ? L('Participants cannot submit', '参与者交不了卷') : stuck.kind === 'early_end' ? (stuck.silent ? L('Some participants\' answers are not saved', '有一部分参与者的回答存不下来') : L('Some participants cannot submit', '有一部分参与者交不了卷')) : L('This page cannot be finished', '这个页面走不到最后')}</AlertTitle>
       {stuck.kind === 'mismatch' && undeclared && L(
         `The automatic walk-through stops at ${screen}: the page records an answer named "${undeclared}", but no question with that name is declared, so the platform refuses it and the page does not go on. Every participant would be stuck here.`,
         `自动试走停在${screen}：页面在这里记录了一个名叫“${undeclared}”的答案，但问卷里没有声明这道题，平台不接受，页面就走不下去。每位参与者都会卡在这里。`,
@@ -791,10 +783,6 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
         `The page recorded ${stuck.refused.map((item) => item.name).join(', ')} on the way, but the platform refused those answers${stuck.refused[0].message ? ` ("${stuck.refused[0].message}")` : ''} and the page went on all the same. At ${screen} these required questions are still unanswered, so participants could never submit.`,
         `页面在途中记录了 ${stuck.refused.map((item) => item.name).join('、')}，但平台拒绝了这些答案${stuck.refused[0].message ? `（“${stuck.refused[0].message}”）` : ''}，页面却照样往下走了。到${screen}时这些必答题仍然没有答案，参与者永远交不了卷。`,
       )}
-      {stuck.kind === 'stays' && L(
-        `The walk-through stops at "${stuck.screenTitle || stuck.screen}"${whereIn(stuck, L)}: once it is answered, pressing on does not lead on${stuck.message ? `, and the page shows "${stuck.message}"` : ''}.${stuck.aiTried ? ' The platform and an AI model both tried.' : ''} In the preview every check should let you through.`,
-        `自动试走停在「${stuck.screenTitle || stuck.screen}」${whereIn(stuck, L)}：这一屏答完后按前进，页面不往下走${stuck.message ? `，页面显示“${stuck.message}”` : ''}。${stuck.aiTried ? '平台和 AI 模型都试过了。' : ''}预览里任何检查都应当放行。`,
-      )}
       {stuck.kind === 'screen_broken' && L(
         `These screens of the page's contents do not open: ${(stuck.broken || []).slice(0, 4).map((b) => `"${b.title}" (${b.error})`).join('; ')}.`,
         `页面目录里这几屏打不开：${(stuck.broken || []).slice(0, 4).map((b) => `「${b.title}」（${b.error}）`).join('；')}。`,
@@ -802,10 +790,6 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
       {stuck.kind === 'unrecorded' && L(
         `The automatic walk-through reached the submit at ${screen}, but the platform refused it every time: the page never recorded these required questions (${(stuck.missing || []).join(', ')}). Participants who leave them as they are would be stuck at the submit.`,
         `自动试走走到了${screen}的提交，但每次提交都被平台拒绝：页面一路上从没有记录这几道必答题（${(stuck.missing || []).join('、')}）。不去动它们的参与者会卡在提交这一步。`,
-      )}
-      {stuck.kind === 'loop' && L(
-        `The automatic walk-through stops at ${screen}${stuck.button ? `: after pressing "${stuck.button}" the page stays on this screen` : ': the page stays on this screen'}, so nothing after it can be reached. Participants would be stuck here too.`,
-        `自动试走停在${screen}${stuck.button ? `：按“${stuck.button}”之后页面一直留在这一屏` : '：页面一直留在这一屏'}，后面的内容到不了。参与者也会卡在这里。`,
       )}
       {contentsNote}
       {fixLines(fix)}

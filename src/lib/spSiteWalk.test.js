@@ -354,6 +354,18 @@ describe('stress test, round 4: what the walk now tells apart', () => {
     expect(certainRefusal('refused', 'order: Rank all 5 items')).toBe(false);
   });
 
+  test('a refusal the page caused is certain on a screen of the contents where the page stays, too', () => {
+    // eslint-disable-next-line global-require
+    const { certainRefusal } = require('./spSiteWalk');
+    // Bench 2026-12-24: "pick your 3 favourite parks" declared as a one-choice picker, three values sent.
+    // The walk called it "stays" (no proof) because the page has contents; the refusal is the page's own doing.
+    const refusal = 'park_pick: Expected one of image_0, image_1, image_2';
+    ['stays', 'same', 'halt', 'loop', 'refused'].forEach((kind) => expect(certainRefusal(kind, refusal)).toBe(true));
+    expect(certainRefusal('stays', '')).toBe(false);
+    expect(certainRefusal('stays', 'order: Rank all 5 items')).toBe(false);
+    expect(certainRefusal('long', refusal)).toBe(false);
+  });
+
   test('a screen that draws other pictures on every press, says the same words and records nothing: stopped after 60 presses', () => {
     const judge = walkJudge(15);
     let kind = null;

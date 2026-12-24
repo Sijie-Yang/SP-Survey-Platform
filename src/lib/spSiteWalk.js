@@ -5,10 +5,20 @@
  * The import check reads a page; it cannot tell whether its buttons lead
  * anywhere (a "Next" that records the answer and stays on the same screen
  * passes every static check). So the page is started in a hidden sandboxed
- * frame, exactly as the preview starts it, and the preview's own "next
- * screen" helper (spSitePreviewTools) presses through it: answer what is
- * empty, press the forward button, again and again. Answers are checked with
- * the same code as a real response. Nothing is saved.
+ * frame and the preview's own "next screen" helper (spSitePreviewTools)
+ * presses through it: answer what is empty, press the forward button, again
+ * and again. Answers are checked with the same code as a real response.
+ * Nothing is saved.
+ *
+ * The page is walked AS A PARTICIPANT (SPSite.isPreview() is false). In the
+ * researcher's preview a page lets every unanswered screen through, so a walk
+ * told "this is the preview" pressed "Next" with nothing chosen, reached the
+ * submit with required questions empty, and pages that work were reported as
+ * "participants cannot submit" (2026-12-24, three times in one day, each
+ * patched with a rule of its own in the helper). As a participant the page
+ * itself says what a screen needs: its button stays off until it is answered.
+ * Only the run that opens the screens of the contents is the preview: jumping
+ * to a screen is what the preview does.
  *
  * Browser only (Studio). Images are plain coloured placeholders under the
  * library's own file names, so no file is downloaded.
@@ -174,7 +184,9 @@ const CERTAIN_REFUSAL = /Expected a number|must be a number from|Expected an obj
 
 /** A refusal the helper cannot have caused: the declaration and the page disagree. */
 export function certainRefusal(kind, reason) {
-  return (kind === 'refused' || kind === 'halt' || kind === 'loop') && Boolean(reason) && CERTAIN_REFUSAL.test(String(reason));
+  // 'stays' and 'same' too: a screen of the contents where the page stays because what it sent was refused
+  // (three pictures sent to a question that takes one) is the page's doing, like any other such refusal.
+  return ['refused', 'halt', 'loop', 'stays', 'same'].includes(kind) && Boolean(reason) && CERTAIN_REFUSAL.test(String(reason));
 }
 
 const AUTOPLAY_REFUSED = /play\(\) failed|NotAllowedError|didn't interact|autoplay/i;
@@ -327,7 +339,7 @@ export function walkSite(html, {
       } else if (data.type === 'preview-started') {
         started = true;
       } else if (data.type === 'hello') {
-        post({ type: 'init', questions, survey: { ...survey, preview: true }, answers, media });
+        post({ type: 'init', questions, survey: { ...survey, preview: contentsOnly }, answers, media });
       } else if (data.type === 'refused') {
         // An answer the page's own platform script refused before sending it (a slider that was not moved).
         const name = String(data.name || '');
@@ -616,7 +628,7 @@ export function walkSite(html, {
           if (stuck.kind === 'halt' && result.bare && accepted > 0 && completeCalls === 0) stuck.bare = true;
           if (stuck.kind === 'halt' && (judged === 'same' || staysBare)) stuck.same = true;
           // The program and then a model both worked this screen and pressing on still does not lead on:
-          // the page stops here (in the preview nothing may stop the researcher), not the walk.
+          // said as "stays at this screen" (with `aiTried`). Still no proof: neither may manage the screen.
           if ((stuck.kind === 'halt' || stuck.kind === 'same') && !stuck.bare && aiFailedHere) { const { same, ...rest } = stuck; stuck = { ...rest, kind: 'stays' }; }
           break;
         }
@@ -643,7 +655,7 @@ export function walkSite(html, {
     // Stopped from outside: the frame goes at once (`close` does nothing after a walk that has ended).
     signal?.addEventListener?.('abort', () => close(noWalk('stopped')), { once: true });
     frame.srcdoc = prepareSiteDocument(html, {
-      boot: { questions, media, survey: { ...survey, preview: true }, answers: {} },
+      boot: { questions, media, survey: { ...survey, preview: contentsOnly }, answers: {} },
       allowedHosts,
       randomSeed: 20261130,
       previewScript: `window.__SP_WALK_ENDS__=true;${alt ? 'window.__SP_WALK_ALT__=true;' : ''}${edge ? 'window.__SP_WALK_EDGE__=true;' : ''}${SP_SITE_PREVIEW_TOOLS_SOURCE}`,
