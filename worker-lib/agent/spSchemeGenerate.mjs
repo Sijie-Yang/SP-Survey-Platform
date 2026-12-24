@@ -628,6 +628,7 @@ export async function writeSpSchemePage(options) {
     // Platform checks of a change, beside the import check: stored values renamed, blocks cut off.
     const more = [
       ...(html && html0 ? renamedChoiceValues(html0, html) : []),
+      ...(html && html0 ? lostRandomisation(html0, html, text) : []),
       ...(large && ranOut ? [cutOffBlocksProblem()] : []),
     ];
     if (more.length) summary = { ...summary, ok: false, problems: [...(summary.problems || []), ...more] };
@@ -789,6 +790,30 @@ function choiceValuesByQuestion(html) {
   for (const page of Array.isArray(survey?.pages) ? survey.pages : []) walk(page?.elements);
   walk(survey?.elements);
   return out;
+}
+
+/**
+ * A change that takes the page's own draw away, unasked. Seen on production 2026-12-24: a round of
+ * comments about wording and the order of screens came back with `files.slice(0, 4)` where the page
+ * had drawn its pictures, so every participant would have seen the same first four files, and the
+ * researcher had been told the pictures were drawn at random. Only for a page that still reads its
+ * folders itself (a page that hands the draw to the platform has no call of its own), and not when
+ * the request speaks of order, groups or which pictures to show.
+ */
+const DRAW_CALLS = ['draw', 'shuffle', 'assign'];
+const SPEAKS_OF_THE_DRAW = /随机|顺序|固定|打乱|乱序|抽|分组|组别|同一批|同样的图|哪几张|random|shuffl|\border\b|\bfixed\b|\bsame\b|\bdraw|\bgroup|\bassign|\bwhich (?:images|pictures|files)/i;
+export function lostRandomisation(currentHtml, nextHtml, request = '') {
+  if (SPEAKS_OF_THE_DRAW.test(String(request || ''))) return [];
+  const calls = (html) => DRAW_CALLS.filter((name) => new RegExp(`SPSite\\s*\\.\\s*${name}\\s*\\(`).test(String(html || '')));
+  const before = calls(currentHtml);
+  const after = calls(nextHtml);
+  if (!before.length || after.length) return [];
+  if (!/SPSite\s*\.\s*getMedia\s*\(/.test(String(nextHtml || '')) && !before.includes('assign')) return [];
+  const was = before.map((name) => `SPSite.${name}(…)`).join(' and ');
+  return [{
+    path: 'page',
+    message: `Before this change the page decided what each participant gets with ${was}; now it calls none of them, so every participant would get the same pictures in the same order (or the same group). Nobody asked for that. Put ${was} back exactly as it was and change only what was asked.`,
+  }];
 }
 
 /**

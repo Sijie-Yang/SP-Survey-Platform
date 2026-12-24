@@ -18,6 +18,7 @@ import {
   asksOwnRandom,
   unbalancedRandomProblems,
   pageShowsMedia,
+  lostRandomisation,
 } from './spSchemeGenerate.mjs';
 
 const GOOD = buildExampleSite().trim();
@@ -626,5 +627,22 @@ describe('pages pick with SPSite.draw / SPSite.assign, not Math.random', () => {
       assert.deepEqual(unbalancedRandomProblems(random, '', t), [], t);
     }
     for (const t of ['做一个街景两两比较实验，随机分成 4 组', 'Rate 30 street images']) assert.equal(asksOwnRandom(t), false, t);
+  });
+});
+
+describe('a change that drops the page\'s own draw', () => {
+  const drawn = "var files = SPSite.getMedia('streets');\nvar chosen = SPSite.draw(files, 4);";
+  const inOrder = "var files = SPSite.getMedia('streets');\nvar chosen = files.slice(0, 4);";
+  it('is sent back when nobody asked for it (production 2026-12-24)', () => {
+    const found = lostRandomisation(drawn, inOrder, '请按下面 2 条批注修改页面。① 下一步按钮改名叫“继续”。');
+    assert.equal(found.length, 1);
+    assert.match(found[0].message, /SPSite\.draw/);
+  });
+  it('stands when the request speaks of the order, when the draw is kept, and when the platform draws', () => {
+    assert.deepEqual(lostRandomisation(drawn, inOrder, '按文件夹顺序取前 4 张'), []);
+    assert.deepEqual(lostRandomisation(drawn, inOrder, 'show the same pictures to everyone, in a fixed order'), []);
+    assert.deepEqual(lostRandomisation(drawn, drawn.replace('4', '6'), '改成 6 轮'), []);
+    assert.deepEqual(lostRandomisation(inOrder, inOrder, '改个标题'), []);
+    assert.deepEqual(lostRandomisation(drawn, "var q = SPSite.getQuestion('rate');", '改成平台题型'), []);
   });
 });
