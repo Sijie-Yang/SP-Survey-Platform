@@ -252,8 +252,10 @@ function choiceValueOf(item, choices) {
   // A file name only (a URL stays refused, as before).
   const plain = typeof item === 'object' && item ? item.name : v;
   if (!plain || /[/:?]/.test(String(plain))) return v;
-  const hit = list.find((c) => c.imageUrl && c.name === siteMediaName(String(plain)));
-  return hit ? hit.value : v;
+  // Two drawn files can carry the same name (same file name in two folders): then the name
+  // does not say which one was meant, and the answer is refused rather than guessed.
+  const hits = list.filter((c) => c.imageUrl && c.name === siteMediaName(String(plain)));
+  return hits.length === 1 ? hits[0].value : v;
 }
 
 /** Check one answer (one trial for repeated questions) against its question. */

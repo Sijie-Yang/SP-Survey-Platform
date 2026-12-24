@@ -40,4 +40,16 @@ describe('answers naming the drawn file', () => {
     expect(validateSiteAnswer(top3, ['park_x.jpg', 'park_a.jpg', 'park_b.jpg']).ok).toBe(false);
     expect(validateSiteAnswer(top3, ['park_a.jpg', 'image_0', 'park_b.jpg']).ok).toBe(false);
   });
+
+  test('a name carried by two drawn files is refused, not guessed', () => {
+    const [twice] = buildSiteQuestions({ pages: [{ name: 'p', elements: [{
+      type: 'imagepicker', name: 'one',
+      choices: [
+        { value: 'image_0', imageLink: 'https://media.example/proj/a/view.jpg', imageName: 'view.jpg' },
+        { value: 'image_1', imageLink: 'https://media.example/proj/b/view.jpg', imageName: 'view.jpg' },
+      ],
+    }] }] });
+    expect(validateSiteAnswer(twice, 'view.jpg').ok).toBe(false);
+    expect(validateSiteAnswer(twice, 'image_1')).toEqual({ ok: true, value: 'image_1' });
+  });
 });
