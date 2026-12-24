@@ -359,7 +359,7 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
 
   // Sliders or number boxes that must add up to a total (100 points over five items): the page keeps its
   // forward button off until they do. The whole total goes to the first one, the rest to their lowest value.
-  function fillToTotal() {
+  async function fillToTotal() {
     var list = all('input[type=range],input[type=number]').filter(function (el) { return !el.disabled && !el.readOnly; });
     if (list.length < 2) return false;
     var totals = [];
@@ -379,6 +379,8 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
         setValue(list[k], String(k === 0 ? Math.max(low(list[0]), totals[t] - rest) : low(list[k])));
         ['pointerup', 'mouseup', 'click'].forEach(function (type) { list[k].dispatchEvent(new Event(type, { bubbles: true })); });
       }
+      // A page that saves each box first switches its button on when the save is in.
+      if (inflight > 0) { await replies(); await wait(0); }
       if (forwardButton()) return true;
     }
     return false;
@@ -662,6 +664,9 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
     if (!cancelled && document.contains(el)) el.click();
   }
 
+  // The switched-off forward button of the last try, and how many tries in a row have met it.
+  var lastLocked = null;
+  var lockedTries = 0;
   // Try what a participant would do on this screen. Returns how it moved on, or ''.
   async function act(base, tapAll) {
     langOk = !!tapAll;
@@ -687,6 +692,19 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
     // one each press may itself be the step forward, so wait after each.
     var quick = !b && lockedForward();
     var locked = quick ? lockedForwardButton() : null;
+    // The very same switched-off button as on the last try: what was chosen then did not switch it on
+    // (tabs with one thing to choose under each: the same tab and the same picture every time left the
+    // other tabs empty for ever). Each further try starts one choice further along in every row.
+    if (locked && locked === lastLocked) lockedTries += 1; else { lastLocked = locked; lockedTries = 0; }
+    var shift = locked ? lockedTries : 0;
+    // How often this try went on after the page drew other choices on the same screen.
+    var turns = 0;
+    // A further try at the same switched-off button, and number boxes on the screen: boxes that must
+    // add up to a total (60 minutes over five stops) keep it off whatever else is chosen.
+    if (shift && await fillToTotal()) {
+      b = forwardButton();
+      if (b) { press(b); if (await settle(base)) return 'button'; }
+    }
     // Where each tapped choice sits among the choices: a page that draws the screen anew after every tap
     // has new elements in the same places.
     var places = optionItems();
@@ -697,11 +715,18 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
       return null;
     }
     for (var g = 0; g < groups.length; g += 1) {
+      // The page drew its choices anew in the same places (the tab pressed was the one already open):
+      // what was read before is gone from the page, so read the rows again.
+      if (quick && groups[g].items.some(function (el) { return !document.contains(el); })) {
+        groups = optionGroups();
+        places = optionItems();
+        if (g >= groups.length) break;
+      }
       var items = groups[g].items.filter(function (el) { return visible(el) && !el.disabled; });
       if (!items.length) continue;
       // Start in the middle, one further along for each row, so rows like
       // "most" and "least" do not get the same answer.
-      var from = (Math.floor(items.length / 2) + g) % items.length;
+      var from = (Math.floor(items.length / 2) + g + shift) % items.length;
       // Second pass of the walk-through check: the choice before it.
       if (window.__SP_WALK_ALT__) from = (from + items.length - 1) % items.length;
       // Third pass: the first choice (the last one where the other passes already took the first), which is
@@ -722,11 +747,30 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
           // row is answered. (It was taken for the next trial, the first row was answered again and
           // again, and the walk stopped on a page that works.)
           var redrawn = sceneBody() !== hereBody || !document.contains(items[from]) || !document.contains(locked);
-          if (redrawn) { await calm(); return 'option'; }
+          if (redrawn) {
+            // Other choices, and the switched-off forward button is still the very same element: the
+            // page kept the screen and showed another part of it (a tab). Go on with the rows as they
+            // are now, starting after the one just pressed. Anything else is the next screen.
+            if (!(document.contains(locked) && isOff(locked)) || turns >= 4) { await calm(); return 'option'; }
+            turns += 1;
+            await calm();
+            groups = optionGroups();
+            places = optionItems();
+            hereBody = sceneBody();
+          }
           here = scene();
         }
         if (forwardButton()) break;
       } else if (await settle(base)) return 'option';
+    }
+    if (turns) {
+      // What was chosen under that tab is being saved; once it is in, the page says with its forward
+      // button whether that was all. Nothing else is tapped: this try is over either way.
+      await replies();
+      await calm();
+      b = forwardButton();
+      if (b) { press(b); if (await settle(base)) return 'button'; }
+      return 'option';
     }
     // Still locked after one choice per row, and a picture on the screen asks for points: give it some
     // before anything else is tapped again (tapping a tag a second time takes it off).
@@ -763,7 +807,7 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
     fillInputs();
     b = forwardButton();
     if (b) { press(b); if (await settle(base)) return 'button'; }
-    if (!b && lockedForward() && fillToTotal()) {
+    if (!b && lockedForward() && await fillToTotal()) {
       b = forwardButton();
       if (b) { press(b); if (await settle(base)) return 'button'; }
     }
