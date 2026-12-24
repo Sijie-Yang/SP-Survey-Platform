@@ -126,3 +126,15 @@ test('manifest includes the original response revision and contract', () => {
   const response = {...row(1), survey_metadata: {survey_revision: 'rev1', survey_response_contract: contract}};
   expect(buildManifest({responses: [response]})).toMatchObject({survey_revisions: ['rev1'], response_contracts: {rev1: contract}});
 });
+
+test('a rating given in several rounds: the share of each value is of the ratings given, never above 100%', () => {
+  const q = { name: 'q', type: 'rating', trialCount: 4 };
+  const rounds = (values) => ({ trials: values.map((answer) => ({ answer, shown_images: [] })) });
+  const summary = buildQuestionSummaryRows(q, [row(rounds([3, 3, 2, 6]), 'p1'), row(rounds([3, 6, 4, 6]), 'p2')]);
+  const pct = (value) => summary.find((r) => r.metric === 'pct' && r.unit_key === value);
+  expect(pct('3')).toMatchObject({ value: 3 / 8, n: 8, n_responses: 2 });
+  expect(summary.filter((r) => r.metric === 'pct').reduce((sum, r) => sum + r.value, 0)).toBeCloseTo(1);
+  // One rating per response: the share is unchanged.
+  const once = buildQuestionSummaryRows({ name: 'q', type: 'rating' }, [row(3, 'p1'), row(5, 'p2')]);
+  expect(once.find((r) => r.metric === 'pct' && r.unit_key === '3')).toMatchObject({ value: 0.5, n: 2 });
+});
