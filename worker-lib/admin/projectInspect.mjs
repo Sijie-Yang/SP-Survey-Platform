@@ -101,7 +101,7 @@ export async function findProblems(env, args = {}) {
   const sinceQ = encodeURIComponent(since);
 
   const [runs, feedback, updated] = await Promise.all([
-    restAll(env, 'ai_runs', `?created_at=gte.${sinceQ}&select=id,session_id,project_id,user_id,status,assistant_mode,model,error_summary,created_at&order=created_at.desc,id.desc`, 5000),
+    restAll(env, 'ai_runs', `?created_at=gte.${sinceQ}&select=id,session_id,project_id,user_id,status,assistant_mode,model,error_summary,created_at,finished_at&order=created_at.desc,id.desc`, 5000),
     rest(env, 'site_feedback', `?created_at=gte.${sinceQ}&select=id,created_at,category,status,message,page_url&order=created_at.desc&limit=30`).catch(() => null),
     rest(env, 'projects', `?updated_at=gte.${sinceQ}&select=id,user_id,name,created_at,updated_at,draft_updated_at,release_managed,published_version,published_at&order=updated_at.desc&limit=300`),
   ]);
@@ -189,6 +189,7 @@ export async function findProblems(env, args = {}) {
     assistantRuns: {
       total: runs.length,
       byStatus,
+      timesByDay: runTimesByDay(runs).slice(0, 60),
       failed: runs.filter((r) => r.status === 'failed').slice(0, 10).map((r) => ({
         runId: r.id,
         projectId: r.project_id,
@@ -306,8 +307,39 @@ function runLine(r) {
     mode: r.assistant_mode,
     model: r.model,
     at: r.created_at,
+    ...(runSeconds(r) != null ? { seconds: runSeconds(r) } : {}),
     ...(r.error_summary ? { error: clip(r.error_summary, 300) } : {}),
   };
+}
+
+// How long a run took from the request to its end, in whole seconds (null while it has no end).
+function runSeconds(r) {
+  const from = Date.parse(r?.created_at || '');
+  const to = Date.parse(r?.finished_at || '');
+  return Number.isFinite(from) && Number.isFinite(to) && to >= from ? Math.round((to - from) / 1000) : null;
+}
+
+/**
+ * How long Assistant runs took, by day (UTC) and mode: what a person waited for one request,
+ * from sending it to the end of the run (page writing, repair rounds and saving included).
+ * Failed and cancelled runs are left out; the newest day comes first.
+ */
+export function runTimesByDay(runs) {
+  const groups = new Map();
+  (Array.isArray(runs) ? runs : []).forEach((r) => {
+    const seconds = runSeconds(r);
+    if (seconds == null || ['failed', 'cancelled', 'voided', 'discarded'].includes(r.status)) return;
+    const key = `${String(r.created_at).slice(0, 10)}|${r.assistant_mode || ''}`;
+    const list = groups.get(key) || [];
+    list.push(seconds);
+    groups.set(key, list);
+  });
+  const at = (sorted, share) => sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(sorted.length * share) - 1))];
+  return [...groups.entries()].sort((a, b) => b[0].localeCompare(a[0])).map(([key, list]) => {
+    const sorted = list.slice().sort((a, b) => a - b);
+    const [day, mode] = key.split('|');
+    return { day, mode, runs: sorted.length, medianSeconds: at(sorted, 0.5), p90Seconds: at(sorted, 0.9), longestSeconds: sorted[sorted.length - 1], over3min: sorted.filter((v) => v > 180).length };
+  });
 }
 
 async function overview(env, row) {
@@ -462,7 +494,7 @@ function mediaPart(row, args) {
 async function assistantPart(env, row, args) {
   if (!args.runId) {
     const limit = int(args.limit, 10, 1, 50);
-    const runs = await rest(env, 'ai_runs', `?project_id=eq.${encodeURIComponent(row.id)}&select=id,session_id,status,assistant_mode,model,error_summary,created_at&order=created_at.desc&limit=${limit}`);
+    const runs = await rest(env, 'ai_runs', `?project_id=eq.${encodeURIComponent(row.id)}&select=id,session_id,status,assistant_mode,model,error_summary,created_at,finished_at&order=created_at.desc&limit=${limit}`);
     return { runs: runs.map(runLine), next: 'One run\'s steps: part assistant with runId.' };
   }
   if (!SAFE_ID.test(String(args.runId))) throw fail('runId is not valid.');

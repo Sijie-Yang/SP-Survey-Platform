@@ -261,13 +261,27 @@ ${SITE_SHIM_END}`;
  * it is opened by itself. A page with no markers gets it right after its sp-scheme block; a page
  * with neither, or with a stand-in that is cut off, is returned as it is.
  */
+// What stands between the two markers and is not a copy of the stand-in: a script that does not
+// make window.SPSite itself, or markup. A copy (whole or shortened) says "if (window.SPSite) return".
+function ownBetweenMarkers(between) {
+  const kept = String(between || '').replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, (block) => (/window\.SPSite\s*\)\s*return|window\.SPSite\s*=/.test(block) ? '' : block));
+  // An unclosed copy of the stand-in (cut short) is dropped with what follows it.
+  const cut = kept.search(/<script\b[^>]*>(?![\s\S]*<\/script)/i);
+  const text = (cut >= 0 && /window\.SPSite\s*\)\s*return|window\.SPSite\s*=/.test(kept.slice(cut)) ? kept.slice(0, cut) : kept).trim();
+  return text;
+}
+
 export function withPreviewShim(html) {
   const text = String(html || '');
   const start = text.indexOf(SITE_SHIM_START);
   if (start >= 0) {
     const end = text.indexOf(SITE_SHIM_END, start);
     if (end < 0) return text;
-    const rest = text.slice(end + SITE_SHIM_END.length);
+    // Between the markers only the stand-in is replaced. Anything else written there is the page's own
+    // (a model that put its whole page script between the two markers lost it, and every repair round
+    // was then told the page "never calls SPSite.answer"): it is kept, after the stand-in.
+    const own = ownBetweenMarkers(text.slice(start + SITE_SHIM_START.length, end));
+    const rest = (own ? `\n${own}` : '') + text.slice(end + SITE_SHIM_END.length);
     // A second copy further down would define SPSite twice.
     let tail = rest;
     for (;;) {

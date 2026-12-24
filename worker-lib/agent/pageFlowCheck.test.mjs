@@ -93,6 +93,28 @@ describe('the preview stand-in is the platform\'s', async () => {
     assert.equal(withPreviewShim(cut), cut);
   });
 
+  it('keeps the page\'s own script when a model wrote it between the two markers (it used to be deleted with the stand-in)', async () => {
+    const { checkSiteHtml } = await import('../../src/lib/spSiteCore.js');
+    const bare = collapsePreviewShim(example);
+    const end = '<!-- sp-site-preview:end -->';
+    const at = bare.indexOf(end);
+    const tail = bare.slice(at + end.length);
+    const script = tail.slice(tail.search(/<script\b/i), tail.search(/<\/script\s*>/i) + '</script>'.length);
+    assert.match(script, /SPSite\.onReady/);
+    // The whole page script moved in between the markers, as a model misreading "the stand-in goes here" writes it.
+    const inside = `${bare.slice(0, at)}${script}\n${end}${tail.replace(script, '')}`;
+    const fixed = withPreviewShim(inside);
+    assert.equal(fixed.includes(SP_SITE_PREVIEW_SHIM), true);
+    assert.equal(fixed.split('SPSite.onReady').length, example.split('SPSite.onReady').length);
+    assert.ok(fixed.indexOf(script) > fixed.indexOf(end), 'the page script stands after the stand-in');
+    assert.deepEqual(checkSiteHtml(fixed, []).errors, checkSiteHtml(example, []).errors);
+    // A model's own copy of the stand-in plus its page script between the markers: the copy goes, the script stays.
+    const both = `${bare.slice(0, at)}${SP_SITE_PREVIEW_SHIM.replace('<!-- sp-site-preview:start -->', '').replace(end, '')}${script}\n${end}${tail.replace(script, '')}`;
+    const fixedBoth = withPreviewShim(both);
+    assert.equal(fixedBoth.split('if (window.SPSite) return').length, 2);
+    assert.ok(fixedBoth.includes(script));
+  });
+
   it('the writer saves a page with the stand-in although the model wrote only the markers, and shows the model the short form', async () => {
     const bare = collapsePreviewShim(example);
     const calls = [];
@@ -103,5 +125,32 @@ describe('the preview stand-in is the platform\'s', async () => {
     const shown = buildFirstMessage({ request: 'Make the title bigger', currentHtml: collapsePreviewShim(example) });
     assert.ok(shown.length < example.length - 15000);
     assert.ok(shown.includes('<!-- sp-site-preview:start -->\n<!-- sp-site-preview:end -->'));
+  });
+
+  it('the writer saves a page whose script the model wrote between the markers, in one round', async () => {
+    const bare = collapsePreviewShim(example);
+    const end = '<!-- sp-site-preview:end -->';
+    const at = bare.indexOf(end);
+    const tail = bare.slice(at + end.length);
+    const script = tail.slice(tail.search(/<script\b/i), tail.search(/<\/script\s*>/i) + '</script>'.length);
+    const inside = `${bare.slice(0, at)}${script}\n${end}${tail.replace(script, '')}`;
+    const calls = [];
+    const chat = async (input) => { calls.push(input); return { content: calls.length === 1 ? `Done.\n\`\`\`html\n${inside}\n\`\`\`` : 'OK' }; };
+    const out = await writeSpSchemePage({ chat, route: { apiKey: 'sk', provider: 'deepseek', baseUrl: 'https://x', model: 'deepseek-flash', modelRecord: { maxTokens: 8000 } }, request: 'Rate street safety' });
+    assert.equal(out.passed, true);
+    assert.ok(out.html.includes(script));
+  });
+
+  it('a new page that ran out of room is told so first, before what its missing end would have held', async () => {
+    const bare = collapsePreviewShim(example);
+    const half = bare.slice(0, bare.indexOf('SPSite.onReady'));
+    const asked = [];
+    const chat = async (input) => {
+      asked.push(JSON.stringify(input.messages || input));
+      return asked.length === 1 ? { content: `\`\`\`html\n${half}`, stopReason: 'length' } : { content: `Done.\n\`\`\`html\n${bare}\n\`\`\`` };
+    };
+    const out = await writeSpSchemePage({ chat, route: { apiKey: 'sk', provider: 'deepseek', baseUrl: 'https://x', model: 'deepseek-flash', modelRecord: { maxTokens: 8000 } }, request: 'Rate street safety' });
+    assert.equal(out.passed, true);
+    assert.match(asked[1], /cut off before the page ended/);
   });
 });
