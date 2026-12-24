@@ -188,6 +188,9 @@ export default function SurveyPreview({
   // Studio: adds "point it out to the AI" to an SP-Scheme page's preview (SpSitePreview onPoint).
   onPointSite = null,
   onCommentSite = null,
+  onSiteContents = null,
+  siteContentsOpen = false,
+  siteCommentCount = 0,
   // Studio's notes: the open notes' marks on the page, where the preview is now, and a screen to open.
   siteMarks = null,
   onSiteWhere = null,
@@ -814,6 +817,9 @@ export default function SurveyPreview({
         hideImportNotice={hideSiteImportNotice}
         onPoint={onPointSite}
         onComment={onCommentSite}
+        onContents={onSiteContents}
+        contentsOpen={siteContentsOpen}
+        commentCount={siteCommentCount}
         marks={siteMarks}
         onWhere={onSiteWhere}
         goTo={siteGoTo}

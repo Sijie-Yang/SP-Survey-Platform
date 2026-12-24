@@ -327,6 +327,32 @@ function countOf(text, piece) {
  * `changed: true` when at least one of its lines is no longer in the page as it was.
  * @returns {{ n: number, located: boolean, changed: boolean|null }[]}
  */
+/**
+ * A clicked box holds several things ("点击图片任意位置即可标记。 下一步": a hint and the button under it)
+ * and the platform found it by one of them. The lines that write its other words, next to the found
+ * line (a box is written in one place): a change to any of them is a change to the box. Seen on
+ * production 2026-12-24: the button was renamed as the comment asked, the hint line was as before,
+ * and the comment stayed open as "not changed".
+ */
+const NEAR_LINES = 12;
+function linesOfTheRest(html, target, places) {
+  const words = String(target?.text || '').split(/\s+/).map((word) => word.trim()).filter((word) => word.length >= (CJK_RE.test(word) ? 2 : 4));
+  if (words.length < 2) return [];
+  const lines = String(html || '').split('\n');
+  const out = [];
+  places.forEach((place) => {
+    const from = Math.max(0, place.line - 1 - NEAR_LINES);
+    const to = Math.min(lines.length - 1, place.line - 1 + NEAR_LINES);
+    for (let i = from; i <= to; i += 1) {
+      if (i === place.line - 1) continue;
+      const plain = plainLine(lines[i]).text;
+      const word = words.find((entry) => plain.includes(entry));
+      if (word) out.push(snippetOf(lines[i], Math.max(0, lines[i].indexOf(word))));
+    }
+  });
+  return [...new Set(out)];
+}
+
 export function pointedOutcome(before, after, targets) {
   const list = cleanPointed(targets);
   const was = String(before || '').replace(/\r\n?/g, '\n');
@@ -334,7 +360,9 @@ export function pointedOutcome(before, after, targets) {
   return list.map((target, index) => {
     const where = locatePointed(was, target);
     if (!where.places.length || !where.sure) return { n: index + 1, located: false, changed: null };
-    const changed = where.places.some((place) => countOf(now, place.code) < countOf(was, place.code));
+    const changed = where.places.some((place) => countOf(now, place.code) < countOf(was, place.code))
+      // A box of several things (a hint and its button), found by one of them only: the others count too.
+      || ((where.how === 'start' || where.how === 'part') && linesOfTheRest(was, target, where.places).some((code) => countOf(now, code) < countOf(was, code)));
     return { n: index + 1, located: true, changed };
   });
 }

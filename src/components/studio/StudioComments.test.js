@@ -183,4 +183,22 @@ describe('Studio comments panel', () => {
     await waitFor(() => expect(a.current.add).toHaveBeenCalledWith('Change "Thank you for coming" to "Thanks again"', [again], { kind: 'words', where: picked.where }));
     expect(await screen.findByText(/more than one place.*Kept as a comment for the AI/)).toBeTruthy();
   });
+
+  it('opens and folds from outside (the preview\'s Contents button), and then shows no button of its own', () => {
+    const a = { current: { add: jest.fn(), resolve: jest.fn() } };
+    const one = [{ id: 'c1', text: 'Shorter please', author: 'A', at: new Date().toISOString(), kind: 'general' }];
+    const onOpenChange = jest.fn();
+    const show = (openAsk) => <RegionProvider><StudioComments comments={one} api={a} ownButton={false} onOpenChange={onOpenChange} openAsk={openAsk} /></RegionProvider>;
+    const { rerender } = render(show(null));
+    expect(screen.queryByTestId('studio-comments-button')).toBeNull();
+    expect(onOpenChange).toHaveBeenLastCalledWith(false);
+    rerender(show({ key: 1, open: 'toggle' }));
+    expect(onOpenChange).toHaveBeenLastCalledWith(true);
+    expect(screen.getByTestId('studio-comments').textContent).toMatch(/Shorter please/);
+    // "Comment" pressed while it is open: it stays open.
+    rerender(show({ key: 2, open: true }));
+    expect(onOpenChange).toHaveBeenLastCalledWith(true);
+    rerender(show({ key: 3, open: 'toggle' }));
+    expect(onOpenChange).toHaveBeenLastCalledWith(false);
+  });
 });

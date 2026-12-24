@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  isNotesRound,
   annotateHistoryForModel,
   classifyUserIntent,
   currentTaskMessage,
@@ -85,5 +86,36 @@ describe('a walk-through fix request', () => {
     assert.equal(intent.readOnly, false);
     // The same words typed by a researcher are still read as they are.
     assert.equal(isWalkFixRequest('目录第 7 屏有问题'), false);
+  });
+});
+
+describe('a round of comments, and a message that points at the page', () => {
+  const round = [
+    '请按下面 2 条批注修改页面。每一条都要改到，没提到的地方保持原样。',
+    '① 文字「点击图片任意位置即可标记。 下一步」：下一步按钮改名叫“继续”。',
+    '· 整个研究：把研究名称也写在第一屏，然后发布前再看一遍。',
+    '',
+    '[指着页面上的：① 文字「点击图片任意位置即可标记。 下一步」]',
+  ].join('\n');
+  it('a round asks only for the page to be changed, whatever its comments say (production 2026-12-24)', () => {
+    for (const text of [round, round.replace('请按下面 2 条批注修改页面。每一条都要改到，没提到的地方保持原样。', 'Please change the page for these 2 notes. Make every one of them; leave everything they do not name as it is.')]) {
+      assert.equal(isNotesRound(text), true);
+      const intent = classifyUserIntent(text, 'spscheme');
+      assert.equal(intent.draftWrite, true);
+      assert.equal(intent.projectMeta, false);
+      assert.equal(intent.publishNow, false);
+      assert.equal(intent.goal, 'draft_edit');
+    }
+    assert.equal(isNotesRound('请按下面的意思改一下'), false);
+  });
+  it('a thing on the page that gets another name is a change to the page, not to the study', () => {
+    for (const text of ['把下一步按钮改名叫“继续”', 'rename the Next button to Continue', '把它改名叫“继续”\n\n[指着页面上的：① 「下一步」按钮]']) {
+      const intent = classifyUserIntent(text, 'spscheme');
+      assert.equal(intent.projectMeta, false, text);
+      assert.equal(intent.draftWrite, true, text);
+    }
+    for (const text of ['把研究改名叫 街景调查2', '改名为 街景调查2', 'rename this study to Street 2']) {
+      assert.equal(classifyUserIntent(text, 'spscheme').projectMeta, true, text);
+    }
   });
 });

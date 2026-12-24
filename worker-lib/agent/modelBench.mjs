@@ -116,6 +116,7 @@ export function changedLineCount(before, after) {
   return n;
 }
 
+const STEPS_REQUEST = '街景感知调查：先知情同意，再问年龄和性别；然后 4 轮，每轮两步：第一步看一张街景图，并在图上点出最吸引注意的位置；第二步对同一张图打三个 1 到 7 分的评分（安全、美观、想停留）。最后一道开放题，然后结束页。';
 const ASSISTANT_REQUEST = '做一个单页调查：两道街景两两比较题，一道选哪条街看起来更安全，一道选哪条街更漂亮，每道 5 组。';
 
 /** The same descriptions for every model: typical requests in both languages. */
@@ -202,6 +203,18 @@ export const BENCH_PROMPTS = Object.freeze([
     text: '请按下面 3 条批注修改页面。每一条都要改到，没提到的地方保持原样。\n① 「Start」按钮：把字改成“开始调查”\n② 「Finish」按钮：把字改成“提交”\n· 总体：把“Loading…”改成“加载中…”\n\n[指着页面上的：① 「Start」按钮 ② 「Finish」按钮]',
     currentHtml: () => buildExampleSite().trim(),
     pointed: POINTED_NOTES,
+  },
+  {
+    // Several pages inside one round (asked for in Studio on 2026-12-24: the first version put the
+    // four clicks first and the four ratings after them, and said it had done as asked). The page is
+    // right when its flow has one screen with rounds and `steps`.
+    id: 'steps-zh',
+    text: STEPS_REQUEST,
+  },
+  {
+    id: 'assistant-steps-zh',
+    assistant: true,
+    text: STEPS_REQUEST,
   },
   {
     // The whole Assistant run in SP-Scheme mode, as a new study gets it: with the thinking level the

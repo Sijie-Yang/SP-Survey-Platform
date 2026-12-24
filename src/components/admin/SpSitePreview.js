@@ -1,5 +1,5 @@
 import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Box, Button, Popover, Tooltip, Typography } from '@mui/material';
+import { Alert, Badge, Box, Button, Popover, Tooltip, Typography } from '@mui/material';
 import { AdsClick, ChatBubbleOutline, ListAlt, SkipNext } from '@mui/icons-material';
 import SpSiteFrame from '../SpSiteFrame';
 import { createMemoryServices } from '../../lib/participantServices';
@@ -17,6 +17,18 @@ const PREVIEW_AND_PICK_SOURCE = `${SP_SITE_PREVIEW_TOOLS_SOURCE}\n${SP_SITE_PICK
 
 const VIEWPORT_WIDTH = { mobile: 390, tablet: 820 };
 
+// A pick button that is on: filled in its own colour, the same size as when it is off.
+const PRESSED_SX = { bgcolor: 'currentColor', '&:hover': { bgcolor: 'currentColor' }, '& .sp-pick-word, & .MuiButton-startIcon': { color: '#fff' } };
+/** The button's word; "Cancel" takes its place while the button is on, in the room the word takes. */
+function PickLabel({ on, off, cancel }) {
+  return (
+    <Box component="span" sx={{ position: 'relative', display: 'inline-block' }}>
+      <Box component="span" sx={{ visibility: on ? 'hidden' : 'visible' }}>{off}</Box>
+      {on && <Box component="span" className="sp-pick-word" sx={{ position: 'absolute', inset: 0, textAlign: 'center', whiteSpace: 'nowrap' }}>{cancel}</Box>}
+    </Box>
+  );
+}
+
 /**
  * Builder preview of an SP-Scheme site: the same page participants get, with
  * media drawn the same way. Answers are checked and shown, never submitted.
@@ -32,7 +44,7 @@ const VIEWPORT_WIDTH = { mobile: 390, tablet: 820 };
  * note takes its place; `barEnd` is put at the right end of the bar. The bar's note
  * (which screen this is, what a click will do) has a line of its own under the buttons.
  */
-export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = [], previewLibrary = false, viewport = 'desktop', height = '78vh', hideImportNotice = false, onPoint = null, onComment = null, quiet = false, barEnd = null, saveFill = null, participant = false, marks = null, onWhere = null, goTo = null }) {
+export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = [], previewLibrary = false, viewport = 'desktop', height = '78vh', hideImportNotice = false, onPoint = null, onComment = null, onContents = null, contentsOpen = false, commentCount = 0, quiet = false, barEnd = null, saveFill = null, participant = false, marks = null, onWhere = null, goTo = null }) {
   // participant: the page alone, as on a survey link (the template try link, /templates/<id>):
   // no preview tools, no notices, required answers checked; nothing is saved (saveFill stays null).
   const language = useContext(RegionContext)?.language || 'en';
@@ -300,7 +312,17 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
         </Tooltip>
         {screens.length > 0 && (
           <>
-            <Button size="small" variant="outlined" startIcon={<ListAlt />} onClick={(event) => setContentsAt(event.currentTarget)} disabled={pointing} data-testid="sp-site-preview-contents">
+            {/* Studio keeps the contents in a column beside the survey: there the button opens and folds that column. */}
+            <Button
+              size="small"
+              variant="outlined"
+              startIcon={<ListAlt />}
+              onClick={(event) => (onContents ? onContents() : setContentsAt(event.currentTarget))}
+              disabled={pointing}
+              aria-pressed={onContents ? Boolean(contentsOpen) : undefined}
+              sx={onContents && contentsOpen ? { bgcolor: 'action.selected' } : undefined}
+              data-testid="sp-site-preview-contents"
+            >
               {L('Contents', '目录')}
             </Button>
             <Popover anchorEl={contentsAt} open={Boolean(contentsAt)} onClose={() => setContentsAt(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}>
@@ -315,39 +337,52 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
           </>
         )}
         <Button size="small" onClick={restart}>{L('Restart', '重新开始')}</Button>
-        {onPoint && pointFor !== 'comment' && (
+        {/* While one of the two is on, the row keeps its shape: the other button stays (off), and the
+            pressed one keeps its width. A row that got shorter let the tools at its end wrap back,
+            and the page moved under the pointer just before the click (production 2026-12-24). */}
+        {onPoint && (
           <Tooltip title={pointing ? '' : L('Click what you want changed on the page, then tell the AI how', '点一下页面上想改的地方，再告诉 AI 怎么改')}>
-            <Button
-              size="small"
-              variant={pointing ? 'contained' : 'outlined'}
-              color={pointing ? 'error' : 'primary'}
-              startIcon={<AdsClick />}
-              onClick={() => setPick(pointing ? '' : 'ai')}
-              disabled={skipping}
-              data-testid="sp-site-preview-point"
-            >
-              {pointing ? L('Cancel', '取消') : L('Point it out to the AI', '指给 AI')}
-            </Button>
+            <span>
+              <Button
+                size="small"
+                variant="outlined"
+                color={pointFor === 'ai' ? 'error' : 'primary'}
+                startIcon={<AdsClick />}
+                onClick={() => setPick(pointing ? '' : 'ai')}
+                disabled={skipping || pointFor === 'comment'}
+                aria-pressed={pointFor === 'ai'}
+                sx={pointFor === 'ai' ? PRESSED_SX : undefined}
+                data-testid="sp-site-preview-point"
+              >
+                <PickLabel on={pointFor === 'ai'} off={L('Point it out to the AI', '指给 AI')} cancel={L('Cancel', '取消')} />
+              </Button>
+            </span>
           </Tooltip>
         )}
-        {onComment && pointFor !== 'ai' && (
+        {onComment && (
           <Tooltip title={pointing ? '' : L('Click a place on the page and leave a comment for the people on this study', '点一下页面上的地方，给研究里的其他人留评论')}>
-            <Button
-              size="small"
-              variant={pointing ? 'contained' : 'outlined'}
-              color={pointing ? 'warning' : 'inherit'}
-              startIcon={<ChatBubbleOutline />}
-              onClick={() => setPick(pointing ? '' : 'comment')}
-              disabled={skipping}
-              data-testid="sp-site-preview-comment"
-            >
-              {pointing ? L('Cancel', '取消') : L('Comment', '评论')}
-            </Button>
+            <span>
+              <Badge badgeContent={pointing ? 0 : commentCount} color="warning" max={99} data-testid="sp-site-preview-comment-count">
+                <Button
+                  size="small"
+                  variant="outlined"
+                  color={pointFor === 'comment' ? 'warning' : 'inherit'}
+                  startIcon={<ChatBubbleOutline />}
+                  onClick={() => setPick(pointing ? '' : 'comment')}
+                  disabled={skipping || pointFor === 'ai'}
+                  aria-pressed={pointFor === 'comment'}
+                  sx={pointFor === 'comment' ? PRESSED_SX : undefined}
+                  data-testid="sp-site-preview-comment"
+                >
+                  <PickLabel on={pointFor === 'comment'} off={L('Comment', '评论')} cancel={L('Cancel', '取消')} />
+                </Button>
+              </Badge>
+            </span>
           </Tooltip>
         )}
         {barEnd && <Box sx={{ ml: 'auto', display: 'flex', alignItems: 'center' }}>{barEnd}</Box>}
         {/* Its own line under the buttons: beside them a long screen title is squeezed into a narrow column. */}
-        <Typography variant="caption" component="div" color={pointing ? 'error.main' : (skipNote ? 'warning.main' : 'text.secondary')} sx={{ flexBasis: '100%', order: 10, minWidth: 0, fontWeight: pointing ? 600 : 400, ...(barNote ? {} : { display: 'none' }) }} data-testid="sp-site-preview-skipnote">
+        <Typography variant="caption" component="div" color={pointing ? 'error.main' : (skipNote ? 'warning.main' : 'text.secondary')} sx={{ flexBasis: '100%', order: 10, minWidth: 0, minHeight: 20, fontWeight: pointing ? 600 : 400, ...(barNote || canPick ? {} : { display: 'none' }) }} data-testid="sp-site-preview-skipnote">
           {barNote}
         </Typography>
       </Box>}

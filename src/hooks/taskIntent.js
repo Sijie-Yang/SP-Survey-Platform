@@ -16,6 +16,8 @@ const PUBLISH_HOLD = /(?:别|不要|不用|先不|暂不|暂时不|不想|取消
 // They are not part of the survey, so asking for them is never a draft edit (in SP-Scheme mode a draft edit rewrites the page).
 const STUDY_NAME = /(?:(?:研究|项目|问卷|调查)(?:的)?(?:名称|名字)|项目名|研究名|study name|survey name|name of (?:the|this|my) (?:study|project|survey))/i;
 const STUDY_RENAME = /(?:改名|重命名|改个名|换个名|rename (?:the|this|my) (?:project|study|survey)|rename (?:it|this)\b)/i;
+// "把下一步按钮改名叫继续": a thing on the page gets other words, the study keeps its name.
+const PAGE_THING = /(?:按钮|题目|这道题|选项|标签|量表|滑块|输入框|这一屏|这一页|\b(?:button|question|option|label|slider|scale|field|heading)\b)/i;
 const STUDY_DESCRIPTION = /(?:(?:研究|项目)(?:的)?(?:描述|简介|说明|备注)|study description|description of (?:the|this|my) (?:study|project))/i;
 const RESPONSE_LIMIT = /(?:答卷上限|(?:答卷|回答|作答|回收|样本|收集|份数|人数|参与者)(?:数量|数目|数|量)?(?:的)?(?:上限|限额|配额)|最多(?:只)?(?:收集?|回收|接受)\s*\d+\s*(?:份|人|个)|(?:收|回收|收集)(?:满|够|到|齐)\s*\d+\s*(?:份|人|个)|response (?:limit|quota|cap)|(?:limit|cap) (?:the )?(?:number of )?responses|(?:at most|no more than|up to|maximum of|max(?:imum)?) \d+ (?:responses|participants)|(?:stop|close)[^.;]{0,30}(?:at|after|when|once)[^.;]{0,20}\d+ (?:responses|participants))/i;
 const LIMIT_VALUE = /(?:\d|不限|无上限|没有上限|取消|去掉|no limit|unlimited|remove)/i;
@@ -175,7 +177,7 @@ function asksRecruitment(clause) {
 /** The clause asks to change the study's name, its description or its response limit. */
 function asksStudySetting(clause) {
   if (RESPONSE_LIMIT.test(clause)) return DRAFT_ACTION.test(clause) || LIMIT_VALUE.test(clause);
-  if (STUDY_RENAME.test(clause)) return true;
+  if (STUDY_RENAME.test(clause)) return !PAGE_THING.test(clause);
   return (PROJECT_META.test(clause) || STUDY_NAME.test(clause) || STUDY_DESCRIPTION.test(clause)) && DRAFT_ACTION.test(clause);
 }
 

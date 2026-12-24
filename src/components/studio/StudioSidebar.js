@@ -1,11 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import { Box, Button, CircularProgress, Divider, IconButton, InputAdornment, List, ListItemButton, ListItemIcon, ListItemText, TextField, Tooltip, Typography } from '@mui/material';
-import { Add, Close, Search, ViewListOutlined, ViewSidebarOutlined } from '@mui/icons-material';
+import { Add, Close, FolderOutlined, Search, ViewListOutlined, ViewSidebarOutlined } from '@mui/icons-material';
 import { Link as RouterLink } from 'react-router-dom';
 import { projectKind, projectStatus } from '../../lib/studioProject';
 import { adminProjectPath, studioPathForProject } from '../../lib/adminDeepLink';
 import { setActiveProject } from '../../lib/projectManager';
-import { KindIcon, StatusChip, useL } from './studioUi';
+import { KindIcon, StatusChip, StudioPanelHeader, useL } from './studioUi';
 
 export const STUDIO_SIDEBAR_WIDTH = 264;
 // A short list is read at a glance; the search box appears once it no longer is.
@@ -34,9 +34,18 @@ export default function StudioSidebar({ projects, selectedId = null, localMode =
     <Box
       component="nav"
       aria-label={L('My studies', '我的研究')}
-      sx={{ display: 'flex', flexDirection: 'column', height: '100%', px: 1.5, py: 2, minHeight: 0 }}
+      sx={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}
     >
-      <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', mb: 2 }}>
+      <StudioPanelHeader icon={<FolderOutlined />} title={L('My studies', '我的研究')}>
+        {onCollapse && (
+          <Tooltip title={L('Fold the list', '收起列表')}>
+            <IconButton size="small" onClick={onCollapse} aria-label={L('Fold the list', '收起列表')} data-testid="studio-sidebar-close">
+              <ViewSidebarOutlined fontSize="small" sx={{ transform: 'scaleX(-1)' }} />
+            </IconButton>
+          </Tooltip>
+        )}
+      </StudioPanelHeader>
+      <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, px: 1.5, pt: 1.5, pb: 1.5 }}>
       <Button
         component={RouterLink}
         to={studioPathForProject(null)}
@@ -49,22 +58,15 @@ export default function StudioSidebar({ projects, selectedId = null, localMode =
           color: 'text.primary',
           borderColor: 'divider',
           borderRadius: '10px',
-          py: 1.1,
+          py: 0.9,
           px: 1.5,
-          flex: 1,
-          '&:hover': { borderColor: 'text.secondary', bgcolor: 'background.paper' },
+          mb: 1.25,
+          flexShrink: 0,
+          '&:hover': { borderColor: 'text.secondary', bgcolor: 'action.hover' },
         }}
       >
         {L('New study', '新建研究')}
       </Button>
-      {onCollapse && (
-        <Tooltip title={L('Fold the list', '收起列表')}>
-          <IconButton onClick={onCollapse} aria-label={L('Fold the list', '收起列表')} data-testid="studio-sidebar-close" sx={{ borderRadius: '10px' }}>
-            <ViewSidebarOutlined />
-          </IconButton>
-        </Tooltip>
-      )}
-      </Box>
 
       {canSearch ? (
         <TextField
@@ -81,13 +83,9 @@ export default function StudioSidebar({ projects, selectedId = null, localMode =
               </InputAdornment>
             ) : null,
           }}
-          sx={{ mb: 1, '& .MuiOutlinedInput-root': { borderRadius: '10px', bgcolor: 'background.paper', fontSize: 14 } }}
+          sx={{ mb: 1, '& .MuiOutlinedInput-root': { borderRadius: '10px', fontSize: 14 } }}
         />
-      ) : (
-        <Typography variant="caption" color="text.secondary" sx={{ px: 1.25, pb: 0.5 }}>
-          {L('My studies', '我的研究')}
-        </Typography>
-      )}
+      ) : null}
 
       <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto', mx: -0.5, px: 0.5 }}>
         {projects === null ? (
@@ -154,6 +152,7 @@ export default function StudioSidebar({ projects, selectedId = null, localMode =
           secondaryTypographyProps={{ fontSize: 12 }}
         />
       </ListItemButton>
+      </Box>
     </Box>
   );
 }

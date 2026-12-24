@@ -129,7 +129,7 @@ export default function StudioPage() {
               height: `calc(100vh - ${HEADER_HEIGHT}px)`,
               borderRight: '1px solid',
               borderColor: 'divider',
-              bgcolor: 'background.default',
+              bgcolor: 'background.paper',
             }}
           >
             {sidebarOpen ? sidebar : <StudioRail selectedId={projectId} onOpen={() => toggleSidebar(true)} />}
@@ -163,7 +163,7 @@ export default function StudioPage() {
           id="studio-drawer"
           open={drawerOpen}
           onClose={() => setDrawerOpen(false)}
-          PaperProps={{ sx: { width: Math.min(STUDIO_SIDEBAR_WIDTH + 16, 320), maxWidth: '85vw', bgcolor: 'background.default' } }}
+          PaperProps={{ sx: { width: Math.min(STUDIO_SIDEBAR_WIDTH + 16, 320), maxWidth: '85vw', bgcolor: 'background.paper' } }}
         >
           <Box sx={{ display: 'flex', justifyContent: 'flex-end', px: 1, pt: 1 }}>
             <Tooltip title={L('Close', '关闭')}>
