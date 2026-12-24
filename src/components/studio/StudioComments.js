@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from 'react';
-import { Badge, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Drawer, IconButton, TextField, Tooltip, Typography } from '@mui/material';
-import { AdsClick, ChatBubbleOutline, Close } from '@mui/icons-material';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Badge, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, Drawer, IconButton, Snackbar, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography } from '@mui/material';
+import { AdsClick, AutoAwesome, ChatBubbleOutline, Close } from '@mui/icons-material';
 import { useRegion } from '../../contexts/RegionContext';
 import { pointedLabel } from '../../lib/spSitePick';
 import { commentWhere } from '../../lib/sharedChat';
+import { groupNotes, MAX_ROUND, noteNumbers, orderNotes, takeRound, whereLabel } from '../../lib/studyNotes';
 import { useL } from './studioUi';
 
 function when(iso, language) {
@@ -16,126 +17,264 @@ function when(iso, language) {
   }
 }
 
+const RED = '#E5372B';
+
 /**
  * Comments on a study: their own place, apart from the AI chat. A button in the study header with
- * the number of open comments opens a side panel listing them (who, what, where on the page); each
- * can be handed to the AI or resolved. A new comment starts from the preview's "评论" button: the
- * place clicked comes here as `picked`, and a small box asks for the words.
+ * the number of open comments opens a side panel that stays open while the page is used. It lists
+ * every comment under the screen it was made on (who, what, where); a comment about a thing on the
+ * page has a number, which also stands on that thing in the preview. Each comment can be handed to
+ * the AI or resolved, and one button hands all of them to the AI in one go; what became of each is
+ * then shown from the platform's own check of the page's code.
+ *
+ * A new comment starts from the preview's "评论" button: the place clicked (or the words dragged
+ * over) comes here as `picked`, and a small box asks for the words, or for the new wording when
+ * the text is retyped in place (the platform replaces it itself, without the AI). A comment on the
+ * whole screen or the whole study starts from the panel.
  *
  * `api` is filled by the study's assistant (the comments are kept with the study's conversation).
  */
-export default function StudioComments({ comments = [], api, picked = null, onPickedDone, onAskedAi }) {
+export default function StudioComments({ comments = [], api, picked = null, onPickedDone, onAskedAi, where = null, screens = [], busy = false, lastRound = null, onGoTo = null, onRetype = null }) {
   const L = useL();
   const { language } = useRegion();
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  useEffect(() => { if (picked) { setText(''); setError(''); } }, [picked]);
+  // A comment without a place on the page: on the whole screen ('screen') or the whole study ('general').
+  const [about, setAbout] = useState('');
+  // The box for a picked place: a comment ('note') or the new wording ('retype').
+  const [mode, setMode] = useState('note');
+  const [notice, setNotice] = useState('');
+  const canRetype = Boolean(picked?.text && onRetype);
+  useEffect(() => { if (picked) { setText(''); setError(''); setMode('note'); setAbout(''); } }, [picked]);
 
+  // One order for everything: the list, the numbers on the page, and the round handed to the AI.
+  const ordered = useMemo(() => orderNotes(comments, screens), [comments, screens]);
+  const numbers = useMemo(() => noteNumbers(ordered), [ordered]);
+  const groups = useMemo(() => groupNotes(comments, screens, language), [comments, screens, language]);
+  const round = useMemo(() => takeRound(ordered), [ordered]);
+  const inRound = round.withTarget.length + round.rest.length;
+
+  const close = () => { if (saving) return; setAbout(''); if (picked) onPickedDone?.(); };
+  const post = async (words, targets, options) => {
+    const result = await Promise.resolve(api.current.add(words, targets, options)).catch((e) => ({ success: false, error: e?.message }));
+    if (result?.success) return true;
+    setError(L('The comment could not be saved. Try again.', '评论没存上，请再试一次。'));
+    return false;
+  };
+  const whyNot = (reason) => ({
+    many: L('these words stand in more than one place of the page', '这几个字在页面里不止一处'),
+    notfound: L('the page\'s script puts these words together, so they are not in its code as shown', '这几个字是页面脚本拼出来的，代码里没有原样'),
+    chars: L('the new words hold quotes, brackets or other signs', '新文字里有引号、尖括号等符号'),
+    code: L('a single word like this may also be a name in the code', '单个英文词可能也是代码里的名字'),
+  }[reason] || L('the platform cannot be sure the page would still work', '平台不能确定改完页面还正常'));
   const save = async () => {
     const words = text.trim();
-    if (!words || !picked || !api?.current?.add) return;
+    if (!words || !api?.current?.add || saving) return;
     setSaving(true);
     setError('');
-    const result = await Promise.resolve(api.current.add(words, [picked])).catch((e) => ({ success: false, error: e?.message }));
-    setSaving(false);
-    if (result?.success) {
+    if (picked && mode === 'retype') {
+      const made = await Promise.resolve(onRetype(picked.text, words)).catch(() => ({ changed: false, reason: 'failed' }));
+      if (made?.changed) {
+        setSaving(false);
+        setNotice(L('Changed. The preview shows the new words.', '已改好，预览里已是新文字。'));
+        onPickedDone?.();
+        return;
+      }
+      // Not sure enough to change it itself: kept as a comment for the AI, with the exact old and new words.
+      const asNote = L(`Change "${picked.text}" to "${words}"`, `把「${picked.text}」改成「${words}」`);
+      const kept = await post(asNote, [picked], { kind: picked.quote ? 'words' : 'thing', where: picked.where || null });
+      setSaving(false);
+      if (!kept) return;
+      setNotice(L(`Not changed directly: ${whyNot(made?.reason)}. Kept as a comment for the AI.`, `这处没有直接改：${whyNot(made?.reason)}。已存为评论，交给 AI 时一起改。`));
       onPickedDone?.();
       setOpen(true);
-    } else {
-      setError(L('The comment could not be saved. Try again.', '评论没存上，请再试一次。'));
+      return;
     }
+    const ok = picked
+      ? await post(words, [picked], { kind: picked.quote ? 'words' : 'thing', where: picked.where || null })
+      : await post(words, [], { kind: about === 'general' ? 'general' : 'screen', where: about === 'general' ? null : where });
+    setSaving(false);
+    if (!ok) return;
+    setAbout('');
+    if (picked) onPickedDone?.();
+    setOpen(true);
   };
   const handToAi = (comment) => {
     api?.current?.handToAi?.(comment);
     setOpen(false);
     onAskedAi?.();
   };
+  const handAll = () => {
+    if (!inRound || busy) return;
+    api?.current?.handAllToAi?.(ordered);
+    onAskedAi?.();
+  };
+  const startAbout = (what) => { setText(''); setError(''); setMode('note'); setAbout(what); };
 
   const count = comments.length;
+  const boxOpen = Boolean(picked) || Boolean(about);
+  const resultWords = {
+    changed: L('changed', '已改'),
+    handed: L('handed to the AI', '已交给 AI'),
+    unchanged: L('not changed, still open', '没改到，仍在列表'),
+  };
   return (
     <>
       <Tooltip title={L('Comments', '评论')}>
-        <IconButton onClick={() => setOpen(true)} aria-label={L('Comments', '评论')} data-testid="studio-comments-button">
+        <IconButton onClick={() => setOpen((was) => !was)} aria-label={L('Comments', '评论')} data-testid="studio-comments-button">
           <Badge badgeContent={count} color="warning" max={99}>
             <ChatBubbleOutline />
           </Badge>
         </IconButton>
       </Tooltip>
 
-      <Drawer anchor="right" open={open} onClose={() => setOpen(false)} PaperProps={{ sx: { width: { xs: '100%', sm: 380 } } }}>
+      {/* Stays open beside the page: more places can be clicked while the list is in view. */}
+      <Drawer anchor="right" variant="persistent" open={open} PaperProps={{ sx: { width: { xs: '100%', sm: 380 }, boxShadow: 8 } }}>
         <Box data-testid="studio-comments" sx={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, px: 2, py: 1.5, borderBottom: '1px solid', borderColor: 'divider' }}>
             <ChatBubbleOutline fontSize="small" color="action" />
             <Typography sx={{ fontWeight: 700, flex: 1 }}>{L(`Comments (${count})`, `评论（${count}）`)}</Typography>
             <IconButton size="small" onClick={() => setOpen(false)} aria-label={L('Close', '关闭')}><Close fontSize="small" /></IconButton>
           </Box>
+          <Box sx={{ display: 'flex', gap: 1, px: 2, pt: 1.25, flexWrap: 'wrap' }}>
+            <Button size="small" variant="outlined" color="inherit" onClick={() => startAbout('screen')} disabled={!where || !api?.current?.add} data-testid="studio-comment-screen">
+              {L('On this screen', '本屏意见')}
+            </Button>
+            <Button size="small" variant="outlined" color="inherit" onClick={() => startAbout('general')} disabled={!api?.current?.add} data-testid="studio-comment-general">
+              {L('On the whole study', '总体意见')}
+            </Button>
+          </Box>
           <Box sx={{ flex: 1, overflowY: 'auto', p: 2, display: 'flex', flexDirection: 'column', gap: 1.25 }}>
+            {lastRound?.items?.length > 0 && (
+              <Box data-testid="studio-comments-round" sx={{ p: 1.25, borderRadius: 2, bgcolor: 'action.hover' }}>
+                <Typography variant="caption" sx={{ fontWeight: 700, display: 'block', mb: 0.5 }}>
+                  {L('Last round handed to the AI (checked by the platform)', '上一轮交给 AI 的结果（平台核对）')}
+                </Typography>
+                {lastRound.items.map((item) => (
+                  <Box key={item.id} sx={{ display: 'flex', alignItems: 'baseline', gap: 0.75, py: 0.25 }} data-testid="studio-comments-round-item">
+                    <Chip size="small" color={item.result === 'changed' ? 'success' : item.result === 'unchanged' ? 'warning' : 'default'} label={resultWords[item.result] || item.result} sx={{ height: 20, fontSize: 11 }} />
+                    <Typography variant="caption" sx={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.text}</Typography>
+                  </Box>
+                ))}
+                {lastRound.left > 0 && (
+                  <Typography variant="caption" color="text.secondary">{L(`${lastRound.left} more were not in that round.`, `还有 ${lastRound.left} 条没在那一轮里。`)}</Typography>
+                )}
+              </Box>
+            )}
             {!count && (
               <Typography variant="body2" color="text.secondary" data-testid="studio-comments-empty">
-                {L('No open comments. To leave one, press "Comment" above the survey preview and click a place on the page.', '还没有评论。要留评论，在问卷预览上方按"评论"，再点页面上的地方。')}
+                {L('No open comments. To leave one, press "Comment" above the survey preview and click a place on the page (or drag over words).', '还没有评论。要留评论，在问卷预览上方按"评论"，再点页面上的地方（或拖选几个字）。')}
               </Typography>
             )}
-            {comments.map((comment) => (
-              <Box key={comment.id} data-testid="studio-comment" sx={{ p: 1.25, borderRadius: 2, border: '1px solid', borderColor: 'divider' }}>
-                <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1, mb: 0.25 }}>
-                  <Typography variant="body2" sx={{ fontWeight: 700 }}>{comment.author?.name || L('Someone', '有人')}</Typography>
-                  <Typography variant="caption" color="text.secondary">{when(comment.createdAt, language)}</Typography>
-                </Box>
-                <Typography variant="body2" sx={{ wordBreak: 'break-word', whiteSpace: 'pre-wrap' }}>{comment.text}</Typography>
-                {commentWhere(comment, pointedLabel, language) ? (
-                  <Typography variant="caption" color="text.secondary" sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mt: 0.5 }}>
-                    <AdsClick sx={{ fontSize: 12 }} />
-                    {commentWhere(comment, pointedLabel, language)}
-                  </Typography>
-                ) : null}
-                <Box sx={{ display: 'flex', gap: 1, mt: 1 }}>
-                  <Button size="small" variant="outlined" onClick={() => handToAi(comment)} disabled={!api?.current?.handToAi} data-testid="studio-comment-ai">
-                    {L('Ask AI to fix', '让 AI 改')}
-                  </Button>
-                  <Button size="small" color="inherit" onClick={() => api?.current?.resolve?.(comment.id)} data-testid="studio-comment-resolve">
-                    {L('Resolve', '解决')}
-                  </Button>
+            {groups.map((group) => (
+              <Box key={group.key} data-testid="studio-comments-group">
+                <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700, display: 'block', mb: 0.5 }}>{group.title}</Typography>
+                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+                  {group.notes.map((comment) => {
+                    const n = numbers.get(comment.id);
+                    const place = commentWhere(comment, pointedLabel, language);
+                    const roundOf = Number(comment.where?.rounds) > 1 ? L(`round ${Number(comment.where.round) + 1}`, `第 ${Number(comment.where.round) + 1} 轮`) : '';
+                    const canGo = Boolean(onGoTo && comment.where?.screenId);
+                    return (
+                      <Box key={comment.id} data-testid="studio-comment" sx={{ p: 1.25, borderRadius: 2, border: '1px solid', borderColor: 'divider' }}>
+                        <Box
+                          onClick={canGo ? () => onGoTo(comment.where) : undefined}
+                          sx={{ cursor: canGo ? 'pointer' : 'default' }}
+                          title={canGo ? L('Show this screen in the preview', '在预览里打开这一屏') : undefined}
+                          data-testid="studio-comment-body"
+                        >
+                          <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1, mb: 0.25 }}>
+                            {n ? (
+                              <Box component="span" data-testid="studio-comment-number" sx={{ minWidth: 20, height: 20, px: 0.5, borderRadius: 10, bgcolor: RED, color: '#fff', fontSize: 12, fontWeight: 700, lineHeight: '20px', textAlign: 'center', alignSelf: 'center' }}>{n}</Box>
+                            ) : null}
+                            <Typography variant="body2" sx={{ fontWeight: 700 }}>{comment.author?.name || L('Someone', '有人')}</Typography>
+                            <Typography variant="caption" color="text.secondary">{when(comment.createdAt, language)}</Typography>
+                          </Box>
+                          <Typography variant="body2" sx={{ wordBreak: 'break-word', whiteSpace: 'pre-wrap' }}>{comment.text}</Typography>
+                          {(place || roundOf) ? (
+                            <Typography variant="caption" color="text.secondary" sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mt: 0.5 }}>
+                              {place ? <AdsClick sx={{ fontSize: 12 }} /> : null}
+                              {[roundOf, place].filter(Boolean).join(' · ')}
+                            </Typography>
+                          ) : null}
+                        </Box>
+                        <Box sx={{ display: 'flex', gap: 1, mt: 1 }}>
+                          <Button size="small" variant="outlined" onClick={() => handToAi(comment)} disabled={!api?.current?.handToAi || busy} data-testid="studio-comment-ai">
+                            {L('Ask AI to fix', '让 AI 改')}
+                          </Button>
+                          <Button size="small" color="inherit" onClick={() => api?.current?.resolve?.(comment.id)} data-testid="studio-comment-resolve">
+                            {L('Resolve', '解决')}
+                          </Button>
+                        </Box>
+                      </Box>
+                    );
+                  })}
                 </Box>
               </Box>
             ))}
           </Box>
+          {count > 0 && (
+            <Box sx={{ p: 2, borderTop: '1px solid', borderColor: 'divider' }}>
+              <Button fullWidth variant="contained" startIcon={<AutoAwesome />} onClick={handAll} disabled={busy || !inRound || !api?.current?.handAllToAi} data-testid="studio-comments-all">
+                {L(`Hand all ${inRound} to the AI`, `全部交给 AI（${inRound} 条）`)}
+              </Button>
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.75 }} data-testid="studio-comments-all-note">
+                {busy
+                  ? L('The AI is at work. Hand them over when it is done.', 'AI 正在工作，等它做完再交。')
+                  : round.left > 0
+                    ? L(`One round takes ${MAX_ROUND} comments about things on the page; ${round.left} wait for the next round.`, `一轮最多交 ${MAX_ROUND} 条指着页面的评论，另外 ${round.left} 条下一轮再交。`)
+                    : L('One run for all of them. The platform then checks each one in the page\'s code: changed ones close, the others stay here.', '一次改完。改完后平台逐条核对代码：改到的自动关闭，没改到的留在这里。')}
+              </Typography>
+            </Box>
+          )}
         </Box>
       </Drawer>
 
-      <Dialog open={Boolean(picked)} onClose={() => !saving && onPickedDone?.()} fullWidth maxWidth="xs">
+      <Dialog open={boxOpen} onClose={close} fullWidth maxWidth="xs">
         <DialogTitle sx={{ pb: 1 }}>{L('Leave a comment', '留评论')}</DialogTitle>
         <DialogContent>
-          {picked && (
-            <Typography variant="body2" color="text.secondary" sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mb: 1.5 }} data-testid="studio-comment-where">
-              <AdsClick sx={{ fontSize: 14 }} />
-              {pointedLabel(picked, language)}
-            </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mb: 1.5 }} data-testid="studio-comment-where">
+            {picked ? <AdsClick sx={{ fontSize: 14 }} /> : null}
+            {picked
+              ? [pointedLabel(picked, language), picked.where ? whereLabel(picked.where, screens, language) : ''].filter(Boolean).join(' · ')
+              : about === 'general'
+                ? L('The whole study', '整个研究')
+                : L(`The whole screen: ${whereLabel(where, screens, language)}`, `整屏：${whereLabel(where, screens, language)}`)}
+          </Typography>
+          {canRetype && (
+            <ToggleButtonGroup exclusive size="small" value={mode} onChange={(event, next) => { if (!next) return; setMode(next); setText(next === 'retype' ? picked.text : ''); setError(''); }} sx={{ mb: 1.5 }}>
+              <ToggleButton value="note" data-testid="studio-comment-mode-note">{L('Write a comment', '写意见')}</ToggleButton>
+              <ToggleButton value="retype" data-testid="studio-comment-mode-retype">{L('Retype the text', '直接改字')}</ToggleButton>
+            </ToggleButtonGroup>
           )}
           <TextField
             autoFocus
             fullWidth
             multiline
-            minRows={3}
+            minRows={mode === 'retype' ? 1 : 3}
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder={L('What do you want to say about it?', '想说什么？')}
-            inputProps={{ 'data-testid': 'studio-comment-text', maxLength: 2000 }}
+            placeholder={mode === 'retype' ? L('The new words', '新的文字') : L('What do you want to say about it?', '想说什么？')}
+            inputProps={{ 'data-testid': 'studio-comment-text', maxLength: mode === 'retype' ? 300 : 2000 }}
             onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) save(); }}
           />
           <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
-            {L('Everyone on this study sees it. The AI does not, until someone presses "Ask AI to fix".', '研究里的所有人都看得到。AI 看不到，除非有人点"让 AI 改"。')}
+            {mode === 'retype'
+              ? L('The platform replaces these words in the page itself, at once and without the AI, when they stand in the page exactly once. Otherwise it is kept as a comment for the AI.', '平台自己把页面上这几个字换掉，马上生效，不经过 AI。只有这几个字在页面里只出现一处时才直接换，否则存为评论交给 AI。')
+              : L('Everyone on this study sees it. The AI does not, until someone hands it over.', '研究里的所有人都看得到。AI 看不到，除非有人交给它。')}
           </Typography>
           {error && <Typography variant="caption" color="error" sx={{ display: 'block', mt: 0.5 }}>{error}</Typography>}
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => onPickedDone?.()} disabled={saving}>{L('Cancel', '取消')}</Button>
-          <Button variant="contained" onClick={save} disabled={!text.trim() || saving} data-testid="studio-comment-save">
-            {L('Post', '发表')}
+          <Button onClick={close} disabled={saving}>{L('Cancel', '取消')}</Button>
+          <Button variant="contained" onClick={save} disabled={!text.trim() || saving || (mode === 'retype' && text.trim() === String(picked?.text || '').trim())} data-testid="studio-comment-save">
+            {mode === 'retype' ? L('Change it', '改掉') : L('Post', '发表')}
           </Button>
         </DialogActions>
       </Dialog>
+      <Snackbar open={Boolean(notice)} autoHideDuration={7000} onClose={() => setNotice('')} message={notice} anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }} ContentProps={{ 'data-testid': 'studio-comment-notice' }} />
     </>
   );
 }

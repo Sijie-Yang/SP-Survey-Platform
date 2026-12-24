@@ -11,7 +11,8 @@
  *     different now.
  */
 
-export const MAX_POINTED = 6;
+// Twelve: a round of notes handed over in one go (Studio's 全部交给 AI) points at one thing per note.
+export const MAX_POINTED = 12;
 const MAX_PLACES = 4;
 const MAX_SNIPPET = 200;
 

@@ -10,6 +10,8 @@ import { useRegion } from '../../contexts/RegionContext';
 import { StudioCard, useL } from './studioUi';
 import { walkFactsFor } from './StudioWalkCheck';
 import { messageWithPointed, pointedLabel, pointedMark } from '../../lib/spSitePick';
+import { roundMessage, roundOutcome, takeRound } from '../../lib/studyNotes';
+import { pageWriteFacts } from '../../hooks/surveyAssistantUtils';
 
 const EMPTY = [];
 
@@ -173,7 +175,7 @@ export function StudioFirstRun({ project, request, onDone, config = null, mode =
  * `pointed` is what the researcher pointed at in the preview (labels over the
  * message box; sent with the next message, then cleared with `onPointedChange([])`).
  */
-export default function StudioAssistant({ project, config, defaultMode = 'spscheme', onSaved, onSaveConfig, ask = null, draft = null, bare = false, card = false, pointed = EMPTY, onPointedChange = null, onModelAccount = null, othersPresent = false, commentsApi = null, onCommentsChange = null }) {
+export default function StudioAssistant({ project, config, defaultMode = 'spscheme', onSaved, onSaveConfig, ask = null, draft = null, bare = false, card = false, pointed = EMPTY, onPointedChange = null, onModelAccount = null, othersPresent = false, commentsApi = null, onCommentsChange = null , onNotesState = null}) {
   const L = useL();
   const { language } = useRegion();
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -182,6 +184,10 @@ export default function StudioAssistant({ project, config, defaultMode = 'spsche
   walkFacts.current = (message) => walkFactsFor(project, config, message);
   // What the researcher pointed at for the message being sent (read once, by extraContext).
   const sendingPointed = useRef(null);
+  // A round of notes handed to the AI in one go: on its way (sendingRound), and waiting for its result (roundRef).
+  const sendingRound = useRef(false);
+  const roundRef = useRef(null);
+  const [lastRound, setLastRound] = useState(null);
   const pointedNow = useRef(pointed);
   pointedNow.current = pointed;
   // The researcher undid the AI's last change: the next message tells the AI, once.
@@ -201,7 +207,9 @@ export default function StudioAssistant({ project, config, defaultMode = 'spsche
       if (sent?.length && sent === pointedNow.current) onPointedChange?.([]);
       const undone = undoneRef.current;
       undoneRef.current = false;
-      return { walkCheck: walkFacts.current?.(message) || null, ...(sent?.length ? { pointed: sent } : {}), ...(undone ? { undoneLastChange: true } : {}) };
+      const round = sendingRound.current;
+      sendingRound.current = false;
+      return { walkCheck: walkFacts.current?.(message) || null, ...(sent?.length ? { pointed: sent } : {}), ...(round ? { notesRound: true } : {}), ...(undone ? { undoneLastChange: true } : {}) };
     },
     onSurveyConfigChange: (next, meta = {}) => {
       if (meta?.persisted) onSaved?.();
@@ -329,6 +337,40 @@ export default function StudioAssistant({ project, config, defaultMode = 'spsche
       sendingPointed.current = null;
     }
   };
+  // "Hand all to the AI": every open note in one message, one run. What became of each note is read
+  // from the platform's own facts about the page write when the run ends (below), never from the reply.
+  const handAllToAi = async (list) => {
+    const round = takeRound(list);
+    if (!round.withTarget.length && !round.rest.length) return;
+    const targets = round.withTarget.map((note) => note.targets[0]);
+    roundRef.current = { ...round, replies: (assistant.messages || []).filter((item) => item?.role !== 'user').length, started: false };
+    setLastRound(null);
+    sendingPointed.current = targets.length ? targets : null;
+    sendingRound.current = true;
+    try {
+      await assistant.handleSendMessage?.({ message: roundMessage(round, language), keepTyped: true });
+    } finally {
+      sendingPointed.current = null;
+      sendingRound.current = false;
+    }
+  };
+  const roundLoading = Boolean(assistant.isLoading);
+  const roundMessages = assistant.messages;
+  const resolveComment = assistant.handleResolveComment;
+  useEffect(() => {
+    const round = roundRef.current;
+    if (!round) return;
+    if (roundLoading) { round.started = true; return; }
+    if (!round.started) return;
+    // The run is over: its reply is the newest message that is not the researcher's.
+    const replies = (roundMessages || []).filter((item) => item?.role !== 'user');
+    if (replies.length <= round.replies) return;
+    roundRef.current = null;
+    const reply = replies[replies.length - 1];
+    const items = roundOutcome(round, pageWriteFacts(reply?.tools || reply?.metadata?.tools || []));
+    items.filter((item) => item.done).forEach((item) => resolveComment?.(item.id, 'ai'));
+    setLastRound({ at: Date.now(), items, left: round.left });
+  }, [roundLoading, roundMessages, resolveComment]);
   const pointedChips = pointed.length ? (
     <Box
       data-testid="studio-pointed"
@@ -352,11 +394,14 @@ export default function StudioAssistant({ project, config, defaultMode = 'spsche
   // chat's conversation only keeps them, and hands the study screen what it needs to show and act.
   const comments = assistant.comments || EMPTY;
   useEffect(() => { onCommentsChange?.(comments); }, [comments, onCommentsChange]);
+  // For the notes panel: whether the AI is at work (a round cannot be handed over then) and what became of the last round.
+  useEffect(() => { onNotesState?.({ busy: roundLoading, lastRound }); }, [roundLoading, lastRound, onNotesState]);
   if (commentsApi) {
     commentsApi.current = {
-      add: (text, targets) => assistant.handleAddComment?.(text, targets),
+      add: (text, targets, options) => assistant.handleAddComment?.(text, targets, options),
       resolve: (id) => assistant.handleResolveComment?.(id, 'resolved'),
       handToAi,
+      handAllToAi,
     };
   }
   const chat = (

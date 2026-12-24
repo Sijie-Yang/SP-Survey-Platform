@@ -117,6 +117,10 @@ export default function SpSiteFrame({
         shows.current.pending[requestId] = (result) => { clearTimeout(timer); resolve(result); };
         frame.postMessage({ source: 'sp-site-host', type: 'show-screen', requestId, id: String(id), ...(round == null ? {} : { round }) }, '*');
       }),
+      // The open notes' numbers, drawn on the things they are about (Studio's preview only).
+      marks: (list) => {
+        frameRef.current?.contentWindow?.postMessage({ source: 'sp-site-host', type: 'pick-marks', marks: Array.isArray(list) ? list : [] }, '*');
+      },
       // Pointing on or off: while on, the next click in the page is reported (onPicked) instead of acted on.
       pick: (on) => {
         frameRef.current?.contentWindow?.postMessage({ source: 'sp-site-host', type: 'pick-mode', on: Boolean(on) }, '*');

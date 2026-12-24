@@ -27,8 +27,8 @@ const COUNTER = { kind: 'text', tag: 'div', text: 'Pair 2 of 3', classes: ['coun
 const PICTURE_BUTTON = { kind: 'button', tag: 'button', text: 'A', classes: [], boxId: 'app', boxClasses: ['duel'], path: 'main#app > div.duel > button' };
 
 describe('what Studio sends for a click', () => {
-  it('is cut down to short plain strings, at most six things', () => {
-    const raw = Array.from({ length: 9 }, (_, i) => ({ kind: 'button', text: `  Go\n ${i}  `, id: 'go', classes: ['btn', 'bad class', 7], extra: { deep: true } }));
+  it('is cut down to short plain strings, at most twelve things', () => {
+    const raw = Array.from({ length: 15 }, (_, i) => ({ kind: 'button', text: `  Go\n ${i}  `, id: 'go', classes: ['btn', 'bad class', 7], extra: { deep: true } }));
     const list = cleanPointed(raw);
     assert.equal(list.length, MAX_POINTED);
     assert.deepEqual(list[0], { kind: 'button', tag: '', text: 'Go 0', near: '', file: '', name: '', id: 'go', classes: ['btn', '7'], boxId: '', boxClasses: [], path: '', open: '', screen: '', counter: '' });
@@ -321,6 +321,11 @@ describe('the bench description for pointing', () => {
     const prompt = BENCH_PROMPTS.find((p) => p.id === 'pointed-zh');
     const where = locatePointed(prompt.currentHtml(), prompt.pointed[0]);
     assert.equal(where.sure, true);
+    // A round of notes: both things are found for sure, each on its own line.
+    const notes = BENCH_PROMPTS.find((p) => p.id === 'notes-zh');
+    const found = notes.pointed.map((target) => locatePointed(notes.currentHtml(), target));
+    assert.deepEqual(found.map((w) => w.sure), [true, true]);
+    assert.notEqual(found[0].places[0].line, found[1].places[0].line);
     assert.equal(changedLineCount('a\nb\nc', 'a\nB\nc'), 2);
     assert.equal(changedLineCount('a\nb', 'a\nb'), 0);
   });

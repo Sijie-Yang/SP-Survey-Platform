@@ -28,6 +28,8 @@ import EthicsPackDialog from '../admin/EthicsPackDialog';
 import { Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
 import SurveyPreview from '../admin/SurveyPreview';
 import { addPointed } from '../../lib/spSitePick';
+import { noteMarks, orderNotes } from '../../lib/studyNotes';
+import { retypePageText } from '../../lib/agentApi';
 import StudioWalkCheck, { walkVerdict } from './StudioWalkCheck';
 import ConfirmDialog from '../layout/ConfirmDialog';
 import { useOptionalAuth } from '../../contexts/AuthContext';
@@ -293,6 +295,13 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
   const [comments, setComments] = useState([]);
   const commentsApi = useRef(null);
   const [commentAt, setCommentAt] = useState(null);
+  // For the comments panel: where the preview is now and its contents, a screen a comment asks to open,
+  // and from the assistant whether the AI is at work and what became of the last round handed to it.
+  const [previewAt, setPreviewAt] = useState({ where: null, screens: [] });
+  const [previewGoTo, setPreviewGoTo] = useState(null);
+  const [notesState, setNotesState] = useState({ busy: false, lastRound: null });
+  const noteMarksList = useMemo(() => noteMarks(orderNotes(comments, previewAt.screens)), [comments, previewAt.screens]);
+  const onPreviewWhere = useCallback((where, screens) => setPreviewAt({ where: where || null, screens: Array.isArray(screens) ? screens : [] }), []);
   // On a phone the assistant is a tab of its own; on a wide screen it is always beside the tabs.
   useEffect(() => { if (wide && tab === 'ai') setTab('survey'); }, [wide, tab]);
   // "Open preview" under a change the AI saved (the chat sends this; the classic editor opens its own preview).
@@ -657,6 +666,9 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
               onFillSaved={counts.reload}
               onPointSite={pointAi}
               onCommentSite={aiChat && kind === 'page' && !localMode ? setCommentAt : null}
+              siteMarks={aiChat && kind === 'page' && !localMode ? noteMarksList : null}
+              onSiteWhere={onPreviewWhere}
+              siteGoTo={previewGoTo}
               siteQuiet
               siteBarEnd={kind === 'page' ? (
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, ml: 'auto' }} data-testid="studio-preview-tools">
@@ -699,6 +711,7 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
       othersPresent={othersPresent}
       commentsApi={commentsApi}
       onCommentsChange={setComments}
+      onNotesState={setNotesState}
       bare
       card={!wide}
     />
@@ -778,6 +791,16 @@ export default function StudioProject({ projectId, onProjectsChanged = () => {},
               picked={commentAt}
               onPickedDone={() => setCommentAt(null)}
               onAskedAi={() => { if (!wide) setTab('ai'); }}
+              where={kind === 'page' ? previewAt.where : null}
+              screens={previewAt.screens}
+              busy={notesState.busy}
+              lastRound={notesState.lastRound}
+              onGoTo={(where) => { setTab('survey'); setPreviewGoTo({ screenId: where.screenId, round: Number(where.rounds) > 1 ? Number(where.round) || 0 : null, key: Date.now() }); }}
+              onRetype={kind === 'page' ? async (original, replacement) => {
+                const made = await retypePageText(projectId, original, replacement);
+                if (made?.changed) queue(reloadStudy);
+                return made;
+              } : null}
             />
           )}
           <Tooltip title={L('Settings', '设置')}>

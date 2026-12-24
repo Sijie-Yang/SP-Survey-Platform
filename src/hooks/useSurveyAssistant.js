@@ -1562,10 +1562,10 @@ export default function useSurveyAssistant({
     setWriteConflict(null);
   }, [handleSendMessage, onPrepareWrite, refreshConversation, writeConflict]);
   // A comment pointing at things on the page, for the others on the study (and the AI, when handed over).
-  const handleAddComment = useCallback(async (text, targets = []) => {
+  const handleAddComment = useCallback(async (text, targets = [], options = {}) => {
     const words = String(text || '').trim();
     if (!words || !projectIdRef.current) return { success: false };
-    const result = await Promise.resolve(addStudyComment(projectIdRef.current, words, targets)).catch(error => ({ success: false, error: error.message }));
+    const result = await Promise.resolve(addStudyComment(projectIdRef.current, words, targets, options)).catch(error => ({ success: false, error: error.message }));
     if (result?.success && result.comment) {
       setComments(current => [...current.filter(item => item.id !== result.comment.id), { ...result.comment, createdAt: new Date().toISOString() }]);
       if (result.sessionId && !aiSessionIdRef.current) {

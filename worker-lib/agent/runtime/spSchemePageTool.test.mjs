@@ -10,6 +10,7 @@ import {
   createSpSchemePageTool,
   platformWriteCall,
   quotedScriptError,
+  requestWithNotes,
   requestWithQuotedError,
   samePage,
   SP_SCHEME_WRITE_TOOL,
@@ -127,6 +128,29 @@ describe('SP-Scheme assistant mode', () => {
     });
     await tool.execute({ request: '修复页面流程' });
     assert.match(seen[0].messages[1].content, /修复页面流程\n\nThe researcher's message quotes this script error/);
+  });
+
+  it('a round of notes reaches the page writer in the researcher\'s own words, whatever the assistant model made of them', async () => {
+    const notes = '请按下面 3 条批注修改页面。每一条都要改到，没提到的地方保持原样。\n① 「Start」按钮：改成开始作答\n② 标题：短一点\n· 总体：全部用中文';
+    assert.equal(requestWithNotes('Apply the notes', notes).includes(notes), true);
+    assert.equal(requestWithNotes(notes, notes), notes);
+    assert.equal(requestWithNotes('x', ''), 'x');
+    const seen = [];
+    const make = (notesRound) => createSpSchemePageTool({
+      env: {}, accessToken: 'token', userId: 'u1', getProjectId: () => 'proj_1', request: null, route: ROUTE, userMessage: notes, notesRound,
+      chat: async (options) => { seen.push(options); return { content: `\`\`\`html\n${GOOD}\n\`\`\`` }; },
+      io: {
+        loadOwned: async () => ({ user_id: 'u1', draft_updated_at: 't0', survey_config_draft: { spSite: { html: GOOD.replace('Street perception study', 'Streets') } }, preloaded_images: [] }),
+        importSpScheme: async () => ({ imported: true, draftUpdatedAt: 't1', summary: {} }),
+        getDraft: async () => ({ draftUpdatedAt: 't1', surveyConfig: {} }),
+        loadSampleLibrary: async () => [],
+      },
+    });
+    await make(true).execute({ request: 'Change the start button and the title' });
+    assert.match(seen[0].messages[1].content, /Change the start button and the title\n\nThe researcher handed over these notes[\s\S]*② 标题：短一点\n· 总体：全部用中文/);
+    const before = seen.length;
+    await make(false).execute({ request: 'Change the start button and the title' });
+    assert.doesNotMatch(seen[before].messages[1].content, /handed over these notes/);
   });
 
   it('saves a page that passes the check, with the draft stamp it read', async () => {

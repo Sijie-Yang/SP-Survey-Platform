@@ -31,7 +31,7 @@ const VIEWPORT_WIDTH = { mobile: 390, tablet: 820 };
  * note takes its place; `barEnd` is put at the right end of the bar. The bar's note
  * (which screen this is, what a click will do) has a line of its own under the buttons.
  */
-export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = [], previewLibrary = false, viewport = 'desktop', height = '78vh', hideImportNotice = false, onPoint = null, onComment = null, quiet = false, barEnd = null, saveFill = null, participant = false }) {
+export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = [], previewLibrary = false, viewport = 'desktop', height = '78vh', hideImportNotice = false, onPoint = null, onComment = null, quiet = false, barEnd = null, saveFill = null, participant = false, marks = null, onWhere = null, goTo = null }) {
   // participant: the page alone, as on a survey link (the template try link, /templates/<id>):
   // no preview tools, no notices, required answers checked; nothing is saved (saveFill stays null).
   const language = useContext(RegionContext)?.language || 'en';
@@ -178,6 +178,30 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
   };
 
   const shownAt = screens.findIndex((item) => item.id === current);
+  // Where the preview is now, for a note on the whole screen and for the note of a clicked thing.
+  const whereNow = useMemo(() => {
+    const item = shownAt >= 0 ? screens[shownAt] : null;
+    if (!item) return null;
+    return { screenId: item.id, title: item.title, round: Math.min(currentRound, item.rounds - 1), rounds: item.rounds, index: shownAt, total: screens.length };
+  }, [screens, shownAt, currentRound]);
+  const onWhereRef = useRef(onWhere);
+  onWhereRef.current = onWhere;
+  useEffect(() => { onWhereRef.current?.(whereNow, screens); }, [whereNow, screens]);
+  // The numbers of the open notes, on the things they are about: sent again when the page or its screen changes
+  // (a page that has just loaded has heard nothing yet).
+  useEffect(() => {
+    if (!marks) return undefined;
+    control.current?.marks?.(marks);
+    const again = setTimeout(() => control.current?.marks?.(marks), 600);
+    return () => clearTimeout(again);
+  }, [marks, run, screens, current, currentRound]);
+  // A note in the list was pressed: its screen (and round) is opened.
+  const goKey = goTo?.key;
+  useEffect(() => {
+    if (!goKey || !goTo?.screenId || !screens.some((item) => item.id === goTo.screenId)) return;
+    openScreen(goTo.screenId, goTo.round == null ? null : goTo.round);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [goKey]);
   const whereNote = shownAt >= 0
     ? (
       <span data-testid="sp-site-preview-where">
@@ -201,7 +225,7 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
     failed: L('This preview could not be saved as a test fill.', '这次预览没能存为试填。'),
   }[fillState]}</span> : '';
   const barNote = pointFor === 'comment'
-    ? L('Now click the place on the page you want to comment on. Esc cancels.', '现在点一下页面上要评论的地方，按 Esc 取消。')
+    ? L('Now click the place on the page you want to comment on, or drag over the words you mean. Esc cancels.', '现在点一下页面上要评论的地方，或拖选要说的那几个字。按 Esc 取消。')
     : pointing ? L('Now click what you want changed on the page below. Esc cancels.', '现在点一下页面上想改的地方，按 Esc 取消。') : skipNote || fillNote || whereNote || (quiet ? '' : skipHelp);
   // Only for a page that shows pictures at all (a field task that takes photos has none to show).
   const showsImages = /SPSite\s*\.\s*(?:getMedia|draw)\s*\(/.test(String(config?.spSite?.html || ''))
@@ -409,7 +433,7 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
             if (!pointFor) return;
             const purpose = pointFor;
             setPointFor('');
-            if (purpose === 'comment') onComment?.(target);
+            if (purpose === 'comment') onComment?.({ ...target, where: whereNow });
             else onPoint?.(target);
           }}
           onPickCancelled={() => setPointFor('')}

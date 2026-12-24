@@ -93,6 +93,15 @@ const POINTED_START_BUTTON = Object.freeze([Object.freeze({
   path: 'main#app > div.card > button#go.btn', open: '<button class="btn" id="go">', screen: 'Street perception study',
 })]);
 
+// A round of notes handed over in one go (Studio's 全部交给 AI): two things pointed at plus a note on the whole study.
+const POINTED_NOTES = Object.freeze([
+  POINTED_START_BUTTON[0],
+  Object.freeze({
+    kind: 'button', tag: 'button', text: 'Finish', id: 'finish', classes: ['btn'], boxId: 'app', boxClasses: ['card'],
+    path: 'main#app > div.card > button#finish.btn', open: '<button class="btn" id="finish" disabled>', screen: 'Rating scales',
+  }),
+]);
+
 /** How many lines of a page are different after a change (lines added, removed or rewritten). */
 export function changedLineCount(before, after) {
   const count = (text) => {
@@ -185,6 +194,14 @@ export const BENCH_PROMPTS = Object.freeze([
     text: '把这个按钮上的字改成“开始调查”，其他都不要改。',
     currentHtml: () => buildExampleSite().trim(),
     pointed: POINTED_START_BUTTON,
+  },
+  {
+    // Three notes in one message, as Studio's notes panel sends them: both pointed things must change,
+    // the third note is about the whole study, and nothing else may differ.
+    id: 'notes-zh',
+    text: '请按下面 3 条批注修改页面。每一条都要改到，没提到的地方保持原样。\n① 「Start」按钮：把字改成“开始调查”\n② 「Finish」按钮：把字改成“提交”\n· 总体：把“Loading…”改成“加载中…”\n\n[指着页面上的：① 「Start」按钮 ② 「Finish」按钮]',
+    currentHtml: () => buildExampleSite().trim(),
+    pointed: POINTED_NOTES,
   },
   {
     // The whole Assistant run in SP-Scheme mode, as a new study gets it: with the thinking level the

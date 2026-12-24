@@ -9,6 +9,10 @@
  * While pointing is on, a click is only a pointer: it never answers a
  * question or presses the page's own button. One click, then pointing is off.
  *
+ * A drag over words takes exactly those words instead of the whole thing. The
+ * script also shows the number of each open note on the thing it is about
+ * ("pick-marks"), on a layer of its own outside the page's body.
+ *
  * Never injected into participant links.
  */
 export const SP_SITE_PICK_SOURCE = String.raw`
@@ -209,7 +213,7 @@ export const SP_SITE_PICK_SOURCE = String.raw`
     style = document.createElement('style');
     style.setAttribute('data-sp-pick-ui', '');
     // Everything can be found by position while pointing; the cover is on top, so the page gets none of it.
-    style.textContent = '*{pointer-events:auto !important}';
+    style.textContent = '*{pointer-events:auto !important;-webkit-user-select:text !important;user-select:text !important}';
     (document.body || document.documentElement).appendChild(cover);
     (document.body || document.documentElement).appendChild(frame);
     (document.head || document.documentElement).appendChild(style);
@@ -223,23 +227,87 @@ export const SP_SITE_PICK_SOURCE = String.raw`
     cover = null;
     frame = null;
     style = null;
+    down = null;
+    dragged = false;
   }
   // While pointing, the page itself hears nothing of the pointer.
   function swallow(event) {
     if (!on) return;
     event.stopImmediatePropagation();
     if (event.type === 'mousedown' || event.type === 'pointerdown') event.preventDefault();
+    if (event.type === 'pointerdown' && event.pointerType !== 'touch' && event.button === 0) {
+      down = { x: event.clientX, y: event.clientY, caret: caretAt(event.clientX, event.clientY) };
+      dragged = false;
+      selected = null;
+    }
+    if (event.type === 'pointerup' && down) {
+      if (dragged) selected = selectedTarget();
+      down = null;
+      dragged = false;
+    }
   }
+
+  // ---- Selecting words ---------------------------------------------------------
+  // A drag over words while pointing takes exactly those words (a click takes the whole thing).
+  var down = null;
+  var dragged = false;
+  var selected = null;
+  function caretAt(x, y) {
+    var range = null;
+    // The cover is on top of everything: out of the way for the moment the text under the pointer is looked up.
+    if (cover) cover.style.display = 'none';
+    try {
+      if (document.caretRangeFromPoint) range = document.caretRangeFromPoint(x, y);
+      else if (document.caretPositionFromPoint) {
+        var at = document.caretPositionFromPoint(x, y);
+        if (at) { range = document.createRange(); range.setStart(at.offsetNode, at.offset); }
+      }
+    } catch (e) { range = null; }
+    if (cover) cover.style.display = '';
+    return range && range.startContainer && range.startContainer.nodeType === 3 ? { node: range.startContainer, offset: range.startOffset } : null;
+  }
+  function selectedTarget() {
+    var sel = window.getSelection ? window.getSelection() : null;
+    if (!sel || !sel.rangeCount) return null;
+    var range = sel.getRangeAt(0);
+    var text = clean(String(range), 300);
+    var box = range.commonAncestorContainer;
+    var el = meant(box) || (box && box.nodeType === 1 ? box : box && box.parentElement);
+    try { sel.removeAllRanges(); } catch (e) { /* stays */ }
+    if (text.length < 1 || !el || el === document.body || el === document.documentElement) return null;
+    var target = describe(el);
+    target.kind = 'text';
+    target.text = text;
+    target.near = '';
+    target.quote = true;
+    return target;
+  }
+  window.addEventListener('pointermove', function (event) {
+    if (!on || !down || event.pointerType === 'touch') return;
+    if (!dragged && Math.abs(event.clientX - down.x) + Math.abs(event.clientY - down.y) < 8) return;
+    var end = caretAt(event.clientX, event.clientY);
+    if (!down.caret || !end) return;
+    dragged = true;
+    outline(null);
+    try { window.getSelection().setBaseAndExtent(down.caret.node, down.caret.offset, end.node, end.offset); } catch (e) { /* no selection then */ }
+  }, true);
   ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchstart', 'touchend', 'dblclick', 'contextmenu'].forEach(function (type) {
     window.addEventListener(type, swallow, true);
   });
   window.addEventListener('mousemove', function (event) {
-    if (on) outline(meant(under(event.clientX, event.clientY)));
+    if (on && !dragged) outline(meant(under(event.clientX, event.clientY)));
   }, true);
   window.addEventListener('click', function (event) {
     if (!on) return;
     event.preventDefault();
     event.stopImmediatePropagation();
+    if (selected) {
+      var quoted = selected;
+      selected = null;
+      stop();
+      post({ type: 'picked', target: quoted });
+      return;
+    }
     var x = event.clientX;
     var y = event.clientY;
     var el = meant(under(x, y));
@@ -255,13 +323,87 @@ export const SP_SITE_PICK_SOURCE = String.raw`
     stop();
     post({ type: 'pick-cancelled' });
   }, true);
+  // ---- Marks -------------------------------------------------------------------
+  // The open notes of the study: the number of each stands on the thing it is about, on the
+  // screen where that thing is. Drawn over the page (never inside its body), redrawn as the page changes.
+  var marks = [];
+  var layer = null;
+  var drawTimer = null;
+  function holds(el, mark) {
+    if (mark.file) return fileOf(el) === mark.file;
+    if (!mark.text) return true;
+    var own = kindOf(el);
+    var text = own === 'field' || own === 'slider' || own === 'choice' ? labelOf(el) : words(el);
+    return text.indexOf(mark.text.slice(0, 40)) >= 0;
+  }
+  function findMarked(mark) {
+    var el = mark.id ? document.getElementById(mark.id) : null;
+    if (el && visible(el)) return el.tagName === 'INPUT' && el.closest('label') ? el.closest('label') : el;
+    var list = [];
+    try { if (mark.path) list = Array.prototype.slice.call(document.querySelectorAll(mark.path), 0, 200); } catch (e) { list = []; }
+    for (var i = 0; i < list.length; i += 1) if (visible(list[i]) && holds(list[i], mark)) return list[i];
+    if (!mark.tag || (!mark.text && !mark.file)) return null;
+    try { list = Array.prototype.slice.call(document.getElementsByTagName(mark.tag), 0, 400); } catch (e) { list = []; }
+    for (var j = 0; j < list.length; j += 1) if (visible(list[j]) && holds(list[j], mark)) return list[j];
+    return null;
+  }
+  function drawMarks() {
+    drawTimer = null;
+    if (layer && layer.parentNode) layer.parentNode.removeChild(layer);
+    layer = null;
+    if (!marks.length) return;
+    var here = screenOf().title;
+    var made = [];
+    marks.forEach(function (mark) {
+      // A thing of another screen with the same words (every screen's "Next") is not this note's.
+      if (mark.screen && here && mark.screen !== here) return;
+      var el = findMarked(mark);
+      if (!el) return;
+      var r = el.getBoundingClientRect();
+      var badge = document.createElement('div');
+      badge.textContent = String(mark.n);
+      badge.style.cssText = 'position:absolute;min-width:20px;height:20px;padding:0 5px;box-sizing:border-box;border-radius:10px;background:#E5372B;color:#fff;font:700 12px/20px system-ui,sans-serif;text-align:center;box-shadow:0 0 0 2px #fff,0 1px 4px rgba(0,0,0,.3)';
+      badge.style.left = Math.max(0, r.left + window.pageXOffset - 14) + 'px';
+      badge.style.top = Math.max(0, r.top + window.pageYOffset - 12) + 'px';
+      made.push(badge);
+    });
+    if (!made.length) return;
+    layer = document.createElement('div');
+    layer.setAttribute('data-sp-pick-ui', '');
+    layer.setAttribute('data-sp-marks', String(made.length));
+    layer.style.cssText = 'position:absolute;left:0;top:0;width:0;height:0;z-index:2147483645';
+    layer.style.setProperty('pointer-events', 'none', 'important');
+    made.forEach(function (badge) { badge.style.setProperty('pointer-events', 'none', 'important'); layer.appendChild(badge); });
+    document.documentElement.appendChild(layer);
+  }
+  function drawSoon() {
+    if (drawTimer == null) drawTimer = setTimeout(drawMarks, 80);
+  }
+  function setMarks(list) {
+    marks = (Array.isArray(list) ? list : []).slice(0, 40).map(function (m) {
+      return { n: clean(m && m.n, 4), id: clean(m && m.id, 80), path: clean(m && m.path, 240), tag: clean(m && m.tag, 20), text: clean(m && m.text, 300), file: clean(m && m.file, 120), screen: clean(m && m.screen, 120) };
+    });
+    drawSoon();
+  }
+  function watchPage() {
+    if (!document.body || !window.MutationObserver) return;
+    // The layer hangs outside the body, so drawing it is not a change of the page.
+    new MutationObserver(function () { if (marks.length) drawSoon(); }).observe(document.body, { childList: true, subtree: true });
+  }
+  if (document.body) watchPage(); else document.addEventListener('DOMContentLoaded', watchPage);
+  window.addEventListener('resize', function () { if (marks.length) drawSoon(); });
+  // A picture that arrives moves what is under it.
+  window.addEventListener('load', function () { if (marks.length) drawSoon(); }, true);
+
   window.addEventListener('message', function (event) {
     var data = event.data;
-    if (!data || data.source !== 'sp-site-host' || data.type !== 'pick-mode') return;
+    if (!data || data.source !== 'sp-site-host') return;
+    if (data.type === 'pick-marks') { setMarks(data.marks); return; }
+    if (data.type !== 'pick-mode') return;
     if (data.on) start(); else stop();
   });
 
-  window.__SP_PICK__ = { describe: describe, meant: meant };
+  window.__SP_PICK__ = { describe: describe, meant: meant, marks: setMarks };
 })();
 `;
 

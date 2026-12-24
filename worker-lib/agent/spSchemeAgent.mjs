@@ -634,7 +634,8 @@ export async function importSpScheme(env, ctx, args = {}, request) {
     projectId,
     previous: (row.survey_config_draft ?? row.survey_config ?? {}).spSite || null,
     next: savedSite,
-    replacedBy: args.writtenBy === 'assistant' ? 'assistant' : (ctx.writer?.tool || 'upload'),
+    // A retyped piece of text (Studio, no AI) keeps the page's writer mark, yet it was not the assistant that wrote this version.
+    replacedBy: ctx.writer?.tool === 'text-edit' ? 'text-edit' : (args.writtenBy === 'assistant' ? 'assistant' : (ctx.writer?.tool || 'upload')),
   });
 
   // Saved. Old files of replaced entries can go now, unless the published

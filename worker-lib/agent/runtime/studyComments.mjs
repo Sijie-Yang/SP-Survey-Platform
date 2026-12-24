@@ -13,6 +13,19 @@ import { cleanAuthor, projectAccess } from './projectAccess.mjs';
 export const COMMENT_ADD = 'comment.add';
 export const COMMENT_RESOLVE = 'comment.resolve';
 const MAX_TEXT = 2000;
+// What a comment is about: a thing clicked on the page, words selected on it, the whole screen, or the whole study.
+const COMMENT_KINDS = new Set(['thing', 'words', 'screen', 'general']);
+
+/** The screen (and round) a comment was made on, cut down to short plain values; null when not given. */
+export function cleanWhere(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const id = String(raw.screenId == null ? '' : raw.screenId).slice(0, 80);
+  const title = String(raw.title == null ? '' : raw.title).replace(/\s+/g, ' ').trim().slice(0, 120);
+  if (!id && !title) return null;
+  const whole = (value, max) => Math.max(0, Math.min(max, Math.floor(Number(value)) || 0));
+  const rounds = Math.max(1, whole(raw.rounds, 500));
+  return { screenId: id, title, round: Math.min(whole(raw.round, 499), rounds - 1), rounds };
+}
 
 /** The comments still open, oldest first: { id, text, targets, author, createdAt }. */
 export function openComments(events = []) {
@@ -23,6 +36,8 @@ export function openComments(events = []) {
         id: event.payload.id,
         text: String(event.payload.text || ''),
         targets: Array.isArray(event.payload.targets) ? event.payload.targets : [],
+        kind: COMMENT_KINDS.has(event.payload.kind) ? event.payload.kind : 'thing',
+        where: event.payload.where || null,
         author: event.payload.author || null,
         createdAt: event.created_at || event.createdAt || null,
       });
@@ -43,14 +58,16 @@ async function studyConversation(env, userId, projectId, { access = projectAcces
 }
 
 /** Leave a comment on the study, pointing at one or more things on its page. */
-export async function addStudyComment(env, userId, { projectId, text, targets, author }, deps = {}) {
+export async function addStudyComment(env, userId, { projectId, text, targets, author, kind, where }, deps = {}) {
   const words = String(text || '').trim().slice(0, MAX_TEXT);
   if (!projectId || !words) throw Object.assign(new Error('projectId and text are required'), { status: 400 });
   const session = await studyConversation(env, userId, projectId, deps);
   const comment = {
     id: `c_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`,
     text: words,
-    targets: cleanPointed(targets),
+    targets: cleanPointed(targets).slice(0, 6),
+    kind: COMMENT_KINDS.has(kind) ? kind : 'thing',
+    ...(cleanWhere(where) ? { where: cleanWhere(where) } : {}),
     author: cleanAuthor(author),
   };
   await appendEvent(env, { sessionId: session.id, type: COMMENT_ADD, payload: comment });
