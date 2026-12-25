@@ -42,7 +42,9 @@ export function questionsNeedingLibraryMedia(config = {}) {
   const site = config?.spSite;
   if (site?.html) {
     const folders = (site.mediaFolders || []).length
-      || /SPSite\s*\.\s*(?:getMedia|draw)\s*\(/.test(String(site.html));
+      // getMedia always reads the library; draw only when its first argument is a
+      // folder name (draw(list, n) picks from the page's own list).
+      || /SPSite\s*\.\s*(?:getMedia\s*\(|draw\s*\(\s*['"`])/.test(String(site.html));
     if (folders) names.push('page (SPSite.getMedia)');
   }
   return names;

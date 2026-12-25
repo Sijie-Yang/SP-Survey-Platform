@@ -131,9 +131,9 @@ export function balanceResponseMetadata(assignment) {
   return { balanced_draw: { n: assignment.n, claim: assignment.claim || 'local', claim_id: assignment.claim_id || null } };
 }
 
-/** True when an SP-Scheme page draws or assigns by itself (SPSite.draw / SPSite.assign), so it needs a participant number. */
+/** True when an SP-Scheme page draws, assigns or shuffles by itself (SPSite.draw / assign / shuffle), so it needs a participant number. */
 export function pageBalancesItself(html) {
-  return /SPSite\s*\.\s*(?:draw|assign)\s*\(/.test(String(html || ''));
+  return /SPSite\s*\.\s*(?:draw|assign|shuffle)\s*\(/.test(String(html || ''));
 }
 
 /** What an SP-Scheme page is told about its balanced draws: the participant's number and the study's seed. */

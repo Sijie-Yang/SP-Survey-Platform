@@ -1601,6 +1601,7 @@ export const SP_SITE_SDK_SOURCE = `
   }
   var localBalanceNumber = null;
   var drawCalls = {};
+  var shuffleCalls = 0;
   // This participant's number and the study's seed. Previews, practice runs and the walk-through have no
   // number from the server: they get one at random (as random as before, without the balancing).
   function balance() {
@@ -1669,13 +1670,14 @@ export const SP_SITE_SDK_SOURCE = `
     },
     // A new list in random order (Fisher–Yates: every order equally likely); the list given stays as it is.
     // Pages written by a model got their own shuffle wrong more than once, so the platform has one.
+    // The order comes from this participant's number, like draw: the k-th shuffle of a page load gives the
+    // same order again after a refresh, so a flow that resumes at round 7 resumes the same sequence.
     shuffle: function (list) {
       var out = Array.prototype.slice.call(list || []);
-      for (var i = out.length - 1; i > 0; i -= 1) {
-        var j = Math.floor(Math.random() * (i + 1));
-        var held = out[i]; out[i] = out[j]; out[j] = held;
-      }
-      return out;
+      var bal = balance();
+      var call = shuffleCalls;
+      shuffleCalls += 1;
+      return balShuffled(out, balRandom(balHash(bal.seed, 'shuffle', bal.n, call, out.length)));
     },
     // That many files of a folder (or items of a list the page gives), none twice, in random order; without a
     // number, all of them. Balanced: across participants every file is drawn equally often (give or take one).
