@@ -35,6 +35,15 @@ describe('listAnswerProblems', () => {
     assert.match(listAnswerProblems(page(`SPSite.answer('often', [a]);`))[0].message, /use type "checkbox"/);
   });
 
+  it('follows a chain on a copy of a list (bench 2026-12-25: chosen.slice().sort(…).map(…))', () => {
+    assert.deepEqual(listAnswersToOneChoice(page(`var chosen = [];
+      go.onclick = function () {
+        var values = chosen.slice().sort(function (a, b) { return a - b; }).map(function (i) { return q.choices[i].value; });
+        SPSite.answer('park_pick', values).then(next);
+      };`)), [{ name: 'park_pick', type: 'imagepicker' }]);
+    assert.deepEqual(listAnswersToOneChoice(page(`var all = Array.from(box.children); SPSite.answer('often', all);`)), [{ name: 'often', type: 'radiogroup' }]);
+  });
+
   it('leaves one value, a picker declared for several, other kinds, and a name set up as anything else alone', () => {
     assert.deepEqual(listAnswersToOneChoice(page(`var selected = null;
       function a() { var picked = []; SPSite.answer('why', picked.slice()); }
