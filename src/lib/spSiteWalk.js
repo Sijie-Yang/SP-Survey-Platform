@@ -210,6 +210,11 @@ export function recordCountsOf(answers, questions = []) {
 const STAY_LIMIT = 8;
 // The same without contents: presses under one heading that only bring back what it showed before.
 const STAY_LIMIT_BARE = 20;
+// Presses on screens before the furthest one reached, with nothing new recorded and no screen further on.
+const WANDER_LIMIT = 16;
+// What each screen the walk goes past adds to its step and time limits.
+const SKIP_STEPS = 30;
+const SKIP_MS = 10000;
 // The step and time limits stop a walk only when it has stopped getting anywhere: while presses still
 // record new answers (within the last PROGRESS_STEPS presses or PROGRESS_SHARE of the time limit), a long
 // study or a slow browser (a pane that is open but not drawn runs pages at a crawl) goes on, up to
@@ -301,6 +306,12 @@ export function walkSite(html, {
     let contents = null;
     let showing = '';
     const sawShowing = [];
+    // Screens of the contents the walk could not work (a drag, a drawing, a press-and-hold) and went past
+    // to check the rest: { id, title, position }.
+    const skippedScreens = [];
+    let firstStop = null;
+    // The furthest screen of the contents the walk has stood on (its place in the list).
+    let furthest = -1;
     // Screens a model was asked to work, and the time spent waiting for it (not counted against maxMs).
     const aiAsked = new Map();
     let aiUsed = 0;
@@ -347,6 +358,7 @@ export function walkSite(html, {
         contents = (Array.isArray(data.list) ? data.list : []).map((item) => ({ id: String(item?.id || ''), title: String(item?.title || item?.id || '') })).filter((item) => item.id);
       } else if (data.type === 'showing') {
         showing = String(data.id || '');
+        furthest = Math.max(furthest, placeOf(showing));
         if (sawShowing.length < 2000) sawShowing.push(showing);
       } else if (['show-screen-done', 'preview-describe-done', 'preview-act-done', 'screen-message-done'].includes(data.type)) {
         const done = pending[data.requestId];
@@ -415,7 +427,11 @@ export function walkSite(html, {
         completeCalls += 1;
         // The page ends the survey early on purpose (a participant who does not qualify).
         if (data.screenedOut === true) screenedOut = true;
-        const missing = screenedOut ? [] : missingRequired(questions, answers).filter((name) => !forgiven.has(name));
+        const unanswered = screenedOut ? [] : missingRequired(questions, answers).filter((name) => !forgiven.has(name));
+        // The walk went past screens it could not work, so questions are left without an answer: that is
+        // the walk's doing, not the page's, and the submit is taken as reached. (Which screen a question
+        // belongs to is not known, so after a skip the walk says nothing more about required answers.)
+        const missing = skippedScreens.length ? [] : unanswered;
         earlyMissing = missing.length ? missing : null;
         if (missing.length && !skippedRequired) {
           const reached = Math.max(-1, ...Object.keys(answers).map((name) => order.get(name) ?? -1));
@@ -532,6 +548,36 @@ export function walkSite(html, {
       }
       return { list: contents, broken };
     };
+    // A screen of the contents the walk cannot work: the next screen is opened in its place, so that the
+    // rest of the page is still checked. The screen gone past is the furthest one the walk has stood on
+    // (it never got beyond that one, wherever its presses took it since), so every skip leads further on
+    // and the walk cannot go round. Not from the last screen.
+    const placeOf = (id) => (contents || []).findIndex((item) => item.id === id);
+    const skipScreen = async (kind, error) => {
+      // (The page may say what it shows before it gives its contents.)
+      furthest = Math.max(furthest, placeOf(showing));
+      if (!contents || !contents.length || furthest < 0) return false;
+      const at = furthest;
+      if (at >= contents.length - 1) return false;
+      const from = contents[at];
+      const next = contents[at + 1];
+      const errorsBefore = scriptErrors.length;
+      const stoodOn = showing;
+      const reply = await request('show-screen', { id: next.id }, 8000);
+      await wait(120);
+      if (!reply || !reply.ok || showing !== next.id || scriptErrors.length > errorsBefore) return false;
+      // Where the walk first stopped, as it would have been reported: said after all when the walk does
+      // not reach the end (the last screen cannot be worked either, or the page never submits).
+      if (!firstStop) {
+        const said = await request('screen-message', {}, 3000);
+        firstStop = {
+          kind: kind === 'halt' ? 'stays' : kind, screen: stoodOn === from.id ? last.screen : '', button: stoodOn === from.id ? last.button : '', answered: Object.keys(answers), error,
+          screenId: from.id, screenTitle: from.title, position: at + 1, total: contents.length, ...(stoodOn === from.id && said?.message ? { message: String(said.message).slice(0, 300) } : {}),
+        };
+      }
+      skippedScreens.push({ id: from.id, title: from.title, position: at + 1 });
+      return true;
+    };
     const run = async () => {
       // The time limit counts only time with the tab in view: a browser slows the timers of a tab in the
       // background to about one a second, and a page that is fine was reported as "still going".
@@ -569,16 +615,20 @@ export function walkSite(html, {
       let sameShown = 0;
       let lastShown = '';
       let staysBare = false;
+      let gainedAt = { furthest: -1, behind: 0 };
       const wordsSeen = new Set();
       const at = (kind, error = '') => ({ kind, screen: last.screen, button: last.button, answered: Object.keys(answers), error, ...place() });
       let freshStep = 0;
       let freshMs = 0;
       while (!finished) {
         const active = tick() - aiMs;
-        if (steps >= maxSteps || active > maxMs) {
+        // The presses and the time a screen took before the walk went past it are not the page's length.
+        const stepLimit = maxSteps + skippedScreens.length * SKIP_STEPS;
+        const msLimit = maxMs + skippedScreens.length * SKIP_MS;
+        if (steps >= stepLimit || active > msLimit) {
           const going = steps - freshStep < PROGRESS_STEPS && active - freshMs < maxMs * PROGRESS_SHARE;
           // Still going forward at the stretched limits: nothing wrong was seen, the end was not reached in time.
-          if (steps >= maxSteps * LIMIT_STRETCH || active > maxMs * LIMIT_STRETCH) { stuck = at(going ? 'slow' : 'long'); break; }
+          if (steps >= stepLimit * LIMIT_STRETCH || active > msLimit * LIMIT_STRETCH) { stuck = at(going ? 'slow' : 'long'); break; }
           if (!going) { stuck = at('long'); break; }
         }
         const acceptedBefore = accepted;
@@ -614,6 +664,12 @@ export function walkSite(html, {
           wordsSeen.add(words);
           lastShown = showing;
           if (!kind && sameShown >= STAY_LIMIT) kind = 'stays';
+          // Press after press on screens before the furthest one it has stood on (it took a chapter list or a
+          // way back), nothing new recorded and no screen further on: the walk does not get past that one.
+          // Presses on the furthest screen itself are not counted here (a long ranking, a slideshow).
+          if (furthest > gainedAt.furthest || freshThisPress) gainedAt = { furthest, behind: 0 };
+          else if (placeOf(showing) < furthest) gainedAt.behind += 1;
+          if (!kind && gainedAt.behind >= WANDER_LIMIT) kind = 'stays';
         } else {
           // Without contents, the screen's heading: under the same heading, nothing new recorded, and the
           // page only going round screens it has already shown (no step forward within the screen either)
@@ -640,6 +696,9 @@ export function walkSite(html, {
         if (kind && ['halt', 'same', 'loop', 'refused', 'stays'].includes(kind) && !certainRefusal(kind, refusal) && !earlyMissing) {
           // eslint-disable-next-line no-await-in-loop
           if (await askModel()) { judge = walkJudge(repeatLimit); sameShown = 0; wordsSeen.clear(); staysBare = false; continue; }
+          // Neither the program nor a model got past this screen: the walk goes on from the next one.
+          // eslint-disable-next-line no-await-in-loop
+          if (await skipScreen(kind, refusal)) { judge = walkJudge(repeatLimit); sameShown = 0; wordsSeen.clear(); staysBare = false; aiFailedHere = false; refusal = ''; lastShown = ''; gainedAt = { furthest, behind: 0 }; continue; }
         }
         if (kind) {
           // The page ended the survey here and stays: required questions have no answer on this path.
@@ -656,11 +715,14 @@ export function walkSite(html, {
           break;
         }
       }
+      // Went past one screen or more and still no end: reported where it first stopped, as without skipping.
+      const wentPast = skippedScreens.length > 0;
+      if (!finished && stuck && firstStop && ['halt', 'same', 'stays', 'loop', 'refused', 'long'].includes(stuck.kind)) { stuck = firstStop; skippedScreens.length = 0; }
       // A page whose script failed before it recorded anything did not really start ("Loading…"):
       // broken, whatever the helper saw. Later errors can come from the helper's own fast presses.
       if (!finished && stuck && stuck.kind !== 'long' && stuck.kind !== 'slow' && stuck.kind !== 'mismatch' && stuck.kind !== 'early_end' && scriptErrors.length && accepted === 0) stuck = { ...stuck, kind: 'broken', error: scriptErrors[0] };
       // What the page shows as its own message where the walk stopped ("Please upload a photo first").
-      if (!finished && stuck && !stuck.message) {
+      if (!finished && stuck && !stuck.message && stuck !== firstStop) {
         const said = await request('screen-message', {}, 3000);
         if (said?.message) stuck = { ...stuck, message: String(said.message).slice(0, 300) };
       }
@@ -669,9 +731,10 @@ export function walkSite(html, {
       // twice, LATE_PROBLEM_MS apart): a last screen answered and submitted in one press is waited for.
       if (finished) await new Promise((done) => { setTimeout(done, LATE_PROBLEM_MS); });
       close({
-        ran: true, finished, steps, stuck: finished ? null : stuck, hasContents: Boolean(contents && contents.length), aiHelped: aiHelped.slice(0, 10), imagesSeen: seenPics.size, recordedNames: Object.keys(answers), recordCounts: recordCountsOf(answers, questions), scriptErrors: scriptErrors.slice(0, 5), screenedOut: finished && screenedOut, skippedRequired: finished && !screenedOut ? skippedRequired : null, repeatedRounds: questionsWithRepeatedRounds(answers),
+        ran: true, finished, steps, stuck: finished ? null : stuck, skippedScreens: skippedScreens.slice(0, 60), hasContents: Boolean(contents && contents.length), aiHelped: aiHelped.slice(0, 10), imagesSeen: seenPics.size, recordedNames: Object.keys(answers), recordCounts: recordCountsOf(answers, questions), scriptErrors: scriptErrors.slice(0, 5), screenedOut: finished && screenedOut, skippedRequired: finished && !screenedOut ? skippedRequired : null, repeatedRounds: questionsWithRepeatedRounds(answers),
         // Recorded again on two or more other screens: every earlier answer of these questions was replaced.
-        overwritten: [...overwrites.entries()].filter(([name, times]) => times >= 2 && !resent.has(name)).map(([name]) => name),
+        // (Not after a screen was gone past: the walk's own presses then go back over screens it has answered.)
+        overwritten: wentPast ? [] : [...overwrites.entries()].filter(([name, times]) => times >= 2 && !resent.has(name)).map(([name]) => name),
         // Answered while the pictures the platform drew for that question (that round) were never read by the page.
         unseenMedia: [...unseen],
         // Pictures the page showed with no file address (src="" or "undefined"): an empty frame for the participant.

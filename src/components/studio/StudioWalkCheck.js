@@ -80,6 +80,8 @@ export function walkFactsFor(project, config, message = '') {
     }),
     recordCounts: walkRecordCounts(found).slice(0, 12),
     neverRecorded: walkMissedQuestions(found).slice(0, 12),
+    // Screens the walk went past without working them: it knows nothing about these.
+    ...(walkSkippedScreens(found).length ? { skippedScreens: walkSkippedScreens(found).slice(0, 12).map((item) => String(item.title || item.id || '').slice(0, 80)) } : {}),
   };
 }
 
@@ -254,8 +256,15 @@ export function notFixedYet(projectId, key, found) {
   return Boolean(before?.mark && before.key !== key && found?.ran && !found.finished && before.mark === stuckMark(found));
 }
 
-/** The walk reached the end and none of the study's images was ever on screen. */
-export const walkSawNoImage = (result) => Boolean(result?.finished && result.imagesGiven > 0 && result.imagesSeen === 0);
+/**
+ * Screens the walk could not work (a drag, a drawing, a press-and-hold) and went past to check the rest:
+ * [{ id, title, position }]. The walk says nothing about these screens; the researcher tries them by hand.
+ * Decided 2026-12-25: this is a pass with one plain line, never a warning.
+ */
+export const walkSkippedScreens = (result) => (result?.finished && Array.isArray(result.skippedScreens) ? result.skippedScreens : []);
+
+/** The walk reached the end and none of the study's images was ever on screen. (Not said after skipped screens: the images may be on those.) */
+export const walkSawNoImage = (result) => Boolean(result?.finished && result.imagesGiven > 0 && result.imagesSeen === 0 && !walkSkippedScreens(result).length);
 
 /**
  * Declared questions no walk ever recorded, on a page the walk could finish. A walk that reaches the
@@ -275,7 +284,7 @@ export const walkMissedQuestions = (result) => (result?.finished && Array.isArra
  * are most likely shown only after certain choices (one of eight conditions, a follow-up), which is
  * said in a quiet line and asks nothing.
  */
-export const walkSkippedPart = (result) => walkMissedQuestions(result).length > 0
+export const walkSkippedPart = (result) => walkMissedQuestions(result).length > 0 && !walkSkippedScreens(result).length
   && ((result.scriptErrors || []).length > 0 || Boolean(result.imagesGiven > 0 && result.imagesSeen === 0));
 
 /**
@@ -654,13 +663,21 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
         </Typography>
       ),
     ].filter(Boolean);
-    return (
-      <Box sx={{ mb: 0.75, display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0 }}>
+    // Screens the walk went past: still a pass, with one plain line that names them (never a warning).
+    const skipped = walkSkippedScreens(result);
+    const places = skipped.map((item) => item.position).filter((n) => Number.isInteger(n));
+    const skippedShown = places.length === skipped.length
+      ? L(`${places.length > 1 ? 'Screens' : 'Screen'} ${places.slice(0, 8).join(', ')}${places.length > 8 ? ` and ${places.length - 8} more` : ''}`, `第 ${places.slice(0, 8).join('、')}${places.length > 8 ? ` 等 ${places.length} ` : ' '}屏`)
+      : L(`${skipped.length} ${skipped.length > 1 ? 'screens' : 'screen'}`, `有 ${skipped.length} 屏`);
+    const okLine = (
+      <Box sx={{ mb: skipped.length ? 0.25 : 0.75, display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0 }}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, color: 'success.main', minWidth: 0 }} data-testid="studio-walk-ok">
           <CheckCircleOutline fontSize="small" />
-          <Typography variant="body2" noWrap>{result.contents
-            ? L(`Walk-through passed: all ${result.contents.total} screens of the contents open and the submit was accepted.`, `自动试走通过：目录 ${result.contents.total} 屏都能打开，交卷被平台收下。`)
-            : L(`Walk-through passed: the platform pressed through ${result.steps} steps and reached the end.`, `自动试走通过：平台点了 ${result.steps} 步，走到了提交。`)}</Typography>
+          <Typography variant="body2" noWrap>{skipped.length
+            ? L(`Walk-through passed: all ${result.contents?.total ?? ''} screens of the contents open and the walk reached the submit.`, `自动试走通过：目录 ${result.contents?.total ?? ''} 屏都能打开，走到了交卷。`)
+            : result.contents
+              ? L(`Walk-through passed: all ${result.contents.total} screens of the contents open and the submit was accepted.`, `自动试走通过：目录 ${result.contents.total} 屏都能打开，交卷被平台收下。`)
+              : L(`Walk-through passed: the platform pressed through ${result.steps} steps and reached the end.`, `自动试走通过：平台点了 ${result.steps} 步，走到了提交。`)}</Typography>
         </Box>
         {result.noContents && (
           <Typography variant="body2" color="text.secondary" noWrap sx={{ flexShrink: 0 }} data-testid="studio-walk-no-contents">
@@ -675,6 +692,18 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
             </IconButton>
           </Tooltip>
         )}
+      </Box>
+    );
+    if (!skipped.length) return okLine;
+    return (
+      <Box sx={{ mb: 0.75 }}>
+        {okLine}
+        <Typography variant="body2" color="text.secondary" data-testid="studio-walk-skipped">
+          {L(
+            `${skippedShown} ${places.length === 1 || skipped.length === 1 ? 'needs' : 'need'} something the walk-through cannot do (dragging or drawing, for example), so it went past ${skipped.length === 1 ? 'it' : 'them'}. Try ${skipped.length === 1 ? 'it' : 'them'} once yourself before you publish.`,
+            `${skippedShown}需要自动试走做不了的操作（比如拖动、涂画），试走跳过了。发布前可以自己点一下。`,
+          )}
+        </Typography>
       </Box>
     );
   }
