@@ -254,6 +254,9 @@ export const WALK_FRAME_STYLE = Object.freeze({
  *   long    = past maxSteps / maxMs and nothing new recorded for a while (not judged).
  *   slow    = still recording new answers at LIMIT_STRETCH times the limits: nothing wrong was seen, the end
  *             was not reached in time (a very long study or a slow browser).
+ *   goes_back = a button of the page sent the walk back to a screen it had already gone past (`from` → `to`),
+ *             and the answers given there again replaced the earlier ones (`questions`); the page goes round
+ *             and never gets further (seen 2026-12-25: three rest screens each going back to the 12-round task).
  *   unrecorded = the page reached its submit three times and SPSite.complete() was refused each time for the
  *             same required questions, which the page never recorded at all (`missing`): no participant who
  *             goes the same way can hand in (a value the participant keeps as it is, never recorded).
@@ -312,6 +315,11 @@ export function walkSite(html, {
     let firstStop = null;
     // The furthest screen of the contents the walk has stood on (its place in the list).
     let furthest = -1;
+    // The page itself (not the walk opening a screen) went from a screen back to one it had already gone
+    // past: { fromId, toId, redone }, redone = questions answered again there over their earlier answer.
+    // Forgotten once the page gets further than before (a way back to look again, then on).
+    let wentBack = null;
+    let walkOpens = 0;
     // Screens a model was asked to work, and the time spent waiting for it (not counted against maxMs).
     const aiAsked = new Map();
     let aiUsed = 0;
@@ -357,8 +365,12 @@ export function walkSite(html, {
       if (data.type === 'screens') {
         contents = (Array.isArray(data.list) ? data.list : []).map((item) => ({ id: String(item?.id || ''), title: String(item?.title || item?.id || '') })).filter((item) => item.id);
       } else if (data.type === 'showing') {
+        const before = showing;
         showing = String(data.id || '');
-        furthest = Math.max(furthest, placeOf(showing));
+        const to = placeOf(showing);
+        if (to > furthest) wentBack = null;
+        else if (!walkOpens && before && to >= 0 && placeOf(before) > to && to < furthest) wentBack = { fromId: before, toId: showing, redone: new Set() };
+        furthest = Math.max(furthest, to);
         if (sawShowing.length < 2000) sawShowing.push(showing);
       } else if (['show-screen-done', 'preview-describe-done', 'preview-act-done', 'screen-message-done'].includes(data.type)) {
         const done = pending[data.requestId];
@@ -403,6 +415,7 @@ export function walkSite(html, {
           const shownMark = data.shown != null && newest?.shown_images?.length ? `s:${JSON.stringify(newest.shown_images)}` : '';
           const mark = data.key != null ? `k:${data.key}` : (data.trial != null ? `t:${data.trial}` : shownMark);
           if (!recordedMarks.has(data.name) || (mark && !marks.has(mark))) freshThisPress = true;
+          else if (wentBack) wentBack.redone.add(data.name);
           if (mark) marks.add(mark);
           recordedMarks.set(data.name, marks);
           // One plain value (no round, no key, no shown file) for a question that does not repeat.
@@ -531,8 +544,10 @@ export function walkSite(html, {
         const seenBefore = sawShowing.length;
         const completesBefore = completeCalls;
         showing = '';
+        walkOpens += 1;
         // eslint-disable-next-line no-await-in-loop
         const reply = await request('show-screen', { id: item.id }, 8000);
+        walkOpens -= 1;
         // eslint-disable-next-line no-await-in-loop
         await wait(120);
         let error = '';
@@ -563,8 +578,10 @@ export function walkSite(html, {
       const next = contents[at + 1];
       const errorsBefore = scriptErrors.length;
       const stoodOn = showing;
+      walkOpens += 1;
       const reply = await request('show-screen', { id: next.id }, 8000);
       await wait(120);
+      walkOpens -= 1;
       if (!reply || !reply.ok || showing !== next.id || scriptErrors.length > errorsBefore) return false;
       // Where the walk first stopped, as it would have been reported: said after all when the walk does
       // not reach the end (the last screen cannot be worked either, or the page never submits).
@@ -670,6 +687,11 @@ export function walkSite(html, {
           if (furthest > gainedAt.furthest || freshThisPress) gainedAt = { furthest, behind: 0 };
           else if (placeOf(showing) < furthest) gainedAt.behind += 1;
           if (!kind && gainedAt.behind >= WANDER_LIMIT) kind = 'stays';
+          // Going round behind, and what is answered there again replaces answers already given: the
+          // page's own button sent the participant back (a "continue" that goes to an earlier task).
+          // Not a screen the walk cannot work: every participant goes the same way. (Not once the walk
+          // has gone past a screen: its own presses then go back over what it answered.)
+          if (kind === 'stays' && gainedAt.behind >= WANDER_LIMIT && wentBack && wentBack.redone.size && !skippedScreens.length) kind = 'goes_back';
         } else {
           // Without contents, the screen's heading: under the same heading, nothing new recorded, and the
           // page only going round screens it has already shown (no step forward within the screen either)
@@ -689,6 +711,10 @@ export function walkSite(html, {
         onPress?.({ ...press, screen: result.screen, button: result.button, kind });
         if (kind === 'unrecorded') {
           stuck = { ...at('unrecorded', completeRefusal), missing: refusedFor.split('|') };
+          break;
+        }
+        if (kind === 'goes_back') {
+          stuck = { ...at('goes_back'), from: titleOf(wentBack.fromId) || wentBack.fromId, to: titleOf(wentBack.toId) || wentBack.toId, questions: [...wentBack.redone].slice(0, 8) };
           break;
         }
         // A screen the helper cannot work (a map, a drawing, a drag board, a box it did not fill): a model
@@ -961,7 +987,7 @@ export async function walkStudyPage(config, pool = [], projectPrefix = null, { w
 }
 
 // Kinds that name a certain fault of the page: kept over a screen of the contents that does not open.
-const CERTAIN_KINDS = new Set(['mismatch', 'broken', 'early_end', 'repeats', 'overwrites', 'unshown', 'blank', 'unrecorded', 'few_files']);
+const CERTAIN_KINDS = new Set(['mismatch', 'broken', 'early_end', 'repeats', 'overwrites', 'unshown', 'blank', 'unrecorded', 'few_files', 'goes_back']);
 
 /**
  * A walk's result with what opening every screen of the page's contents found: `contents`

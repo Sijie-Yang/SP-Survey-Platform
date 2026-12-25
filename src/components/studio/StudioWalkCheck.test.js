@@ -175,7 +175,7 @@ test('what the walk asks of the AI: check when it cannot be sure, fix when it is
   expect(walkRequestKind(stuckAt({ kind: 'long' }))).toBe('check');
   expect(walkRequestKind({ ran: true, finished: true, steps: 9, neverRecorded: ['q2'] })).toBe('check');
   expect(walkRequestKind({ ran: true, finished: true, steps: 9, imagesGiven: 4, imagesSeen: 0 })).toBe('check');
-  for (const kind of ['mismatch', 'broken', 'early_end', 'repeats', 'overwrites', 'unshown', 'blank', 'few_files', 'unrecorded', 'screen_broken']) expect(walkRequestKind(stuckAt({ kind }))).toBe('fix');
+  for (const kind of ['mismatch', 'broken', 'early_end', 'repeats', 'overwrites', 'unshown', 'blank', 'few_files', 'unrecorded', 'screen_broken', 'goes_back']) expect(walkRequestKind(stuckAt({ kind }))).toBe('fix');
   // The walk found no way past a screen: that proves nothing about the page (a screen the helper cannot work looks the same).
   for (const kind of ['halt', 'stays', 'loop', 'refused']) expect(walkRequestKind(stuckAt({ kind }))).toBe('check');
   // An answer under a name no question declares is certain, whatever the walk called the stop.
@@ -270,6 +270,17 @@ test('a question answered again on screen after screen: named, and the AI is tol
   // Written by the AI a moment ago: asked by itself, once.
   expect(onAskAi).toHaveBeenCalledTimes(1);
   expect(onAskAi.mock.calls[0][0]).toContain('pass { key: <the file or step this screen is about>, shown: [<the file on screen>] }');
+});
+
+test('a button that sends participants back to a task they finished: both screens named, and the AI is told to go forward', async () => {
+  const onAskAi = jest.fn();
+  const found = { ran: true, finished: false, steps: 90, problems: [], stuck: { kind: 'goes_back', from: 'Break 1', to: 'Main task', questions: ['comfort', 'beauty'], screen: '', button: '', answered: [], error: '' } };
+  show({ walk: async () => found, onAskAi, config: config(new Date().toISOString()) });
+  await afterWalk();
+  expect(await screen.findByTestId('studio-walk-goes-back')).toHaveTextContent('The button on "Break 1" sends participants back to "Main task"');
+  expect(onAskAi).toHaveBeenCalledTimes(1);
+  expect(onAskAi.mock.calls[0][0]).toContain('goes back to "Main task"');
+  expect(onAskAi.mock.calls[0][0]).toContain('(comfort, beauty)');
 });
 
 test('more rounds than declared: the question, both numbers and what happens are named, and the AI is asked to change the page', async () => {

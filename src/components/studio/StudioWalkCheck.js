@@ -107,7 +107,9 @@ export function undeclaredAnswerName(stuck) {
 // unrecorded: the page reaches its submit and it is refused every time: required questions it never records.
 // screen_broken: a screen of the page's contents does not open.
 // blank: the page can be finished, but on the way it showed a picture with no file address (an empty frame).
-const DEAD_KINDS = new Set(['mismatch', 'broken', 'early_end', 'repeats', 'overwrites', 'unshown', 'blank', 'unrecorded', 'screen_broken']);
+// goes_back: a button of the page sends participants back to a screen they finished, they answer it again over
+//   their earlier answers, and the page goes round without reaching the end.
+const DEAD_KINDS = new Set(['mismatch', 'broken', 'early_end', 'repeats', 'overwrites', 'unshown', 'blank', 'unrecorded', 'screen_broken', 'goes_back']);
 // halt: nothing more to press. stays: a screen of the contents was answered, pressed on, and the page stays.
 // loop: the page records and comes back to the same screen. refused: what the page recorded was refused in a
 // way a half-done screen also gives (a ranking with items left). long: out of steps or time.
@@ -383,6 +385,13 @@ function walkFixText(result, L) {
     return L(
       `The platform opened every screen of the page's contents (SPSite.screens) once. These do not open: ${list}. show(id) must draw that screen without an error, and the page must then call SPSite.showing(id) with that same id. Change nothing else.`,
       `平台按页面目录（SPSite.screens）把每一屏打开了一遍。这几屏打不开：${list}。show(id) 必须能无错误地画出那一屏，画完后页面要用同一个 id 调用 SPSite.showing(id)。其他内容不要改。`,
+    );
+  }
+  if (stuck.kind === 'goes_back') {
+    const names = (stuck.questions || []).join(L(', ', '、'));
+    return L(
+      `The platform walked through the page as a participant. The button on the screen "${stuck.from}" goes back to "${stuck.to}", which the participant has already finished: they answer it again (${names}), each answer replaces the one given before, and after it the page comes back to the same place, so it never reaches the end and nothing is submitted. Make every button go forward: the next screen in the list should be the one that really comes next (with flow, put the screens in the order participants meet them and use flow.next(); if one task is split by breaks, make each part its own entry with its own rounds, or keep the round count and go on with flow.next()). Never send a participant back to a task they finished. Change nothing else.`,
+      `平台以参与者身份把页面走了一遍。「${stuck.from}」这一屏的按钮把参与者送回了已经做完的「${stuck.to}」：他们要再答一遍（${names}），新答案把之前的盖掉，做完后页面又回到同一个地方，永远走不到最后，也交不了卷。请让每个按钮都往前走：列表里的下一屏应当就是真正接下来的那一屏（用 flow 时，按参与者遇到的顺序排列各屏，并用 flow.next()；一个任务中间要插休息时，把每一段写成单独的一项、各有自己的轮数，或者保留轮数、直接用 flow.next() 往下走）。不要把参与者送回已经做完的任务。其他内容不要改。`,
     );
   }
   if (stuck.kind === 'unrecorded') {
@@ -753,6 +762,18 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
         {L(
           `The page can be finished, but for ${names} it sends all earlier rounds again with every round. Nothing is lost, yet counts made from these records would be too high. The page should send one round at a time.`,
           `页面能走到提交，但 ${names} 这道题每一轮都把前面各轮又发了一遍。数据不会丢，但照这些记录数出来的结果会偏大。页面应当每次只发一轮。`,
+        )}
+        {fixLines(askButton(L('Let AI fix it', '让 AI 修好')))}
+      </Alert>
+    );
+  }
+  if (stuck.kind === 'goes_back') {
+    return (
+      <Alert severity="error" sx={{ mb: 1.5 }} data-testid="studio-walk-goes-back">
+        <AlertTitle>{L('The page goes round in a circle', '页面在绕圈，走不到最后')}</AlertTitle>
+        {L(
+          `The button on "${stuck.from}" sends participants back to "${stuck.to}", which they have already done. They do it again, their earlier answers are replaced, and the page keeps coming back, so nobody can submit.`,
+          `「${stuck.from}」的按钮把参与者送回了已经做完的「${stuck.to}」。他们会再做一遍，之前的答案被盖掉，页面一直绕回来，谁都交不了卷。`,
         )}
         {fixLines(askButton(L('Let AI fix it', '让 AI 修好')))}
       </Alert>

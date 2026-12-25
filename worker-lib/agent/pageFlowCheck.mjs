@@ -99,13 +99,17 @@ export function flowProblems(html) {
   else return [];
 
   const screens = [];
-  for (const element of list.elements) {
+  for (let entry = 0; entry < list.elements.length; entry += 1) {
+    const element = list.elements[entry];
     if (!element || element.type !== 'ObjectExpression' || element.properties.some((p) => p.type !== 'Property' || p.computed)) return [];
     const id = entryValue(element, 'id');
     const draw = entryValue(element, 'draw');
     const end = entryValue(element, 'end');
     const steps = entryValue(element, 'steps');
+    const rounds = entryValue(element, 'rounds');
     if (!id || id.type !== 'Literal' || (!draw && !steps)) return [];
+    // A task of several rounds (a number above 1, or one counted by a function).
+    const repeats = Boolean(rounds) && !(rounds.type === 'Literal' && !(Number(rounds.value) > 1));
     const mayEnd = Boolean(end) && !(end.type === 'Literal' && !end.value);
     const add = (drawNode, label) => {
       let fns = null;
@@ -114,7 +118,7 @@ export function flowProblems(html) {
       else return false;
       // The flow object is also handed to draw as its second argument.
       (fns || []).forEach((fn) => { if (fn.params[1]?.type === 'Identifier') flowNames.add(fn.params[1].name); });
-      screens.push({ id: label, fns, drawName: drawNode.type === 'Identifier' ? drawNode.name : '', mayEnd });
+      screens.push({ id: label, baseId: String(id.value), entry, repeats, fns, drawName: drawNode.type === 'Identifier' ? drawNode.name : '', mayEnd });
       return true;
     };
     if (!steps) {
@@ -174,6 +178,78 @@ export function flowProblems(html) {
   roots.forEach((root) => second(root, null, null, []));
   if (escapes || looseMove) return [];
 
+  // Pass 3: where each function can move to. A flow.to() with a written id (or a name handed in, with the
+  // texts given to the page's own functions: rest1() { restPage(4, 'main') } … flow.to(nextId)) is a
+  // known place; every other move (next, finish, complete, a place worked out, a round named) is `other`.
+  const goes = new Map(); // function node -> { ids: Set, param: boolean, other: boolean, texts: Set }
+  const goesOf = (fn) => { if (!goes.has(fn)) goes.set(fn, { ids: new Set(), param: false, other: false, texts: new Set() }); return goes.get(fn); };
+  const third = (node, path) => {
+    const here = [...path, node];
+    if (node.type === 'CallExpression') {
+      // Kept with every function around the call (a button's handler inside the screen's function).
+      const around = here.filter((n) => FUNCTION_TYPES.has(n.type)).map(goesOf);
+      const callee = node.callee;
+      const member = callee.type === 'MemberExpression' ? propertyName(callee) : null;
+      const onFlow = callee.type === 'MemberExpression' && ((callee.object.type === 'Identifier' && flowNames.has(callee.object.name))
+        || (callee.object.type === 'MemberExpression' && flowNames.has(propertyName(callee.object) || '')));
+      const submits = callee.type === 'MemberExpression' && callee.object.type === 'Identifier' && callee.object.name === 'SPSite' && member === 'complete';
+      if (onFlow && member === 'to') {
+        const target = node.arguments[0];
+        around.forEach((found) => {
+          if (node.arguments.length !== 1) found.other = true;
+          else if (target.type === 'Literal' && typeof target.value === 'string') found.ids.add(target.value);
+          else if (target.type === 'Identifier') found.param = true;
+          else found.other = true;
+        });
+      } else if (submits || (onFlow && (member == null || MOVES.has(member)))) around.forEach((found) => { found.other = true; });
+      else if (callee.type === 'Identifier' && named.has(callee.name)) {
+        node.arguments.forEach((arg) => { if (arg.type === 'Literal' && typeof arg.value === 'string') around.forEach((found) => found.texts.add(arg.value)); });
+      }
+    }
+    children(node).forEach(([child]) => third(child, here));
+  };
+  roots.forEach((root) => third(root, []));
+  const reach = (fns) => {
+    const seen = new Set();
+    const queue = [...fns];
+    while (queue.length) {
+      const fn = queue.shift();
+      if (seen.has(fn)) continue;
+      seen.add(fn);
+      (info.get(fn)?.mentions || []).forEach((name) => (named.get(name) || []).forEach((next) => queue.push(next)));
+    }
+    return seen;
+  };
+  // A screen whose ONLY way on is flow.to() back to a task of several rounds that comes before it: the
+  // task opens again at its first round, the participant does it again over the answers already given,
+  // comes to this screen again, and so on for ever; nobody can submit (seen 2026-12-25: three rest
+  // screens after a 12-round task, each written as flow.to('main')). Not reported when the screen has
+  // any other move as well (next, finish, a screen further on, a round named): a way back offered next
+  // to a way on (do the practice again, go back to what the submit found missing) is the page's choice.
+  const goesBack = (screen) => {
+    const ids = new Set();
+    const texts = new Set();
+    let param = false;
+    for (const fn of reach(screen.fns || [])) {
+      const found = goes.get(fn);
+      if (!found) continue;
+      if (found.other) return null;
+      found.ids.forEach((id) => ids.add(id));
+      found.texts.forEach((text) => texts.add(text));
+      if (found.param) param = true;
+    }
+    const byId = new Map(screens.map((other) => [other.baseId, other]));
+    if (param) {
+      const places = [...texts].filter((text) => byId.has(text));
+      if (!places.length) return null;
+      places.forEach((id) => ids.add(id));
+    }
+    if (!ids.size) return null;
+    const targets = [...ids].map((id) => byId.get(id));
+    if (targets.some((other) => !other || !(other.entry < screen.entry && other.repeats))) return null;
+    return targets[0];
+  };
+
   const problems = [];
   if (!started) {
     problems.push({
@@ -203,6 +279,19 @@ export function flowProblems(html) {
       path: 'index.html',
       deadEnd: screen.id,
       message: `Screen "${screen.id}" has no way forward: its draw function${screen.drawName ? ` (${screen.drawName})` : ''} never leads to flow.next(), flow.to() or flow.finish(), so a participant who reaches it can neither go on nor submit, and nothing is saved. If it is a closing screen (a thank-you, a goodbye, a "you do not qualify"), remove it: after the last screen flow.next() submits and the platform shows its own completion page (to end early: flow.finish({ screenedOut: true })); or, to keep it for the preview, mark its entry end: true (and screenedOut: true for someone who does not qualify), so going to it submits first. Otherwise give it a button that calls flow.next().`,
+    });
+  }
+  const told = new Set();
+  for (const screen of screens) {
+    if (problems.length >= MAX_PROBLEMS) break;
+    if (told.has(screen.baseId) || !screen.fns || !screen.fns.length) continue;
+    const back = goesBack(screen);
+    if (!back) continue;
+    told.add(screen.baseId);
+    problems.push({
+      path: 'index.html',
+      goesBack: { from: screen.baseId, to: back.baseId },
+      message: `Screen "${screen.baseId}" always sends the participant back to "${back.baseId}" with flow.to("${back.baseId}"), a task of several rounds that comes before it in the list and that they have already finished. It opens again at its first round: they redo the task over the answers they gave, reach "${screen.baseId}" again, and go round for ever, so nobody can submit. A button must lead forward: put the screens in the order participants meet them and use flow.next(). If one task is split by breaks or checks, make each part its own entry with its own rounds (draw: function (r) { task(r + 4); } for the second part of four), and record the rounds 0, 1, 2 … of the whole task as before.`,
     });
   }
   return problems;
