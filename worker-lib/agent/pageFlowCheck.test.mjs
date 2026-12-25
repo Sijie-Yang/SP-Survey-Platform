@@ -55,6 +55,43 @@ describe('flowProblems', () => {
     assert.match(stuck[0].message, /Screen "scales, step 1" has no way forward/);
   });
 
+  it('names a screen whose only way on goes back to a task of several rounds it comes after', () => {
+    const page = (rest, list = "{ id: 'rest', title: 'Break', draw: rest },") => `<!doctype html><html><body><script>
+      var flow = SPSite.flow([
+        { id: 'hello', title: 'Hello', draw: hello },
+        { id: 'main', title: 'Task', rounds: 12, draw: task },
+        ${list}
+        { id: 'after', title: 'After', draw: after }
+      ]);
+      function hello() { go.onclick = function () { flow.next(); }; }
+      function task(round) { go.onclick = function () { SPSite.answer('a', 1, { trial: round }).then(function (r) { if (r.ok) flow.next(); }); }; }
+      ${rest}
+      function after() { go.onclick = function () { flow.next(); }; }
+      flow.start();
+    </script></body></html>`;
+    // Written straight, behind a check of the reply, and through a shared function that is handed the place.
+    for (const rest of [
+      "function rest() { go.onclick = function () { flow.to('main'); }; }",
+      "function rest() { go.onclick = function () { SPSite.answer('b', 1).then(function (r) { if (r.ok) flow.to('main'); else show(r.error); }); }; }",
+      "function pause(done, nextId) { go.onclick = function () { flow.to(nextId); }; }\n function rest() { pause(4, 'main'); }",
+    ]) {
+      const found = flowProblems(page(rest));
+      assert.deepEqual(found.map((p) => p.goesBack), [{ from: 'rest', to: 'main' }], rest);
+      assert.match(found[0].message, /go round for ever/);
+      assert.equal(checkGeneratedPage(page(rest)).ok, false);
+    }
+    // A way on next to the way back, a place further on, a round named, or a screen that does not repeat: the page's choice.
+    for (const rest of [
+      "function rest() { again.onclick = function () { flow.to('main'); }; go.onclick = function () { flow.next(); }; }",
+      "function rest() { go.onclick = function () { if (wrong) flow.to('main'); else flow.to('after'); }; }",
+      "function rest() { go.onclick = function () { flow.to('after'); }; }",
+      "function rest() { go.onclick = function () { flow.to('main', 4); }; }",
+      "function rest() { go.onclick = function () { flow.to('hello'); }; }",
+      "function pause(done, nextId) { go.onclick = function () { flow.to(nextId); }; }\n function rest() { pause(12, 'after'); }",
+      "function rest() { go.onclick = function () { flow.next().then(function (r) { if (!r || r.ok !== false) return; flow.to('main'); }); }; }",
+    ]) assert.deepEqual(flowProblems(page(rest)).filter((p) => p.goesBack), [], rest);
+  });
+
   it('says nothing when it cannot see every move', () => {
     const noEnd = swap('end: true, draw: thanks', 'draw: thanks', withThanks);
     // One handler for the whole page.

@@ -689,8 +689,9 @@ export function walkSite(html, {
           if (!kind && gainedAt.behind >= WANDER_LIMIT) kind = 'stays';
           // Going round behind, and what is answered there again replaces answers already given: the
           // page's own button sent the participant back (a "continue" that goes to an earlier task).
-          // Not a screen the walk cannot work: every participant goes the same way.
-          if (kind === 'stays' && gainedAt.behind >= WANDER_LIMIT && wentBack && wentBack.redone.size) kind = 'goes_back';
+          // Not a screen the walk cannot work: every participant goes the same way. (Not once the walk
+          // has gone past a screen: its own presses then go back over what it answered.)
+          if (kind === 'stays' && gainedAt.behind >= WANDER_LIMIT && wentBack && wentBack.redone.size && !skippedScreens.length) kind = 'goes_back';
         } else {
           // Without contents, the screen's heading: under the same heading, nothing new recorded, and the
           // page only going round screens it has already shown (no step forward within the screen either)
