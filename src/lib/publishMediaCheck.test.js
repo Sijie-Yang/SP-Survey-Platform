@@ -19,3 +19,11 @@ test('an SP-Scheme page that reads media folders needs a library too', () => {
   expect(questionsNeedingLibraryMedia(page)).toEqual(['page (SPSite.getMedia)']);
   expect(checkPublishMedia(page, []).code).toBe('MEDIA_LIBRARY_EMPTY');
 });
+
+test('SPSite.draw counts as reading the library only when it names a folder', () => {
+  const folder = { pages: [], spSite: { html: "<script>SPSite.draw('streets', 4)</script>" } };
+  expect(questionsNeedingLibraryMedia(folder)).toEqual(['page (SPSite.getMedia)']);
+  const ownList = { pages: [], spSite: { html: "<script>var ITEMS=[1,2,3];SPSite.draw(ITEMS, 2, {key:'item'})</script>" } };
+  expect(questionsNeedingLibraryMedia(ownList)).toEqual([]);
+  expect(checkPublishMedia(ownList, [])).toBeNull();
+});
