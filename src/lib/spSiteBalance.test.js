@@ -178,6 +178,7 @@ describe('the host side', () => {
   test('a page that draws or assigns itself needs a participant number', () => {
     expect(pageBalancesItself('<script>SPSite.draw("images", 5)</script>')).toBe(true);
     expect(pageBalancesItself('<script>var g = SPSite.assign("group", G)</script>')).toBe(true);
+    expect(pageBalancesItself('<script>var order = SPSite.shuffle(names)</script>')).toBe(true);
     expect(pageBalancesItself('<script>SPSite.getMedia("images")</script>')).toBe(false);
     expect(pageBalancesItself('')).toBe(false);
   });
@@ -186,5 +187,33 @@ describe('the host side', () => {
     expect(siteBalanceBoot({ n: 4, claim: 'server', claim_id: 'c', seed: 'proj_1' })).toEqual({ n: 4, seed: 'proj_1' });
     expect(siteBalanceBoot(null)).toBeNull();
     expect(siteBalanceBoot({ n: -1 })).toBeNull();
+  });
+});
+
+describe('SPSite.shuffle keeps its order after a refresh', () => {
+  const names = Array.from({ length: 20 }, (_, i) => `s${i}`);
+  test('the same participant gets the same orders again, call by call', () => {
+    const first = forParticipant(7, {}, (sp) => [sp.shuffle(names), sp.shuffle(names)]);
+    const again = forParticipant(7, {}, (sp) => [sp.shuffle(names), sp.shuffle(names)]);
+    expect(again).toEqual(first);
+    expect(first[0]).not.toEqual(first[1]);
+    expect(first[0].slice().sort()).toEqual(names.slice().sort());
+  });
+  test('other participants get other orders, every position filled evenly over many', () => {
+    const firstPlace = new Map();
+    const orders = new Set();
+    for (let k = 0; k < 400; k += 1) {
+      const o = forParticipant(k, {}, (sp) => sp.shuffle(names));
+      orders.add(o.join(','));
+      firstPlace.set(o[0], (firstPlace.get(o[0]) || 0) + 1);
+    }
+    expect(orders.size).toBeGreaterThan(390);
+    expect(firstPlace.size).toBe(20);
+    expect(Math.max(...firstPlace.values())).toBeLessThan(45);
+  });
+  test('the list given is not changed', () => {
+    const list = names.slice();
+    forParticipant(1, {}, (sp) => sp.shuffle(list));
+    expect(list).toEqual(names);
   });
 });
