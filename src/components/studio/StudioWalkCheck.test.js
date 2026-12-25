@@ -725,3 +725,37 @@ test('a page that stops earlier than before the last fix is said to have gone ba
   expect(backwardsNote({ from: 7, to: 2 }, L)).toMatch(/reached screen 7/);
   expect(backwardsNote(null, L)).toBe('');
 });
+
+// ---- Screens the walk cannot work (2026-12-25) -------------------------------
+
+test('screens the walk went past (a drag, a drawing): still a pass, with one plain line that names them, never a warning', async () => {
+  const onAskAi = jest.fn();
+  const walk = jest.fn(async () => ({
+    ran: true, finished: true, steps: 88, stuck: null, problems: [], contents: { total: 9, titles: [], broken: [] },
+    skippedScreens: [{ id: 'c0', title: '1 · Noon', position: 1 }, { id: 'c3', title: '4 · Paint', position: 4 }, { id: 'c4', title: '5 · Shade', position: 5 }],
+    // What comes with going past screens, and is not the page's doing: their questions, their images, a late error.
+    neverRecorded: ['heat_paint', 'shade_routes'], imagesGiven: 12, imagesSeen: 0, scriptErrors: ['TypeError: late'],
+  }));
+  show({ walk, onAskAi });
+  await afterWalk();
+  expect(await screen.findByTestId('studio-walk-ok')).toHaveTextContent('Walk-through passed: all 9 screens of the contents open and the walk reached the submit.');
+  expect(screen.getByTestId('studio-walk-skipped')).toHaveTextContent('Screens 1, 4, 5 need something the walk-through cannot do (dragging or drawing, for example), so it went past them. Try them once yourself before you publish.');
+  // Not said as accepted: the answers of those screens were never given.
+  expect(screen.getByTestId('studio-walk-ok')).not.toHaveTextContent('submit was accepted');
+  for (const id of ['studio-walk-unmet', 'studio-walk-noimage', 'studio-walk-stuck', 'studio-walk-unsure', 'studio-walk-fix']) expect(screen.queryByTestId(id)).toBeNull();
+  expect(onAskAi).not.toHaveBeenCalled();
+  expect(walkVerdict(project, config())).toBe('ok');
+  expect(walkFactsFor(project, config())).toMatchObject({ verdict: 'ok', skippedScreens: ['1 · Noon', '4 · Paint', '5 · Shade'] });
+});
+
+test('one screen gone past reads in the singular, and a pass without any keeps its old words', async () => {
+  const walk = jest.fn(async () => ({ ran: true, finished: true, steps: 20, stuck: null, problems: [], contents: { total: 6, titles: [], broken: [] }, skippedScreens: [{ id: 'map', title: 'Map', position: 3 }] }));
+  show({ walk, onAskAi: jest.fn() });
+  await afterWalk();
+  expect(await screen.findByTestId('studio-walk-skipped')).toHaveTextContent('Screen 3 needs something the walk-through cannot do (dragging or drawing, for example), so it went past it. Try it once yourself before you publish.');
+  forgetWalks();
+  const plain = jest.fn(async () => ({ ran: true, finished: true, steps: 20, stuck: null, problems: [], contents: { total: 6, titles: [], broken: [] }, skippedScreens: [] }));
+  render(<RegionProvider><StudioWalkCheck project={project} config={config('2026-11-02T00:00:00Z')} walk={plain} onAskAi={jest.fn()} /></RegionProvider>);
+  await afterWalk();
+  await waitFor(() => expect(screen.getAllByTestId('studio-walk-ok').some((el) => /submit was accepted/.test(el.textContent))).toBe(true));
+});

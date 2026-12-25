@@ -148,6 +148,12 @@ describe('walkStudyPage: which walks are made, and what they say together', () =
     expect(real.padded).toBe(false);
   });
 
+  test('screens the walk went past stay on the result of a walk that reached the end', async () => {
+    const skippedScreens = [{ id: 'paint', title: 'Paint the hot places', position: 3 }];
+    const result = await walkStudyPage(config, pool, 'u1/p1/', { walker: jest.fn(async () => ok({ skippedScreens })) });
+    expect(result).toMatchObject({ finished: true, stuck: null, skippedScreens });
+  });
+
   test('the page runs on the real files: one walk with them, then the second pass with other choices', async () => {
     const calls = [];
     const walker = jest.fn(async (page, options) => { calls.push({ files: files(options), alt: Boolean(options.alt), edge: Boolean(options.edge) }); return ok(); });
