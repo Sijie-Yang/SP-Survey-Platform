@@ -88,6 +88,61 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
     return im;
   };
   window.Image.prototype = RealImage.prototype;
+  // Pictures a page paints on a canvas (a 360° panorama, a picture it zooms or crops) are on screen
+  // too, though no img shows them: every canvas notes the sources drawn on it (2D drawImage, WebGL
+  // textures), and a canvas drawn from another canvas takes that one's sources along.
+  var CANVAS_SRC = '__spDrawn';
+  function drawnSource(src) {
+    if (!src) return '';
+    if (src[CANVAS_SRC]) return src[CANVAS_SRC].join('|');
+    return String(src.currentSrc || src.src || '');
+  }
+  function noteDrawn(canvas, src) {
+    var from = drawnSource(src);
+    if (!canvas || !from) return;
+    var list = canvas[CANVAS_SRC] || (canvas[CANVAS_SRC] = []);
+    from.split('|').forEach(function (s) { if (s && list.indexOf(s) < 0) { list.push(s); if (list.length > 50) list.shift(); } });
+  }
+  function wrapDraw(proto, name, srcAt) {
+    if (!proto || typeof proto[name] !== 'function') return;
+    var real = proto[name];
+    proto[name] = function () {
+      try { noteDrawn(this.canvas, arguments[srcAt(arguments.length)]); } catch (e) { /* never in the page's way */ }
+      return real.apply(this, arguments);
+    };
+  }
+  // Pixels read from one canvas (getImageData) and put on another (putImageData), as a panorama
+  // viewer does to project its picture: the sources of every canvas read go along with them.
+  var readFrom = { __spDrawn: [] };
+  [window.CanvasRenderingContext2D, window.OffscreenCanvasRenderingContext2D].forEach(function (ctx) {
+    if (!ctx) return;
+    wrapDraw(ctx.prototype, 'drawImage', function () { return 0; });
+    var realGet = ctx.prototype.getImageData;
+    if (typeof realGet === 'function') {
+      ctx.prototype.getImageData = function () {
+        try { noteDrawn(readFrom, this.canvas); } catch (e) { /* never in the page's way */ }
+        return realGet.apply(this, arguments);
+      };
+    }
+    var realPut = ctx.prototype.putImageData;
+    if (typeof realPut === 'function') {
+      ctx.prototype.putImageData = function () {
+        try { noteDrawn(this.canvas, readFrom); } catch (e) { /* never in the page's way */ }
+        return realPut.apply(this, arguments);
+      };
+    }
+  });
+  [window.WebGLRenderingContext, window.WebGL2RenderingContext].forEach(function (gl) {
+    if (!gl) return;
+    // texImage2D(target, level, internalformat, format, type, source) or the long form ending in the source.
+    wrapDraw(gl.prototype, 'texImage2D', function (n) { return n - 1; });
+    wrapDraw(gl.prototype, 'texSubImage2D', function (n) { return n - 1; });
+  });
+  function canvasPictures() {
+    var out = [];
+    all('canvas').forEach(function (el) { (el[CANVAS_SRC] || []).forEach(function (s) { out.push(s); }); });
+    return out;
+  }
   function imagesLoading() {
     preloading = preloading.filter(function (im) { return im.src && !im.complete; });
     return preloading.length > 0 || Array.prototype.some.call(document.images, function (im) { return im.src && !im.complete && visible(im); });
@@ -250,6 +305,26 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
     var box = el.closest('fieldset,[role=radiogroup],tr,li,.row,.item,.q,div');
     return el.type + ':box:' + (box ? Array.prototype.indexOf.call(document.querySelectorAll('*'), box) : 0);
   }
+  // Ticks one radio or checkbox the way a participant does: on its box when the box is on screen, else on
+  // its words. A box that stays empty after its own click while its words tick it is a page fault (the page
+  // undoes the box's click, e.g. preventDefault on the label and a toggle by hand): said to the walk once.
+  var deadBoxSaid = [];
+  function tick(pick) {
+    var lab = pick.closest('label') || (pick.id && document.querySelector('label[for="' + pick.id + '"]'));
+    if (!visible(pick) && lab) lab.click();
+    else {
+      pick.click();
+      if (!pick.checked && lab && visible(lab) && !pick.disabled) {
+        lab.click();
+        var words = label(lab).slice(0, 80);
+        if (pick.checked && deadBoxSaid.indexOf(words) < 0) {
+          deadBoxSaid.push(words);
+          window.parent.postMessage({ source: 'sp-site', type: 'dead-box', message: words || pick.type }, '*');
+        }
+      }
+    }
+    if (!pick.checked) { pick.checked = true; pick.dispatchEvent(new Event('input', { bubbles: true })); pick.dispatchEvent(new Event('change', { bubbles: true })); }
+  }
   var rangeTurn = 0;
   function fillInputs() {
     var changed = false;
@@ -272,9 +347,7 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
       var pick = window.__SP_WALK_ALT__ && list[0].type === 'radio' ? list[list.length - 1] : list[0];
       // Third pass: the one in the middle.
       if (window.__SP_WALK_EDGE__ && list[0].type === 'radio') pick = list[Math.floor(list.length / 2)];
-      var lab = pick.closest('label');
-      if (!visible(pick) && lab) lab.click(); else pick.click();
-      if (!pick.checked) { pick.checked = true; pick.dispatchEvent(new Event('input', { bubbles: true })); pick.dispatchEvent(new Event('change', { bubbles: true })); }
+      tick(pick);
       changed = true;
     });
     // Lists with the same options (rank 1-6 with one list per item) get
@@ -409,9 +482,7 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
     order.forEach(function (k, g) {
       var pick = groups[k][(first + g) % n];
       if (pick.checked) return;
-      var lab = pick.closest('label');
-      if (!visible(pick) && lab) lab.click(); else pick.click();
-      if (!pick.checked) { pick.checked = true; pick.dispatchEvent(new Event('input', { bubbles: true })); pick.dispatchEvent(new Event('change', { bubbles: true })); }
+      tick(pick);
       changed = true;
     });
     return changed;
@@ -1070,6 +1141,7 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
         if (m && pics.indexOf(Number(m[1])) < 0) pics.push(Number(m[1]));
       };
       all('img,video,audio').forEach(function (el) { note(el.currentSrc || el.src || ''); });
+      canvasPictures().forEach(note);
       all('[style*="background"]').forEach(function (el) { note(el.getAttribute('style')); });
       all('h1,h2,h3,h4,legend,button,[role=button]').forEach(function (el) { parts.push(label(el)); });
       parts.push(document.body ? String(document.body.innerText || '').slice(0, 3000) : '');

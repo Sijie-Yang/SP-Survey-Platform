@@ -377,6 +377,15 @@ describe('walkStudyPage: what it adds to a walk (stress test, round 3)', () => {
     expect(both.stuck.kind).toBe('unshown');
   });
 
+  test('a choice whose box does not take a click is reported once the page can be finished', async () => {
+    const result = await walkStudyPage(config, [], 'u1/p1/', { walker: async () => ({ ...done, deadBoxes: ['I agree to take part'] }) });
+    expect(result.finished).toBe(false);
+    expect(result.stuck).toEqual(expect.objectContaining({ kind: 'deadbox', boxes: ['I agree to take part'], error: 'I agree to take part' }));
+    // An empty picture frame comes first: one thing at a time.
+    const both = await walkStudyPage(config, [], 'u1/p1/', { walker: async () => ({ ...done, blankPictures: ['x'], deadBoxes: ['I agree'] }) });
+    expect(both.stuck.kind).toBe('blank');
+  });
+
   test('a value its question refuses: one more walk lets it through and names every other such question', async () => {
     const stuck = { kind: 'mismatch', screen: 'S', button: 'Next', answered: [], error: 'a trial 0: Expected an object { dimensionId: number }' };
     const walker = jest.fn(async (html, options) => (options.lenient
