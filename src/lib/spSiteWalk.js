@@ -282,6 +282,8 @@ export function walkSite(html, {
     const problems = [];
     const scriptErrors = [];
     const blankPictures = [];
+    // Choices whose box does not take a click (only their words do), as the page's helper found them.
+    const deadBoxes = [];
     const pending = {};
     let seq = 0;
     let heard = false;
@@ -391,6 +393,9 @@ export function walkSite(html, {
         if (text && data.kind === 'script' && !AUTOPLAY_REFUSED.test(text) && !scriptErrors.includes(text)) scriptErrors.push(text);
         // A picture the page put on screen with no file address (the page's own platform script saw it).
         if (text && data.kind === 'picture' && !blankPictures.includes(text)) blankPictures.push(text);
+      } else if (data.type === 'dead-box') {
+        const text = String(data.message || '').slice(0, 200);
+        if (text && !deadBoxes.includes(text)) deadBoxes.push(text);
       } else if (data.type === 'preview-skip-done') {
         const done = pending[data.requestId];
         delete pending[data.requestId];
@@ -765,6 +770,8 @@ export function walkSite(html, {
         unseenMedia: [...unseen],
         // Pictures the page showed with no file address (src="" or "undefined"): an empty frame for the participant.
         blankPictures: blankPictures.slice(0, 5),
+        // Choices a participant cannot tick by clicking their box (the page undoes that click).
+        deadBoxes: deadBoxes.slice(0, 5),
         mismatches,
         // Rounds the page passed beyond the declared number: { name, declared, played, fromOne }.
         // fromOne: only the round right after the last one, and round 0 never came: the page counts from 1.
@@ -814,6 +821,10 @@ export function walkSite(html, {
  *   no file address (src="" or "undefined": it looked a file up and did not
  *   find it): `stuck.kind = 'blank'` (with `pictures`, what the page's own
  *   platform script said). The participant gets an empty frame there.
+ * - The page can be finished, but a choice's box does not take a click (the
+ *   page undoes it; only clicking the choice's words ticks it):
+ *   `stuck.kind = 'deadbox'` (with `boxes`, the choices' words). Participants
+ *   who click the box itself cannot go on.
  * - A walk the page screened out (SPSite.complete({ screenedOut: true })) has
  *   not seen the main part, so the other walk decides; both screened out is
  *   `stuck.kind = 'screened'`.
@@ -835,6 +846,8 @@ export async function walkStudyPage(config, pool = [], projectPrefix = null, { w
   const unshown = new Set();
   // Pictures some walk saw on screen with no file address (the participant gets an empty frame).
   const blank = new Set();
+  // Choices some walk could not tick by clicking the box itself (only by clicking their words).
+  const deadBoxes = new Set();
   // Questions for which the page passed a round beyond the declared number (any of the walks): the widest seen.
   const extraRounds = new Map();
   // The page can be finished, and what it stores would be counted wrongly or is lost: said only when nothing else is wrong.
@@ -881,6 +894,7 @@ export async function walkStudyPage(config, pool = [], projectPrefix = null, { w
     if (overwritten.size) return { ...result, finished: false, stuck: { kind: 'overwrites', questions: [...overwritten], screen: '', button: '', answered: [], error: '' } };
     if (unshown.size) return { ...result, finished: false, stuck: { kind: 'unshown', questions: [...unshown], screen: '', button: '', answered: [], error: '' } };
     if (blank.size) return { ...result, finished: false, stuck: { kind: 'blank', pictures: [...blank].slice(0, 5), screen: '', button: '', answered: [], error: [...blank][0] } };
+    if (deadBoxes.size) return { ...result, finished: false, stuck: { kind: 'deadbox', boxes: [...deadBoxes].slice(0, 5), screen: '', button: '', answered: [], error: [...deadBoxes][0] } };
     return result;
   };
   const run = (boot, extra = {}) => walker(html, {
@@ -895,6 +909,7 @@ export async function walkStudyPage(config, pool = [], projectPrefix = null, { w
     (result.overwritten || []).forEach((name) => overwritten.add(name));
     (result.unseenMedia || []).forEach((name) => unshown.add(name));
     (result.blankPictures || []).forEach((text) => blank.add(text));
+    (result.deadBoxes || []).forEach((text) => deadBoxes.add(text));
     (result.extraRounds || []).forEach((item) => {
       const before = extraRounds.get(item.name);
       if (!before || item.played > before.played) extraRounds.set(item.name, item);
@@ -987,7 +1002,7 @@ export async function walkStudyPage(config, pool = [], projectPrefix = null, { w
 }
 
 // Kinds that name a certain fault of the page: kept over a screen of the contents that does not open.
-const CERTAIN_KINDS = new Set(['mismatch', 'broken', 'early_end', 'repeats', 'overwrites', 'unshown', 'blank', 'unrecorded', 'few_files', 'goes_back']);
+const CERTAIN_KINDS = new Set(['mismatch', 'broken', 'early_end', 'repeats', 'overwrites', 'unshown', 'blank', 'deadbox', 'unrecorded', 'few_files', 'goes_back']);
 
 /**
  * A walk's result with what opening every screen of the page's contents found: `contents`

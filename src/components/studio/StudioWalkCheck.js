@@ -107,9 +107,10 @@ export function undeclaredAnswerName(stuck) {
 // unrecorded: the page reaches its submit and it is refused every time: required questions it never records.
 // screen_broken: a screen of the page's contents does not open.
 // blank: the page can be finished, but on the way it showed a picture with no file address (an empty frame).
+// deadbox: the page can be finished, but clicking a choice's box does not tick it (only its words do).
 // goes_back: a button of the page sends participants back to a screen they finished, they answer it again over
 //   their earlier answers, and the page goes round without reaching the end.
-const DEAD_KINDS = new Set(['mismatch', 'broken', 'early_end', 'repeats', 'overwrites', 'unshown', 'blank', 'unrecorded', 'screen_broken', 'goes_back']);
+const DEAD_KINDS = new Set(['mismatch', 'broken', 'early_end', 'repeats', 'overwrites', 'unshown', 'blank', 'deadbox', 'unrecorded', 'screen_broken', 'goes_back']);
 // halt: nothing more to press. stays: a screen of the contents was answered, pressed on, and the page stays.
 // loop: the page records and comes back to the same screen. refused: what the page recorded was refused in a
 // way a half-done screen also gives (a ranking with items left). long: out of steps or time.
@@ -427,6 +428,13 @@ function walkFixText(result, L) {
     return L(
       `The platform walked through the page to the end as a participant. On the way the page put a picture on screen with no file address, so the participant sees an empty frame there and answers without seeing it: ${seen}. The page looked a file up and found nothing: usually an earlier answer is stored under one field name and read back under another, or a file is looked up by a name the library does not have. Make that screen read the same field it stored, show the picture, and when a file really cannot be found show its name as text instead of an empty picture. Change nothing else.`,
       `平台以参与者身份把页面走到了提交。途中页面在屏幕上放了没有文件地址的图片，参与者在那里只看到空框，等于没看图就作答：${seen}。原因是页面去找文件却没找到：通常是前面存答案用的字段名和后面读取时用的字段名不一样，或者按图片库里没有的名字去找文件。请让这一屏按存的时候同一个字段去读，把图片显示出来；确实找不到文件时显示文件名文字，不要放空图片。其他内容不要改。`,
+    );
+  }
+  if (stuck.kind === 'deadbox') {
+    const seen = (stuck.boxes || []).map((t) => `"${t}"`).join(', ');
+    return L(
+      `The platform walked through the page to the end as a participant. Clicking the small box of these choices does not tick them; only clicking their words does: ${seen}. The page undoes the box's own click (usually a click handler on the label that calls preventDefault and then toggles the input by hand). Use a plain <label><input type="checkbox|radio"> words</label> and read the choice in the input's change event, so a click on the box and a click on the words both work. Change nothing else.`,
+      `平台以参与者身份把页面走到了提交。点这些选项前面的小方框选不上，只有点文字才能选上：${seen}。原因是页面把方框自己的点击撤销了（通常是在 label 上加了点击处理，调用 preventDefault 后再手动切换勾选）。请用普通的 <label><input type="checkbox|radio"> 文字</label>，在 input 的 change 事件里读取选择，让点方框和点文字都能选上。其他内容不要改。`,
     );
   }
   if (stuck.kind === 'few_files') {
@@ -814,6 +822,19 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
         {L(
           `The page can be finished, but ${at ? `on "${at}"` : 'on one screen'} a picture has no file behind it, so participants see an empty frame and answer without seeing it.`,
           `页面能走到提交，但${at ? `「${at}」这一屏` : '有一屏'}的图片后面没有文件，参与者只看到空框，等于没看图就作答。`,
+        )}
+        {fixLines(askButton(L('Let AI fix it', '让 AI 修好')))}
+      </Alert>
+    );
+  }
+  if (stuck.kind === 'deadbox') {
+    const first = String((stuck.boxes || [])[0] || '');
+    return (
+      <Alert severity="error" sx={{ mb: 1.5 }} data-testid="studio-walk-deadbox">
+        <AlertTitle>{L('A choice cannot be ticked on its box', '有选项点方框选不上')}</AlertTitle>
+        {L(
+          `The page can be finished, but clicking the box of a choice${first ? ` ("${first}")` : ''} does not tick it; only clicking its words does. Participants who click the box get stuck.`,
+          `页面能走到提交，但点选项${first ? `「${first}」` : ''}前面的小方框选不上，只有点文字才行。习惯点方框的参与者会卡住。`,
         )}
         {fixLines(askButton(L('Let AI fix it', '让 AI 修好')))}
       </Alert>

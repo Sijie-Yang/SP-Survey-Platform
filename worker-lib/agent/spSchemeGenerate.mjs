@@ -43,6 +43,7 @@ import { flowProblems } from './pageFlowCheck.mjs';
 import { pictureProblems } from './pagePictureCheck.mjs';
 import { kindProblems } from './pageKindCheck.mjs';
 import { listAnswerProblems } from './pageListAnswerCheck.mjs';
+import { rankingAnswerProblems } from './pageRankingAnswerCheck.mjs';
 import { applyEditBlocks, heldDataText, holdPageData, parseEditBlocks, restorePageData } from './spSchemeLargePage.mjs';
 import { cleanPointed, pointedText } from './pointedTargets.mjs';
 import { extractEmbeddedScheme, pagePicksFilesByName, pageReadsAnswers, SITE_RESUME_WARNING } from '../../src/lib/spSiteCore.js';
@@ -221,7 +222,9 @@ export function checkGeneratedPage(html) {
     const kinds = syntax.length ? [] : kindProblems(html);
     // A single-choice question answered with a list: the platform refuses it and the participant cannot go on.
     const lists = syntax.length ? [] : listAnswerProblems(html);
-    const blocking = [...syntax, ...undefinedNames, ...kinds, ...lists, ...deadEnds, ...previewProblems(html), ...contentsProblems(html)];
+    // A top-N ranking sent without maxSelectedChoices, or one place per answer: refused the same way.
+    const rankings = syntax.length ? [] : rankingAnswerProblems(html);
+    const blocking = [...syntax, ...undefinedNames, ...kinds, ...lists, ...rankings, ...deadEnds, ...previewProblems(html), ...contentsProblems(html)];
     return blocking.length ? { ...summary, ok: false, ...(syntax.length || undefinedNames.length ? { scriptErrors: syntax.length + undefinedNames.length } : {}), problems: [...blocking, ...(summary.problems || [])] } : summary;
   } catch (error) {
     return { ok: false, asIs: true, problems: [{ path: '', message: error?.message || String(error) }] };

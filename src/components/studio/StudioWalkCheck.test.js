@@ -175,7 +175,7 @@ test('what the walk asks of the AI: check when it cannot be sure, fix when it is
   expect(walkRequestKind(stuckAt({ kind: 'long' }))).toBe('check');
   expect(walkRequestKind({ ran: true, finished: true, steps: 9, neverRecorded: ['q2'] })).toBe('check');
   expect(walkRequestKind({ ran: true, finished: true, steps: 9, imagesGiven: 4, imagesSeen: 0 })).toBe('check');
-  for (const kind of ['mismatch', 'broken', 'early_end', 'repeats', 'overwrites', 'unshown', 'blank', 'few_files', 'unrecorded', 'screen_broken', 'goes_back']) expect(walkRequestKind(stuckAt({ kind }))).toBe('fix');
+  for (const kind of ['mismatch', 'broken', 'early_end', 'repeats', 'overwrites', 'unshown', 'blank', 'deadbox', 'few_files', 'unrecorded', 'screen_broken', 'goes_back']) expect(walkRequestKind(stuckAt({ kind }))).toBe('fix');
   // The walk found no way past a screen: that proves nothing about the page (a screen the helper cannot work looks the same).
   for (const kind of ['halt', 'stays', 'loop', 'refused']) expect(walkRequestKind(stuckAt({ kind }))).toBe('check');
   // An answer under a name no question declares is certain, whatever the walk called the stop.
