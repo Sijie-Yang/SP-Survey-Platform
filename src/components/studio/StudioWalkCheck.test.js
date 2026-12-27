@@ -383,6 +383,31 @@ test('a walk that reached the end without ever seeing one of the study\'s images
   expect(onAskAi.mock.calls[0][0]).toMatch(/none of the images it handed to the page was ever on screen/);
 });
 
+test('a screen gone past that threw a script error, with a question never recorded: a warning naming the screen and the error, nothing sent by itself', async () => {
+  const onAskAi = jest.fn();
+  const found = {
+    ran: true, finished: true, steps: 11, stuck: null, problems: [], imagesGiven: 12, imagesSeen: 12,
+    skippedScreens: [{ id: 'pick', title: 'Pick three parks', position: 2, error: "TypeError: Cannot read properties of undefined (reading 'imageUrl')" }],
+    neverRecorded: ['park_rank'], scriptErrors: ["TypeError: Cannot read properties of undefined (reading 'imageUrl')"],
+  };
+  show({ walk: async () => found, onAskAi });
+  await afterWalk();
+  expect(await screen.findByTestId('studio-walk-threw')).toHaveTextContent('could not get past the screen "Pick three parks" (screen 2): the page threw a script error there, and park_rank was never recorded');
+  expect(screen.getByTestId('studio-walk-threw-error')).toHaveTextContent("reading 'imageUrl'");
+  expect(screen.queryByTestId('studio-walk-ok')).not.toBeInTheDocument();
+  expect(walkVerdict(project, config())).toBe('unmet');
+  expect(onAskAi).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByTestId('studio-walk-fix'));
+  expect(onAskAi.mock.calls[0][0]).toMatch(/park_rank/);
+});
+
+test('a screen gone past without a script error stays a pass with its plain line', async () => {
+  show({ walk: async () => ({ ran: true, finished: true, steps: 11, stuck: null, problems: [], skippedScreens: [{ id: 'map', title: 'Mark the map', position: 2 }], neverRecorded: ['map_mark'], scriptErrors: [] }) });
+  await afterWalk();
+  expect(await screen.findByTestId('studio-walk-ok')).toBeInTheDocument();
+  expect(screen.queryByTestId('studio-walk-threw')).not.toBeInTheDocument();
+});
+
 test('a page without images, or one whose images were seen, simply passes', async () => {
   show({ walk: async () => ({ ran: true, finished: true, steps: 4, stuck: null, problems: [], imagesGiven: 0, imagesSeen: 0 }) });
   await afterWalk();

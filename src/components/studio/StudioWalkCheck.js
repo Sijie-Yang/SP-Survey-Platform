@@ -27,7 +27,8 @@ function walkKey(project, config) {
  * could not judge). 'long' when it was still pressing at its limit: the study
  * may simply be long, or the page goes round somewhere. 'unmet' when it reached
  * the end, some declared questions were never recorded on the way and the page
- * showed a sign of trouble (walkSkippedPart).
+ * showed a sign of trouble (walkSkippedPart, or a screen it went past threw a
+ * script error: walkThrewOnSkipped).
  * 'unsure' when it could not get past a screen and nothing shows the page is wrong.
  * @returns {'running'|'stuck'|'unsure'|'long'|'unmet'|'ok'|'none'}
  */
@@ -37,7 +38,7 @@ export function walkVerdict(project, config) {
   if (walking.has(key)) return 'running';
   const found = walked.get(key);
   if (!found?.ran) return 'none';
-  if (found.finished) return walkSkippedPart(found) ? 'unmet' : 'ok';
+  if (found.finished) return walkSkippedPart(found) || walkThrewOnSkipped(found).length ? 'unmet' : 'ok';
   // screened: both passes were screened out, which says nothing about the main part.
   if (found.stuck?.kind === 'screened') return 'none';
   // slow: still going forward when time ran out. Nothing to say about the page.
@@ -287,6 +288,17 @@ export const walkMissedQuestions = (result) => (result?.finished && Array.isArra
  * are most likely shown only after certain choices (one of eight conditions, a follow-up), which is
  * said in a quiet line and asks nothing.
  */
+/**
+ * Screens the walk went past although the page threw a script error while that screen was on show, with
+ * questions never recorded: the page went wrong there, so a participant is likely stuck on it too (seen
+ * 2026-12-28: a pick-three screen looked choices up by file name, every tap threw, the walk went past it
+ * and the study read as passed). A warning with the error and a button, never an automatic AI request.
+ * @returns {Array<{id, title, position, error}>}
+ */
+export const walkThrewOnSkipped = (result) => (walkMissedQuestions(result).length
+  ? walkSkippedScreens(result).filter((item) => item && item.error)
+  : []);
+
 export const walkSkippedPart = (result) => walkMissedQuestions(result).length > 0 && !walkSkippedScreens(result).length
   && ((result.scriptErrors || []).length > 0 || Boolean(result.imagesGiven > 0 && result.imagesSeen === 0));
 
@@ -623,6 +635,23 @@ export default function StudioWalkCheck({ project, config, onAskAi = null, walk 
     </>
   );
   const missedNames = (names) => names.slice(0, 6).join(L(', ', '、')) + (names.length > 6 ? L(` and ${names.length - 6} more`, ` 等 ${names.length} 道`) : '');
+  if (walkThrewOnSkipped(result).length) {
+    const where = walkThrewOnSkipped(result)[0];
+    const shown = missedNames(walkMissedQuestions(result));
+    const title = String(where.title || where.id || '');
+    return (
+      <Alert severity="warning" sx={{ mb: 1.5 }} data-testid="studio-walk-threw">
+        {L(
+          `The walk-through could not get past the screen "${title}" (screen ${where.position}): the page threw a script error there, and ${shown} was never recorded. Participants are likely stuck on that screen too. Please try it in the preview below.`,
+          `自动试走过不了「${title}」这一屏（第 ${where.position} 屏）：页面在这一屏报了脚本错误，${shown} 一直没有被记录，参与者很可能也会卡在这里。请在下面的预览里试一下。`,
+        )}
+        <Typography variant="body2" sx={{ mt: 0.5 }} data-testid="studio-walk-threw-error">
+          {L(`The script error: ${where.error}`, `脚本错误：${where.error}`)}
+        </Typography>
+        {askButton(L('Let AI check it', '让 AI 检查'))}
+      </Alert>
+    );
+  }
   if (walkSkippedPart(result)) {
     const names = walkMissedQuestions(result);
     const shown = missedNames(names);
