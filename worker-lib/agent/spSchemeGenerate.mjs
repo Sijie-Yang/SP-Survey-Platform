@@ -43,6 +43,7 @@ import { flowProblems } from './pageFlowCheck.mjs';
 import { pictureProblems } from './pagePictureCheck.mjs';
 import { kindProblems } from './pageKindCheck.mjs';
 import { listAnswerProblems } from './pageListAnswerCheck.mjs';
+import { assignProblems } from './pageAssignCheck.mjs';
 import { rankingAnswerProblems } from './pageRankingAnswerCheck.mjs';
 import { applyEditBlocks, heldDataText, holdPageData, parseEditBlocks, restorePageData } from './spSchemeLargePage.mjs';
 import { cleanPointed, pointedText } from './pointedTargets.mjs';
@@ -224,7 +225,9 @@ export function checkGeneratedPage(html) {
     const lists = syntax.length ? [] : listAnswerProblems(html);
     // A top-N ranking sent without maxSelectedChoices, or one place per answer: refused the same way.
     const rankings = syntax.length ? [] : rankingAnswerProblems(html);
-    const blocking = [...syntax, ...undefinedNames, ...kinds, ...lists, ...rankings, ...deadEnds, ...previewProblems(html), ...contentsProblems(html)];
+    // A group given with SPSite.assign that no question declares: the group is kept nowhere.
+    const groups = syntax.length ? [] : assignProblems(html);
+    const blocking = [...syntax, ...undefinedNames, ...kinds, ...lists, ...rankings, ...groups, ...deadEnds, ...previewProblems(html), ...contentsProblems(html)];
     return blocking.length ? { ...summary, ok: false, ...(syntax.length || undefinedNames.length ? { scriptErrors: syntax.length + undefinedNames.length } : {}), problems: [...blocking, ...(summary.problems || [])] } : summary;
   } catch (error) {
     return { ok: false, asIs: true, problems: [{ path: '', message: error?.message || String(error) }] };
