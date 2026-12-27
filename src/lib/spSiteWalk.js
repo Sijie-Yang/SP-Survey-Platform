@@ -314,6 +314,9 @@ export function walkSite(html, {
     // Screens of the contents the walk could not work (a drag, a drawing, a press-and-hold) and went past
     // to check the rest: { id, title, position }.
     const skippedScreens = [];
+    // The first script error a screen of the contents threw while it was on show: a screen gone past
+    // that threw one is not only a screen the walk cannot work, the page went wrong there.
+    const thrownOn = new Map();
     let firstStop = null;
     // The furthest screen of the contents the walk has stood on (its place in the list).
     let furthest = -1;
@@ -391,6 +394,7 @@ export function walkSite(html, {
         if (text && !problems.includes(text)) problems.push(text);
         // Autoplay refused in the hidden frame (no user gesture) is the walk's doing, not the page's.
         if (text && data.kind === 'script' && !AUTOPLAY_REFUSED.test(text) && !scriptErrors.includes(text)) scriptErrors.push(text);
+        if (text && data.kind === 'script' && !AUTOPLAY_REFUSED.test(text) && showing && !walkOpens && !thrownOn.has(showing)) thrownOn.set(showing, text);
         // A picture the page put on screen with no file address (the page's own platform script saw it).
         if (text && data.kind === 'picture' && !blankPictures.includes(text)) blankPictures.push(text);
       } else if (data.type === 'dead-box') {
@@ -597,7 +601,7 @@ export function walkSite(html, {
           screenId: from.id, screenTitle: from.title, position: at + 1, total: contents.length, ...(stoodOn === from.id && said?.message ? { message: String(said.message).slice(0, 300) } : {}),
         };
       }
-      skippedScreens.push({ id: from.id, title: from.title, position: at + 1 });
+      skippedScreens.push({ id: from.id, title: from.title, position: at + 1, ...(thrownOn.has(from.id) ? { error: thrownOn.get(from.id) } : {}) });
       return true;
     };
     const run = async () => {
