@@ -5,7 +5,7 @@
  */
 
 import { IMAGE_COMPRESS_TARGET_BYTES } from './mediaUtils';
-import { uploadMediaBatch } from './mediaUploadBatch';
+import { uploadMediaBatch, UPLOAD_CONCURRENCY } from './mediaUploadBatch';
 import { uploadImageToR2 } from './r2';
 import { recordUserStep } from './userSteps';
 import { compressImage } from './templateRequest';
@@ -50,6 +50,7 @@ export async function uploadIntoNewStudy({ projectId, userId, files, folder = 'i
     upload: uploadImageToR2,
     makeId: newUploadId,
     onProgress,
+    concurrency: UPLOAD_CONCURRENCY,
     persist: async (uploaded) => {
       const saved = await writeStudioProject(projectId, uploadedMediaChange(uploaded, folder));
       if (!saved.success) throw new Error(saved.error || 'Save failed');

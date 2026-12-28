@@ -65,6 +65,7 @@ jest.mock('../lib/studioData', () => ({
   removeStudioMediaFolder: jest.fn(),
 }));
 jest.mock('../lib/mediaLibraryDownload', () => ({ downloadMediaEntriesZip: jest.fn() }));
+jest.mock('../lib/studioFirstRunBackground', () => ({ startFirstVersionInBackground: jest.fn(async () => ({ started: true })) }));
 
 import React from 'react';
 import '@testing-library/jest-dom';
@@ -452,6 +453,44 @@ test('images chosen on the new-study screen are uploaded first, and the AI is to
   });
   const written = await writeStudioProject.mock.results.at(-1).value;
   expect(written.project.preloadedImages.map((item) => item.name)).toEqual(['A1.jpg', 'A2.jpg']);
+  assistantMock.send.mockReset();
+});
+
+test('leaving the new-study screen while images upload still has the AI write the first version', async () => {
+  const { startFirstVersionInBackground } = require('../lib/studioFirstRunBackground');
+  startFirstVersionInBackground.mockClear();
+  assistantMock.send.mockReset();
+  const release = [];
+  uploadImageToR2.mockImplementation((file, key) => new Promise((resolve) => { release.push(() => resolve({ success: true, url: `https://media.test/${key}`, key })); }));
+  const router = openAt('/studio');
+  fireEvent.change(screen.getByRole('textbox', { name: 'Describe your study' }), { target: { value: 'Which photo feels more comfortable' } });
+  fireEvent.change(screen.getByTestId('studio-ai-writer-files'), { target: { files: [new File(['a'], 'A1.jpg', { type: 'image/jpeg' }), new File(['b'], 'A2.jpg', { type: 'image/jpeg' })] } });
+  fireEvent.click(screen.getByRole('button', { name: 'Make it with AI' }));
+  // Both files go up at once.
+  await waitFor(() => expect(release).toHaveLength(2));
+  await act(async () => { router.navigate('/admin'); });
+  expect(await screen.findByTestId('classic-editor')).toBeInTheDocument();
+  await act(async () => { release.forEach((go) => go()); });
+  await waitFor(() => expect(startFirstVersionInBackground).toHaveBeenCalledTimes(1));
+  const handed = startFirstVersionInBackground.mock.calls[0][0];
+  expect(handed.project.id).toBe('p1');
+  expect(handed.request).toBe('Which photo feels more comfortable\n\nI have uploaded 2 file(s) to the image library. Design the page for these files and their names as they are.');
+  expect(handed.mode).toBe('spscheme');
+  expect(assistantMock.send).not.toHaveBeenCalled();
+});
+
+test('leaving after the AI was asked does not ask it a second time', async () => {
+  const { startFirstVersionInBackground } = require('../lib/studioFirstRunBackground');
+  startFirstVersionInBackground.mockClear();
+  assistantMock.send.mockReset();
+  assistantMock.send.mockImplementation(() => new Promise(() => {}));
+  const router = openAt('/studio');
+  fireEvent.change(screen.getByRole('textbox', { name: 'Describe your study' }), { target: { value: 'Rate parks' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Make it with AI' }));
+  await waitFor(() => expect(assistantMock.send).toHaveBeenCalledTimes(1));
+  await act(async () => { router.navigate('/admin'); });
+  await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
+  expect(startFirstVersionInBackground).not.toHaveBeenCalled();
   assistantMock.send.mockReset();
 });
 

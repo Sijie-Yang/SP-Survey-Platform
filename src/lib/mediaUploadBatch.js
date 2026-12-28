@@ -30,6 +30,7 @@ export function uploadObjectKey(prefix, folder, filename, id) {
  * How many files go up at once. One at a time, 200 photos took 13 minutes on
  * production (2026-12-28) and the researcher gave up; the server handles each
  * file on its own, so a few at once cut the wait to about a quarter.
+ * Studio passes this; other callers keep one at a time (the default).
  */
 export const UPLOAD_CONCURRENCY = 4;
 
@@ -38,7 +39,7 @@ export const UPLOAD_CONCURRENCY = 4;
  * Up to `concurrency` files upload at once; the list is saved every 10 files
  * and at the end, one save at a time, always in the order the files were given.
  */
-export async function uploadMediaBatch({ files, prefix, folder, prepare, upload, makeId, persist, onProgress = () => {}, shouldStop = () => false, concurrency = UPLOAD_CONCURRENCY }) {
+export async function uploadMediaBatch({ files, prefix, folder, prepare, upload, makeId, persist, onProgress = () => {}, shouldStop = () => false, concurrency = 1 }) {
   const list = Array.from(files || []);
   const done = new Array(list.length).fill(null);
   const failed = [];
