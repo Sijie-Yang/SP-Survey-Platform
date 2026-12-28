@@ -78,3 +78,47 @@ test('directory selection skips unsupported and system files while retaining ori
   const image = { ...file(), webkitRelativePath: 'Study/street/scene.jpg' };
   expect(pickUploadMedia([image, file('readme.txt'), file('.DS_Store'), file('._scene.jpg')])).toEqual({ files: [image], skipped: 3 });
 });
+test('uploads several files at once, keeps their order and never saves twice at the same time', async () => {
+  let running = 0; let most = 0; let saving = 0; let savesAtOnce = 0;
+  const files = Array.from({ length: 23 }, (_, i) => file(`p${i}.jpg`));
+  const options = setup({
+    files,
+    concurrency: 4,
+    upload: jest.fn(async (_file, key) => {
+      running += 1; most = Math.max(most, running);
+      await new Promise((r) => setTimeout(r, 1 + Math.floor(Math.random() * 4)));
+      running -= 1;
+      return { success: true, url: `https://media.test/${key}` };
+    }),
+    persist: jest.fn(async () => {
+      saving += 1; savesAtOnce = Math.max(savesAtOnce, saving);
+      await new Promise((r) => setTimeout(r, 2));
+      saving -= 1;
+    }),
+  });
+  const result = await uploadMediaBatch(options);
+  expect(most).toBe(4);
+  expect(savesAtOnce).toBe(1);
+  expect(result.uploaded.map((m) => m.name)).toEqual(files.map((f) => f.name));
+  expect(result.processed).toBe(23);
+  expect(result.pending).toHaveLength(0);
+  expect(options.persist).toHaveBeenLastCalledWith(result.uploaded);
+  expect(options.persist.mock.calls.length).toBeGreaterThanOrEqual(3);
+});
+test('at once: a failed file is reported in its place and the rest still go up', async () => {
+  const files = Array.from({ length: 6 }, (_, i) => file(`p${i}.jpg`));
+  const options = setup({ files, concurrency: 4,
+    upload: jest.fn(async (f, key) => (f.name === 'p2.jpg' ? { success: false, error: 'Too big' } : { success: true, url: `/${key}` })) });
+  const result = await uploadMediaBatch(options);
+  expect(result.uploaded.map((m) => m.name)).toEqual(['p0.jpg', 'p1.jpg', 'p3.jpg', 'p4.jpg', 'p5.jpg']);
+  expect(result.failures).toEqual([expect.objectContaining({ name: 'p2.jpg', error: 'Too big' })]);
+});
+test('at once: stopping lets files already going finish and leaves the rest pending', async () => {
+  let stop = false;
+  const files = Array.from({ length: 10 }, (_, i) => file(`p${i}.jpg`));
+  const options = setup({ files, concurrency: 4, shouldStop: () => stop, onProgress: () => { stop = true; } });
+  const result = await uploadMediaBatch(options);
+  expect(result.uploaded.length).toBeLessThanOrEqual(4);
+  expect(result.uploaded.length + result.pending.length).toBe(10);
+  expect(options.persist).toHaveBeenLastCalledWith(result.uploaded);
+});

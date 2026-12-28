@@ -173,34 +173,47 @@ export async function sendAgentChat({
   review = null,
   language = null,
 }) {
-  const started = await agentFetch('/api/agent/chat', {
-    method: 'POST',
-    body: JSON.stringify({
-      message,
-      currentConfig,
-      conversationHistory,
-      researchContext,
-      customPrompts,
-      enableMultiAgentReview,
-      reviewMode,
-      projectId,
-      sessionId,
-      provider,
-      model,
-      reasoningEffort,
-      permission,
-      assistantMode,
-      editorContext,
-      ...(review ? { review } : {}),
-      ...(language ? { language } : {}),
-    }),
+  const started = await startAgentChat({
+    message,
+    currentConfig,
+    conversationHistory,
+    researchContext,
+    customPrompts,
+    enableMultiAgentReview,
+    reviewMode,
+    projectId,
+    sessionId,
+    provider,
+    model,
+    reasoningEffort,
+    permission,
+    assistantMode,
+    editorContext,
+    review,
+    language,
   });
   if (!started?.success || !started?.queued || !started?.sessionId || !started?.runId) {
     return started;
   }
-  recordUserStep('ai_message');
   onStarted?.(started);
   return waitForAgentRun(started.sessionId, started.runId, { started, onSnapshot });
+}
+
+/**
+ * Hands one message to the Assistant and returns as soon as the server has the run
+ * ({ success, queued, sessionId, runId }): the run goes on without this page.
+ */
+export async function startAgentChat({ review = null, language = null, ...fields }) {
+  const started = await agentFetch('/api/agent/chat', {
+    method: 'POST',
+    body: JSON.stringify({
+      ...fields,
+      ...(review ? { review } : {}),
+      ...(language ? { language } : {}),
+    }),
+  });
+  if (started?.success && started?.queued && started?.sessionId && started?.runId) recordUserStep('ai_message');
+  return started;
 }
 
 export async function listAiSessions(projectId, mode = 'designer') {

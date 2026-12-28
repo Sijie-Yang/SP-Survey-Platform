@@ -15,7 +15,7 @@ import {
 import { AutoAwesome } from '@mui/icons-material';
 import { useOptionalAuth } from '../../contexts/AuthContext';
 import { MEDIA_ACCEPT } from '../../lib/mediaUtils';
-import { pickUploadMedia, uploadMediaBatch } from '../../lib/mediaUploadBatch';
+import { pickUploadMedia, uploadMediaBatch, UPLOAD_CONCURRENCY } from '../../lib/mediaUploadBatch';
 import { uploadImageToR2 } from '../../lib/r2';
 import { recordUserStep } from '../../lib/userSteps';
 import { newUploadId, prepareUpload, uploadedMediaChange } from '../../lib/studioUpload';
@@ -90,6 +90,7 @@ export function StudioUploadDialog({ open, project, config, initialFolder = '', 
         upload: uploadImageToR2,
         makeId: newUploadId,
         onProgress: ({ processed }) => setProgress(processed),
+        concurrency: UPLOAD_CONCURRENCY,
         persist: async (uploaded) => {
           const saved = await applyWrite(uploadedMediaChange(uploaded, target));
           if (!saved.success) throw new Error(saved.error || 'Save failed');
