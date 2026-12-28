@@ -2,6 +2,7 @@ import React from 'react';
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import SpSitePreview from './SpSitePreview';
+import { RegionContext } from '../../contexts/RegionContext';
 
 const frameProps = {};
 jest.mock('../SpSiteFrame', () => ({ __esModule: true, default: (props) => { Object.assign(frameProps, props); return <div data-testid="sp-site-frame" />; } }));
@@ -187,6 +188,35 @@ test('participant (the template try link): the page alone, required answers aske
   expect(end).toHaveTextContent('Try-out: your answers were not recorded');
   expect(end).not.toHaveTextContent('Nothing is submitted from the preview');
   expect(screen.getByTestId('sp-site-preview-end-restart')).toHaveTextContent('Do it again');
+});
+
+test('the end screen is in the language read on the page, not the site\'s (Chinese site, English survey)', () => {
+  const withQuestion = { locale: 'en', pages: [{ name: 'p1', elements: [{ type: 'text', name: 'age' }] }], spSite: { html: '<p>page</p>', id: 's1' } };
+  const inChinese = (ui) => <RegionContext.Provider value={{ language: 'zh' }}>{ui}</RegionContext.Provider>;
+  const { unmount } = render(inChinese(<SpSitePreview config={withQuestion} previewLibrary participant />));
+  act(() => frameProps.onPage({ lang: 'en', text: 'How good is this street for cycling? Rate each street view on seven aspects.' }));
+  act(() => frameProps.onComplete());
+  const end = screen.getByTestId('sp-site-preview-end');
+  expect(screen.getByTestId('sp-site-preview-end-title')).toHaveTextContent('Thank you!');
+  expect(end).toHaveTextContent('Try-out: your answers were not recorded');
+  expect(end).not.toHaveTextContent('感谢');
+  expect(screen.getByTestId('sp-site-preview-end-restart')).toHaveTextContent('Do it again');
+  unmount();
+  // A page the participant read in Japanese ends in Japanese; with no page text yet, the study's language.
+  render(inChinese(<SpSitePreview config={withQuestion} previewLibrary participant />));
+  act(() => frameProps.onPage({ lang: 'ja', text: 'この通りは自転車で走りやすいですか？それぞれの写真を評価してください。' }));
+  act(() => frameProps.onComplete());
+  expect(screen.getByTestId('sp-site-preview-end-title')).toHaveTextContent('ありがとうございました');
+  expect(screen.getByTestId('sp-site-preview-end')).toHaveTextContent('お試し：回答は記録されていません');
+});
+
+test('Studio preview (Chinese site): the participant\'s thank-you is in the survey\'s language, the notes for the researcher stay Chinese', () => {
+  const withQuestion = { locale: 'en', pages: [{ name: 'p1', elements: [{ type: 'text', name: 'age' }] }], spSite: { html: '<p>page</p>', id: 's1' } };
+  render(<RegionContext.Provider value={{ language: 'zh' }}><SpSitePreview config={withQuestion} /></RegionContext.Provider>);
+  act(() => frameProps.onComplete());
+  expect(screen.getByTestId('sp-site-preview-end-title')).toHaveTextContent('Thank you!');
+  expect(screen.getByTestId('sp-site-preview-end')).toHaveTextContent('预览：参与者提交后看到的页面');
+  expect(screen.getByTestId('sp-site-preview-end-restart')).toHaveTextContent('重新预览');
 });
 
 test('in Studio the Contents button opens the contents column instead of its own list, and the pick buttons keep the row as it is', () => {

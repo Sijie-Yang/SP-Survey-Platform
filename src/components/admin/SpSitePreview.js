@@ -8,6 +8,9 @@ import { completionCodeOn, studyCompletionCode } from '../../lib/completionCode'
 import { applyPageState, captureRecord, pageSaysFinished } from '../SpSiteSurvey';
 import { RegionContext } from '../../contexts/RegionContext';
 import { uiPair } from '../../lib/uiLanguages';
+import { detectPageLanguage, pageHasText } from '../../lib/pageLanguage';
+import { participantChrome } from '../../lib/participantChrome';
+import { surveyUiStrings } from '../../lib/surveyLocale';
 import SpSiteContents from '../SpSiteContents';
 import { SP_SITE_PREVIEW_TOOLS_SOURCE } from '../../lib/spSitePreviewTools';
 import { SP_SITE_PICK_SOURCE } from '../../lib/spSitePick';
@@ -60,6 +63,19 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
   const [pageState, setPageState] = useState({});
   const media = useMemo(() => (previewLibrary ? sitePreviewMediaFolders(mediaPool, config) : siteMediaFolders(mediaPool, config)), [mediaPool, previewLibrary, config]);
   const match = useMemo(() => siteMatchLevel(config), [config]);
+  // The language the viewer is reading on the page (it may offer several), found by the same
+  // rules as on the survey link (lib/pageLanguage.js): the thank-you screen is written in it,
+  // as participants get it, not in the site's language.
+  const studyLanguage = config?.locale || 'en';
+  const [pageLanguage, setPageLanguage] = useState('');
+  const onPage = (page) => {
+    if (!pageHasText(page)) return;
+    const found = detectPageLanguage(page, studyLanguage);
+    if (found) setPageLanguage(found);
+  };
+  const endLanguage = pageLanguage || studyLanguage;
+  const endText = surveyUiStrings(endLanguage);
+  const endChrome = participantChrome(endLanguage);
   const converted = Boolean(config?.spSite?.convertedFrom);
   // A page recorded as it is stays on screen after it submits; any other page is
   // replaced by the platform's own thank-you page (see SurveyApp's siteStaysOpen).
@@ -396,15 +412,14 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
           >
             <Typography variant="caption" sx={{ px: 1.25, py: 0.25, borderRadius: 5, bgcolor: 'grey.100', color: 'text.secondary' }}>
               {participant
-                ? L('Try-out: your answers were not recorded', '试做：你的回答没有被记录')
+                ? endChrome.tryNotRecorded
                 : L('Preview: what participants see after submitting', '预览：参与者提交后看到的页面')}
             </Typography>
-            <Typography variant="h4" sx={{ fontWeight: 600 }}>{L('Thank you!', '感谢参与！')}</Typography>
-            <Typography variant="body1">{L('Thank you for completing the survey!', '感谢您完成问卷！')}</Typography>
+            <Typography variant="h4" sx={{ fontWeight: 600 }} lang={endLanguage} data-testid="sp-site-preview-end-title">{endText.participantThanks}</Typography>
             {codeOn && (
               <Typography variant="body1" sx={{ fontWeight: 600 }}>
                 {studyCode
-                  ? <>{L('Completion code:', '完成码：')} <strong data-testid="sp-site-preview-end-code">{studyCode}</strong></>
+                  ? <>{endText.participantCompletionCode} <strong data-testid="sp-site-preview-end-code">{studyCode}</strong></>
                   : L('Completion code: one per participant, shown here', '完成码：每位参与者一个，显示在这里')}
               </Typography>
             )}
@@ -415,7 +430,7 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
               )}
             </Typography>}
             <Button size="small" variant="outlined" onClick={restart} data-testid="sp-site-preview-end-restart">
-              {participant ? L('Do it again', '再做一次') : L('Preview again', '重新预览')}
+              {participant ? endChrome.tryAgain : L('Preview again', '重新预览')}
             </Button>
           </Box>
         )}
@@ -427,6 +442,7 @@ export default function SpSitePreview({ config: baseConfig, spSite, mediaPool = 
           requireAnswers={participant}
           controlRef={control}
           onScreens={(list) => setScreens(list)}
+          onPage={onPage}
           onShowing={(id, round, step) => { setCurrent(id); setCurrentRound(round || 0); setCurrentStep(step || 0); }}
           onPicked={(target) => {
             if (!pointFor) return;

@@ -1,7 +1,8 @@
 /**
  * The platform's own words around a survey, for participants, that the main
  * dictionary does not hold: loading, closed, could-not-load, the submit-error
- * notices, the test-fill notice and the bar under a page recorded as it is.
+ * notices, the test-fill notice, the bar under a page recorded as it is, and
+ * the template try link's end screen ("try-out: not recorded", "do it again").
  * All ten site languages, so these screens follow the language a participant
  * was reading (lib/pageLanguage.js) like the thank-you screen does.
  *
@@ -30,6 +31,8 @@ const TEXT = {
     refused: 'Not submitted yet: a required question has no recorded answer ({list}). Please answer and submit again; if you already answered everything, tell the researcher what this says.',
     refusedMore: ', {n} in all',
     listJoin: '; ',
+    tryNotRecorded: 'Try-out: your answers were not recorded',
+    tryAgain: 'Do it again',
   },
   zh: {
     loading: '正在加载问卷…',
@@ -47,6 +50,8 @@ const TEXT = {
     refused: '还没有提交成功：有必答的题没有记录到答案（{list}）。请回到这些题补答后再提交；如果都已经答过，请把这句话告诉研究者。',
     refusedMore: ' 等 {n} 题',
     listJoin: '；',
+    tryNotRecorded: '试做：你的回答没有被记录',
+    tryAgain: '再做一次',
   },
   'zh-TW': {
     loading: '正在載入問卷…',
@@ -64,6 +69,8 @@ const TEXT = {
     refused: '還沒有提交成功：有必答的題目沒有記錄到答案（{list}）。請回到這些題目補答後再提交；如果都已經答過，請把這句話告訴研究者。',
     refusedMore: ' 等 {n} 題',
     listJoin: '；',
+    tryNotRecorded: '試做：你的回答沒有被記錄',
+    tryAgain: '再做一次',
   },
   ja: {
     loading: '調査を読み込んでいます…',
@@ -81,6 +88,8 @@ const TEXT = {
     refused: 'まだ送信されていません。必須の質問に回答が記録されていません（{list}）。回答してからもう一度送信してください。すべて回答済みの場合は、この内容を研究者にお伝えください。',
     refusedMore: ' ほか、全 {n} 問',
     listJoin: '；',
+    tryNotRecorded: 'お試し：回答は記録されていません',
+    tryAgain: 'もう一度',
   },
   ko: {
     loading: '조사를 불러오는 중…',
@@ -98,6 +107,8 @@ const TEXT = {
     refused: '아직 제출되지 않았습니다. 필수 질문에 기록된 응답이 없습니다({list}). 응답한 뒤 다시 제출해 주세요. 이미 모두 응답했다면 이 내용을 연구자에게 알려 주세요.',
     refusedMore: ' 등 총 {n}개',
     listJoin: '; ',
+    tryNotRecorded: '체험: 응답이 기록되지 않았습니다',
+    tryAgain: '다시 하기',
   },
   fi: {
     loading: 'Kyselyä ladataan…',
@@ -115,6 +126,8 @@ const TEXT = {
     refused: 'Ei vielä lähetetty: pakolliseen kysymykseen ei ole tallennettu vastausta ({list}). Vastaa ja lähetä uudelleen; jos olet jo vastannut kaikkeen, kerro tämä viesti tutkijalle.',
     refusedMore: ', yhteensä {n}',
     listJoin: '; ',
+    tryNotRecorded: 'Kokeilu: vastauksiasi ei tallennettu',
+    tryAgain: 'Tee uudelleen',
   },
   es: {
     loading: 'Cargando la encuesta…',
@@ -132,6 +145,8 @@ const TEXT = {
     refused: 'Aún no se ha enviado: una pregunta obligatoria no tiene respuesta registrada ({list}). Responde y vuelve a enviar; si ya respondiste a todo, comunica este mensaje al equipo investigador.',
     refusedMore: ', {n} en total',
     listJoin: '; ',
+    tryNotRecorded: 'Prueba: tus respuestas no se han registrado',
+    tryAgain: 'Hacerlo de nuevo',
   },
   fr: {
     loading: 'Chargement de l’enquête…',
@@ -149,6 +164,8 @@ const TEXT = {
     refused: 'Pas encore envoyé : une question obligatoire n’a pas de réponse enregistrée ({list}). Répondez puis renvoyez ; si vous avez déjà répondu à tout, transmettez ce message à l’équipe de recherche.',
     refusedMore: ', {n} au total',
     listJoin: ' ; ',
+    tryNotRecorded: 'Essai : vos réponses n’ont pas été enregistrées',
+    tryAgain: 'Recommencer',
   },
   de: {
     loading: 'Umfrage wird geladen…',
@@ -166,6 +183,8 @@ const TEXT = {
     refused: 'Noch nicht gesendet: Zu einer Pflichtfrage ist keine Antwort gespeichert ({list}). Bitte antworten Sie und senden Sie erneut; falls Sie schon alles beantwortet haben, geben Sie diese Meldung an das Forschungsteam weiter.',
     refusedMore: ', insgesamt {n}',
     listJoin: '; ',
+    tryNotRecorded: 'Probedurchlauf: Ihre Antworten wurden nicht gespeichert',
+    tryAgain: 'Noch einmal',
   },
   pt: {
     loading: 'A carregar o inquérito…',
@@ -183,6 +202,8 @@ const TEXT = {
     refused: 'Ainda não foi enviado: uma pergunta obrigatória não tem resposta registada ({list}). Responda e envie de novo; se já respondeu a tudo, transmita esta mensagem à equipa de investigação.',
     refusedMore: ', {n} no total',
     listJoin: '; ',
+    tryNotRecorded: 'Experiência: as suas respostas não foram registadas',
+    tryAgain: 'Fazer de novo',
   },
 };
 
