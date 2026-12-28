@@ -43,19 +43,23 @@ function listNames(code, sent) {
   return names;
 }
 
-// The numbers those lists' lengths are held against (`x.length !== 3`, `x.length < 3`, `3 === x.length`).
+// The numbers those lists' lengths are held against, in two sets. `need`: the count the page waits for
+// (`x.length !== 3`, `x.length < 3`, `x.length >= 3`, `3 === x.length`). `above`: an upper bound the page
+// tests with `>` / `<=` (`x.length > 5` in a range, or `x.length > 1` that only shows a "swap first two"
+// button): such a number is not the count sent, so it never counts as the top N on its own.
 function lengthLimits(code, names) {
-  const found = new Set();
+  const need = new Set();
+  const above = new Set();
   names.forEach((name) => {
     const n = escape(name);
-    const after = new RegExp(`\\b${n}\\.length\\s*(?:===?|!==?|<=?|>=?)\\s*(\\d+)\\b`, 'g');
-    const before = new RegExp(`\\b(\\d+)\\s*(?:===?|!==?|<=?|>=?)\\s*${n}\\.length\\b`, 'g');
+    const after = new RegExp(`\\b${n}\\.length\\s*(===?|!==?|<=?|>=?)\\s*(\\d+)\\b`, 'g');
+    const before = new RegExp(`\\b(\\d+)\\s*(===?|!==?|<=?|>=?)\\s*${n}\\.length\\b`, 'g');
     let match;
-    while ((match = after.exec(code))) found.add(Number(match[1]));
-    while ((match = before.exec(code))) found.add(Number(match[1]));
+    while ((match = after.exec(code))) (/^(>|<=)$/.test(match[1]) ? above : need).add(Number(match[2]));
+    while ((match = before.exec(code))) (/^(<|>=)$/.test(match[2]) ? above : need).add(Number(match[1]));
   });
-  found.delete(0);
-  return [...found];
+  need.delete(0);
+  return { need: [...need], above: [...above] };
 }
 
 // The options object of an SPSite.answer call, from the end of its value on (first 200 characters).
@@ -102,9 +106,10 @@ export function rankingAnswerSlips(html) {
     }
     const items = itemCount(element);
     const declared = Math.floor(Number(element.maxSelectedChoices)) || 0;
-    const limits = lengthLimits(code, listNames(code, sent));
-    if (items > 1 && limits.length === 1 && limits[0] < items && limits[0] !== declared) {
-      found.set(name, { name, type: element.type, problem: 'top', n: limits[0], items, declared });
+    const { need, above } = lengthLimits(code, listNames(code, sent));
+    // A range (`< 3 || > 5`) is not one top N either.
+    if (items > 1 && need.length === 1 && need[0] < items && need[0] !== declared && !above.some((k) => k >= need[0])) {
+      found.set(name, { name, type: element.type, problem: 'top', n: need[0], items, declared });
     }
   }
   return [...found.values()];

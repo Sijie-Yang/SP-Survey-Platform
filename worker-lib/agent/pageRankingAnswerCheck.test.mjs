@@ -42,6 +42,19 @@ describe('rankingAnswerProblems', () => {
       if (picked.length < 3 || picked.length > 5) return; SPSite.answer('top3', picked);`)), []);
   });
 
+  it('leaves a top-3 page alone whose only number is a "more than 1" test (bench 2026-12-29)', () => {
+    // The count comes from SPSite.getQuestion(name).rankCount; `order.length > 1` only shows a swap button.
+    const html = page(`var maxPick = q.rankCount || 3; var order = [];
+      if (order.length > 1) controls.appendChild(up);
+      nextBtn.disabled = order.length !== maxPick;
+      nextBtn.onclick = function () { if (order.length !== maxPick) return; SPSite.answer('top3', order.slice()); };`, { maxSelectedChoices: 3 });
+    assert.deepEqual(rankingAnswerSlips(html), []);
+    // The same test next to a real top-3 without the declaration is still named.
+    assert.deepEqual(rankingAnswerSlips(page(`var order = [];
+      if (order.length > 1) controls.appendChild(up);
+      if (order.length !== 3) return; SPSite.answer('top3', order.slice());`)).map((s) => [s.problem, s.n]), [['top', 3]]);
+  });
+
   it('names each place sent as its own keyed answer (bench 2026-12-27)', () => {
     const html = page(`var order = [];
       var calls = order.map(function (v, i) {
