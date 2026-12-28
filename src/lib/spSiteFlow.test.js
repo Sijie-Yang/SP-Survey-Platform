@@ -25,6 +25,25 @@ describe('SPSite.flow', () => {
     expect(SP_SITE_FLOW_SOURCE).not.toMatch(/[`\\]/);
   });
 
+  it('draws a rounds entry whose only page is one step (no draw of its own) instead of dropping it', async () => {
+    // qwen3.8-flash 2026-12-29: { id: 'ratings', rounds: 30, steps: [{ title, draw }] } was left out,
+    // so next() after consent submitted with every rating unanswered.
+    const { site, calls } = makeSite();
+    const drawn = [];
+    const flow = site.flow([
+      { id: 'hello', title: 'Hello', draw: () => drawn.push('hello') },
+      { id: 'rate', title: 'Rate', rounds: 2, steps: [{ title: 'Look and rate', draw: (round, f, step) => drawn.push(`rate${round}.${step}`) }] },
+    ]);
+    expect(calls[0]).toEqual(['screens', ['hello', 'rate']]);
+    flow.start();
+    flow.next();
+    flow.next();
+    expect(drawn).toEqual(['hello', 'rate0.0', 'rate1.0']);
+    expect(flow.steps()).toBe(1);
+    expect(calls.some((c) => c[0] === 'complete')).toBe(false);
+    await expect(flow.next()).resolves.toEqual({ ok: true });
+  });
+
   it('gives the contents, shows screens in order and submits after the last one', async () => {
     const { site, calls } = makeSite();
     const drawn = [];

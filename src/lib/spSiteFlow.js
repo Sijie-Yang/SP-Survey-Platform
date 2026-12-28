@@ -25,6 +25,9 @@
  *   3, step 2" directly. (2026-12-24, Peter: a round often holds several pages,
  *   and with the page keeping its own step counter the contents could not show
  *   or open them.)
+ *   An entry with no draw of its own and ONE step is that step's screen (models
+ *   write `steps: [{ title, draw }]` for a round of one page; before, such an
+ *   entry was dropped and the page submitted right after the screen before it).
  * - end: true marks a screen that ends the study (a thank-you, a "you do not
  *   qualify" with screenedOut: true). Going to it SUBMITS first: a page cannot
  *   show "thank you" with nothing saved. A participant then gets the
@@ -60,7 +63,13 @@
  */
 export const SP_SITE_FLOW_SOURCE = `flow: function (list) {
       var S = window.SPSite, items = [], at = -1, round = 0, step = 0, ended = null, told = null, KEY = 'sp-flow';
-      (Array.isArray(list) ? list : []).forEach(function (x) { if (x && x.id != null && (typeof x.draw === 'function' || stepsIn(x).length)) items.push(x); });
+      (Array.isArray(list) ? list : []).forEach(function (x) { if (x && x.id != null && (drawOf(x) || stepsIn(x).length)) items.push(x); });
+      function drawOf(x) {
+        var one = [];
+        if (typeof x.draw === 'function') return x.draw;
+        (Array.isArray(x.steps) ? x.steps : []).forEach(function (s) { if (s && typeof s.draw === 'function') one.push(s.draw); });
+        return one.length === 1 ? one[0] : null;
+      }
       function stepsIn(x) {
         var out = [];
         (x && Array.isArray(x.steps) ? x.steps : []).forEach(function (s) { if (s && typeof (s.draw || x.draw) === 'function') out.push(s); });
@@ -92,7 +101,7 @@ export const SP_SITE_FLOW_SOURCE = `flow: function (list) {
         if (remember) keep();
         tell();
         S.showing(items[i].id, round, step);
-        (parts.length && parts[step].draw ? parts[step] : items[i]).draw(round, api, step);
+        (parts.length && parts[step].draw ? parts[step].draw : drawOf(items[i]))(round, api, step);
         return true;
       }
       function open(id, r, s) {
