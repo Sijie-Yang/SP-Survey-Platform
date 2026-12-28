@@ -26,7 +26,8 @@ import { uploadIntoNewStudy } from '../../lib/studioUpload';
 import { copyOrDownload, useL } from './studioUi';
 import { pageForAiText, pageHtmlForAi } from '../../lib/studioProject';
 import useStudioImport from './useStudioImport';
-import { StudioFirstRun } from './StudioAssistant';
+import { StudioFirstRun, handOverFirstRun, useStillShown } from './StudioAssistant';
+import { useRegion } from '../../contexts/RegionContext';
 
 const ACCEPT = '.html,.htm,.zip,text/html,application/zip';
 
@@ -156,6 +157,8 @@ export function StudioAiWriter({ dense = false, onStarted = () => {}, initialTex
   const [error, setError] = useState('');
   const [created, setCreated] = useState(null);
   const userId = auth?.user?.id || null;
+  const { language } = useRegion();
+  const shown = useStillShown();
   const canUpload = Boolean(userId) && !isStudioLocalMode();
   const choose = (list) => {
     const picked = pickUploadMedia(list);
@@ -193,13 +196,15 @@ export function StudioAiWriter({ dense = false, onStarted = () => {}, initialTex
       }
       setProgress(null);
     }
-    setStarting(false);
     // The study exists either way: the AI writes for what reached the library, the rest can be uploaded again there.
-    setCreated({
-      project,
-      request: uploadedCount ? `${request}\n\n${uploadedFirstNote(uploadedCount, L)}` : request,
-      failed,
-    });
+    const firstRequest = uploadedCount ? `${request}\n\n${uploadedFirstNote(uploadedCount, L)}` : request;
+    if (!shown.current) {
+      // The researcher went elsewhere while the images were uploading: the AI still starts.
+      handOverFirstRun({ project, request: firstRequest, language });
+      return;
+    }
+    setStarting(false);
+    setCreated({ project, request: firstRequest, failed });
   };
   // Described on the homepage before signing in: write it straight away, once.
   const autoStarted = useRef(false);

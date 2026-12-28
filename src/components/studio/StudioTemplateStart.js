@@ -19,7 +19,8 @@ import { getTemplateById } from '../../lib/templateManager';
 import { recordLibraryEvent } from '../../lib/libraryUsage';
 import { createStudioProjectFromTemplate, importStudioTemplateMedia, isStudioLocalMode } from '../../lib/studioData';
 import { TEMPLATE_LIBRARY_PATH } from '../../lib/researcherEntry';
-import { StudioFirstRun } from './StudioAssistant';
+import { StudioFirstRun, handOverFirstRun, useStillShown } from './StudioAssistant';
+import { useRegion } from '../../contexts/RegionContext';
 import { useL } from './studioUi';
 
 /** What the AI is told when the researcher brings their own images instead of the template's. */
@@ -53,6 +54,8 @@ export default function StudioTemplateStart({ templateId, onStarted = () => {}, 
   const [copy, setCopy] = useState(null);
   const [error, setError] = useState('');
   const [created, setCreated] = useState(null);
+  const { language } = useRegion();
+  const shown = useStillShown();
 
   useEffect(() => {
     let live = true;
@@ -114,6 +117,11 @@ export default function StudioTemplateStart({ templateId, onStarted = () => {}, 
       return;
     }
     if (request) {
+      if (!shown.current) {
+        // The researcher went elsewhere while the images were copied: the AI still starts.
+        handOverFirstRun({ project, request, mode: isPage ? 'spscheme' : 'agent', config: project._surveyConfig, language });
+        return;
+      }
       setStep('');
       setCreated({ project, request });
       return;

@@ -26,14 +26,36 @@ export function uploadObjectKey(prefix, folder, filename, id) {
   return buildProjectMediaKey(prefix, folder, unique);
 }
 
-/** Files are independent: a failed file never discards the rest of the batch. */
-export async function uploadMediaBatch({ files, prefix, folder, prepare, upload, makeId, persist, onProgress = () => {}, shouldStop = () => false }) {
-  const uploaded = [];
-  const failures = [];
+/**
+ * How many files go up at once. One at a time, 200 photos took 13 minutes on
+ * production (2026-12-28) and the researcher gave up; the server handles each
+ * file on its own, so a few at once cut the wait to about a quarter.
+ */
+export const UPLOAD_CONCURRENCY = 4;
+
+/**
+ * Files are independent: a failed file never discards the rest of the batch.
+ * Up to `concurrency` files upload at once; the list is saved every 10 files
+ * and at the end, one save at a time, always in the order the files were given.
+ */
+export async function uploadMediaBatch({ files, prefix, folder, prepare, upload, makeId, persist, onProgress = () => {}, shouldStop = () => false, concurrency = UPLOAD_CONCURRENCY }) {
+  const list = Array.from(files || []);
+  const done = new Array(list.length).fill(null);
+  const failed = [];
   let processed = 0;
+  let next = 0;
   let saveError = null;
-  for (const raw of files) {
-    if (shouldStop()) break;
+  let saving = Promise.resolve();
+  const uploadedNow = () => done.filter(Boolean);
+  // Saves never overlap, and each one takes the whole list as it is when it runs.
+  const save = () => {
+    saving = saving.then(async () => {
+      if (saveError) return;
+      try { await persist(uploadedNow()); } catch (err) { saveError = err.message || 'Save failed'; }
+    });
+    return saving;
+  };
+  const one = async (raw, index) => {
     try {
       if (!MEDIA_FILE_RE.test(raw.name)) throw new Error('Unsupported media format');
       if (raw.size <= 0) throw new Error('File is empty');
@@ -44,19 +66,27 @@ export async function uploadMediaBatch({ files, prefix, folder, prepare, upload,
       const key = uploadObjectKey(prefix, fileFolder, file.name, makeId());
       const result = await upload(file, key);
       if (!result.success) throw new Error(result.error || 'Upload failed');
-      uploaded.push({ url: result.url, name: raw.name, type, key, media_id: key, folder: fileFolder, logicalFolder: fileFolder,
-        original_bytes: raw.size, uploaded_bytes: file.size, image_compressed: file !== raw });
+      done[index] = { url: result.url, name: raw.name, type, key, media_id: key, folder: fileFolder, logicalFolder: fileFolder,
+        original_bytes: raw.size, uploaded_bytes: file.size, image_compressed: file !== raw };
     } catch (err) {
-      failures.push({ file: raw, name: raw.webkitRelativePath || raw.name, error: err.message || 'Upload failed' });
+      failed.push({ index, failure: { file: raw, name: raw.webkitRelativePath || raw.name, error: err.message || 'Upload failed' } });
     }
-    processed += 1;
-    onProgress({ processed, uploaded: uploaded.length, failed: failures.length });
-    if (processed % 10 === 0 && uploaded.length) {
-      try { await persist([...uploaded]); } catch (err) { saveError = err.message; break; }
+  };
+  const worker = async () => {
+    while (next < list.length && !saveError && !shouldStop()) {
+      const index = next;
+      next += 1;
+      await one(list[index], index);
+      processed += 1;
+      const count = uploadedNow().length;
+      onProgress({ processed, uploaded: count, failed: failed.length });
+      if (processed % 10 === 0 && count) await save();
     }
-  }
-  if (uploaded.length && !saveError) {
-    try { await persist([...uploaded]); } catch (err) { saveError = err.message; }
-  }
-  return { uploaded, failures, pending: files.slice(processed), processed, saveError };
+  };
+  const workers = Math.max(1, Math.min(Math.floor(concurrency) || 1, list.length || 1));
+  await Promise.all(Array.from({ length: workers }, worker));
+  await saving;
+  if (uploadedNow().length && !saveError) await save();
+  const failures = failed.sort((a, b) => a.index - b.index).map((item) => item.failure);
+  return { uploaded: uploadedNow(), failures, pending: list.slice(next), processed, saveError };
 }

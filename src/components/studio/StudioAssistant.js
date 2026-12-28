@@ -12,6 +12,7 @@ import { walkFactsFor } from './StudioWalkCheck';
 import { messageWithPointed, pointedLabel, pointedMark } from '../../lib/spSitePick';
 import { roundMessage, roundOutcome, takeRound } from '../../lib/studyNotes';
 import { pageWriteFacts } from '../../hooks/surveyAssistantUtils';
+import { startFirstVersionInBackground } from '../../lib/studioFirstRunBackground';
 
 const EMPTY = [];
 
@@ -41,6 +42,24 @@ function takePendingPrompt(projectId) {
 }
 
 const MODEL_WAIT_MS = 15000;
+
+/** Whether the component is on screen now (React's test unmount in development comes back at once). */
+export function useStillShown() {
+  const shown = useRef(true);
+  useEffect(() => {
+    shown.current = true;
+    return () => { shown.current = false; };
+  }, []);
+  return shown;
+}
+
+/**
+ * The researcher left the new-study screen before the first request went to the AI:
+ * it is sent from here (or kept for the study's chat box when no model is ready).
+ */
+export function handOverFirstRun({ project, request, mode = 'spscheme', config = null, language = 'en' }) {
+  return startFirstVersionInBackground({ project, request, mode, config, language, fallback: queueStudioAssistantPrompt });
+}
 
 /**
  * The wait for a first version as four stages with a tick each: which one is
@@ -108,6 +127,18 @@ export function StudioFirstRun({ project, request, onDone, config = null, mode =
   const { apiKeyValid, credentialsChecked, handleSendMessage, loadingStatus, messages } = assistant;
   const started = useRef(false);
   const finished = useRef(false);
+  // Leaving this screen before the request went out (another page, the classic editor)
+  // must not lose it: it is sent from here instead.
+  const shown = useStillShown();
+  const leaving = useRef(null);
+  leaving.current = { project, request, mode, config, language };
+  useEffect(() => () => {
+    setTimeout(() => {
+      if (shown.current || started.current || finished.current) return;
+      finished.current = true;
+      handOverFirstRun(leaving.current);
+    }, 0);
+  }, [shown]);
   const [timedOut, setTimedOut] = useState(false);
   // The stage shown (it never goes back) and the seconds since this screen opened.
   const live = [...(messages || [])].reverse().find((item) => item?.role !== 'user')?.metadata?.live || null;
