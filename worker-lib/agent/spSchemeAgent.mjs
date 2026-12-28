@@ -31,6 +31,7 @@ import { flowProblems } from './pageFlowCheck.mjs';
 import { kindProblems } from './pageKindCheck.mjs';
 import { listAnswerProblems } from './pageListAnswerCheck.mjs';
 import { assignProblems } from './pageAssignCheck.mjs';
+import { mediaTypeProblems } from './pageMediaTypeCheck.mjs';
 import { rankingAnswerProblems } from './pageRankingAnswerCheck.mjs';
 import { carryOldPageFolders } from '../../src/lib/pageFolderCarry.js';
 import {
@@ -455,7 +456,7 @@ export function pageScriptProblems(html) {
   if (!html) return [];
   try {
     const syntax = scriptSyntaxProblems(html);
-    const found = syntax.length ? syntax : [...undefinedNameProblems(html), ...kindProblems(html), ...listAnswerProblems(html), ...rankingAnswerProblems(html), ...assignProblems(html), ...flowProblems(html)];
+    const found = syntax.length ? syntax : [...undefinedNameProblems(html), ...kindProblems(html), ...listAnswerProblems(html), ...rankingAnswerProblems(html), ...assignProblems(html), ...mediaTypeProblems(html), ...flowProblems(html)];
     return found.slice(0, 5).map((problem) => ({ message: problem.message, ...(problem.line ? { line: problem.line } : {}) }));
   } catch {
     return [];
