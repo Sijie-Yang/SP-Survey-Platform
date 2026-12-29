@@ -86,6 +86,25 @@ describe('objectAnswersToOneValue', () => {
     assert.deepEqual(objectAnswersToOneValue(buildExampleSite()), []);
   });
 
+  it('names a one-choice picker sent an object with no choice value (bench 2026-12-30: { order: [...] })', () => {
+    const html = page(`var order = [];
+      media.forEach(function (m, i) { var value = 'image_' + i; tile(value); });
+      next.onclick = function () { var value = { order: order.slice() }; SPSite.answer('park_pick', value, { shown: shown }).then(go); };`);
+    assert.deepEqual(objectAnswersToOneValue(html), [{ name: 'park_pick', type: 'imagepicker', kind: 'choice' }]);
+    const problem = listAnswerProblems(html).find((p) => /"park_pick"/.test(p.message));
+    assert.match(problem.message, /takes ONE of its choices, but the page sends an object/);
+    assert.match(problem.message, /"multiSelect": true/);
+    assert.deepEqual(objectAnswersToOneValue(page(`SPSite.answer('often', { picked: 'a' });`)), [{ name: 'often', type: 'radiogroup', kind: 'choice' }]);
+  });
+
+  it('leaves choice objects the platform reads alone (value, text, name)', () => {
+    assert.deepEqual(objectAnswersToOneValue(page(`SPSite.answer('park_pick', { name: file.name });
+      var c = { value: v, at: 1 }; SPSite.answer('often', c);
+      SPSite.answer('often', { text: 'a' });
+      SPSite.answer('park_pick', { value });
+      var v2 = { order: [] }; var v2 = 'image_1'; SPSite.answer('often', v2);`)), []);
+  });
+
   it('is part of the page writer\'s check', () => {
     const summary = checkGeneratedPage(page(`SPSite.answer('score', { value: 3, played: true });`));
     assert.equal(summary.ok, false);

@@ -53,10 +53,21 @@ export function listAnswersToOneChoice(html) {
   return [...found].map(([name, type]) => ({ name, type }));
 }
 
-const ONE_VALUE = { number: 'a number', rating: 'a number on its scale', boolean: 'true or false', text: 'a text' };
+const ONE_VALUE = { number: 'a number', rating: 'a number on its scale', boolean: 'true or false', text: 'a text', choice: 'ONE of its choices' };
 
-function setUpOnlyAsObject(code, name) {
+// A one-choice answer may be a choice object: the platform reads its value, text or name.
+const CHOICE_OBJECT = /[{,]\s*['"]?(value|text|name)['"]?\s*[:,}]/;
+
+function setUpOnlyAsObject(code, name, kind, at) {
   const re = new RegExp(`\\b(?:var|let|const)\\s+${name.replace(/\$/g, '\\$')}\\s*=\\s*([^;\\n]{0,60})`, 'g');
+  if (kind === 'choice') {
+    // A short name such as `value` is set up in many places: take the set-up just before the call,
+    // and only when it is a whole object with no choice value in it.
+    let last = null;
+    let match;
+    while ((match = re.exec(code)) && match.index < at) last = match[1].trim();
+    return Boolean(last && /^\{/.test(last) && /\}/.test(last) && !CHOICE_OBJECT.test(last));
+  }
   let seen = 0;
   let match;
   while ((match = re.exec(code))) {
@@ -74,6 +85,10 @@ function setUpOnlyAsObject(code, name) {
  * cannot go on; a text question would even store "[object Object]". Only an object written out
  * (`{ … }`) or a name the page only ever sets up as one is taken. A rating with its own
  * rateValues is left alone (it reads `.value` of an object).
+ *
+ * One-choice questions too, when the object carries no value/text/name (the platform reads those):
+ * bench 2026-12-30 (deepseek-v4.1-flash, "pick 3 of 12 parks"): a plain imagepicker answered with
+ * `var value = { order: order.slice() }` → "Expected one of image_0, …", participant stuck.
  */
 export function objectAnswersToOneValue(html) {
   const scheme = extractEmbeddedScheme(html);
@@ -92,7 +107,9 @@ export function objectAnswersToOneValue(html) {
     const name = match[2];
     const sent = match[3].trim();
     if (!one.has(name)) continue;
-    if (/^\{/.test(sent) || (/^[A-Za-z_$][\w$]*$/.test(sent) && setUpOnlyAsObject(code, sent))) found.set(name, one.get(name));
+    const { kind } = one.get(name);
+    const literal = /^\{/.test(sent) && (kind !== 'choice' || (/\}/.test(sent) && !CHOICE_OBJECT.test(sent)));
+    if (literal || (/^[A-Za-z_$][\w$]*$/.test(sent) && setUpOnlyAsObject(code, sent, kind, match.index))) found.set(name, one.get(name));
   }
   return [...found].map(([name, { type, kind }]) => ({ name, type, kind }));
 }
@@ -104,6 +121,8 @@ export function listAnswerProblems(html) {
     message: `"${name}" is declared as "${type}", which takes ONE choice, but the page sends a list (SPSite.answer("${name}", [...])). The platform refuses that answer and the participant cannot go on. If the participant picks several, declare it so: ${/picker$/.test(type) ? `add "multiSelect": true to "${name}" (the answer is then the list of chosen values)` : 'use type "checkbox" with the same choices'}. If they pick one, send that one value.`,
   })), ...objectAnswersToOneValue(html).map(({ name, type, kind }) => ({
     path: 'index.html',
-    message: `"${name}" is declared as "${type}", which takes ${ONE_VALUE[kind]}, but the page sends an object (SPSite.answer("${name}", { ... })). The platform refuses that answer and the participant cannot go on. Send the value itself (e.g. SPSite.answer("${name}", rating, { trial, key, shown })); keep anything else the page wants to record in its own question (type "custom").`,
+    message: kind === 'choice'
+      ? `"${name}" is declared as "${type}", which takes ONE of its choices, but the page sends an object (SPSite.answer("${name}", { ... })) with no choice value in it. The platform refuses that answer and the participant cannot go on. Send the chosen choice's value (e.g. "image_3"). If the participant picks or orders several, declare it so: ${/picker$/.test(type) ? `"multiSelect": true (the answer is the list of chosen values), or type "imageranking" with "maxSelectedChoices" for a top N in order` : 'type "checkbox" (a list), or "ranking" for an order'}.`
+      : `"${name}" is declared as "${type}", which takes ${ONE_VALUE[kind]}, but the page sends an object (SPSite.answer("${name}", { ... })). The platform refuses that answer and the participant cannot go on. Send the value itself (e.g. SPSite.answer("${name}", rating, { trial, key, shown })); keep anything else the page wants to record in its own question (type "custom").`,
   }))];
 }
