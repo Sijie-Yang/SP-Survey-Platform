@@ -21,6 +21,7 @@
  * button on the Results page.
  */
 import { supabaseRest } from '../supabaseUserClient.mjs';
+import { questionTitleMap } from '../../src/lib/pairwiseRecords.js';
 import { buildAnalysisRecords, evaluateAnalysis, generateQuestionAnalysis, hasPlannableAnswers, readSavedAnalyses, savedParts } from '../../src/lib/aiQuestionAnalysis.js';
 import {
   PANEL_ASK,
@@ -298,7 +299,7 @@ async function generateQuestionAnalysisOnView(env, ctx, projectId, args = {}, io
     };
   }
   const site = Boolean(view.surveyConfig?.spSite?.convertedFrom);
-  const records = buildAnalysisRecords(view.rows, question, { site });
+  const records = buildAnalysisRecords(view.rows, question, { site, titles: questionTitleMap(view.surveyConfig) });
   if (!records.length) {
     return {
       summary: `${question.name}: no answers yet`,

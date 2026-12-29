@@ -9,6 +9,7 @@
  * intervals, descriptive stats, word frequency) are the platform's own, run
  * here on the blocks, so the charts and export files match native analysis.
  */
+import { pairwiseMatches, roundCompanions } from './pairwiseRecords.js';
 import { computeTrueSkillFromMatches, matchesFromOrderedRanking, trueSkillBoards } from './trueskill.js';
 import { descriptiveStats, wilsonCI } from './stats.js';
 import { computeBordaScores, kendallW, interpretKendallW } from './rankingStats.js';
@@ -34,7 +35,7 @@ export const AI_ANALYSIS_MAX_DATA_BLOCKS = 3;
  * `answer` is what the platform stored for this question (if anything);
  * `page_state` and `requests` are what an uploaded page saved and sent.
  */
-export function buildAnalysisRecords(rows, question, { site = false } = {}) {
+export function buildAnalysisRecords(rows, question, { site = false, titles = null } = {}) {
   const name = question?.name;
   const out = [];
   (rows || []).forEach((row, index) => {
@@ -57,6 +58,13 @@ export function buildAnalysisRecords(rows, question, { site = false } = {}) {
         if ((typeof value === 'string' && value.trim() && value.length <= 60) || (typeof value === 'number' && Number.isFinite(value)) || typeof value === 'boolean') context[key] = value;
       });
       if (Object.keys(context).length) record.context = context;
+      // Plain questions answered in the same rounds (for two-picture comparisons whose record only holds the
+      // left and right files). Not enumerable: the platform reads it, the model's sample and code never see it.
+      const companions = roundCompanions(responses, name);
+      if (companions) {
+        Object.defineProperty(record, 'companions', { value: companions, enumerable: false });
+        if (titles) Object.defineProperty(record, 'companionTitles', { value: titles, enumerable: false });
+      }
     }
     if (site || question?.pageOnly) {
       if (responses[SP_SITE_STATE_KEY] !== undefined) record.page_state = responses[SP_SITE_STATE_KEY];
@@ -762,6 +770,36 @@ function recordObservations(record) {
  * image and item. Empty when the records do not have such a shape.
  */
 export function platformSummaryBlocks(records) {
+  const pairs = pairwiseBlock(records);
+  return pairs ? [pairs, ...imageItemBlocks(records)] : imageItemBlocks(records);
+}
+
+/**
+ * Two-picture comparisons the page recorded itself (see pairwiseRecords.js): one
+ * pairwise block, so each picture gets its wins, losses and score like a native
+ * comparison question.
+ */
+function pairwiseBlock(records) {
+  const titles = (records || []).find((r) => r?.companionTitles)?.companionTitles || {};
+  const found = pairwiseMatches(records, { titles });
+  if (!found) return null;
+  const sides = found.source === 'questions';
+  const zh = `${found.matches.length} 次比较，来自 ${found.participants} 位参与者；每张图的胜、负和得分见下表。`
+    + (found.ties ? `选“差不多”的 ${found.ties} 次不计入。` : '')
+    + (sides ? `按每一轮记录的左图、右图，把答案 A / 左、B / 右 换成图片${found.categories.length > 1 ? '，每道题一张表' : ''}。` : '');
+  const en = `${found.matches.length} comparisons from ${found.participants} participants; wins, losses and score per picture below.`
+    + (found.ties ? ` ${found.ties} "about the same" answers are not counted.` : '')
+    + (sides ? ' Answers A / left and B / right were turned into pictures from the left and right files recorded for each round.' : '');
+  return {
+    type: 'pairwise',
+    platform: true,
+    title: '每张图赢了几次（平台自动汇总 · platform summary）',
+    note: `${zh} ${en}`,
+    matches: found.matches,
+  };
+}
+
+function imageItemBlocks(records) {
   const cells = new Map(); // image -> item -> values
   const raters = new Map(); // image -> set of raters
   const itemCounts = new Map();
@@ -819,7 +857,7 @@ export function hasPlannableAnswers(records) {
 export function platformAnalysis(records, { pageHtml = '', plan = null } = {}) {
   const mapped = mapRecordsToMedia(records, pageHtml);
   const summary = platformSummaryBlocks(records);
-  const run = plan ? runPlan(mapped, plan, { imageItemTable: summary.length > 0 }) : { blocks: [], coverage: [], rows: 0, participants: 0 };
+  const run = plan ? runPlan(mapped, plan, { imageItemTable: summary.some((b) => b.type === 'table') }) : { blocks: [], coverage: [], rows: 0, participants: 0 };
   const coverage = plan ? planBlock(plan, run) : null;
   // A plan that maps the ratings itself replaces the platform's own guess of the same table.
   const keepSummary = !run.blocks.some((b) => b.type === 'table' && /每张图在每个条目上的平均分/.test(b.title));
