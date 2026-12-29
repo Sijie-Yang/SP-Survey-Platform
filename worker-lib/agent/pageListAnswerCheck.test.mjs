@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildExampleSite } from '../../src/lib/spScheme.js';
-import { listAnswerProblems, listAnswersToOneChoice } from './pageListAnswerCheck.mjs';
+import { listAnswerProblems, listAnswersToOneChoice, objectAnswersToOneValue } from './pageListAnswerCheck.mjs';
 import { checkGeneratedPage } from './spSchemeGenerate.mjs';
 
 const page = (js, extra = {}) => `<!doctype html><html><head><script type="application/json" id="sp-scheme">${JSON.stringify({
@@ -10,6 +10,9 @@ const page = (js, extra = {}) => `<!doctype html><html><head><script type="appli
     { type: 'radiogroup', name: 'often', title: 'How often', choices: ['a', 'b'] },
     { type: 'checkbox', name: 'why', title: 'Why', choices: ['a', 'b'] },
     { type: 'comment', name: 'note', title: 'Note' },
+    { type: 'rating', name: 'score', title: 'Score', rateMin: 1, rateMax: 7 },
+    { type: 'rating', name: 'label', title: 'Label', rateValues: [{ value: 'lo', text: 'Low' }, { value: 'hi', text: 'High' }] },
+    { type: 'custom', name: 'extra', title: 'Extra' },
   ] }] },
 })}</script></head><body><main id="app"></main><script>SPSite.onReady(function (ctx) {\n${js}\n});</script></body></html>`;
 
@@ -59,5 +62,33 @@ describe('listAnswerProblems', () => {
     assert.equal(summary.ok, false);
     assert.ok(summary.problems.some((p) => /"safety_duel" is declared as "imagepicker", which takes ONE choice/.test(p.message)));
     assert.equal(checkGeneratedPage(buildExampleSite()).ok, true);
+  });
+});
+
+describe('objectAnswersToOneValue', () => {
+  it('names a 1–7 rating sent an object (bench 2026-12-29: { value: rating, played: true })', () => {
+    const html = page(`SPSite.answer('score', { value: rating, played: true }, { trial: round, key: file.name, shown: [file.name] });`);
+    assert.deepEqual(objectAnswersToOneValue(html), [{ name: 'score', type: 'rating', kind: 'rating' }]);
+    const problem = listAnswerProblems(html).find((p) => /"score"/.test(p.message));
+    assert.match(problem.message, /"score" is declared as "rating", which takes a number on its scale, but the page sends an object/);
+  });
+
+  it('follows a name only ever set up as an object, and covers text', () => {
+    assert.deepEqual(objectAnswersToOneValue(page(`var rec = { text: t, at: Date.now() }; SPSite.answer('note', rec);`)), [{ name: 'note', type: 'comment', kind: 'text' }]);
+  });
+
+  it('leaves plain values, custom questions and ratings with their own values alone', () => {
+    assert.deepEqual(objectAnswersToOneValue(page(`SPSite.answer('score', Number(v), { trial: 0 });
+      var rec = 3; rec = { a: 1 }; SPSite.answer('score', rec);
+      SPSite.answer('extra', { a: 1 });
+      SPSite.answer('label', { value: 'hi' });
+      SPSite.answer('often', { value: 'a' });`)), []);
+    assert.deepEqual(objectAnswersToOneValue(buildExampleSite()), []);
+  });
+
+  it('is part of the page writer\'s check', () => {
+    const summary = checkGeneratedPage(page(`SPSite.answer('score', { value: 3, played: true });`));
+    assert.equal(summary.ok, false);
+    assert.ok(summary.problems.some((p) => /"score" is declared as "rating", which takes a number on its scale, but the page sends an object/.test(p.message)));
   });
 });

@@ -53,10 +53,57 @@ export function listAnswersToOneChoice(html) {
   return [...found].map(([name, type]) => ({ name, type }));
 }
 
-/** The same as problems for the page writer's repair round: [{ path, message }]. */
+const ONE_VALUE = { number: 'a number', rating: 'a number on its scale', boolean: 'true or false', text: 'a text' };
+
+function setUpOnlyAsObject(code, name) {
+  const re = new RegExp(`\\b(?:var|let|const)\\s+${name.replace(/\$/g, '\\$')}\\s*=\\s*([^;\\n]{0,60})`, 'g');
+  let seen = 0;
+  let match;
+  while ((match = re.exec(code))) {
+    seen += 1;
+    if (!/^\{/.test(match[1].trim())) return false;
+  }
+  return seen > 0;
+}
+
+/**
+ * A question that takes ONE plain value (number, rating, yes/no, text) answered with an object.
+ *
+ * Bench 2026-12-29 (qwen3.8-flash, "增加音频数据"): `SPSite.answer('audio_rating', { value: rating, played: true }, …)`
+ * on a 1–7 rating: the platform refuses it ("Expected a number from 1 to 7") and the participant
+ * cannot go on; a text question would even store "[object Object]". Only an object written out
+ * (`{ … }`) or a name the page only ever sets up as one is taken. A rating with its own
+ * rateValues is left alone (it reads `.value` of an object).
+ */
+export function objectAnswersToOneValue(html) {
+  const scheme = extractEmbeddedScheme(html);
+  if (!scheme || scheme.__invalid) return [];
+  const one = new Map();
+  flatElements(scheme.survey?.pages || scheme.pages || []).forEach(({ element }) => {
+    const kind = element?.name ? answerKindOf(element) : '';
+    if (ONE_VALUE[kind] && !(kind === 'rating' && Array.isArray(element.rateValues) && element.rateValues.length)) one.set(element.name, { type: element.type, kind });
+  });
+  if (!one.size) return [];
+  const code = inlineScripts(html).map((script) => String(script.code || '')).filter((text) => !/version:\s*'preview'/.test(text)).join('\n');
+  const found = new Map();
+  CALL.lastIndex = 0;
+  let match;
+  while ((match = CALL.exec(code))) {
+    const name = match[2];
+    const sent = match[3].trim();
+    if (!one.has(name)) continue;
+    if (/^\{/.test(sent) || (/^[A-Za-z_$][\w$]*$/.test(sent) && setUpOnlyAsObject(code, sent))) found.set(name, one.get(name));
+  }
+  return [...found].map(([name, { type, kind }]) => ({ name, type, kind }));
+}
+
+/** The same as problems for the page writer's repair round (lists to one choice, objects to one value): [{ path, message }]. */
 export function listAnswerProblems(html) {
-  return listAnswersToOneChoice(html).map(({ name, type }) => ({
+  return [...listAnswersToOneChoice(html).map(({ name, type }) => ({
     path: 'index.html',
     message: `"${name}" is declared as "${type}", which takes ONE choice, but the page sends a list (SPSite.answer("${name}", [...])). The platform refuses that answer and the participant cannot go on. If the participant picks several, declare it so: ${/picker$/.test(type) ? `add "multiSelect": true to "${name}" (the answer is then the list of chosen values)` : 'use type "checkbox" with the same choices'}. If they pick one, send that one value.`,
-  }));
+  })), ...objectAnswersToOneValue(html).map(({ name, type, kind }) => ({
+    path: 'index.html',
+    message: `"${name}" is declared as "${type}", which takes ${ONE_VALUE[kind]}, but the page sends an object (SPSite.answer("${name}", { ... })). The platform refuses that answer and the participant cannot go on. Send the value itself (e.g. SPSite.answer("${name}", rating, { trial, key, shown })); keep anything else the page wants to record in its own question (type "custom").`,
+  }))];
 }
