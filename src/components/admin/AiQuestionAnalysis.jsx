@@ -245,7 +245,7 @@ function BlockView({ block, zh }) {
         const rankings = ranking ? board.rankings.map((r) => ({ ...r, ...(borda.get(`${board.label || ''}|${r.imageKey}`) || {}) })) : board.rankings;
         return <Box>
           <TrueSkillMuChart rankings={rankings} />
-          <TrueSkillTable rankings={rankings} title={zh ? 'TrueSkill 排序' : 'TrueSkill ranking'} columns={ranking ? [...TrueSkillTableColumns(), ...RANKING_EXTRA_COLUMNS.filter((c) => ['avgRank', 'borda'].includes(c.id))] : undefined} />
+          <TrueSkillTable rankings={rankings} title={zh ? 'TrueSkill 排序' : 'TrueSkill ranking'} columns={ranking ? [...TrueSkillTableColumns(), ...RANKING_EXTRA_COLUMNS.filter((c) => ['avgRank', 'borda'].includes(c.id))] : PAIRWISE_COLUMNS} />
         </Box>;
       }} />
     </Box>;
@@ -294,6 +294,30 @@ function TrueSkillTableColumns() {
     { id: 'sigma', label: 'σ', align: 'right' },
     { id: 'games', label: 'Games', align: 'right' },
   ];
+}
+
+// A comparison says who won: show it, as the note above the table promises.
+const PAIRWISE_COLUMNS = [
+  { id: 'mu', label: 'μ', align: 'right' },
+  { id: 'muStd5', label: 'Relative μ (0–5)', align: 'right' },
+  { id: 'sigma', label: 'σ', align: 'right' },
+  { id: 'wins', label: 'Wins', align: 'right' },
+  { id: 'losses', label: 'Losses', align: 'right' },
+  { id: 'games', label: 'Games', align: 'right' },
+];
+
+/** The platform's own summary shown above a native question's analysis (no model, nothing to generate). */
+export function PlatformSummaryBlocks({ blocks, media }) {
+  const { language } = useRegion();
+  const zh = isChineseLanguage(language);
+  if (!blocks?.length) return null;
+  return <Box data-testid="platform-summary-blocks" sx={{ mb: 2 }}>
+    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1, flexWrap: 'wrap' }}>
+      <Chip size="small" color="primary" variant="outlined" label={zh ? '平台自动汇总' : 'Platform summary'} />
+      <Typography variant="caption" color="text.secondary">{zh ? '平台直接从记录算出，不经过模型。' : 'Computed by the platform from the records, no model.'}</Typography>
+    </Box>
+    <AiAnalysisBlocks blocks={blocks} media={media} />
+  </Box>;
 }
 
 export function AiAnalysisBlocks({ blocks, media }) {

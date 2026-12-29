@@ -799,6 +799,40 @@ function pairwiseBlock(records) {
   };
 }
 
+/**
+ * For a plain question answered "A / B" (or left / right) round by round, next to
+ * a record of the two files of each round (see pairwiseRecords.js, shape 2): the
+ * same comparisons as pictures, for this question alone. Null when the answers
+ * of this question cannot be read that way for sure.
+ */
+export function companionPairwiseBlock(rows, question) {
+  const name = question?.name;
+  if (!name || !Array.isArray(rows) || !rows.length) return null;
+  const answered = rows.find((row) => Array.isArray(row?.responses?.[name]?.trials));
+  if (!answered) return null;
+  // The questions that could hold the two files of each round: same number of rounds, with files.
+  const rounds = answered.responses[name].trials.length;
+  const layouts = Object.entries(answered.responses)
+    .filter(([key, stored]) => key !== name && !key.startsWith('__') && Array.isArray(stored?.trials) && stored.trials.length === rounds
+      && stored.trials.every((t) => (t?.shown_media_ids || t?.shown_images || []).length === 2))
+    .map(([key]) => key);
+  for (const layout of layouts) {
+    const found = pairwiseMatches(buildAnalysisRecords(rows, { name: layout, type: 'custom' }));
+    if (!found || found.source !== 'questions' || !found.categories.includes(name)) continue;
+    const matches = found.matches.filter((m) => m.category === name).map(({ winner, loser }) => ({ winner, loser }));
+    if (!matches.length) continue;
+    return {
+      type: 'pairwise',
+      platform: true,
+      title: '每张图赢了几次（平台自动汇总 · platform summary）',
+      note: `${matches.length} 次比较；按每一轮记录的左图、右图，把答案 A / 左、B / 右 换成图片，下表是每张图的胜、负和得分。`
+        + ` ${matches.length} comparisons; answers A / left and B / right were turned into pictures from the left and right files recorded for each round. Wins, losses and score per picture below.`,
+      matches,
+    };
+  }
+  return null;
+}
+
 function imageItemBlocks(records) {
   const cells = new Map(); // image -> item -> values
   const raters = new Map(); // image -> set of raters
