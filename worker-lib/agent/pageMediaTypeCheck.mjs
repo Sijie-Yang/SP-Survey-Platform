@@ -49,13 +49,53 @@ export function picturelessMediaReads(html) {
   });
 }
 
+/**
+ * Names of questions declared with ONE round (no trialCount above 1) whose rounds the page reads
+ * (SPSite.getQuestion(name).trials[0]): the platform gives `.trials` only to a question of several
+ * rounds, a one-round question has its pictures in `.media`, so `.trials` is undefined and the screen
+ * stops with "Cannot read properties of undefined (reading '0')" (self test 2026-12-30: qwen3.8-flash
+ * pick-zh, imageranking imageCount 12, page read q.trials[0].media). A page that also reads `.media`
+ * of the same question, or tests `.trials` first, is left alone.
+ */
+export function oneRoundTrialsReads(html) {
+  const scheme = extractEmbeddedScheme(html);
+  if (!scheme || scheme.__invalid) return [];
+  const suspects = [];
+  flatElements(scheme.survey?.pages || scheme.pages || []).forEach(({ element }) => {
+    if (element?.name && !(Number(element.trialCount) > 1)) suspects.push(element.name);
+  });
+  if (!suspects.length) return [];
+  const code = inlineScripts(html).map((script) => String(script.code || '')).filter((text) => !/version:\s*'preview'/.test(text)).join('\n');
+  const reads = (ref, text = code) => new RegExp(`${ref}\\s*\\.\\s*trials\\s*(?:\\[|\\.\\s*(?:map|forEach|length|slice)\\b)`).test(text);
+  const guarded = (ref, text = code) => new RegExp(`${ref}\\s*\\.\\s*(?:media\\b|trials\\s*(?:\\?|&&|\\|\\||\\)|!=|==))`).test(text);
+  return suspects.filter((name) => {
+    const get = (n) => `getQuestion\\(\\s*(['"\`])${escape(name)}\\${n}\\s*\\)`;
+    if (reads(get(1)) && !guarded(get(1))) return true;
+    const held = new RegExp(`\\b([A-Za-z_$][\\w$]*)\\s*=\\s*(?:window\\.)?SPSite\\s*\\.\\s*${get(2)}`, 'g');
+    let match;
+    while ((match = held.exec(code))) {
+      // The variable holds this question until the same name is given something else (names like q are reused).
+      const ref = `\\b${escape(match[1])}`;
+      const rest = code.slice(match.index + match[0].length);
+      const next = rest.search(new RegExp(`${ref}\\s*=(?!=)`));
+      const scope = next >= 0 ? rest.slice(0, next) : rest;
+      if (reads(ref, scope) && !guarded(ref, scope)) return true;
+    }
+    return false;
+  });
+}
+
 /** The same as problems for the page writer's repair round: [{ path, message }]. */
 export function mediaTypeProblems(html) {
   const scheme = extractEmbeddedScheme(html);
   const types = {};
   if (scheme && !scheme.__invalid) flatElements(scheme.survey?.pages || scheme.pages || []).forEach(({ element }) => { if (element?.name) types[element.name] = element.type; });
-  return picturelessMediaReads(html).map((name) => ({
+  const oneRound = oneRoundTrialsReads(html).map((name) => ({
+    path: 'index.html',
+    message: `The page reads SPSite.getQuestion("${name}").trials, but "${name}" is declared with one round (no "trialCount" above 1): the platform gives "trials" only to a question of several rounds, so it is undefined and the page stops with an error on that screen: no participant can go on. For one round read SPSite.getQuestion("${name}").media and .choices; or, if the question really has several rounds, declare "trialCount" on it.`,
+  }));
+  return [...oneRound, ...picturelessMediaReads(html).map((name) => ({
     path: 'index.html',
     message: `"${name}" is declared as "${types[name]}" with "imageCount", but the platform draws pictures only for its image types, so SPSite.getQuestion("${name}").trials[i].media (and .media) is empty and the page stops with an error on that screen: no participant can go on. Declare "${name}" with the image type that fits (clicking a place on the picture: "imageannotation"; a scale about the picture: "imagerating"; a choice between pictures: "imagepicker"; several sliders: "imageslidergroup"), keeping imageCount and trialCount; or drop "imageCount" and take the files yourself with SPSite.getMedia(folder) and SPSite.draw, recording { trial: i, shown: [file.name] }.`,
-  }));
+  }))];
 }
