@@ -629,6 +629,19 @@ export function applySiteAnswer(question, previous, value, { trial, shown, key, 
       }
     }
   }
+  // The same, for a page that also says what it showed ({ trial, shown }): going back to a round and
+  // answering it again used to add a second entry for that round. The round's entry is replaced when
+  // it shows the same files; a round number used again with other files is still a new entry.
+  if (key == null && shown != null && trial != null && !(question.trialCount > 1)) {
+    const round = Number(trial);
+    if (Number.isInteger(round) && round >= 0) {
+      const id = `trial:${round}`;
+      const before = isTrialsAnswer(previous) ? previous.trials.find((t) => t.key === id) : null;
+      const ids = mediaSetToShownIds(resolveShown(shown, question, mediaIndex));
+      const same = before && JSON.stringify([...(before.shown_media_ids || [])].sort()) === JSON.stringify([...ids].sort());
+      if (!before || same) key = id;
+    }
+  }
   // When the round was put on screen and answered, as a standard survey records
   // them for each round (the long pairwise export reads them as response_ms).
   const timing = roundTiming(shownAt, answeredAt);

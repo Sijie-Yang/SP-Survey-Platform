@@ -7,6 +7,7 @@ import { dimensionDisplayName, sliderScale } from '../../lib/sliderScale';
 import { allocationStatus } from '../../lib/allocationStats';
 import { mediaIdentityKey, mediaUploadName, resolveMediaAnswerKey, stimulusUnitKey, stimulusUnitLabel, stimulusUnitLabels } from '../../lib/mediaIdentity';
 import { linkSameScreenMedia } from '../../lib/sameScreenMedia';
+import { questionTitleMap } from '../../lib/pairwiseRecords';
 import { countOwnerResponses, createResponseLoadSession, fetchAdminResponsePage, fetchOwnerResponsePage } from '../../lib/adminResults';
 import React, { useState, useEffect, useMemo, useCallback, useContext, useRef } from 'react';
 import { Box, Typography, Paper, Card, CardContent, Button, IconButton, Chip, CircularProgress, Alert, Divider, Tooltip, Grid, Table, TableBody, TableCell, TableContainer, TablePagination, TableHead, TableRow, Collapse, TextField, InputAdornment, Switch, FormControlLabel, Dialog, DialogTitle, DialogContent, DialogContentText, DialogActions, Tabs, Tab } from '@mui/material';
@@ -2589,7 +2590,7 @@ export function QuestionCard({
   const unanalysedType = siteSurvey || type === 'custom' || customTask;
   // An AI analysis the researcher generated turns the card back into an analysed one.
   const aiReady = unanalysedType && Boolean(onSaveAiAnalysis) && !isDisplayOnlyQuestion(question);
-  const aiRecords = useMemo(() => (aiReady ? buildAnalysisRecords(allResponses, question, { site: siteSurvey }) : []), [aiReady, allResponses, question, siteSurvey]);
+  const aiRecords = useMemo(() => (aiReady ? buildAnalysisRecords(allResponses, question, { site: siteSurvey, titles: questionTitleMap(surveyConfig) }) : []), [aiReady, allResponses, question, siteSurvey, surveyConfig]);
   const unanalysed = unanalysedType && !aiAnalysis;
   // A custom task's own HTML tells the model what the recorded fields mean.
   const [taskHtml, setTaskHtml] = useState('');
@@ -2764,7 +2765,7 @@ export function QuestionCard({
           await new Promise(resolve => setTimeout(resolve, 30));
           let extra = [];
           if (aiAnalysis) {
-            const records = buildAnalysisRecords(exportResponses || allResponses, question, { site: siteSurvey });
+            const records = buildAnalysisRecords(exportResponses || allResponses, question, { site: siteSurvey, titles: questionTitleMap(surveyConfig) });
             const run = await evaluateAnalysis(aiAnalysis, records, runAnalysisInSandbox, { pageHtml });
             if (run.ok) extra = aiAnalysisExportFiles(question, aiAnalysis, run.error ? run.platformBlocks : run.blocks);
           }
@@ -3568,7 +3569,7 @@ export default function ResultsAnalysis({
     for (const question of questions) {
       const saved = savedAnalyses[question.name];
       if (!saved) continue;
-      const records = buildAnalysisRecords(filteredResponses, question, { site: siteConverted });
+      const records = buildAnalysisRecords(filteredResponses, question, { site: siteConverted, titles: questionTitleMap(surveyConfig) });
       if (!records.length) continue;
       const run = await evaluateAnalysis(saved, records, runAnalysisInSandbox, { pageHtml: await analysisPageHtml(question, surveyConfig) });
       if (run.ok) files.push(...aiAnalysisExportFiles(question, saved, run.error ? run.platformBlocks : run.blocks));

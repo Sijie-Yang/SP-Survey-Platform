@@ -141,3 +141,21 @@ describe('ways a page reports what it showed and answered (stress test, round 3)
     expect(missingRequired(questions, { turn_back: false, why: { trials: [{ value: '' }] } })).toEqual(['why']);
   });
 });
+
+describe('a round answered again ({ trial, shown }, question declared once)', () => {
+  const [q] = buildSiteQuestions(site([{ type: 'custom', name: 'pair' }]));
+  const index = { imgs: ['a', 'b', 'c', 'd', 'z'].map((n) => ({ url: `https://m/i/${n}.jpg`, name: `${n}.jpg`, type: 'image' })) };
+  test('the same round with the same files replaces its entry', () => {
+    let stored = applySiteAnswer(q, undefined, { chosen: 'a.jpg' }, { trial: 0, shown: ['a.jpg', 'b.jpg'] }, index).stored;
+    stored = applySiteAnswer(q, stored, { chosen: 'c.jpg' }, { trial: 1, shown: ['c.jpg', 'd.jpg'] }, index).stored;
+    stored = applySiteAnswer(q, stored, { chosen: 'b.jpg' }, { trial: 0, shown: ['b.jpg', 'a.jpg'] }, index).stored;
+    expect(stored.trials).toHaveLength(2);
+    expect(stored.trials[0].value).toEqual({ chosen: 'b.jpg' });
+    expect(stored.trials[1].value).toEqual({ chosen: 'c.jpg' });
+  });
+  test('a round number used again with other files is a new entry', () => {
+    let stored = applySiteAnswer(q, undefined, 1, { trial: 0, shown: ['a.jpg'] }, index).stored;
+    stored = applySiteAnswer(q, stored, 2, { trial: 0, shown: ['z.jpg'] }, index).stored;
+    expect(stored.trials.map((t) => t.value)).toEqual([1, 2]);
+  });
+});
