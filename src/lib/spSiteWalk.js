@@ -1009,6 +1009,14 @@ export async function walkStudyPage(config, pool = [], projectPrefix = null, { w
 const CERTAIN_KINDS = new Set(['mismatch', 'broken', 'early_end', 'repeats', 'overwrites', 'unshown', 'blank', 'deadbox', 'unrecorded', 'few_files', 'goes_back']);
 
 /**
+ * Stops that prove a fault of the page itself (a participant meets the same): a walk that ends on one
+ * of these is certain. Shared by Studio's notice (StudioWalkCheck) and the server's walk (pageWalkRun).
+ */
+export const WALK_DEAD_KINDS = new Set(['mismatch', 'broken', 'early_end', 'repeats', 'overwrites', 'unshown', 'blank', 'deadbox', 'unrecorded', 'screen_broken', 'goes_back']);
+/** Stops that only say the walk found no way forward: they prove nothing about the page. */
+export const WALK_UNSURE_KINDS = new Set(['halt', 'stays', 'loop', 'refused', 'long']);
+
+/**
  * A walk's result with what opening every screen of the page's contents found: `contents`
  * ({ total, broken }) or `noContents: true` for a page that gives none. A screen that does not
  * open is a fault of its own (`stuck.kind = 'screen_broken'`), unless the walk already found

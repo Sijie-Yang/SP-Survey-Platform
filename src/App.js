@@ -39,6 +39,7 @@ const PublicationsPage = lazy(() => import('./pages/PublicationsPage'));
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage'));
 const PrivacyPage = lazy(() => import('./pages/PrivacyPage'));
 const StatusPage = lazy(() => import('./pages/StatusPage'));
+const WalkRunnerPage = lazy(() => import('./pages/WalkRunnerPage'));
 
 const theme = createCustomTheme(DEFAULT_THEME_KEY);
 
@@ -240,6 +241,10 @@ export default function App() {
     return <ThemeProvider theme={theme}><CssBaseline /><RegionProvider>
       <Suspense fallback={<CircularProgress aria-label="Loading preview" />}><QuestionPreviewPage /></Suspense>
     </RegionProvider></ThemeProvider>;
+  }
+  // The server's page walk: only the walk code, never auth, projects or responses.
+  if (window.location.pathname === '/walk-runner') {
+    return <Suspense fallback={null}><WalkRunnerPage /></Suspense>;
   }
   return (
     <ThemeProvider theme={theme}>

@@ -11,6 +11,7 @@
 import {
   ADMIN_PAGE_PATH_PREFIX,
   DOWNLOAD_PATH_PREFIX,
+  PAGE_WALK_PATH_PREFIX,
   UPLOAD_PATH_PREFIX,
   verifyTransferToken,
 } from './transferTokens.mjs';
@@ -112,9 +113,39 @@ async function handleAdminPage(request, env, token) {
   });
 }
 
-/** Response for /api/mcp/upload/*, /api/mcp/download/* and /api/mcp/admin-page/*, or null for any other path. */
-export async function handleMcpTransferRoutes(request, env) {
+/**
+ * POST /api/mcp/page-walk/<token>: the page in the body is walked by a real browser on the server
+ * (worker-lib/agent/pageWalkServer.mjs) and the verdict comes back as JSON. Nothing is stored.
+ * For platform admins only: the token is an upload link (sp_scheme_upload_url) and its user is
+ * checked against the admins when the link is used, because every walk spends browser time.
+ * The walk page is taken from the address the request came to, so a preview deploy walks with its own build.
+ */
+async function handlePageWalk(request, env, token, deps = {}) {
+  if (request.method !== 'POST') return json({ ok: false, error: 'Use POST with the page as the request body.', code: 'METHOD_NOT_ALLOWED' }, 405, { allow: 'POST' });
+  const claims = await verifyTransferToken(env, token, 'upload');
+  const isAdmin = deps.isPlatformAdmin || (await import('../agent/projectLifecycle.mjs')).isPlatformAdmin;
+  if (!(await isAdmin(env, claims.userId))) return json({ ok: false, error: 'Admins only.', code: 'ADMIN_ONLY' }, 403);
+  const { MAX_WALK_HTML_BYTES, walkPageOnServer } = await import('../agent/pageWalkServer.mjs');
+  const declared = Number(request.headers.get('content-length'));
+  if (Number.isFinite(declared) && declared > MAX_WALK_HTML_BYTES) return json({ ok: false, error: 'The page is larger than 2 MB.', code: 'PAGE_TOO_LARGE' }, 413);
+  const html = await request.text();
+  if (!html.trim()) return json({ ok: false, error: 'The request body is empty. Send the page with --data-binary @index.html.', code: 'EMPTY_PAGE' }, 400);
+  const walk = deps.walk || walkPageOnServer;
+  return json({ ok: true, ...(await walk(env, html, { origin: new URL(request.url).origin })) });
+}
+
+/** Response for /api/mcp/upload/*, /api/mcp/download/*, /api/mcp/admin-page/* and /api/mcp/page-walk/*, or null for any other path. */
+export async function handleMcpTransferRoutes(request, env, deps = {}) {
   const { pathname } = new URL(request.url);
+  if (pathname.startsWith(PAGE_WALK_PATH_PREFIX)) {
+    try {
+      const token = tokenFrom(pathname, PAGE_WALK_PATH_PREFIX);
+      if (!token) return json({ ok: false, error: 'This link is not valid.', code: 'INVALID_LINK' }, 401);
+      return await handlePageWalk(request, env, token, deps);
+    } catch (error) {
+      return errorJson(error);
+    }
+  }
   if (pathname.startsWith(ADMIN_PAGE_PATH_PREFIX)) {
     try {
       const token = tokenFrom(pathname, ADMIN_PAGE_PATH_PREFIX);

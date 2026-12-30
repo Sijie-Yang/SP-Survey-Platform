@@ -4,6 +4,7 @@
  *
  *   upload    PUT  /api/mcp/upload/<token>     a page or zip, staged for sp_scheme_import
  *   download  GET  /api/mcp/download/<token>   a project's data (or one export format) as one ZIP
+ *   page walk POST /api/mcp/page-walk/<token>  an upload link of a platform admin: the page in the body is walked
  *
  * A token is stateless: base64url(JSON payload) "." base64url(HMAC-SHA256).
  * The payload names the kind of link, the user (and the upload or project) and
@@ -18,6 +19,7 @@ export const DOWNLOAD_TOKEN_TTL_SECONDS = 15 * 60;
 export const UPLOAD_PATH_PREFIX = '/api/mcp/upload/';
 export const DOWNLOAD_PATH_PREFIX = '/api/mcp/download/';
 export const ADMIN_PAGE_PATH_PREFIX = '/api/mcp/admin-page/';
+export const PAGE_WALK_PATH_PREFIX = '/api/mcp/page-walk/';
 
 const KEY_LABEL = 'sp-survey:mcp-transfer-link:v1';
 const KINDS = new Set(['upload', 'download', 'adminpage']);
