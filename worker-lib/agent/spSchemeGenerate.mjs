@@ -32,7 +32,7 @@
  * outside the blocks stays as it is, character for character.
  */
 
-import { walkBrief, walkOnce, walkOutcome, walkProblem } from './pageWalkReport.mjs';
+import { walkBrief, walkDoubt, walkOnce, walkOutcome, walkProblem } from './pageWalkReport.mjs';
 import { strToU8 } from 'fflate';
 import { buildSpSchemeText, collapsePreviewShim, normalizeExampleFiles, normalizeUnusedMedia, readSpSchemeUpload, withPreviewShim } from '../../src/lib/spScheme.js';
 import { prepareSpSchemeUpload, summarizeSpSchemeImport } from '../../src/lib/spSchemeImport.js';
@@ -742,19 +742,24 @@ export async function writeSpSchemePage(options) {
   // The page passed every check that reads it. Now it is opened: a real browser goes through it like a
   // participant (pageWalkServer.mjs). A stop that proves a fault of the page gets one round to put it right,
   // and the corrected page is kept only when it passes the reading checks and the walk no longer proves a fault.
-  // Anything else (no browser, an unsure stop, a page that needs the researcher's files) changes nothing.
+  // Anything else (no browser, another unsure stop, a page that needs the researcher's files) changes nothing.
   let walked = null;
   let walkCheck = 'none';
   if (typeof walk === 'function' && best.summary.ok && !best.summary.asIs && !pageFixList(best.summary).length) {
     report({ round: 0, why: 'walk', chars: 0 });
     walked = await walkOnce(walk, best.html);
     walkCheck = walkOutcome(walked);
-    if (walkCheck === 'broken' && best.html === latestHtml) {
+    // A new page the walk got through only by going past a screen, with questions no walk recorded: no proof
+    // of a fault (the walk may not manage the screen), so the model is asked to look at those questions' own
+    // screens and may answer that the page is right. Its page is kept only when fewer questions go unrecorded.
+    const doubt = !html0 && walkCheck === 'unsure' && walked.kind === 'passed_over' && walked.neverRecorded?.length ? walkDoubt(walked) : null;
+    const neverBefore = walked.neverRecorded?.length || 0;
+    if ((walkCheck === 'broken' || doubt) && best.html === latestHtml) {
       rounds += 1;
       report({ round: rounds - 1, why: 'walk-repair', chars: 0, problems: 1 });
       // The round that ended the loop left its answer out of the conversation: it goes in before the walk's finding.
       if (messages[messages.length - 1]?.role !== 'assistant') messages.push({ role: 'assistant', content: lastAnswer.slice(0, 200000) || '(empty answer)' });
-      messages.push(ask(problemsMessage([walkProblem(walked)])));
+      messages.push(ask(doubt ? doubt.message : problemsMessage([walkProblem(walked)])));
       let fixed = null;
       try {
         const result = await chat({
@@ -775,7 +780,7 @@ export async function writeSpSchemePage(options) {
       if (fixed) {
         report({ round: 0, why: 'walk', chars: 0 });
         const again = await walkOnce(walk, fixed.html);
-        if (walkOutcome(again) !== 'broken') {
+        if (walkOutcome(again) !== 'broken' && (!doubt || (again?.ran && (again.neverRecorded?.length || 0) < neverBefore))) {
           best = { html: fixed.html, summary: fixed.summary, gaps: gapsOf(fixed.html), score: pageScore(fixed.summary), resumes: pageReadsAnswers(fixed.html) };
           walked = { ...again, repairedFrom: walkBrief(walked) };
           walkCheck = 'fixed';
