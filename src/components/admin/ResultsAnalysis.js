@@ -54,7 +54,8 @@ import { useRegion } from '../../contexts/RegionContext';
 import PaperMethodsPanel, { PairwiseAnalysis } from './PaperMethodsPanel';
 import ConditionWordingSummary from './ConditionWordingSummary';
 import { tf } from '../../contexts/adminI18n';
-import AiQuestionAnalysis from './AiQuestionAnalysis';
+import AiQuestionAnalysis, { PlatformSummaryBlocks } from './AiQuestionAnalysis';
+
 import AiAnalysisPanels from './AiAnalysisPanels';
 import StudyProgressSection, { useStudyProgress } from './StudyProgressSection';
 import { ParticipantFilesContext } from './ProgressBlocks';
@@ -62,7 +63,7 @@ import { studySavesProgress } from '../../lib/participantServices';
 import { inProgressRows, progressExportFiles } from '../../lib/studyProgress';
 import { plainSurveyTexts } from '../../lib/surveyTexts';
 import PerImageAnswers from './PerImageAnswers';
-import { aiAnalysisExportFiles, buildAnalysisRecords, evaluateAnalysis, readSavedAnalyses } from '../../lib/aiQuestionAnalysis';
+import { aiAnalysisExportFiles, buildAnalysisRecords, companionPairwiseBlock, computeAnalysisBlocks, evaluateAnalysis, readSavedAnalyses } from '../../lib/aiQuestionAnalysis';
 import { runAnalysisInSandbox } from '../../lib/aiAnalysisSandbox';
 import { saveAnalysisPanels, saveQuestionAnalysis } from '../../lib/aiQuestionAnalysisStore';
 import { evaluatePanel, panelExportFiles, readSavedPanels } from '../../lib/analysisPanels';
@@ -81,6 +82,7 @@ import { adaptResponsesForSkillField, adaptSkillAnswerEntries, skillFieldNativeQ
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
+const NO_EXTRA_MEDIA = new Map();
 const RATING_COLORS = ['#f44336', '#ff9800', '#ffc107', '#8bc34a', '#4caf50'];
 
 /** One colour per scale point, spread over the red→green stops, for scales of any length. */
@@ -2592,6 +2594,12 @@ export function QuestionCard({
   const aiReady = unanalysedType && Boolean(onSaveAiAnalysis) && !isDisplayOnlyQuestion(question);
   const aiRecords = useMemo(() => (aiReady ? buildAnalysisRecords(allResponses, question, { site: siteSurvey, titles: questionTitleMap(surveyConfig) }) : []), [aiReady, allResponses, question, siteSurvey, surveyConfig]);
   const unanalysed = unanalysedType && !aiAnalysis;
+  // An "A / B" question of an AI page whose rounds record the two files elsewhere: the same answers as pictures.
+  const pictureBlocks = useMemo(() => {
+    if (!expanded || unanalysedType || !surveyConfig?.spSite) return null;
+    const block = companionPairwiseBlock(allResponses, question);
+    return block ? { blocks: computeAnalysisBlocks([block]), media: NO_EXTRA_MEDIA } : null;
+  }, [expanded, unanalysedType, surveyConfig, allResponses, question]);
   // A custom task's own HTML tells the model what the recorded fields mean.
   const [taskHtml, setTaskHtml] = useState('');
   useEffect(() => {
@@ -2637,7 +2645,7 @@ export function QuestionCard({
       return <CustomRecordAnalysis question={question} answers={answers} allResponses={allResponses} site={siteSurvey} />;
     }
     const nativeBody = renderNativeQuestionAnalysisBody(question, answers, allResponses, surveyConfig);
-    if (nativeBody) return nativeBody;
+    if (nativeBody) return pictureBlocks ? <><PlatformSummaryBlocks blocks={pictureBlocks.blocks} media={pictureBlocks.media} />{nativeBody}</> : nativeBody;
     if (isDisplayOnlyQuestion(question) || ['expression', 'image', 'html', 'mediadisplay'].includes(type)) {
       return <Typography variant="body2" color="text.secondary">
           Display-only question — no participant answers are collected.

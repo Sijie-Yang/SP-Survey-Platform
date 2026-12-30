@@ -1,5 +1,5 @@
 import { pairwiseMatches, roundCompanions } from './pairwiseRecords';
-import { buildAnalysisRecords, platformSummaryBlocks, computeAnalysisBlocks, sampleRecords } from './aiQuestionAnalysis';
+import { buildAnalysisRecords, companionPairwiseBlock, platformSummaryBlocks, computeAnalysisBlocks, sampleRecords } from './aiQuestionAnalysis';
 
 const trial = (i, answer, shown, at) => ({ trial_index: i, answer, shown_media_ids: shown, shown_images: shown.map((n) => `https://m/x/${n}`), answered_at: at });
 const plain = (i, answer, at) => ({ trial_index: i, answer, shown_images: [], shown_media_ids: [], answered_at: at });
@@ -66,6 +66,27 @@ describe('record holds left and right, plain questions say A or B', () => {
     row('p2', [['b.jpg', 'a.jpg', 'B', 'B'], ['a.jpg', 'c.jpg', 'A', 'B']]),
   ];
   const question = { name: 'layout', type: 'custom' };
+
+  test('each A / B question gets its own pictures: q_green a 4-0, q_nice without its tie', () => {
+    const green = computeAnalysisBlocks([companionPairwiseBlock(rows, { name: 'q_green' })])[0];
+    expect(green.matchCount).toBe(4);
+    const byItem = (block) => Object.fromEntries(block.table.rows.map((r) => [r[2], `${r[6]}-${r[7]}`]));
+    expect(byItem(green)).toEqual({ 'a.jpg': '4-0', 'b.jpg': '0-2', 'c.jpg': '0-2' });
+    expect(green.matches.every((m) => !m.category)).toBe(true);
+    const nice = computeAnalysisBlocks([companionPairwiseBlock(rows, { name: 'q_nice' })])[0];
+    expect(nice.matchCount).toBe(3);
+    expect(byItem(nice)).toEqual({ 'a.jpg': '1-2', 'b.jpg': '1-1', 'c.jpg': '1-0' }); // p1: b>a, tie; p2: a>b, c>a
+  });
+
+  test('no picture board for the layout itself, a question asked once, or answers that are not sides', () => {
+    expect(companionPairwiseBlock(rows, { name: 'layout' })).toBeNull();
+    expect(companionPairwiseBlock(rows, { name: 'age' })).toBeNull();
+    expect(companionPairwiseBlock(rows, { name: 'missing' })).toBeNull();
+    const odd = JSON.parse(JSON.stringify(rows));
+    odd[1].responses.q_green.trials[0].answer = 'maybe';
+    expect(companionPairwiseBlock(odd, { name: 'q_green' })).toBeNull();
+    expect(companionPairwiseBlock(odd, { name: 'q_nice' })).not.toBeNull();
+  });
 
   test('known answers per question, left and right swapped between participants', () => {
     const records = buildAnalysisRecords(rows, question, { titles: { q_green: 'Greener?' } });
