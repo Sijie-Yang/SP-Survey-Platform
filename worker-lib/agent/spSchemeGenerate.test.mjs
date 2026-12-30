@@ -19,6 +19,7 @@ import {
   unbalancedRandomProblems,
   pageShowsMedia,
   lostRandomisation,
+  walkProblem,
 } from './spSchemeGenerate.mjs';
 
 const GOOD = buildExampleSite().trim();
@@ -674,5 +675,101 @@ describe('a change that drops the page\'s own draw', () => {
     assert.deepEqual(lostRandomisation(drawn, drawn.replace('4', '6'), '改成 6 轮'), []);
     assert.deepEqual(lostRandomisation(inOrder, inOrder, '改个标题'), []);
     assert.deepEqual(lostRandomisation(drawn, "var q = SPSite.getQuestion('rate');", '改成平台题型'), []);
+  });
+});
+
+describe('the server\'s walk of a page that passed the reading checks', () => {
+  const FIXED = GOOD.replace('</body>', '<!-- fixed --></body>');
+  const brokenWalk = { ran: true, verdict: 'broken', kind: 'mismatch', screen: 'Pick 3', position: 2, total: 4, error: 'park_pick: Expected one of image_0, image_1', ms: 900, browserMs: 3000 };
+  const walker = (verdicts) => {
+    const seen = [];
+    return { seen, walk: async (html) => { seen.push(html); const v = verdicts[Math.min(seen.length - 1, verdicts.length - 1)]; if (v instanceof Error) throw v; return v; } };
+  };
+
+  it('is not asked for unless the caller gives a walk', async () => {
+    const { chat } = fakeChat([fenced(GOOD)]);
+    const written = await writeSpSchemePage({ chat, route: ROUTE, request: 'A study', mediaLibrary: [] });
+    assert.equal(written.walkCheck, 'none');
+    assert.equal(written.walk, undefined);
+  });
+
+  it('keeps a page the walk passes, with one walk and no extra round', async () => {
+    const { chat, calls } = fakeChat([fenced(GOOD)]);
+    const base = await writeSpSchemePage({ chat: fakeChat([fenced(GOOD)]).chat, route: ROUTE, request: 'A study', mediaLibrary: [] });
+    const w = walker([{ ran: true, verdict: 'passed', ms: 800, browserMs: 2500 }]);
+    const written = await writeSpSchemePage({ chat, route: ROUTE, request: 'A study', mediaLibrary: [], walk: w.walk });
+    assert.equal(written.walkCheck, 'passed');
+    assert.equal(w.seen.length, 1);
+    assert.equal(w.seen[0], written.html);
+    assert.equal(calls.length, base.rounds);
+    assert.deepEqual(written.walk, { ran: true, verdict: 'passed', ms: 800, browserMs: 2500 });
+  });
+
+  it('gives a proven fault one round, says where and why, and keeps the corrected page when the walk no longer proves it', async () => {
+    const base = await writeSpSchemePage({ chat: fakeChat([fenced(GOOD)]).chat, route: ROUTE, request: 'A study', mediaLibrary: [] });
+    const answers = [...Array(base.rounds).fill(fenced(GOOD)), fenced(FIXED)];
+    const { chat, calls } = fakeChat(answers);
+    const w = walker([brokenWalk, { ran: true, verdict: 'passed', ms: 700, browserMs: 2000 }]);
+    const written = await writeSpSchemePage({ chat, route: ROUTE, request: 'A study', mediaLibrary: [], walk: w.walk });
+    assert.equal(written.walkCheck, 'fixed');
+    assert.ok(written.html.includes('<!-- fixed -->'));
+    assert.equal(written.passed, true);
+    assert.equal(w.seen.length, 2);
+    assert.equal(calls.length, base.rounds + 1);
+    const last = calls[calls.length - 1].messages;
+    assert.equal(last[last.length - 2].role, 'assistant');
+    assert.match(last[last.length - 1].content, /opened your page in a real browser and went through it like a participant on the screen "Pick 3" \(screen 2 of 4\)/);
+    assert.match(last[last.length - 1].content, /Expected one of image_0/);
+    assert.match(last[last.length - 1].content, /never make a forward button always clickable/);
+    assert.equal(written.walk.verdict, 'passed');
+    assert.equal(written.walk.repairedFrom.kind, 'mismatch');
+  });
+
+  it('keeps the first page when the correction fails the reading checks or the walk still proves a fault', async () => {
+    const base = await writeSpSchemePage({ chat: fakeChat([fenced(GOOD)]).chat, route: ROUTE, request: 'A study', mediaLibrary: [] });
+    const bad = fakeChat([...Array(base.rounds).fill(fenced(GOOD)), fenced(PLAIN)]);
+    const w1 = walker([brokenWalk]);
+    const first = await writeSpSchemePage({ chat: bad.chat, route: ROUTE, request: 'A study', mediaLibrary: [], walk: w1.walk });
+    assert.equal(first.walkCheck, 'broken');
+    assert.equal(first.html, base.html);
+    assert.equal(first.passed, true);
+    assert.equal(w1.seen.length, 1);
+    const still = fakeChat([...Array(base.rounds).fill(fenced(GOOD)), fenced(FIXED)]);
+    const w2 = walker([brokenWalk, brokenWalk]);
+    const second = await writeSpSchemePage({ chat: still.chat, route: ROUTE, request: 'A study', mediaLibrary: [], walk: w2.walk });
+    assert.equal(second.walkCheck, 'broken');
+    assert.equal(second.html, base.html);
+    assert.equal(second.walk.kind, 'mismatch');
+  });
+
+  it('changes nothing for an unsure stop, a page that was not walked, no browser, or a walk that throws', async () => {
+    const base = await writeSpSchemePage({ chat: fakeChat([fenced(GOOD)]).chat, route: ROUTE, request: 'A study', mediaLibrary: [] });
+    const cases = [
+      [{ ran: true, verdict: 'unsure', kind: 'stays', screen: 'Record' }, 'unsure'],
+      [{ ran: true, verdict: 'not_walked', reason: 'needs files' }, 'not_walked'],
+      [{ ran: false, reason: 'no_browser' }, 'skipped'],
+      [new Error('429'), 'skipped'],
+    ];
+    for (const [verdict, expected] of cases) {
+      const { chat, calls } = fakeChat([fenced(GOOD)]);
+      const written = await writeSpSchemePage({ chat, route: ROUTE, request: 'A study', mediaLibrary: [], walk: walker([verdict]).walk });
+      assert.equal(written.walkCheck, expected);
+      assert.equal(written.html, base.html);
+      assert.equal(calls.length, base.rounds);
+    }
+  });
+
+  it('never walks a page that did not pass the reading checks', async () => {
+    const { chat } = fakeChat([fenced(PLAIN)]);
+    const w = walker([brokenWalk]);
+    const written = await writeSpSchemePage({ chat, route: ROUTE, request: 'A study', mediaLibrary: [], walk: w.walk });
+    assert.equal(written.passed, false);
+    assert.equal(w.seen.length, 0);
+    assert.equal(written.walkCheck, 'none');
+  });
+
+  it('words each kind of proven fault', () => {
+    assert.match(walkProblem({ kind: 'unshown', questions: ['safety', 'beauty'] }).message, /pictures it never read.*Questions: safety, beauty\./);
+    assert.match(walkProblem({ kind: 'something_new' }).message, /the page cannot be finished/);
   });
 });

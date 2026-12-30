@@ -61,3 +61,13 @@ export async function walkPageOnServer(env, html, { origin = null, pool = [], la
     if (browser) { try { await browser.close(); } catch { /* already gone */ } }
   }
 }
+
+/**
+ * The walk as the page writer, the model bench and the MCP import take it: (html) => verdict.
+ * null without a browser binding, so those run exactly as they did before.
+ */
+export function serverWalk(env, options = {}) {
+  if (!env?.BROWSER) return null;
+  // A researcher is waiting for the page: a walk that has not answered in 30 seconds is given up (the page is saved as before).
+  return (html) => walkPageOnServer(env, html, { origin: env.APP_URL || null, budgetMs: 30000, ...options });
+}

@@ -123,6 +123,8 @@ export function liveProgressLine(live, language = 'zh') {
       'images-first': L('Making images the main tasks of the study', '正在把问卷改成以看图作答为主'),
       blocks: L('The page is too long to write again in one go; changing only the parts that change', '页面太长，一次写不完，改为只改需要改的地方'),
       continue: L('Writing the rest of the change', '正在接着写没写完的部分'),
+      walk: L('Opening the page and going through it like a participant', '正在像参与者一样打开页面走一遍'),
+      'walk-repair': L('The walk-through got stuck on one screen; fixing it', '试走时卡在了一屏，正在修改'),
     }[live.why] || L('Writing the page', '正在写页面');
     const round = Number(live.round) > 0 ? L(` (round ${Number(live.round) + 1})`, `（第 ${Number(live.round) + 1} 轮）`) : '';
     return `${what}${round}${written}`;
@@ -132,7 +134,7 @@ export function liveProgressLine(live, language = 'zh') {
 
 const WRITE_TOOLS = new Set(['sp_scheme_write_page', 'survey_apply_operations', 'survey_apply_main_page', 'survey_submit_generated_draft']);
 // Writer rounds after the first: the platform has checked the page and something is being put right.
-const CHECK_ROUNDS = new Set(['repair', 'fit-library', 'resume', 'image-facts', 'images-first', 'continue']);
+const CHECK_ROUNDS = new Set(['repair', 'fit-library', 'resume', 'image-facts', 'images-first', 'continue', 'walk', 'walk-repair']);
 
 /**
  * Where the first version of a study is, as four stages a researcher can

@@ -32,6 +32,7 @@
  * outside the blocks stays as it is, character for character.
  */
 
+import { walkBrief, walkOnce, walkOutcome, walkProblem } from './pageWalkReport.mjs';
 import { strToU8 } from 'fflate';
 import { buildSpSchemeText, collapsePreviewShim, normalizeExampleFiles, normalizeUnusedMedia, readSpSchemeUpload, withPreviewShim } from '../../src/lib/spScheme.js';
 import { prepareSpSchemeUpload, summarizeSpSchemeImport } from '../../src/lib/spSchemeImport.js';
@@ -519,7 +520,7 @@ function resumeMessage() {
  * the platform found each of them in the code.
  */
 export async function writeSpSchemePage(options) {
-  const { chat, route, request, currentHtml = '', mediaLibrary = null, mediaPrefix = null, sampleLibrary = null, onProgress = null, pointed = null } = options;
+  const { chat, route, request, currentHtml = '', mediaLibrary = null, mediaPrefix = null, sampleLibrary = null, onProgress = null, pointed = null, walk = null } = options;
   // Changed with blocks from the start: the whole page was asked for before and the answer was cut off.
   const forceBlocks = Boolean(options.blocks);
   // How far the writer has got, for the researcher: which round and why, how much of the page is written.
@@ -602,6 +603,9 @@ export async function writeSpSchemePage(options) {
   let askedPictures = false;
   let unusedAnswer = null;
   let unapplied = null;
+  // The last page a round produced: the walk's repair round builds on it, so it is asked only when this is the page kept.
+  let latestHtml = '';
+  let lastAnswer = '';
   let continued = 0;
   // The refresh round, the image-facts round and the rounds that carry on a cut-off answer are outside the repair budget.
   const lastRound = () => MAX_REPAIR_ROUNDS + (askedImageFacts ? 1 : 0) + (askedToResume ? 1 : 0) + (askedImagesFirst ? 1 : 0) + (askedBalanced ? 1 : 0) + (askedPictures ? 1 : 0) + continued;
@@ -621,6 +625,7 @@ export async function writeSpSchemePage(options) {
         : {}),
     });
     const answer = String(result?.content || '');
+    lastAnswer = answer;
     // The model ran out of room before its answer ended (the provider says so, or the page stops inside a script).
     const ranOut = result?.stopReason === 'length';
     if (!large && html0 && (ranOut || unclosedScript(extractHtml(answer)))) {
@@ -667,6 +672,7 @@ export async function writeSpSchemePage(options) {
     const pictures = html && !pictureProblems(html0 || (large ? large.page : '')).length ? pictureProblems(html) : [];
     const score = pageScore(summary) + gaps.length + (resumes ? 0 : 0.5) + (noMedia ? 0.75 : 0) + (unbalanced.length ? 0.25 : 0) + (pictures.length ? 0.6 : 0);
     if (html && (!best || score < best.score)) best = { html, summary, gaps, score, resumes };
+    if (html) latestHtml = html;
     // Blocks that could not be applied: that is all there is to fix this round.
     const fixes = large && !html ? summary.problems : pageFixList(summary);
     if (!html && taken.problems) unapplied = taken.problems;
@@ -733,6 +739,50 @@ export async function writeSpSchemePage(options) {
   // The image-facts round: not needed, answered OK (or its correction was worse and the page stands), or the page changed.
   const imageCheck = !askedImageFacts ? 'none' : (best?.html === factsHtml ? 'ok' : 'changed');
   if (!best) return { html: '', reply, rounds, repairs, imageCheck, passed: false, check: { ok: false, asIs: true, matchLevel: 'none', problems: unapplied || [{ path: '', message: 'The AI did not return a page.' }], mediaNotes: [], imagePlan: [], imageNote: '', unusedMedia: [], resumes: false, awaitsUpload: false, emptyFolders: [], exampleFiles: [] } };
+  // The page passed every check that reads it. Now it is opened: a real browser goes through it like a
+  // participant (pageWalkServer.mjs). A stop that proves a fault of the page gets one round to put it right,
+  // and the corrected page is kept only when it passes the reading checks and the walk no longer proves a fault.
+  // Anything else (no browser, an unsure stop, a page that needs the researcher's files) changes nothing.
+  let walked = null;
+  let walkCheck = 'none';
+  if (typeof walk === 'function' && best.summary.ok && !best.summary.asIs && !pageFixList(best.summary).length) {
+    report({ round: 0, why: 'walk', chars: 0 });
+    walked = await walkOnce(walk, best.html);
+    walkCheck = walkOutcome(walked);
+    if (walkCheck === 'broken' && best.html === latestHtml) {
+      rounds += 1;
+      report({ round: rounds - 1, why: 'walk-repair', chars: 0, problems: 1 });
+      // The round that ended the loop left its answer out of the conversation: it goes in before the walk's finding.
+      if (messages[messages.length - 1]?.role !== 'assistant') messages.push({ role: 'assistant', content: lastAnswer.slice(0, 200000) || '(empty answer)' });
+      messages.push(ask(problemsMessage([walkProblem(walked)])));
+      let fixed = null;
+      try {
+        const result = await chat({
+          ...route,
+          temperature: 0.2,
+          maxTokens: Math.min(Number(route.modelRecord?.maxTokens) || MAX_OUTPUT_TOKENS, MAX_OUTPUT_TOKENS),
+          messages,
+          ...(typeof onProgress === 'function'
+            ? { onProgress: (live) => report({ round: rounds - 1, why: 'walk-repair', problems: 1, chars: String(live?.text || '').length + Number(live?.toolChars || 0) }) }
+            : {}),
+        });
+        const taken = takePage(String(result?.content || ''));
+        const html = taken.html ? withPreviewShim(taken.html) : '';
+        const summary = html ? checkGeneratedPage(html) : null;
+        const more = html && html0 ? [...renamedChoiceValues(html0, html), ...lostRandomisation(html0, html, text)] : [];
+        if (summary?.ok && !summary.asIs && !pageFixList(summary).length && !more.length && result?.stopReason !== 'length') fixed = { html, summary };
+      } catch { /* the page that passed the reading checks stands */ }
+      if (fixed) {
+        report({ round: 0, why: 'walk', chars: 0 });
+        const again = await walkOnce(walk, fixed.html);
+        if (walkOutcome(again) !== 'broken') {
+          best = { html: fixed.html, summary: fixed.summary, gaps: gapsOf(fixed.html), score: pageScore(fixed.summary), resumes: pageReadsAnswers(fixed.html) };
+          walked = { ...again, repairedFrom: walkBrief(walked) };
+          walkCheck = 'fixed';
+        }
+      }
+    }
+  }
   const problems = pageFixList(best.summary);
   let imageFacts = pageImageFacts(best.html, mediaLibrary, mediaPrefix);
   // Files the page will never show: the model's answer to the image facts (else what the page's
@@ -757,6 +807,10 @@ export async function writeSpSchemePage(options) {
     imageCheck,
     // pictureCheck = the one-picture-per-round question: 'none' (not asked) | 'fixed' | 'kept' (asked, the page still has it).
     pictureCheck: !askedPictures ? 'none' : (pictureProblems(best.html).length ? 'kept' : 'fixed'),
+    // walkCheck = the server's walk of the page in a real browser: 'none' (not asked for) | 'passed' | 'fixed' (a proven
+    // fault, put right in one round) | 'broken' (a proven fault the page still has) | 'unsure' | 'not_walked' | 'skipped' (no browser).
+    walkCheck,
+    ...(walked ? { walk: walkBrief(walked) } : {}),
     // A new study written without images was asked once to show images: 'added' or 'kept-text' (the model did not).
     ...(askedImagesFirst ? { imagesFirst: pageShowsMedia(best.html) ? 'added' : 'kept-text' } : {}),
     // A large page: changed with blocks (how many were applied), its data set aside meanwhile (how many pieces).
@@ -874,3 +928,5 @@ export function renamedChoiceValues(currentHtml, nextHtml) {
   }
   return problems;
 }
+
+export { walkProblem };

@@ -19,6 +19,7 @@ import { buildExampleSite } from '../../src/lib/spScheme.js';
 import { extractEmbeddedScheme, flatElements } from '../../src/lib/spSiteCore.js';
 import { writeSpSchemePage, MAX_REPAIR_ROUNDS } from './spSchemeGenerate.mjs';
 import { pointedOutcome } from './pointedTargets.mjs';
+import { serverWalk } from './pageWalkServer.mjs';
 import { listProviderCredentials, listProviderProfiles, resolveAssistantBinding } from './credentials.mjs';
 import { loadActiveSubsidy } from './subsidy.mjs';
 import { normalizeSubsidyRoutes } from './subsidy.mjs';
@@ -394,6 +395,7 @@ export async function runModelBenchJob(env, job, { chat, write, resolveRoute = b
       currentHtml: prompt.currentHtml ? prompt.currentHtml() : '',
       mediaLibrary: prompt.mediaLibrary ? [...prompt.mediaLibrary] : null,
       pointed: prompt.pointed ? [...prompt.pointed] : null,
+      walk: serverWalk(env),
     });
     await save({
       ...base,
@@ -410,6 +412,9 @@ export async function runModelBenchJob(env, job, { chat, write, resolveRoute = b
       repairs: written.repairs,
       imageCheck: written.imageCheck,
       pictureCheck: written.pictureCheck,
+      // The page opened in a real browser: passed | fixed | broken | unsure | not_walked | skipped (no browser) | none.
+      walkCheck: written.walkCheck,
+      ...(written.walk ? { walk: written.walk } : {}),
       imagePlan: written.check.imagePlan || [],
       imageNote: written.check.imageNote || '',
       unusedMedia: written.check.unusedMedia || [],

@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { MAX_WALK_HTML_BYTES, walkPageOnServer } from './pageWalkServer.mjs';
+import { walkBrief, walkFaultText } from './pageWalkReport.mjs';
+import { MAX_WALK_HTML_BYTES, serverWalk, walkPageOnServer } from './pageWalkServer.mjs';
 
 function fakeBrowser({ verdict = { verdict: 'passed', ms: 12 }, fail = null, hang = false } = {}) {
   const seen = { closed: 0, url: null, html: null, pool: null };
@@ -60,5 +61,28 @@ describe('walkPageOnServer', () => {
     assert.equal((await walkPageOnServer({}, 'x'.repeat(MAX_WALK_HTML_BYTES + 1), { launch, origin: 'https://x.test' })).reason, 'page_too_large');
     assert.equal(seen.url, null);
     assert.equal((await walkPageOnServer({}, '<html></html>', { launch, origin: 'https://x.test' })).reason, 'browser_failed');
+  });
+});
+
+describe('the walk as the writer, the bench and the MCP import take it', () => {
+  it('is null without a browser binding, so nothing changes there', () => {
+    assert.equal(serverWalk({}), null);
+    assert.equal(serverWalk(null), null);
+  });
+
+  it('walks at the app\'s own address', async () => {
+    const { launch, seen } = fakeBrowser();
+    const walk = serverWalk({ BROWSER: {}, APP_URL: 'https://sp-survey.org' }, { launch });
+    const out = await walk('<html></html>');
+    assert.equal(seen.url, 'https://sp-survey.org/walk-runner');
+    assert.equal(out.ran, true);
+  });
+
+  it('says where a proven fault is, in one sentence', () => {
+    assert.equal(
+      walkFaultText({ kind: 'blank', screen: 'Rate', position: 3, total: 5 }),
+      'The platform opened the page in a real browser and went through it like a participant on the screen "Rate" (screen 3 of 5): the page put a picture on screen with no file address (an empty frame).',
+    );
+    assert.deepEqual(walkBrief({ ran: true, verdict: 'passed', kind: '', questions: null, extra: 1, ms: 5 }), { ran: true, verdict: 'passed', ms: 5 });
   });
 });
