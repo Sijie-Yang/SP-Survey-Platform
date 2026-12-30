@@ -159,3 +159,26 @@ describe('a round answered again ({ trial, shown }, question declared once)', ()
     expect(stored.trials.map((t) => t.value)).toEqual([1, 2]);
   });
 });
+
+describe('a matrix answered one row at a time with { key: row }', () => {
+  const [mx] = buildSiteQuestions(site([
+    { type: 'matrix', name: 'aspects', isRequired: true, rows: ['clean', 'green'], columns: ['1', '2', '3'] },
+  ]));
+
+  test('rows merge into one { row: column } answer that counts as answered', () => {
+    const one = applySiteAnswer(mx, undefined, '2', { key: 'clean' });
+    expect(one).toEqual({ ok: true, stored: { clean: '2' } });
+    const two = applySiteAnswer(mx, one.stored, 3, { key: 'green' });
+    expect(two).toEqual({ ok: true, stored: { clean: '2', green: '3' } });
+    expect(applySiteAnswer(mx, two.stored, '1', { key: 'clean' }).stored).toEqual({ clean: '1', green: '3' });
+  });
+
+  test('a wrong column is still refused, and null clears the row', () => {
+    expect(applySiteAnswer(mx, undefined, '9', { key: 'clean' }).ok).toBe(false);
+    expect(applySiteAnswer(mx, { clean: '2' }, null, { key: 'clean' })).toEqual({ ok: true, stored: null });
+  });
+
+  test('the whole object as before still works', () => {
+    expect(applySiteAnswer(mx, undefined, { clean: '1', green: '2' }).stored).toEqual({ clean: '1', green: '2' });
+  });
+});

@@ -617,6 +617,21 @@ export function exampleNamesFor(examples = [], folder = '', count = 0) {
  */
 export function applySiteAnswer(question, previous, value, { trial, shown, key, screen, shownAt, answeredAt } = {}, mediaIndex = null) {
   if (!question) return fail('Unknown question');
+  // A matrix answered one row at a time ({ key: row }, value = the column): keep it as the
+  // one { row: column } object the matrix stores. Taken as an image entry, every row was
+  // refused and the matrix never counted as answered, so complete() refused the participant.
+  if (question.kind === 'matrix' && key != null && shown == null && trial == null
+    && (question.rows || []).some((r) => r.value === String(key))
+    && (value == null || typeof value !== 'object')) {
+    const merged = previous && typeof previous === 'object' && !Array.isArray(previous) && !isTrialsAnswer(previous)
+      ? { ...previous } : {};
+    if (value == null) delete merged[String(key)];
+    else merged[String(key)] = value;
+    if (!Object.keys(merged).length) return { ok: true, stored: null };
+    const checked = validateSiteAnswer(question, merged);
+    if (!checked.ok) return fail(`${question.name}: ${checked.reason}`);
+    return { ok: true, stored: checked.value };
+  }
   // A question declared once (no trialCount) but answered by round ({ trial: 1, 2 … }):
   // each round used to overwrite the one before, so only the last round was kept.
   // Keep one entry per round instead (key "trial:N"); a plain first answer becomes round 0.
