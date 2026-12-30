@@ -759,6 +759,45 @@ describe('the server\'s walk of a page that passed the reading checks', () => {
     }
   });
 
+  it('asks about a new page the walk only got through by going past a screen, and keeps a correction that records more', async () => {
+    const base = await writeSpSchemePage({ chat: fakeChat([fenced(GOOD)]).chat, route: ROUTE, request: 'A study', mediaLibrary: [] });
+    const over = { ran: true, verdict: 'unsure', kind: 'passed_over', neverRecorded: ['top3', 'reason'] };
+    // The model says the page is right: nothing changes, one walk.
+    const ok = fakeChat([...Array(base.rounds).fill(fenced(GOOD)), 'OK']);
+    const w1 = walker([over]);
+    const kept = await writeSpSchemePage({ chat: ok.chat, route: ROUTE, request: 'A study', mediaLibrary: [], walk: w1.walk });
+    assert.equal(kept.walkCheck, 'unsure');
+    assert.equal(kept.html, base.html);
+    assert.equal(w1.seen.length, 1);
+    const asked = ok.calls[ok.calls.length - 1].messages;
+    assert.match(asked[asked.length - 1].content, /never recorded: top3, reason\./);
+    assert.match(asked[asked.length - 1].content, /answer with only: OK/);
+    // A correction after which fewer questions go unrecorded is kept.
+    const better = fakeChat([...Array(base.rounds).fill(fenced(GOOD)), fenced(FIXED)]);
+    const w2 = walker([over, { ran: true, verdict: 'passed' }]);
+    const fixed = await writeSpSchemePage({ chat: better.chat, route: ROUTE, request: 'A study', mediaLibrary: [], walk: w2.walk });
+    assert.equal(fixed.walkCheck, 'fixed');
+    assert.ok(fixed.html.includes('<!-- fixed -->'));
+    // One that records no more, or that the walk now proves broken, is not.
+    for (const second of [over, brokenWalk]) {
+      const same = fakeChat([...Array(base.rounds).fill(fenced(GOOD)), fenced(FIXED)]);
+      const out = await writeSpSchemePage({ chat: same.chat, route: ROUTE, request: 'A study', mediaLibrary: [], walk: walker([over, second]).walk });
+      assert.equal(out.walkCheck, 'unsure');
+      assert.equal(out.html, base.html);
+    }
+  });
+
+  it('does not ask about a page that is being changed, nor about another unsure stop', async () => {
+    const over = { ran: true, verdict: 'unsure', kind: 'passed_over', neverRecorded: ['top3'] };
+    const edit = fakeChat([fenced(GOOD.replace('</body>', '<!-- edited --></body>'))]);
+    const changed = await writeSpSchemePage({ chat: edit.chat, route: ROUTE, request: 'Change the title', currentHtml: GOOD, mediaLibrary: [], walk: walker([over]).walk });
+    assert.equal(changed.walkCheck, 'unsure');
+    assert.ok(!edit.calls.some((c) => /never recorded/.test(c.messages[c.messages.length - 1].content)));
+    const stays = fakeChat([fenced(GOOD)]);
+    await writeSpSchemePage({ chat: stays.chat, route: ROUTE, request: 'A study', mediaLibrary: [], walk: walker([{ ran: true, verdict: 'unsure', kind: 'stays', neverRecorded: ['top3'] }]).walk });
+    assert.ok(!stays.calls.some((c) => /never recorded/.test(c.messages[c.messages.length - 1].content)));
+  });
+
   it('never walks a page that did not pass the reading checks', async () => {
     const { chat } = fakeChat([fenced(PLAIN)]);
     const w = walker([brokenWalk]);

@@ -53,3 +53,15 @@ export function walkProblem(walked) {
     message: `${walkFaultText(walked).replace('opened the page', 'opened your page')} Fix the cause in the page's code. Keep every requirement for participants (never make a forward button always clickable, never drop a required question to get past this), and keep the wording, the questions and the look.`,
   };
 }
+
+/**
+ * The walk reached the end, but only by going past a screen, and these questions were never recorded.
+ * That proves nothing, so this is a question to the model, which may answer that the page is right.
+ */
+export function walkDoubt(walked) {
+  const names = (walked?.neverRecorded || []).slice(0, 10).join(', ');
+  return {
+    path: 'walk',
+    message: `The platform opened your page in a real browser and went through it like a participant. It reached the end only by going past a screen it could not finish, and these questions were never recorded: ${names}. This may be the platform's walk and not your page. Read the code of the screens that record these questions and check: after a participant does what the screen asks (for "pick 3", exactly 3 picks), is the forward button on and visible, does pressing it call SPSite.answer with a value of the declared kind, and does the page move on when that answer is accepted? If all of that holds, answer with only: OK. If you find a fault, fix it (keep every requirement for participants, the wording, the questions and the look) and answer with the complete corrected index.html in one \`\`\`html block.`,
+  };
+}
