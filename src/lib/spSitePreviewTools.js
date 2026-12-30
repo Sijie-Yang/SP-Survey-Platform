@@ -232,7 +232,10 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
   }
   function scene() { return sceneBody() + '#' + counters(); }
 
-  var BACK_RE = /\b(back|previous|prev|undo|again|over|restart|reset|close|pause|cancel|clear|remove|delete|replay)\b|上一|返回|重新|撤销|清除|删除|关闭|暂停|✕|×|‹|&lsaquo;/i;
+  // 取消 / 移除 / 上移 / 下移: the small buttons beside something already chosen ("your picks: 1st … [up] [down] [remove]").
+  // Pressed as a choice, 取消 took away the tile just picked, so a "pick 3 of 12" screen never unlocked and the
+  // walk went past it; the answer the page then sends was never tried (a refused one went unseen, 2026-12-30).
+  var BACK_RE = /\b(back|previous|prev|undo|again|over|restart|reset|close|pause|cancel|clear|remove|delete|replay)\b|上一|返回|重新|撤销|取消|移除|上移|下移|清除|删除|关闭|暂停|✕|×|‹|&lsaquo;/i;
   var FORWARD_RE = /\b(next|continue|start|begin|submit|finish|finished|done|proceed|go|ok|okay|i agree|agree|enter|confirm|save|send|complete|play|show|ready)\b|下一|继续|开始|提交|完成|确定|确认|进入|同意|保存|›|→|»|▶/i;
 
   // A language switch (EN | 中文) changes the words on screen and nothing else: pressing it is not an answer
