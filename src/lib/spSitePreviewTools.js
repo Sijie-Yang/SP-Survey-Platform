@@ -635,9 +635,11 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
         pointer(areas[i], 'up', x, y);
         try { areas[i].dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0 })); } catch (e) { /* old browser */ }
         did = true;
+        // One picture at a time, as a participant: a click that sends an answer gets its reply first. All
+        // pictures clicked in one go made a page that moves on in each reply move on several times.
+        await beat();
+        if (scene() !== here) return did;
       }
-      await wait(0);
-      if (scene() !== here) break;
     }
     return did;
   }
@@ -742,6 +744,14 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
   var lastLocked = null;
   var lockedTries = 0;
   // Try what a participant would do on this screen. Returns how it moved on, or ''.
+  // After a press inside one try: let the page's handlers run, and when the press sent an answer, wait for
+  // the platform's reply before the next press. A participant cannot press twice within a millisecond; the
+  // walk could, and a page that moves on in the reply of each save then moved on twice (a screen was
+  // jumped and the walk blamed the question on it, 2026-12-30).
+  async function beat() {
+    await wait(0);
+    if (inflight > 0) await replies();
+  }
   async function act(base, tapAll) {
     langOk = !!tapAll;
     var b = forwardButton();
@@ -810,10 +820,10 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
       press(items[from]);
       if (told) {
         // The message may go away at the first choice; that is not the next screen.
-        await wait(0);
+        await beat();
         if (scene() !== here || !document.contains(b)) { await calm(); return 'option'; }
       } else if (quick) {
-        await wait(0);
+        await beat();
         if (scene() !== here) {
           // A number beside the row that shows the choice just made ("4 / 7") reads like a trial counter.
           // The same pictures, fields and headings, with the choice and the forward button still the
@@ -854,7 +864,7 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
       var more = untapped();
       if (!more) break;
       press(more);
-      await wait(0);
+      await beat();
       if (scene() !== here) { await calm(); return 'option'; }
     }
     if (quick && !forwardButton() && await settle(base)) return 'option';
@@ -869,7 +879,7 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
       if (!item) break;
       var html = document.body.innerHTML;
       press(item);
-      await wait(0);
+      await beat();
       if (scene() !== here) { await calm(); return 'option'; }
       if (document.body.innerHTML === html) { dead += 1; continue; }
       dead = 0;
@@ -887,7 +897,7 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
     }
     // Every row answered and the button still off: rows that must differ from one another.
     if (!b && lockedForward() && spreadRadios()) {
-      await wait(0);
+      await beat();
       b = forwardButton();
       if (b) { press(b); if (await settle(base)) return 'button'; }
     }
