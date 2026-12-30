@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Alert, AlertTitle, Box, Button, CircularProgress, IconButton, Tooltip, Typography } from '@mui/material';
 import { AutoAwesome, CheckCircleOutline, InfoOutlined } from '@mui/icons-material';
-import { walkStudyPage } from '../../lib/spSiteWalk';
+import { walkStudyPage, WALK_DEAD_KINDS, WALK_UNSURE_KINDS } from '../../lib/spSiteWalk';
 import { askWalkStep } from '../../lib/agentApi';
 import { useL } from './studioUi';
 
@@ -111,11 +111,11 @@ export function undeclaredAnswerName(stuck) {
 // deadbox: the page can be finished, but clicking a choice's box does not tick it (only its words do).
 // goes_back: a button of the page sends participants back to a screen they finished, they answer it again over
 //   their earlier answers, and the page goes round without reaching the end.
-const DEAD_KINDS = new Set(['mismatch', 'broken', 'early_end', 'repeats', 'overwrites', 'unshown', 'blank', 'deadbox', 'unrecorded', 'screen_broken', 'goes_back']);
+const DEAD_KINDS = WALK_DEAD_KINDS;
 // halt: nothing more to press. stays: a screen of the contents was answered, pressed on, and the page stays.
 // loop: the page records and comes back to the same screen. refused: what the page recorded was refused in a
 // way a half-done screen also gives (a ranking with items left). long: out of steps or time.
-const UNSURE_KINDS = new Set(['halt', 'stays', 'loop', 'refused', 'long']);
+const UNSURE_KINDS = WALK_UNSURE_KINDS;
 
 // What the page is asked to add when it gives no contents (SPSite.screens / SPSite.showing).
 export function contentsRequest(L) {

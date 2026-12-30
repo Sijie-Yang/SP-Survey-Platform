@@ -72,6 +72,11 @@
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["AgentRunner"] }
   ],
+  // A real browser for the server's walk of a study page (worker-lib/agent/pageWalkServer.mjs).
+  // When it is not there or its time is used up, the walk is skipped and nothing else changes.
+  "browser": {
+    "binding": "BROWSER"
+  },
   "queues": {
     "producers": [
       { "binding": "AGENT_QUEUE", "queue": "sp-agent-runs" }
