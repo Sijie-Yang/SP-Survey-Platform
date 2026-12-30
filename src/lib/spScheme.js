@@ -109,12 +109,13 @@ export const SP_SITE_PREVIEW_SHIM = `${SITE_SHIM_START}
         }
         if (q.trialCount > 1) {
           q.trials = [];
-          for (var t = 0; t < q.trialCount; t += 1) { var m = draw(t); q.trials.push({ media: m, choices: choicesFor(m) }); }
+          for (var t = 0; t < q.trialCount; t += 1) { var m = draw(t); var tc = choicesFor(m); if (MEDIA_CHOICE[el.type]) m.forEach(function (x, i) { x.value = tc[i].value; }); q.trials.push({ media: m, choices: tc }); }
           if (!MEDIA_CHOICE[el.type]) { var same = choicesFor([]); if (same) q.choices = same; }
         } else {
           q.media = draw(0);
           var c = choicesFor(q.media);
           if (c) q.choices = c;
+          if (c && MEDIA_CHOICE[el.type]) q.media.forEach(function (x, i) { x.value = c[i].value; });
         }
         questions.push(q);
       });

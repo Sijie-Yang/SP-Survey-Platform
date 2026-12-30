@@ -52,6 +52,18 @@ describe('buildSiteQuestions', () => {
     ]);
   });
 
+  test('each drawn picture of a pick question carries its answer value (pages answer with item.value)', () => {
+    // Bench 2026-12-30 (qwen pick-zh): the page answered with q.media[i].value, which did not exist,
+    // so every tile was undefined and no participant could pick 3 of 12.
+    expect(byName.duel.trials[1].media.map((m) => m.value)).toEqual(['image_0', 'image_1']);
+    const [pick] = buildSiteQuestions({ pages: [{ name: 'p', elements: [{
+      type: 'imageranking', name: 'top3', maxSelectedChoices: 3,
+      mediaItems: media(4, 'k'), choices: media(4, 'k').map((m, i) => ({ value: `image_${i}`, imageLink: m.url })),
+    }] }] });
+    expect(pick.media.map((m) => m.value)).toEqual(['image_0', 'image_1', 'image_2', 'image_3']);
+    expect(byName.scales.media[0].value).toBeUndefined();
+  });
+
   test('a question with rounds has its text options at the question too, files stay per round', () => {
     // As on production (2026-12-17): "which elements do you notice" per image, 12 rounds; the page read question.choices.
     const [elements] = buildSiteQuestions({

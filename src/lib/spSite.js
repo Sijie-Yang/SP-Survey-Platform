@@ -94,6 +94,22 @@ function mediaItem(entry) {
   return { url, name: siteMediaName(entry.name || entry.imageName || String(url).split('?')[0].split('/').pop()), type: entry.type || 'image' };
 }
 
+/**
+ * A page that lets participants pick among the drawn pictures often answers with
+ * `item.value` of the media it shows: give each drawn file the answer value of its
+ * choice (matched by file, else by position), so such a page records instead of
+ * sending undefined for every picture.
+ */
+function withChoiceValues(media, choices) {
+  if (!Array.isArray(media) || !Array.isArray(choices) || !choices.length) return media;
+  const files = choices.filter((c) => !c.tie);
+  return media.map((m, i) => {
+    if (!m || m.value != null) return m;
+    const hit = files.find((c) => c.imageUrl && c.imageUrl === m.url) || (files.length === media.length ? files[i] : null);
+    return hit ? { ...m, value: hit.value } : m;
+  });
+}
+
 /** Media the platform drew for a (non-trial) question, in display order. */
 export function elementMedia(element = {}) {
   if (Array.isArray(element.mediaItems) && element.mediaItems.length) return element.mediaItems.map(mediaItem).filter(Boolean);
@@ -205,10 +221,11 @@ export function buildSiteQuestions(surveyJson, { language } = {}) {
       q.maxShapes = Number(element.maxAnnotations ?? 50);
     }
     if (trialCount > 1 && Array.isArray(element.trialMediaSets) && element.trialMediaSets.length) {
-      q.trials = element.trialMediaSets.slice(0, trialCount).map((set) => ({
-        media: (set || []).map(mediaItem).filter(Boolean),
-        choices: trialChoices(element, set, lang),
-      }));
+      q.trials = element.trialMediaSets.slice(0, trialCount).map((set) => {
+        const choices = trialChoices(element, set, lang);
+        const media = (set || []).map(mediaItem).filter(Boolean);
+        return { media: MEDIA_CHOICE_TYPES.has(element.type) ? withChoiceValues(media, choices) : media, choices };
+      });
       // Options that are the same in every round (text options, not the drawn files) are at the
       // question too, where a page looks first: a page that read only question.choices showed none.
       if (!MEDIA_CHOICE_TYPES.has(element.type)) {
@@ -223,6 +240,7 @@ export function buildSiteQuestions(surveyJson, { language } = {}) {
         choices = trialChoices(element, element.mediaItems, lang);
       }
       if (choices) q.choices = choices;
+      if (choices && MEDIA_CHOICE_TYPES.has(element.type)) q.media = withChoiceValues(q.media, choices);
     }
     if (trialCount > 1 && !q.trials) {
       q.trials = Array.from({ length: trialCount }, () => ({ media: q.media || [], choices: q.choices }));
