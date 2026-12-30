@@ -25,6 +25,7 @@ import { supabaseRest } from '../supabaseUserClient.mjs';
 import { createProject, guardQuery, sameDraftStamp, saveDraft } from './projectHandlers.mjs';
 import { deleteOwnedProject, loadOwned } from './projectLifecycle.mjs';
 import { keepReplacedPage } from './pageHistory.mjs';
+import { walkBrief, walkFaultText, walkOnce } from './pageWalkReport.mjs';
 import { scriptSyntaxProblems } from './pageScriptSyntax.mjs';
 import { undefinedNameProblems } from './pageUndefinedNames.mjs';
 import { flowProblems } from './pageFlowCheck.mjs';
@@ -665,6 +666,13 @@ export async function importSpScheme(env, ctx, args = {}, request) {
   // Nothing here opens the page, so its script is read instead: a syntax error, a name never defined, or a
   // screen with no way forward stops participants although the import itself is fine. Said, not refused.
   const pageProblems = pageScriptProblems(savedSite?.html);
+  // A caller that has a browser (the MCP import) also has the page opened and gone through like a participant.
+  // Reported only: the import is done either way.
+  let pageWalk = null;
+  if (typeof ctx.walk === 'function' && summary.hasSite && !summary.asIs && savedSite?.html) {
+    const walked = await walkOnce(ctx.walk, savedSite.html);
+    if (walked?.ran) pageWalk = walkBrief(walked);
+  }
   return {
     success: true,
     imported: true,
@@ -673,10 +681,13 @@ export async function importSpScheme(env, ctx, args = {}, request) {
     draftUpdatedAt: saved.draftUpdatedAt,
     summary,
     ...(pageProblems.length ? { pageProblems } : {}),
+    ...(pageWalk ? { pageWalk } : {}),
     media: { ...mediaReport, folders: summary.media.folders, ...(notes.length ? { note: notes.join(' ') } : {}) },
     links,
     next: [
       ...(pageProblems.length ? [`The page was imported, but reading its script found ${pageProblems.length === 1 ? 'a problem that stops' : 'problems that stop'} participants (pageProblems). Fix ${pageProblems.length === 1 ? 'it' : 'them'} and import again with projectId "${projectId}" and expectedDraftUpdatedAt "${saved.draftUpdatedAt}" before publishing.`] : []),
+      ...(pageWalk?.verdict === 'broken' ? [`${walkFaultText(pageWalk)} Participants would be stuck there (pageWalk). Fix it and import again with projectId "${projectId}" and expectedDraftUpdatedAt "${saved.draftUpdatedAt}" before publishing.`] : []),
+      ...(pageWalk?.verdict === 'unsure' ? ['The platform opened the imported page in a real browser but could not get through it by itself (pageWalk); that proves nothing about the page. Go through it once at links.preview before publishing.'] : []),
       // eslint-disable-next-line no-nested-ternary
       !summary.hasSite
         ? 'No page came with this package, so the survey uses the platform\'s standard look.'

@@ -1311,7 +1311,7 @@ async function callTool(env, auth, request, name, args = {}) {
     case 'sp_scheme_import': {
       requireScope(auth, 'surveys:write');
       requireScope(auth, 'media:write');
-      return toolResult(await importSpScheme(env, mcpCtx(auth), args, request));
+      return toolResult(await importSpScheme(env, { ...mcpCtx(auth), walk: (await import('../agent/pageWalkServer.mjs')).serverWalk(env) }, args, request));
     }
     case 'survey_download_url': {
       requireScope(auth, 'results:read');

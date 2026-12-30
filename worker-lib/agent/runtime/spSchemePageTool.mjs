@@ -18,6 +18,7 @@ import { updateProjectMeta } from '../projectHandlers.mjs';
 import { isContentFreeRequest } from './openingQuestion.mjs';
 import { loadOwned } from '../projectLifecycle.mjs';
 import { loadSampleLibrary } from '../sampleLibrary.mjs';
+import { serverWalk } from '../pageWalkServer.mjs';
 import { getDraft } from '../projectHandlers.mjs';
 import { modeToolError } from './modes.mjs';
 import { cleanPointed, pointedOutcome } from '../pointedTargets.mjs';
@@ -224,6 +225,8 @@ export function createSpSchemePageTool({
         mediaPrefix: row?.user_id ? `${row.user_id}/${projectId}/` : null,
         onProgress: typeof runCtx?.reportProgress === 'function' ? runCtx.reportProgress : null,
         pointed: targets,
+        // The page is opened in a real browser before it is saved; a proven fault gets one round (no browser: as before).
+        walk: io.walk !== undefined ? io.walk : serverWalk(env),
       }), stopAsked);
       if (written === STOPPED) return { ...STOPPED_RESULT };
       if (!written.passed) {
@@ -290,6 +293,7 @@ export function createSpSchemePageTool({
         ...(targets.length ? pointedResult(currentHtml, written.html, targets) : {}),
         // How many files the study's own library holds now (0: the preview shows sample pictures).
         libraryFiles: mediaLibrary.length,
+        ...(written.walk ? { walkCheck: written.walkCheck, walk: written.walk } : {}),
         questionCount: written.check.questionCount,
         matchLevel: written.check.matchLevel,
         ...(written.check.mediaNotes?.length ? { mediaNotes: written.check.mediaNotes } : {}),
