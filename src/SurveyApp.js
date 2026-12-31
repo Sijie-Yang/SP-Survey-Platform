@@ -366,6 +366,10 @@ export default function SurveyApp() {
     finalSurveyJson: JSON.parse(JSON.stringify(finalSurveyJson)),
     answerLanguage: answerLanguageRef.current,
     questionAnswerLanguages: { ...questionLanguageRef.current },
+    // When the participant first started and the seconds per page so far: a refresh or a
+    // continue link goes on timing from there, not from zero (else the response looks too fast).
+    ...(surveyStartedAtRef.current ? { startedAt: surveyStartedAtRef.current } : {}),
+    pageSeconds: { ...pageTimingRef.current },
     ...(progressTokenRef.current ? { progressToken: progressTokenRef.current } : {}),
   });
   const keepDraft = (payload, { now = false, leaving = false } = {}) => {
@@ -1489,6 +1493,13 @@ export default function SurveyApp() {
         if (draftToApply.displayedMediaCategories) {
           Object.keys(mediaCategoryTracker).forEach((k) => delete mediaCategoryTracker[k]);
           Object.assign(mediaCategoryTracker, draftToApply.displayedMediaCategories);
+        }
+        const keptStart = Number(draftToApply.startedAt);
+        if (Number.isFinite(keptStart) && keptStart > 0 && keptStart <= Date.now()) {
+          surveyStartedAtRef.current = keptStart;
+        }
+        if (draftToApply.pageSeconds && typeof draftToApply.pageSeconds === 'object') {
+          pageTimingRef.current = { ...draftToApply.pageSeconds };
         }
         if (draftToApply.participantId) {
           participantIdRef.current = draftToApply.participantId;
