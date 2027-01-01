@@ -1,7 +1,15 @@
 -- Admin dashboard (平台管理 → 平台增长): growth, conversion, and what the
 -- shared free AI model costs. Additive and idempotent; re-run the whole file
 -- in the Supabase SQL editor after changes. Needs site_growth_stats.sql,
--- ai_runtime.sql, forum.sql and site_feedback.sql to have been run before.
+-- ai_runtime.sql, forum.sql, site_feedback.sql and admin_users.sql to have
+-- been run before.
+--
+-- Our own accounts (public.internal_account_ids(): platform admins, accounts
+-- marked 内部 in 平台管理 → 用户, and Sijie's own e-mail addresses) are left
+-- out of every growth number: users, projects, responses to their projects,
+-- AI use, the top-projects list, forum and feedback counts. Their visits are
+-- not counted any more (record_site_visit below). What the AI cost (the
+-- money) still includes everything, because that is what was paid.
 --
 -- 1) public.ai_usage_log: one row per model call, written by the Worker with
 --    the service role (worker-lib/agent/usageLog.mjs). No browser access.
@@ -75,6 +83,57 @@ LEFT JOIN public.user_ai_provider_credentials c
 WHERE COALESCE(r.prompt_tokens, 0) + COALESCE(r.completion_tokens, 0) > 0
   AND NOT EXISTS (SELECT 1 FROM public.ai_usage_log l WHERE l.run_id = r.id);
 
+-- Our own accounts, left out of the growth numbers: platform admins, accounts
+-- an admin marked 内部 (internal) in 平台管理 → 用户, and Sijie's own e-mail
+-- addresses (so a new +alias sign-up is left out without marking it).
+CREATE OR REPLACE FUNCTION public.internal_account_ids()
+RETURNS SETOF UUID
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT a.user_id FROM public.admins a WHERE a.user_id IS NOT NULL
+  UNION
+  SELECT f.user_id FROM public.admin_user_followups f WHERE f.internal AND f.user_id IS NOT NULL
+  UNION
+  SELECT u.id FROM auth.users u
+  WHERE lower(u.email) LIKE 'sijieyangyang%@gmail.com'
+     OR lower(u.email) LIKE 'sijie.1.yang%@outlook.com'
+     OR lower(u.email) IN ('sijiey@mit.edu', 'sijiey@u.nus.edu');
+$$;
+
+REVOKE ALL ON FUNCTION public.internal_account_ids() FROM PUBLIC, anon, authenticated;
+
+-- Called by the browser once per tab session. p_new_visitor is true the first
+-- time this browser visits on a given UTC day (remembered in localStorage).
+-- A visit by a signed-in internal account is not counted and answers
+-- 'internal'; the browser then remembers to stop counting itself, also when
+-- signed out later. Otherwise answers 'counted'.
+DROP FUNCTION IF EXISTS public.record_site_visit(BOOLEAN);
+CREATE FUNCTION public.record_site_visit(p_new_visitor BOOLEAN DEFAULT FALSE)
+RETURNS TEXT
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF auth.uid() IS NOT NULL AND auth.uid() IN (SELECT public.internal_account_ids()) THEN
+    RETURN 'internal';
+  END IF;
+  INSERT INTO public.site_daily_visits AS v (day, visits, visitors)
+  VALUES ((now() AT TIME ZONE 'utc')::date, 1, CASE WHEN p_new_visitor THEN 1 ELSE 0 END)
+  ON CONFLICT (day) DO UPDATE
+    SET visits = v.visits + 1,
+        visitors = v.visitors + CASE WHEN p_new_visitor THEN 1 ELSE 0 END;
+  RETURN 'counted';
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.record_site_visit(BOOLEAN) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.record_site_visit(BOOLEAN) TO anon, authenticated;
+
 -- Everything the admin dashboard shows, as one JSON object:
 -- { generated_at, totals, recent, funnel, project_kinds, days[30], months[12],
 --   before, top_projects[10], ai: { since, all, d30, month, days[30], months[12],
@@ -101,22 +160,34 @@ BEGIN
   END IF;
 
   WITH
+  internal AS (SELECT id FROM public.internal_account_ids() AS t(id) WHERE id IS NOT NULL),
   resp AS (
-    SELECT project_id, (created_at AT TIME ZONE 'utc')::date AS d
-    FROM public.survey_responses
-    WHERE COALESCE((survey_metadata->>'researcher_mode')::BOOLEAN, FALSE) = FALSE
+    SELECT r.project_id, (r.created_at AT TIME ZONE 'utc')::date AS d
+    FROM public.survey_responses r
+    WHERE COALESCE((r.survey_metadata->>'researcher_mode')::BOOLEAN, FALSE) = FALSE
+      AND NOT EXISTS (
+        SELECT 1 FROM public.projects p JOIN internal i ON i.id = p.user_id
+        WHERE p.id = r.project_id
+      )
   ),
-  usr AS (SELECT id, (created_at AT TIME ZONE 'utc')::date AS d FROM auth.users),
+  usr AS (
+    SELECT id, (created_at AT TIME ZONE 'utc')::date AS d FROM auth.users
+    WHERE id NOT IN (SELECT id FROM internal)
+  ),
   prj AS (
     SELECT id, user_id, name, (created_at AT TIME ZONE 'utc')::date AS d, updated_at,
       (COALESCE(length(survey_config_draft->'spSite'->>'html'), 0) > 0
         OR COALESCE(length(survey_config_published->'spSite'->>'html'), 0) > 0) AS sp_scheme
     FROM public.projects
+    WHERE user_id IS NULL OR user_id NOT IN (SELECT id FROM internal)
   ),
   vis AS (SELECT day AS d, visits, visitors FROM public.site_daily_visits),
+  -- Every model call: the money totals use all of them (it was all paid);
+  -- counts of calls and users use only `ext` ones (not our own accounts).
   ai AS (
     SELECT l.*, (l.created_at AT TIME ZONE 'utc')::date AS d,
       (l.key_owner_id IS NOT NULL AND EXISTS (SELECT 1 FROM public.admins a WHERE a.user_id = l.key_owner_id)) AS ours,
+      (l.user_id IS NULL OR l.user_id NOT IN (SELECT id FROM internal)) AS ext,
       COALESCE(l.cost_usd, 0) AS cost
     FROM public.ai_usage_log l
   ),
@@ -144,10 +215,10 @@ BEGIN
       'visits', (SELECT COALESCE(SUM(visits), 0) FROM vis),
       'visitors', (SELECT COALESCE(SUM(visitors), 0) FROM vis),
       'visits_since', (SELECT MIN(d) FROM vis),
-      'forum_threads', (SELECT COUNT(*) FROM public.forum_threads WHERE NOT hidden),
-      'forum_posts', (SELECT COUNT(*) FROM public.forum_posts WHERE NOT hidden),
-      'feedback', (SELECT COUNT(*) FROM public.site_feedback),
-      'feedback_new', (SELECT COUNT(*) FROM public.site_feedback WHERE status = 'new')
+      'forum_threads', (SELECT COUNT(*) FROM public.forum_threads WHERE NOT hidden AND (author_id IS NULL OR author_id NOT IN (SELECT id FROM internal))),
+      'forum_posts', (SELECT COUNT(*) FROM public.forum_posts WHERE NOT hidden AND (author_id IS NULL OR author_id NOT IN (SELECT id FROM internal))),
+      'feedback', (SELECT COUNT(*) FROM public.site_feedback WHERE user_id IS NULL OR user_id NOT IN (SELECT id FROM internal)),
+      'feedback_new', (SELECT COUNT(*) FROM public.site_feedback WHERE status = 'new' AND (user_id IS NULL OR user_id NOT IN (SELECT id FROM internal)))
     ),
     -- Last 30 days vs the 30 days before.
     'recent', jsonb_build_object(
@@ -161,13 +232,13 @@ BEGIN
       'visits_prev', (SELECT COALESCE(SUM(visits), 0) FROM vis WHERE d >= v_d60 AND d < v_d30),
       'visitors', (SELECT COALESCE(SUM(visitors), 0) FROM vis WHERE d >= v_d30),
       'visitors_prev', (SELECT COALESCE(SUM(visitors), 0) FROM vis WHERE d >= v_d60 AND d < v_d30),
-      'forum_threads', (SELECT COUNT(*) FROM public.forum_threads WHERE NOT hidden AND created_at >= v_d30),
-      'feedback', (SELECT COUNT(*) FROM public.site_feedback WHERE created_at >= v_d30),
+      'forum_threads', (SELECT COUNT(*) FROM public.forum_threads WHERE NOT hidden AND created_at >= v_d30 AND (author_id IS NULL OR author_id NOT IN (SELECT id FROM internal))),
+      'feedback', (SELECT COUNT(*) FROM public.site_feedback WHERE created_at >= v_d30 AND (user_id IS NULL OR user_id NOT IN (SELECT id FROM internal))),
       -- Edited a project or used the AI in the last 30 days.
       'active_users', (
         SELECT COUNT(DISTINCT u) FROM (
           SELECT user_id AS u FROM prj WHERE updated_at >= v_d30
-          UNION SELECT user_id FROM ai WHERE d >= v_d30
+          UNION SELECT user_id FROM ai WHERE d >= v_d30 AND ext
         ) x WHERE u IS NOT NULL
       ),
       'active_projects', (SELECT COUNT(*) FROM resp_by_project WHERE last30 > 0)
@@ -227,22 +298,22 @@ BEGIN
       'estimated_since', (SELECT MIN(created_at) FROM ai WHERE estimated),
       'all', (
         SELECT jsonb_build_object(
-          'calls', COUNT(*),
+          'calls', COUNT(*) FILTER (WHERE ext),
           'free_usd', COALESCE(SUM(cost) FILTER (WHERE ours AND source = 'subsidy'), 0),
           'own_usd', COALESCE(SUM(cost) FILTER (WHERE ours AND source = 'user'), 0),
           'estimated_usd', COALESCE(SUM(cost) FILTER (WHERE ours AND estimated), 0),
-          'free_users', COUNT(DISTINCT user_id) FILTER (WHERE source = 'subsidy')
+          'free_users', COUNT(DISTINCT user_id) FILTER (WHERE source = 'subsidy' AND ext)
         ) FROM ai
       ),
       'd30', (
         SELECT jsonb_build_object(
-          'calls', COUNT(*),
-          'free_calls', COUNT(*) FILTER (WHERE source = 'subsidy'),
+          'calls', COUNT(*) FILTER (WHERE ext),
+          'free_calls', COUNT(*) FILTER (WHERE source = 'subsidy' AND ext),
           'free_usd', COALESCE(SUM(cost) FILTER (WHERE ours AND source = 'subsidy'), 0),
           'own_usd', COALESCE(SUM(cost) FILTER (WHERE ours AND source = 'user'), 0),
-          'free_users', COUNT(DISTINCT user_id) FILTER (WHERE source = 'subsidy'),
-          'ai_users', COUNT(DISTINCT user_id),
-          'byok_users', COUNT(DISTINCT user_id) FILTER (WHERE source = 'user' AND NOT ours),
+          'free_users', COUNT(DISTINCT user_id) FILTER (WHERE source = 'subsidy' AND ext),
+          'ai_users', COUNT(DISTINCT user_id) FILTER (WHERE ext),
+          'byok_users', COUNT(DISTINCT user_id) FILTER (WHERE source = 'user' AND NOT ours AND ext),
           'tokens', COALESCE(SUM(prompt_tokens + completion_tokens), 0),
           'cache_read_tokens', COALESCE(SUM(cache_read_tokens), 0),
           'prompt_tokens', COALESCE(SUM(prompt_tokens), 0)
@@ -259,7 +330,7 @@ BEGIN
           'day', to_char(days.d, 'YYYY-MM-DD'),
           'free_usd', (SELECT COALESCE(SUM(cost), 0) FROM ai WHERE ai.d = days.d AND ours AND source = 'subsidy'),
           'own_usd', (SELECT COALESCE(SUM(cost), 0) FROM ai WHERE ai.d = days.d AND ours AND source = 'user'),
-          'calls', (SELECT COUNT(*) FROM ai WHERE ai.d = days.d)
+          'calls', (SELECT COUNT(*) FROM ai WHERE ai.d = days.d AND ext)
         ) ORDER BY days.d), '[]'::jsonb)
         FROM days
       ),
@@ -268,13 +339,13 @@ BEGIN
           'month', to_char(months.m, 'YYYY-MM'),
           'free_usd', (SELECT COALESCE(SUM(cost), 0) FROM ai WHERE date_trunc('month', ai.d) = months.m AND ours AND source = 'subsidy'),
           'own_usd', (SELECT COALESCE(SUM(cost), 0) FROM ai WHERE date_trunc('month', ai.d) = months.m AND ours AND source = 'user'),
-          'calls', (SELECT COUNT(*) FROM ai WHERE date_trunc('month', ai.d) = months.m)
+          'calls', (SELECT COUNT(*) FROM ai WHERE date_trunc('month', ai.d) = months.m AND ext)
         ) ORDER BY months.m), '[]'::jsonb)
         FROM months
       ),
       'features', (
         SELECT COALESCE(jsonb_agg(f ORDER BY f.usd DESC, f.calls DESC), '[]'::jsonb) FROM (
-          SELECT feature, COUNT(*) AS calls, COUNT(DISTINCT user_id) AS users,
+          SELECT feature, COUNT(*) FILTER (WHERE ext) AS calls, COUNT(DISTINCT user_id) FILTER (WHERE ext) AS users,
             COALESCE(SUM(cost) FILTER (WHERE ours), 0) AS usd
           FROM ai WHERE d >= v_d30 GROUP BY feature
         ) f
@@ -296,7 +367,7 @@ BEGIN
             COALESCE(SUM(ai.prompt_tokens + ai.completion_tokens), 0) AS tokens,
             COALESCE(SUM(ai.cost), 0) AS usd, MAX(ai.created_at) AS last_at
           FROM ai LEFT JOIN auth.users u ON u.id = ai.user_id
-          WHERE ai.d >= v_d30 AND ai.source = 'subsidy'
+          WHERE ai.d >= v_d30 AND ai.source = 'subsidy' AND ai.ext
           GROUP BY u.email
           ORDER BY usd DESC, calls DESC
           LIMIT 15
