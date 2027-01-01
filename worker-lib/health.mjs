@@ -240,7 +240,10 @@ export function healthDeps(env, { supabaseRest, r2Backend }) {
         maxTokens: 1024,
         messages: [{ role: 'user', content: 'Reply with OK.' }],
       });
-      return null;
+      // Works, but turns itself off within 7 days: say so (the hourly check tells the admin).
+      const end = subsidy.expires_at ? Date.parse(subsidy.expires_at) : NaN;
+      const daysLeft = Number.isFinite(end) ? Math.ceil((end - Date.now()) / 86400000) : Infinity;
+      return daysLeft <= 7 ? { status: 'ok', code: `turns_off_in_${daysLeft}_days` } : null;
     },
   };
 }

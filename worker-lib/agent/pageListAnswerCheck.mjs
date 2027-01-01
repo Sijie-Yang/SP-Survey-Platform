@@ -114,6 +114,50 @@ export function objectAnswersToOneValue(html) {
   return [...found].map(([name, { type, kind }]) => ({ name, type, kind }));
 }
 
+/**
+ * A required question the page only reads and never answers.
+ *
+ * Bench 2027-01-01 (deepseek-v4.1-flash, "rate 30 street images on four scales"): the page declared
+ * `rate_scene` (imagerating, required) to get each round's picture, read it with
+ * `var q = SPSite.getQuestion('rate_scene')`, and recorded only the four scales. After the 30th image
+ * SPSite.complete() was refused ("required questions are unanswered: rate_scene") and every participant
+ * was stuck (checked on a real link: 0 of 3 fills saved). The walk-repair round did not put it right.
+ *
+ * Cautious on purpose: only a required question whose name is written in the scripts solely as
+ * `var x = SPSite.getQuestion('name')` (with `x` then used only for its fields: never `x.name`, never
+ * handed to a function) or `SPSite.getQuestion('name').field`. A name written anywhere else, or not at all, may be answered through a
+ * variable and is left alone.
+ */
+export function requiredNeverAnswered(html) {
+  const scheme = extractEmbeddedScheme(html);
+  if (!scheme || scheme.__invalid) return [];
+  const required = new Map();
+  flatElements(scheme.survey?.pages || scheme.pages || []).forEach(({ element }) => {
+    if (element?.name && element.isRequired === true && /^[\w-]+$/.test(element.name)) required.set(element.name, element.type);
+  });
+  if (!required.size) return [];
+  const code = inlineScripts(html).map((script) => String(script.code || '')).filter((text) => !/version:\s*'preview'/.test(text)).join('\n');
+  const found = [];
+  required.forEach((type, name) => {
+    const literal = new RegExp(`(['"\`])${name}\\1`, 'g');
+    const uses = code.match(literal)?.length || 0;
+    if (!uses) return;
+    const reads = [...code.matchAll(new RegExp(`\\b(?:var|let|const)\\s+([A-Za-z_$][\\w$]*)\\s*=\\s*SPSite\\s*\\.\\s*getQuestion\\(\\s*(['"])${name}\\2\\s*\\)\\s*[;\\n]`, 'g'))];
+    // `SPSite.getQuestion('name').trialCount`: a field read in place (not its name).
+    const fieldReads = [...code.matchAll(new RegExp(`SPSite\\s*\\.\\s*getQuestion\\(\\s*(['"])${name}\\1\\s*\\)\\s*\\.\\s*(\\w+)`, 'g'))].filter((m) => m[2] !== 'name');
+    if (reads.length + fieldReads.length !== uses) return;
+    const handedOn = reads.some(([, v]) => {
+      const x = v.replace(/\$/g, '\\$');
+      return new RegExp(`\\b${x}\\s*\\.\\s*name\\b`).test(code)
+        || new RegExp(`[(,]\\s*${x}\\s*[,)]`).test(code)
+        || new RegExp(`[=:]\\s*${x}\\s*[;,}\\n]`).test(code)
+        || new RegExp(`\\breturn\\s+${x}\\b`).test(code);
+    });
+    if (!handedOn) found.push({ name, type });
+  });
+  return found;
+}
+
 /** The same as problems for the page writer's repair round (lists to one choice, objects to one value): [{ path, message }]. */
 export function listAnswerProblems(html) {
   return [...listAnswersToOneChoice(html).map(({ name, type }) => ({
@@ -124,5 +168,8 @@ export function listAnswerProblems(html) {
     message: kind === 'choice'
       ? `"${name}" is declared as "${type}", which takes ONE of its choices, but the page sends an object (SPSite.answer("${name}", { ... })) with no choice value in it. The platform refuses that answer and the participant cannot go on. Send the chosen choice's value (e.g. "image_3"). If the participant picks or orders several, declare it so: ${/picker$/.test(type) ? `"multiSelect": true (the answer is the list of chosen values), or type "imageranking" with "maxSelectedChoices" for a top N in order` : 'type "checkbox" (a list), or "ranking" for an order'}.`
       : `"${name}" is declared as "${type}", which takes ${ONE_VALUE[kind]}, but the page sends an object (SPSite.answer("${name}", { ... })). The platform refuses that answer and the participant cannot go on. Send the value itself (e.g. SPSite.answer("${name}", rating, { trial, key, shown })); keep anything else the page wants to record in its own question (type "custom").`,
+  })), ...requiredNeverAnswered(html).map(({ name, type }) => ({
+    path: 'index.html',
+    message: `"${name}" ("${type}") is required, but the page only reads it (SPSite.getQuestion("${name}")) and never records it with SPSite.answer("${name}", ...). At the end SPSite.complete() is refused ("required questions are unanswered: ${name}") and every participant is stuck. Either record its answer on its screen (e.g. SPSite.answer("${name}", value, { trial: round })), or, if the page uses it only to get its pictures, set "isRequired": false on "${name}".`,
   }))];
 }

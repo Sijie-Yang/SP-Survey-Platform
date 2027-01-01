@@ -71,6 +71,8 @@ import SpBenchManagement from '../components/admin/SpBenchManagement';
 import ContentSubmissionManagement from '../components/admin/ContentSubmissionManagement';
 import NewsManagement from '../components/admin/NewsManagement';
 import SharedAssistantSubsidy from '../components/admin/SharedAssistantSubsidy';
+import { getAssistantSubsidy } from '../lib/adminSubsidyApi';
+import { freeModelExpiry } from '../lib/freeModelPrices';
 import AdminProjectResultsDialog from '../components/admin/AdminProjectResultsDialog';
 import AdminSpSchemeDiagnosisDialog from '../components/admin/AdminSpSchemeDiagnosisDialog';
 import { SP_SCHEME_KIND_LABELS, diagnoseSpSchemeProject, spSchemeOverviewSummary } from '../lib/spSchemeDiagnosis';
@@ -2552,6 +2554,30 @@ function LiveSurveyManagement() {
 
 // ─── Main AdminDashboard Page ────────────────────────────────────────────────
 
+/** Red bar above the tabs when the free models are about to turn themselves off (7 days) or already did. */
+function FreeModelExpiryBar({ onOpen }) {
+  const [ending, setEnding] = useState(null);
+  useEffect(() => {
+    let cancel = false;
+    getAssistantSubsidy()
+      .then((data) => { if (!cancel) setEnding(freeModelExpiry(data?.settings)); })
+      .catch(() => {});
+    return () => { cancel = true; };
+  }, []);
+  if (!ending) return null;
+  return (
+    <Alert
+      severity={ending.state === 'expired' ? 'error' : 'warning'}
+      sx={{ mb: 2 }}
+      action={<Button color="inherit" size="small" onClick={onOpen}>{tr('去设置', 'Open')}</Button>}
+    >
+      {ending.state === 'expired'
+        ? tr('免费模型已经自动关闭：没有自己 key 的用户现在用不了 AI。', 'The free models have turned off: users without their own key cannot use the AI now.')
+        : tr(`免费模型还有 ${ending.daysLeft} 天自动关闭，到期后没有自己 key 的用户就用不了 AI。`, `The free models turn off in ${ending.daysLeft} days; after that, users without their own key cannot use the AI.`)}
+    </Alert>
+  );
+}
+
 export default function AdminDashboard() {
   useLanguageRefresh();
   const navigate = useNavigate();
@@ -2659,6 +2685,7 @@ export default function AdminDashboard() {
           <Tab label={tr("Doc / News 审核", "Doc / News review")} />
         </Tabs>
       </Box>
+      <FreeModelExpiryBar onOpen={() => setTab(13)} />
       {tab === 0 && <SiteGrowthSection onOpenFreeModel={() => setTab(13)} onOpenFeedback={() => setTab(3)} />}
       {tab === 1 && <AdminUsersSection />}
       {tab === 2 && <LibraryUsage />}

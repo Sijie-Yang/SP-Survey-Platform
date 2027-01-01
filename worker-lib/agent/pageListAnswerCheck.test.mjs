@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildExampleSite } from '../../src/lib/spScheme.js';
-import { listAnswerProblems, listAnswersToOneChoice, objectAnswersToOneValue } from './pageListAnswerCheck.mjs';
+import { listAnswerProblems, listAnswersToOneChoice, objectAnswersToOneValue, requiredNeverAnswered } from './pageListAnswerCheck.mjs';
 import { checkGeneratedPage } from './spSchemeGenerate.mjs';
 
 const page = (js, extra = {}) => `<!doctype html><html><head><script type="application/json" id="sp-scheme">${JSON.stringify({
@@ -109,5 +109,39 @@ describe('objectAnswersToOneValue', () => {
     const summary = checkGeneratedPage(page(`SPSite.answer('score', { value: 3, played: true });`));
     assert.equal(summary.ok, false);
     assert.ok(summary.problems.some((p) => /"score" is declared as "rating", which takes a number on its scale, but the page sends an object/.test(p.message)));
+  });
+});
+
+describe('requiredNeverAnswered', () => {
+  const rated = (js) => page(js, { isRequired: true });
+
+  it('names a required question the page only reads for its pictures (bench 2027-01-01: rate 30 streets on four scales)', () => {
+    const html = rated(`var steps = [{ rounds: SPSite.getQuestion('park_pick').trialCount }];
+      var q = SPSite.getQuestion('park_pick');
+      show(q.trials[0].media[0].url, q.title);
+      SCALES.forEach(function (s) { SPSite.answer(s.name, picked[s.name], { trial: 0 }); });`);
+    assert.deepEqual(requiredNeverAnswered(html), [{ name: 'park_pick', type: 'imagepicker' }]);
+    const found = listAnswerProblems(html).find((p) => /only reads it/.test(p.message));
+    assert.match(found.message, /"park_pick" \("imagepicker"\) is required/);
+    assert.match(found.message, /"isRequired": false/);
+  });
+
+  it('leaves alone a question that is answered by its name', () => {
+    assert.deepEqual(requiredNeverAnswered(rated(`var q = SPSite.getQuestion('park_pick'); SPSite.answer('park_pick', 'image_0');`)), []);
+  });
+
+  it('leaves alone a question answered through the object it read', () => {
+    assert.deepEqual(requiredNeverAnswered(rated(`var q = SPSite.getQuestion('park_pick'); SPSite.answer(q.name, 'image_0');`)), []);
+    assert.deepEqual(requiredNeverAnswered(rated(`var q = SPSite.getQuestion('park_pick'); renderPick(q);`)), []);
+    assert.deepEqual(requiredNeverAnswered(rated(`var q = SPSite.getQuestion('park_pick'); var task = { question: q };`)), []);
+  });
+
+  it('leaves alone a name written anywhere else, or not at all', () => {
+    assert.deepEqual(requiredNeverAnswered(rated(`var NAMES = ['park_pick']; NAMES.forEach(function (n) { SPSite.answer(n, 'image_0'); });`)), []);
+    assert.deepEqual(requiredNeverAnswered(rated(`SPSite.questions().forEach(function (q) { SPSite.answer(q.name, 1); });`)), []);
+  });
+
+  it('leaves alone a question that is not required', () => {
+    assert.deepEqual(requiredNeverAnswered(page(`var q = SPSite.getQuestion('park_pick'); show(q.trials[0]);`)), []);
   });
 });

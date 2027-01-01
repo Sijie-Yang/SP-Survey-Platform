@@ -1,5 +1,6 @@
 import { supabaseRest } from '../supabaseUserClient.mjs';
 import { catalogModel } from './runtime/catalog.mjs';
+import { freeModelPriceUsd } from '../../src/lib/freeModelPrices.js';
 
 // One row per model call in public.ai_usage_log (supabase/platform_dashboard.sql),
 // so the admin dashboard can show what the shared free model costs.
@@ -41,7 +42,8 @@ export function usageRow(meter = {}, call = {}, usage = {}) {
   const prompt = count(usage.prompt_tokens);
   const completion = count(usage.completion_tokens);
   if (!prompt && !completion) return null;
-  const price = call.modelRecord?.cost || catalogModel(call.provider, call.model)?.cost || null;
+  // The hand-checked price of a free-model route first (the catalog lists 0 for them), else the catalog's.
+  const price = freeModelPriceUsd(call.provider, call.model) || call.modelRecord?.cost || catalogModel(call.provider, call.model)?.cost || null;
   const source = meter.source === 'subsidy' ? 'subsidy' : 'user';
   return {
     user_id: meter.userId || null,
