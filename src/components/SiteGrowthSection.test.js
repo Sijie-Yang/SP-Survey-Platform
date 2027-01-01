@@ -34,8 +34,10 @@ test('shows growth, free-model cost and who uses it', async () => {
   expect(screen.getByText('收到真实回答')).toBeInTheDocument();
   fireEvent.click(screen.getByText('设置'));
   expect(onOpenFreeModel).toHaveBeenCalled();
-  fireEvent.click(screen.getByText('近 12 个月'));
+  fireEvent.click(screen.getByText('全部时间（按月）'));
   expect(screen.getByText('每月开销')).toBeInTheDocument();
+  expect(screen.getByText('谁用过免费模型（全部时间）')).toBeInTheDocument();
+  expect(screen.getByText('回答最多的项目（全部时间）')).toBeInTheDocument();
 });
 
 test('falls back to the old panel until the SQL is run', async () => {
