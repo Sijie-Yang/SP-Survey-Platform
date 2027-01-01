@@ -19,6 +19,7 @@ import { getBenchPublic } from '../lib/spBenchApi';
 import StreetscapeAtmosphere from '../components/StreetscapeAtmosphere';
 import SiteFeedbackButton from '../components/SiteFeedbackButton';
 import HomeCiteButton from '../components/HomeCiteButton';
+import HomeCorePaper from '../components/HomeCorePaper';
 import HomePromptBox from '../components/HomePromptBox';
 import { PLATFORM_PAPER } from '../lib/platformCitation';
 import { revealRef } from '../lib/motion';
@@ -428,6 +429,8 @@ export default function LandingPage() {
               </Button>
             </Stack>
           </Box>
+
+          <HomeCorePaper language={language} label={t.landCorePaper} />
         </Container>
       </Box>
 
