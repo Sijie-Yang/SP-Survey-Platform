@@ -44,3 +44,13 @@ test('recordUsage never throws when the database is unavailable', async () => {
   const meter = usageMeter({}, { userId: 'u3', binding: { source: 'user' }, feature: 'translate' });
   await recordUsage(meter, { provider: 'deepseek', model: 'deepseek-flash' }, { prompt_tokens: 10, completion_tokens: 2 });
 });
+
+test('usageRow prices a free-model route the catalog lists at 0 from the checked price table', () => {
+  const row = usageRow(
+    { userId: 'u1', source: 'subsidy', keyOwnerId: 'admin', feature: 'assistant' },
+    { provider: 'qwen-dashscope', model: 'deepseek-v4.1-flash', modelRecord: { cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } } },
+    { prompt_tokens: 1_000_000, completion_tokens: 1_000_000 },
+  );
+  // ¥2 in + ¥8 out at 7.2 CNY per USD.
+  assert.ok(Math.abs(row.cost_usd - 10 / 7.2) < 1e-4, String(row.cost_usd));
+});

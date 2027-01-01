@@ -15,7 +15,8 @@ import {
 } from '@mui/material';
 import { getAssistantSubsidy, saveAssistantSubsidy } from '../../lib/adminSubsidyApi';
 import { useLanguageRefresh } from '../../contexts/RegionContext';
-import { tr } from '../../lib/adminLang';
+import { tr, adminIsZh } from '../../lib/adminLang';
+import { freeModelExpiry, freeModelPriceText } from '../../lib/freeModelPrices';
 
 function toLocalInput(value) {
   if (!value) return '';
@@ -122,6 +123,18 @@ export default function SharedAssistantSubsidy() {
           </Alert>
         ) : null}
 
+        {(() => {
+          const ending = freeModelExpiry(settings);
+          if (!ending) return null;
+          return (
+            <Alert severity={ending.state === 'expired' ? 'error' : 'warning'}>
+              {ending.state === 'expired'
+                ? tr('免费模型已经过了自动关闭时间，没有自己 key 的用户现在用不了 AI。把下面的时间往后改，再保存。', 'The free models passed their turn-off time: users without their own key cannot use the AI now. Move the time below later and save.')
+                : tr(`免费模型还有 ${ending.daysLeft} 天自动关闭。要继续开放，把下面的时间往后改，再保存。`, `The free models turn off in ${ending.daysLeft} days. To keep them open, move the time below later and save.`)}
+            </Alert>
+          );
+        })()}
+
         {!available.length ? (
           <Alert severity="warning">
             {tr("先到 Integrations 保存至少一个 provider 的 API key，才能把它设成免费模型。", "Save an API key for at least one provider in Integrations first, then you can make it a free model.")}
@@ -153,6 +166,17 @@ export default function SharedAssistantSubsidy() {
             />
           )}
         />
+
+        {selected.length ? (
+          <Box>
+            <Typography variant="body2" fontWeight={600}>{tr('模型价格', 'Model prices')}</Typography>
+            {selected.map((route) => (
+              <Typography key={route.value} variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                {route.label}：{freeModelPriceText(route.provider, route.model, adminIsZh())}
+              </Typography>
+            ))}
+          </Box>
+        ) : null}
 
         <TextField
           label={tr("自动关闭时间（可选）", "Turn off automatically at (optional)")}
