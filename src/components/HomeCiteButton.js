@@ -12,7 +12,7 @@ import { PUBLISHED_PLATFORM_PAPER, PLATFORM_PAPER } from '../lib/platformCitatio
  * /templates and /papers pages (same dialog, same citation).
  */
 export default function HomeCiteButton({
-  language, sx, label, size = 'large', variant = 'outlined', 'data-testid': testId,
+  language, sx, label, size = 'large', variant = 'outlined', inline = false, 'data-testid': testId,
 }) {
   const L = (en, zh) => uiPair(language, en, zh);
   const [open, setOpen] = useState(false);
@@ -53,16 +53,34 @@ export default function HomeCiteButton({
 
   return (
     <>
-      <Button
-        variant={variant}
-        size={size}
-        startIcon={<FormatQuote />}
-        onClick={() => { setOpen(true); setCopied(''); }}
-        sx={sx}
-        data-testid={testId}
-      >
-        {label || L('Cite', '引用')}
-      </Button>
+      {inline ? (
+        // A text link inside a citation line ("[Cite]" on the homepage Core Paper).
+        <Box
+          component="button"
+          type="button"
+          onClick={() => { setOpen(true); setCopied(''); }}
+          data-testid={testId}
+          sx={{
+            p: 0, m: 0, border: 0, bgcolor: 'transparent', color: 'inherit', font: 'inherit', cursor: 'pointer',
+            textDecoration: 'underline', textDecorationColor: 'rgba(255,255,255,0.5)',
+            '&:hover': { textDecorationColor: 'white' },
+            ...sx,
+          }}
+        >
+          {label || L('Cite', '引用')}
+        </Box>
+      ) : (
+        <Button
+          variant={variant}
+          size={size}
+          startIcon={<FormatQuote />}
+          onClick={() => { setOpen(true); setCopied(''); }}
+          sx={sx}
+          data-testid={testId}
+        >
+          {label || L('Cite', '引用')}
+        </Button>
+      )}
       <Dialog open={open} onClose={() => setOpen(false)} maxWidth="sm" fullWidth>
         <DialogTitle>{L('How to cite', '如何引用')}</DialogTitle>
         <DialogContent dividers>
