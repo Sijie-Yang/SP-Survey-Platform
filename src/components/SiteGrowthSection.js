@@ -522,7 +522,7 @@ export default function SiteGrowthSection({ onOpenFreeModel, onOpenFeedback }) {
         <Box>
           <Typography variant="h6" fontWeight={700}>{tr("平台增长", "Platform growth")}</Typography>
           <Typography variant="body2" color="text.secondary">
-            {tr("只有平台管理员能看到。更新于 ", "Only platform admins can see this. Updated ")}{new Date(d.generated_at || Date.now()).toLocaleString('zh-CN')}
+            {tr("只有平台管理员能看到。不含自己的账号（管理员、标为内部的账号、Sijie 的邮箱）；AI 花的钱仍全部算上。更新于 ", "Only platform admins can see this. Our own accounts (admins, accounts marked internal, Sijie's addresses) are left out; AI money spent still counts everything. Updated ")}{new Date(d.generated_at || Date.now()).toLocaleString('zh-CN')}
           </Typography>
         </Box>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>

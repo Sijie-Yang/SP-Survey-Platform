@@ -17,24 +17,9 @@ CREATE TABLE IF NOT EXISTS public.site_daily_visits (
 ALTER TABLE public.site_daily_visits ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.site_daily_visits FROM anon, authenticated;
 
--- Called by the browser once per tab session. p_new_visitor is true the first
--- time this browser visits on a given UTC day (remembered in localStorage).
-CREATE OR REPLACE FUNCTION public.record_site_visit(p_new_visitor BOOLEAN DEFAULT FALSE)
-RETURNS VOID
-LANGUAGE sql
-VOLATILE
-SECURITY DEFINER
-SET search_path = public
-AS $$
-  INSERT INTO public.site_daily_visits AS v (day, visits, visitors)
-  VALUES ((now() AT TIME ZONE 'utc')::date, 1, CASE WHEN p_new_visitor THEN 1 ELSE 0 END)
-  ON CONFLICT (day) DO UPDATE
-    SET visits = v.visits + 1,
-        visitors = v.visitors + CASE WHEN p_new_visitor THEN 1 ELSE 0 END;
-$$;
-
-REVOKE ALL ON FUNCTION public.record_site_visit(BOOLEAN) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.record_site_visit(BOOLEAN) TO anon, authenticated;
+-- public.record_site_visit() (called by the browser once per tab session)
+-- now lives in platform_dashboard.sql, because it must skip our own accounts
+-- (public.internal_account_ids()). Run that file after this one.
 
 -- Totals plus the last 12 months, oldest first:
 -- { users, projects, responses, visits, visitors, visits_30d, visitors_30d,

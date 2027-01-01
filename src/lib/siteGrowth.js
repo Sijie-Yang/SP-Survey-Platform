@@ -6,6 +6,10 @@ import { supabase } from './supabase';
 
 const SESSION_KEY = 'sp_site_visit_recorded';
 const DAY_KEY = 'sp_site_visitor_day';
+// Set once the server says this browser belongs to one of our own accounts
+// (admin, marked internal, Sijie's addresses): its visits never count again,
+// also when signed out later.
+const INTERNAL_KEY = 'sp_site_internal_browser';
 
 function safeGet(storage, key) {
   try { return storage?.getItem(key) ?? null; } catch { return null; }
@@ -20,6 +24,7 @@ let visitRecorded = false;
 export function recordSiteVisit() {
   if (visitRecorded || !supabase || typeof window === 'undefined') return;
   visitRecorded = true;
+  if (safeGet(window.localStorage, INTERNAL_KEY)) return;
   if (safeGet(window.sessionStorage, SESSION_KEY)) return;
   // Without session storage every page load would count; skip rather than inflate.
   if (!safeSet(window.sessionStorage, SESSION_KEY, '1')) return;
@@ -27,6 +32,9 @@ export function recordSiteVisit() {
   const newVisitor = safeGet(window.localStorage, DAY_KEY) !== today;
   if (newVisitor) safeSet(window.localStorage, DAY_KEY, today);
   Promise.resolve(supabase.rpc('record_site_visit', { p_new_visitor: newVisitor }))
+    .then((res) => {
+      if (res?.data === 'internal') safeSet(window.localStorage, INTERNAL_KEY, '1');
+    })
     .catch(() => {});
 }
 
