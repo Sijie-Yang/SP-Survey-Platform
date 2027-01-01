@@ -251,13 +251,16 @@ function AiCostSection({ ai = {}, subsidy, range, onOpenFreeModel }) {
   const d30 = ai.d30 || {};
   const month = ai.month || {};
   const all = ai.all || {};
-  const rows = range === '12m' ? (ai.months || []) : (ai.days || []);
+  const rows = range === 'all' ? (ai.months || []) : (ai.days || []);
   const points = rows.map((r) => ({ label: r.day || r.month, values: [Number(r.free_usd) || 0, Number(r.own_usd) || 0], calls: r.calls }));
-  const freeUsers = ai.free_users || [];
-  const features = ai.features || [];
-  const models = ai.models || [];
+  const allTime = range === 'all';
+  const span = allTime ? all : d30;
+  const freeUsers = (allTime ? ai.free_users_all : ai.free_users) || [];
+  const features = (allTime ? ai.features_all : ai.features) || [];
+  const models = (allTime ? ai.models_all : ai.models) || [];
   const ours30 = (Number(d30.free_usd) || 0) + (Number(d30.own_usd) || 0);
-  const cacheShare = cacheHitShare(d30.prompt_tokens, d30.cache_read_tokens);
+  const oursAll = (Number(all.free_usd) || 0) + (Number(all.own_usd) || 0);
+  const cacheShare = cacheHitShare(span.prompt_tokens, span.cache_read_tokens);
   const since = ai.since ? new Date(ai.since).toLocaleDateString('zh-CN') : null;
   const estimatedSince = ai.estimated_since ? new Date(ai.estimated_since).toLocaleDateString('zh-CN') : null;
 
@@ -272,11 +275,11 @@ function AiCostSection({ ai = {}, subsidy, range, onOpenFreeModel }) {
           <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, 1fr)' }, gap: 2.5 }}>
             <Kpi label={tr("本月 · 免费模型", "This month · free models")} value={formatUsd(month.free_usd)} hint={tr(`约 ${formatCny(month.free_usd)}`, `about ${formatCny(month.free_usd)}`)} />
             <Kpi label={tr("近 30 天 · 免费模型", "Last 30 days · free models")} value={formatUsd(d30.free_usd)} hint={tr(`${n(d30.free_calls)} 次调用 · ${n(d30.free_users)} 位用户`, `${n(d30.free_calls)} calls · ${n(d30.free_users)} users`)} />
-            <Kpi label={tr("近 30 天 · 你自己用", "Last 30 days · your own use")} value={formatUsd(d30.own_usd)} hint={tr(`合计 ${formatUsd(ours30)}（约 ${formatCny(ours30)}）`, `Total ${formatUsd(ours30)} (about ${formatCny(ours30)})`)} />
-            <Kpi label={tr("累计 · 免费模型", "All time · free models")} value={formatUsd(all.free_usd)} hint={tr(`${n(all.free_users)} 位用户用过`, `${n(all.free_users)} users have used them`)} />
+            <Kpi label={tr("累计 · 免费模型", "All time · free models")} value={formatUsd(all.free_usd)} hint={tr(`${n(all.free_calls)} 次调用 · ${n(all.free_users)} 位用户`, `${n(all.free_calls)} calls · ${n(all.free_users)} users`)} />
+            <Kpi label={allTime ? tr("累计 · 你自己用", "All time · your own use") : tr("近 30 天 · 你自己用", "Last 30 days · your own use")} value={formatUsd(allTime ? all.own_usd : d30.own_usd)} hint={tr(`合计 ${formatUsd(allTime ? oursAll : ours30)}（约 ${formatCny(allTime ? oursAll : ours30)}）`, `Total ${formatUsd(allTime ? oursAll : ours30)} (about ${formatCny(allTime ? oursAll : ours30)})`)} />
           </Box>
           <Box sx={{ mt: 3, mb: 1, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-            <Typography variant="body2" fontWeight={600}>{range === '12m' ? tr('每月开销', "Monthly cost") : tr('每天开销', "Daily cost")}</Typography>
+            <Typography variant="body2" fontWeight={600}>{range === 'all' ? tr('每月开销', "Monthly cost") : tr('每天开销', "Daily cost")}</Typography>
             <Legend items={[{ label: tr('免费模型（别人用）', "Free models (others)"), color: colors.free }, { label: tr('你自己用', "Your own use"), color: colors.own }]} />
           </Box>
           <MiniChart
@@ -292,7 +295,7 @@ function AiCostSection({ ai = {}, subsidy, range, onOpenFreeModel }) {
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '3fr 2fr' }, gap: 2, mt: 2 }}>
         <Card sx={cardSx}>
           <CardContent sx={{ p: 2.5 }}>
-            <Typography variant="body2" fontWeight={600} sx={{ mb: 1 }}>{tr("近 30 天谁在用免费模型", "Who used free models in the last 30 days")}</Typography>
+            <Typography variant="body2" fontWeight={600} sx={{ mb: 1 }}>{allTime ? tr("谁用过免费模型（全部时间）", "Who has used free models (all time)") : tr("近 30 天谁在用免费模型", "Who used free models in the last 30 days")}</Typography>
             {freeUsers.length ? (
               <Box sx={{ overflowX: 'auto' }}>
                 <Table size="small">
@@ -321,13 +324,13 @@ function AiCostSection({ ai = {}, subsidy, range, onOpenFreeModel }) {
                 </Table>
               </Box>
             ) : (
-              <Typography variant="body2" color="text.secondary">{tr("近 30 天没有人用免费模型。", "Nobody used free models in the last 30 days.")}</Typography>
+              <Typography variant="body2" color="text.secondary">{allTime ? tr("还没有人用过免费模型。", "Nobody has used free models yet.") : tr("近 30 天没有人用免费模型。", "Nobody used free models in the last 30 days.")}</Typography>
             )}
           </CardContent>
         </Card>
         <Card sx={cardSx}>
           <CardContent sx={{ p: 2.5 }}>
-            <Typography variant="body2" fontWeight={600} sx={{ mb: 1 }}>{tr("花在哪些功能上（近 30 天，你的 key）", "What it was spent on (last 30 days, your key)")}</Typography>
+            <Typography variant="body2" fontWeight={600} sx={{ mb: 1 }}>{allTime ? tr("花在哪些功能上（全部时间，你的 key）", "What it was spent on (all time, your key)") : tr("花在哪些功能上（近 30 天，你的 key）", "What it was spent on (last 30 days, your key)")}</Typography>
             {features.length ? (
               <Table size="small">
                 <TableBody>
@@ -350,7 +353,7 @@ function AiCostSection({ ai = {}, subsidy, range, onOpenFreeModel }) {
               </Typography>
             ) : null}
             <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
-              {tr("近 30 天共 ", "In the last 30 days ")}{n(d30.ai_users)}{tr(" 位用户用过 AI，其中 ", " users used AI, of whom ")}{n(d30.byok_users)}{tr(" 位用自己的 key（不算你的开销）。", " used their own key (not your cost).")}
+              {allTime ? tr("全部时间共 ", "All time: ") : tr("近 30 天共 ", "In the last 30 days ")}{n(span.ai_users)}{tr(" 位用户用过 AI，其中 ", " users used AI, of whom ")}{n(span.byok_users)}{tr(" 位用自己的 key（不算你的开销）。", " used their own key (not your cost).")}
             </Typography>
           </CardContent>
         </Card>
@@ -398,9 +401,12 @@ function FunnelSection({ funnel, recent, kinds }) {
   );
 }
 
-function TopProjects({ projects }) {
+function TopProjects({ projects, allTime }) {
   return (
-    <Section title={tr("近 30 天回答最多的项目", "Projects with the most responses, last 30 days")} subtitle={tr("不含研究者自己的测试回答", "Excluding researchers' own test responses")}>
+    <Section
+      title={allTime ? tr("回答最多的项目（全部时间）", "Projects with the most responses, all time") : tr("近 30 天回答最多的项目", "Projects with the most responses, last 30 days")}
+      subtitle={tr("不含研究者自己的预览和试填", "Excluding researchers' own previews and test fills")}
+    >
       <Card sx={cardSx}>
         <CardContent sx={{ p: 2.5 }}>
           {projects.length ? (
@@ -430,7 +436,7 @@ function TopProjects({ projects }) {
               </Table>
             </Box>
           ) : (
-            <Typography variant="body2" color="text.secondary">{tr("近 30 天没有项目收到回答。", "No project received responses in the last 30 days.")}</Typography>
+            <Typography variant="body2" color="text.secondary">{allTime ? tr("还没有项目收到回答。", "No project has received responses yet.") : tr("近 30 天没有项目收到回答。", "No project received responses in the last 30 days.")}</Typography>
           )}
         </CardContent>
       </Card>
@@ -500,13 +506,13 @@ export default function SiteGrowthSection({ onOpenFreeModel, onOpenFeedback }) {
   const daily = d.days || [];
   const monthly = d.months || [];
   const pointsFor = (key, cumulative) => {
-    if (range === '12m') {
+    if (range === 'all') {
       const values = cumulative ? runningTotal(monthly, key, before[key]) : monthly.map((m) => Number(m[key]) || 0);
       return monthly.map((m, i) => ({ label: m.month, values: [values[i]] }));
     }
     return daily.map((day) => ({ label: day.day, values: [Number(day[key]) || 0] }));
   };
-  const kind = (cumulative) => (range === '12m' && cumulative ? 'line' : 'bar');
+  const kind = (cumulative) => (range === 'all' && cumulative ? 'line' : 'bar');
   const visitsSince = totals.visits_since ? String(totals.visits_since).slice(0, 7) : null;
 
   const tiles = [
@@ -528,7 +534,7 @@ export default function SiteGrowthSection({ onOpenFreeModel, onOpenFeedback }) {
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
           <ToggleButtonGroup size="small" exclusive value={range} onChange={(_, v) => v && setRange(v)}>
             <ToggleButton value="30d">{tr("近 30 天（按天）", "Last 30 days (daily)")}</ToggleButton>
-            <ToggleButton value="12m">{tr("近 12 个月", "Last 12 months")}</ToggleButton>
+            <ToggleButton value="all">{tr("全部时间（按月）", "All time (monthly)")}</ToggleButton>
           </ToggleButtonGroup>
           <Tooltip title={tr("刷新", "Refresh")}>
             <span>
@@ -542,7 +548,7 @@ export default function SiteGrowthSection({ onOpenFreeModel, onOpenFeedback }) {
 
       <Section
         title={tr("概览", "Overview")}
-        subtitle={range === '12m'
+        subtitle={range === 'all'
           ? tr('大数字是累计；曲线是累计增长（访问是每月次数）。小字是近 30 天新增，和前 30 天比。', "Big numbers are totals; curves are cumulative growth (visits are per month). Small text is new in the last 30 days, compared with the 30 days before.")
           : tr('大数字是累计；柱子是每天新增。小字是近 30 天新增，和前 30 天比。', "Big numbers are totals; bars are new per day. Small text is new in the last 30 days, compared with the 30 days before.")}
       >
@@ -554,7 +560,7 @@ export default function SiteGrowthSection({ onOpenFreeModel, onOpenFeedback }) {
               value={totals[tile.key]}
               recent={recent[tile.key]}
               previous={recent[`${tile.key}_prev`]}
-              points={pointsFor(tile.key, tile.cumulative).filter((p) => tile.key !== 'visits' || range !== '12m' || !visitsSince || p.label >= visitsSince)}
+              points={pointsFor(tile.key, tile.cumulative).filter((p) => tile.key !== 'visits' || range !== 'all' || !visitsSince || p.label >= visitsSince)}
               kind={kind(tile.cumulative)}
               color={color}
               unit={tile.key === 'visits' ? tr(' 次', " visits") : ''}
@@ -569,7 +575,7 @@ export default function SiteGrowthSection({ onOpenFreeModel, onOpenFeedback }) {
       <AiCostSection ai={d.ai} subsidy={d.subsidy} range={range} onOpenFreeModel={onOpenFreeModel} />
       <FunnelSection funnel={d.funnel || {}} recent={recent} kinds={d.project_kinds || {}} />
       <GuestTrialSection />
-      <TopProjects projects={d.top_projects || []} />
+      <TopProjects allTime={range === 'all'} projects={(range === 'all' ? d.top_projects_all : d.top_projects) || []} />
       <CommunitySection totals={totals} recent={recent} onOpenFeedback={onOpenFeedback} />
     </Box>
   );

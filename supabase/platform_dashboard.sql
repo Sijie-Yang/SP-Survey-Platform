@@ -139,7 +139,10 @@ GRANT EXECUTE ON FUNCTION public.record_site_visit(BOOLEAN) TO anon, authenticat
 --   before, top_projects[10], ai: { since, all, d30, month, days[30], months[12],
 --   features[], models[], free_users[] }, subsidy }
 -- "ours" = calls paid with a platform admin's key (the free model given to
--- others, plus the admins' own use). Researcher test runs are not responses.
+-- others, plus the admins' own use). Researcher previews (researcher_mode) and
+-- test fills / practice (practice_mode) are not responses. The month series
+-- starts at the platform's first month, so "all time" really is all of it;
+-- *_all lists are the all-time versions of the 30-day lists.
 CREATE OR REPLACE FUNCTION public.get_platform_dashboard()
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -159,12 +162,17 @@ BEGIN
     RAISE EXCEPTION 'platform admins only' USING ERRCODE = '42501';
   END IF;
 
+  -- Months from the platform's first month (at least the last 12).
+  SELECT LEAST(v_m12, COALESCE(date_trunc('month', MIN(created_at) AT TIME ZONE 'utc')::date, v_m12))
+  INTO v_m12 FROM public.projects;
+
   WITH
   internal AS (SELECT id FROM public.internal_account_ids() AS t(id) WHERE id IS NOT NULL),
   resp AS (
     SELECT r.project_id, (r.created_at AT TIME ZONE 'utc')::date AS d
     FROM public.survey_responses r
     WHERE COALESCE((r.survey_metadata->>'researcher_mode')::BOOLEAN, FALSE) = FALSE
+      AND COALESCE((r.survey_metadata->>'practice_mode')::BOOLEAN, FALSE) = FALSE
       AND NOT EXISTS (
         SELECT 1 FROM public.projects p JOIN internal i ON i.id = p.user_id
         WHERE p.id = r.project_id
@@ -293,6 +301,16 @@ BEGIN
         LIMIT 10
       ) t
     ),
+    'top_projects_all', (
+      SELECT COALESCE(jsonb_agg(t ORDER BY t.total DESC, t.last30 DESC), '[]'::jsonb) FROM (
+        SELECT p.id, p.name, u.email AS owner_email, p.sp_scheme, rp.last30, rp.total
+        FROM resp_by_project rp
+        JOIN prj p ON p.id = rp.project_id
+        LEFT JOIN auth.users u ON u.id = p.user_id
+        ORDER BY rp.total DESC, rp.last30 DESC
+        LIMIT 10
+      ) t
+    ),
     'ai', jsonb_build_object(
       'since', (SELECT MIN(created_at) FROM ai WHERE NOT estimated),
       'estimated_since', (SELECT MIN(created_at) FROM ai WHERE estimated),
@@ -302,7 +320,12 @@ BEGIN
           'free_usd', COALESCE(SUM(cost) FILTER (WHERE ours AND source = 'subsidy'), 0),
           'own_usd', COALESCE(SUM(cost) FILTER (WHERE ours AND source = 'user'), 0),
           'estimated_usd', COALESCE(SUM(cost) FILTER (WHERE ours AND estimated), 0),
-          'free_users', COUNT(DISTINCT user_id) FILTER (WHERE source = 'subsidy' AND ext)
+          'free_users', COUNT(DISTINCT user_id) FILTER (WHERE source = 'subsidy' AND ext),
+          'free_calls', COUNT(*) FILTER (WHERE source = 'subsidy' AND ext),
+          'ai_users', COUNT(DISTINCT user_id) FILTER (WHERE ext),
+          'byok_users', COUNT(DISTINCT user_id) FILTER (WHERE source = 'user' AND NOT ours AND ext),
+          'cache_read_tokens', COALESCE(SUM(cache_read_tokens), 0),
+          'prompt_tokens', COALESCE(SUM(prompt_tokens), 0)
         ) FROM ai
       ),
       'd30', (
@@ -368,6 +391,36 @@ BEGIN
             COALESCE(SUM(ai.cost), 0) AS usd, MAX(ai.created_at) AS last_at
           FROM ai LEFT JOIN auth.users u ON u.id = ai.user_id
           WHERE ai.d >= v_d30 AND ai.source = 'subsidy' AND ai.ext
+          GROUP BY u.email
+          ORDER BY usd DESC, calls DESC
+          LIMIT 15
+        ) x
+      ),
+      'features_all', (
+        SELECT COALESCE(jsonb_agg(f ORDER BY f.usd DESC, f.calls DESC), '[]'::jsonb) FROM (
+          SELECT feature, COUNT(*) FILTER (WHERE ext) AS calls, COUNT(DISTINCT user_id) FILTER (WHERE ext) AS users,
+            COALESCE(SUM(cost) FILTER (WHERE ours), 0) AS usd
+          FROM ai GROUP BY feature
+        ) f
+      ),
+      'models_all', (
+        SELECT COALESCE(jsonb_agg(m ORDER BY m.usd DESC, m.calls DESC), '[]'::jsonb) FROM (
+          SELECT provider, model, COUNT(*) AS calls,
+            COALESCE(SUM(prompt_tokens), 0) AS prompt_tokens,
+            COALESCE(SUM(cache_read_tokens), 0) AS cache_read_tokens,
+            COALESCE(SUM(completion_tokens), 0) AS completion_tokens,
+            COALESCE(SUM(cost) FILTER (WHERE ours), 0) AS usd,
+            bool_or(ours AND cost_usd IS NULL) AS unpriced
+          FROM ai WHERE ours GROUP BY provider, model
+        ) m
+      ),
+      'free_users_all', (
+        SELECT COALESCE(jsonb_agg(x ORDER BY x.usd DESC, x.calls DESC), '[]'::jsonb) FROM (
+          SELECT u.email, COUNT(*) AS calls, COUNT(DISTINCT ai.project_id) AS projects,
+            COALESCE(SUM(ai.prompt_tokens + ai.completion_tokens), 0) AS tokens,
+            COALESCE(SUM(ai.cost), 0) AS usd, MAX(ai.created_at) AS last_at
+          FROM ai LEFT JOIN auth.users u ON u.id = ai.user_id
+          WHERE ai.source = 'subsidy' AND ai.ext
           GROUP BY u.email
           ORDER BY usd DESC, calls DESC
           LIMIT 15
