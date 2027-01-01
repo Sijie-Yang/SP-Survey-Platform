@@ -34,6 +34,12 @@ export const FREE_MODEL_PRICES = [
     checkedAt: '2027-01-01',
     source: ALIYUN_PRICES,
   },
+  // Models used before (own use or older free-model settings). Web-checked 2027-01-01; deepseek-v3.2 only
+  // from an Alibaba developer-community article (no official row found).
+  { provider: 'qwen-dashscope', model: 'qwen3.6-flash', currency: 'CNY', input: 1.2, output: 7.2, checkedAt: '2027-01-01', source: ALIYUN_PRICES },
+  { provider: 'qwen-dashscope', model: 'qwen3.8-max', currency: 'CNY', input: 12, output: 36, cacheRead: 1.5, checkedAt: '2027-01-01', source: ALIYUN_PRICES },
+  { provider: 'qwen-dashscope', model: 'deepseek-v4-flash', currency: 'CNY', input: 1, output: 2, cacheRead: 0.2, checkedAt: '2027-01-01', source: ALIYUN_PRICES },
+  { provider: 'qwen-dashscope', model: 'deepseek-v3.2', currency: 'CNY', input: 2, output: 3, checkedAt: '2027-01-01', source: 'https://developer.aliyun.com/article/1763163' },
 ];
 
 /** The checked price of a route, or null. */
