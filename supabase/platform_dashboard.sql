@@ -140,7 +140,8 @@ GRANT EXECUTE ON FUNCTION public.record_site_visit(BOOLEAN) TO anon, authenticat
 --   features[], models[], free_users[] }, subsidy }
 -- "ours" = calls paid with a platform admin's key (the free model given to
 -- others, plus the admins' own use). Researcher previews (researcher_mode) and
--- test fills / practice (practice_mode) are not responses. The month series
+-- test fills / practice (practice_mode) are not responses, nor are responses
+-- of deleted projects. The month series
 -- starts at the platform's first month, so "all time" really is all of it;
 -- *_all lists are the all-time versions of the 30-day lists.
 CREATE OR REPLACE FUNCTION public.get_platform_dashboard()
@@ -168,15 +169,16 @@ BEGIN
 
   WITH
   internal AS (SELECT id FROM public.internal_account_ids() AS t(id) WHERE id IS NOT NULL),
+  -- Only responses of projects that still exist: a deleted project's rows
+  -- stay in survey_responses with no owner to tell ours from theirs (mostly
+  -- old test and template projects), so they are left out.
   resp AS (
     SELECT r.project_id, (r.created_at AT TIME ZONE 'utc')::date AS d
     FROM public.survey_responses r
+    JOIN public.projects p ON p.id = r.project_id
     WHERE COALESCE((r.survey_metadata->>'researcher_mode')::BOOLEAN, FALSE) = FALSE
       AND COALESCE((r.survey_metadata->>'practice_mode')::BOOLEAN, FALSE) = FALSE
-      AND NOT EXISTS (
-        SELECT 1 FROM public.projects p JOIN internal i ON i.id = p.user_id
-        WHERE p.id = r.project_id
-      )
+      AND (p.user_id IS NULL OR p.user_id NOT IN (SELECT id FROM internal))
   ),
   usr AS (
     SELECT id, (created_at AT TIME ZONE 'utc')::date AS d FROM auth.users
