@@ -4,7 +4,7 @@ import {
   Chip, CircularProgress, Divider, Avatar, Stack,
 } from '@mui/material';
 import {
-  MenuBook, Collections, LibraryBooks,
+  Article, OpenInNew, MenuBook, Collections, LibraryBooks,
   AutoAwesome, BarChart, CloudUpload, Share, Public, GitHub, EmojiEvents,
 } from '@mui/icons-material';
 import { listPublicLiveSurveys, computeLiveStatus } from '../lib/liveSurveyManager';
@@ -18,8 +18,10 @@ import { tf } from '../contexts/adminI18n';
 import { getBenchPublic } from '../lib/spBenchApi';
 import StreetscapeAtmosphere from '../components/StreetscapeAtmosphere';
 import SiteFeedbackButton from '../components/SiteFeedbackButton';
+import HomeCiteButton from '../components/HomeCiteButton';
 import HomeCorePaper from '../components/HomeCorePaper';
 import HomePromptBox from '../components/HomePromptBox';
+import { PLATFORM_PAPER } from '../lib/platformCitation';
 import { revealRef } from '../lib/motion';
 import {
   isSpSchemeTemplate, SchemeExampleCard, TemplateCard, useTemplateLibrary,
@@ -339,21 +341,47 @@ export default function LandingPage() {
                 size="large"
                 onClick={() => navigate('/docs')}
                 startIcon={<MenuBook />}
-                sx={{ ...heroButtonSx(3, true), [PHONE]: { ...heroButtonSx(3, true)[PHONE], gridColumn: 'span 3' } }}
+                sx={heroButtonSx(3, true)}
               >
                 {t.navDocs}
               </Button>
               <Button
                 variant="outlined"
                 size="large"
-                href={GITHUB_REPO_URL}
+                href={PLATFORM_PAPER.pdf}
                 target="_blank"
                 rel="noopener noreferrer"
-                startIcon={<GitHub />}
-                sx={{ ...heroButtonSx(8, true), [PHONE]: { ...heroButtonSx(8, true)[PHONE], gridColumn: 'span 3' } }}
+                startIcon={<Article />}
+                data-testid="hero-read-paper"
+                sx={heroButtonSx(4, true)}
               >
-                {githubStars !== null ? `GitHub · ★ ${githubStars}` : 'GitHub'}
+                {t.landReadPaper}
               </Button>
+              <Button
+                variant="outlined"
+                size="large"
+                href={`https://doi.org/${PLATFORM_PAPER.doi}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                startIcon={<OpenInNew />}
+                data-testid="hero-epb"
+                sx={heroButtonSx(5, true)}
+              >
+                {t.landEpbJournal}
+              </Button>
+              <Button
+                variant="outlined"
+                size="large"
+                href={PLATFORM_PAPER.researchGate}
+                target="_blank"
+                rel="noopener noreferrer"
+                startIcon={<Article />}
+                data-testid="hero-researchgate"
+                sx={heroButtonSx(6, true)}
+              >
+                ResearchGate
+              </Button>
+              <HomeCiteButton language={language} sx={heroButtonSx(7, true)} />
             </Stack>
 
             {/* One tap to the two libraries, right under the main buttons. */}
@@ -388,6 +416,17 @@ export default function LandingPage() {
                   {label}
                 </Button>
               ))}
+              <Button
+                variant="outlined"
+                size="large"
+                href={GITHUB_REPO_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                startIcon={<GitHub />}
+                sx={heroButtonSx(8, true)}
+              >
+                {githubStars !== null ? `GitHub · ★ ${githubStars}` : 'GitHub'}
+              </Button>
             </Stack>
           </Box>
 
