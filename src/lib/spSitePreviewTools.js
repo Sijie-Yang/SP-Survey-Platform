@@ -306,7 +306,9 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
   function groupKey(el) {
     if (el.name) return el.type + ':' + el.name;
     var box = el.closest('fieldset,[role=radiogroup],tr,li,.row,.item,.q,div');
-    return el.type + ':box:' + (box ? Array.prototype.indexOf.call(document.querySelectorAll('*'), box) : 0);
+    // No box around it at all (two "I agree" ticks straight in a <section>): each stands alone. They used
+    // to fall into one group, only the first was ticked, and a page that works was reported as stuck.
+    return el.type + ':box:' + Array.prototype.indexOf.call(document.querySelectorAll('*'), box || el);
   }
   // Ticks one radio or checkbox the way a participant does: on its box when the box is on screen, else on
   // its words. A box that stays empty after its own click while its words tick it is a page fault (the page
@@ -327,6 +329,24 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
       }
     }
     if (!pick.checked) { pick.checked = true; pick.dispatchEvent(new Event('input', { bubbles: true })); pick.dispatchEvent(new Event('change', { bubbles: true })); }
+  }
+  // One more tick in a group of checkboxes that has a tick already and an empty box left. For a screen whose
+  // forward button did nothing with one tick: "I am the guardian" and "I am the child" in one box both have
+  // to be ticked. On a fresh screen no group has a tick yet, so nothing is touched.
+  function tickOneMore() {
+    var groups = {};
+    Array.prototype.slice.call(document.querySelectorAll('input[type=checkbox]')).forEach(function (el) {
+      if (el.disabled) return;
+      var lab = el.closest('label') || (el.id && document.querySelector('label[for="' + el.id + '"]'));
+      if (visible(el) || (lab && visible(lab))) (groups[groupKey(el)] = groups[groupKey(el)] || []).push(el);
+    });
+    var keys = Object.keys(groups);
+    for (var i = 0; i < keys.length; i += 1) {
+      var list = groups[keys[i]];
+      var rest = list.filter(function (el) { return !el.checked; });
+      if (rest.length && rest.length < list.length) { tick(rest[0]); return true; }
+    }
+    return false;
   }
   var rangeTurn = 0;
   function fillInputs() {
@@ -763,9 +783,29 @@ export const SP_SITE_PREVIEW_TOOLS_SOURCE = String.raw`
     if (b) {
       press(b);
       if (await settle(base)) {
-        if (!(document.contains(b) && visible(b) && scene() === here && emptyGroups())) return 'button';
+        if (!(document.contains(b) && visible(b) && scene() === here && emptyGroups())) {
+          if (!(document.contains(b) && visible(b) && scene() === here)) return 'button';
+          // Same screen, same button, and a group of ticks is only partly ticked: the page may want them
+          // all. One more tick and the button again, until the screen changes or every box is ticked.
+          for (var more = 0; more < 8 && tickOneMore(); more += 1) {
+            await wait(8);
+            var before = signature();
+            press(b);
+            await settle(before);
+            if (!(document.contains(b) && visible(b) && scene() === here)) break;
+          }
+          return 'button';
+        }
         told = true;
         base = signature();
+      } else if (document.contains(b) && visible(b) && scene() === here) {
+        // The press changed nothing at all: the same, one more tick and the button again.
+        for (var extra = 0; extra < 8 && tickOneMore(); extra += 1) {
+          await wait(8);
+          var was = signature();
+          press(b);
+          if (await settle(was) && !(document.contains(b) && visible(b) && scene() === here)) return 'button';
+        }
       }
     }
     // Clickable choices. First one per group (a rating row, a pair of
