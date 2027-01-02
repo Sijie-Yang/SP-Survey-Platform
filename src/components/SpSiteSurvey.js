@@ -239,9 +239,6 @@ export default function SpSiteSurvey({ model, surveyJson, language, mediaPool = 
             description: model.description || '',
             language: language || surveyJson.locale || 'en',
             ...(continueLink ? { continueLink } : {}),
-            // An empty library filled with the platform's sample pictures: a try-out (recorded as a test fill),
-            // so the page is told it runs as a preview and does not hold out for the real files.
-            ...(previewLibrary ? { preview: true } : {}),
             ...(siteBalanceBoot(surveyJson._spBalance) ? { balance: siteBalanceBoot(surveyJson._spBalance) } : {}),
           }}
           services={services}
