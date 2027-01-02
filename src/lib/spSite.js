@@ -569,12 +569,36 @@ export function sitePreviewMediaFolders(pool = [], config = {}) {
     const set = sampleSetFor({ folder: name, examples: own, html: names.size === 1 ? html : '', available: Object.keys(sets) });
     const samples = (set && sets[set]) || (general(kind).length ? general(kind) : items);
     if (!samples.length) return;
+    // A page that draws more files than the usual number of samples (SPSite.draw('images', 50)) gets that many.
+    const count = Math.max(SITE_PREVIEW_FOLDER_ITEMS, pageDrawCount(html, name));
     const files = own.length
-      ? exampleNamesFor(own, name, SITE_PREVIEW_FOLDER_ITEMS)
-      : standInNames(samples.map((item) => item.name), SITE_PREVIEW_FOLDER_ITEMS);
-    out[name] = files.map((file, i) => ({ ...samples[i % samples.length], name: file, folder: '' }));
+      ? exampleNamesFor(own, name, count)
+      : standInNames(samples.map((item) => item.name), count);
+    // When the page draws more files than there are samples, a sample used again keeps its picture under
+    // its own address (#2, #3 …): a page that checks that no file comes twice can still be clicked through.
+    const ownAddress = pageDrawCount(html, name) > samples.length;
+    out[name] = files.map((file, i) => {
+      const sample = samples[i % samples.length];
+      const round = Math.floor(i / samples.length) + 1;
+      return { ...sample, url: ownAddress && round > 1 ? `${String(sample.url).split('#')[0]}#${round}` : sample.url, name: file, folder: '' };
+    });
   });
   return out;
+}
+
+/** Most samples one folder is given while the library is empty. */
+export const SITE_PREVIEW_FOLDER_MAX = 200;
+
+/** The largest number of files the page draws from this folder at once (SPSite.draw('folder', n), literal n); 0 when none. */
+export function pageDrawCount(html, folder) {
+  const want = String(folder || '').replace(/^\/+|\/+$/g, '');
+  const re = /SPSite\s*\.\s*draw\s*\(\s*(['"`])([^'"`]*)\1\s*,\s*(\d{1,4})\s*[,)]/g;
+  let most = 0;
+  let m;
+  while ((m = re.exec(String(html || '')))) {
+    if (m[2].replace(/^\/+|\/+$/g, '') === want) most = Math.max(most, Number(m[3]));
+  }
+  return Math.min(SITE_PREVIEW_FOLDER_MAX, most);
 }
 
 /** The samples' own names, then the same names numbered on (a_2.jpg …), `count` in all. */
