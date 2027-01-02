@@ -39,3 +39,17 @@ test('street pictures stay the general samples; street sounds come from the stre
   const sounds = sitePreviewMediaFolders(pool, { spSite: { html: "<title>城市声景</title><script>new Audio(SPSite.getMedia('sounds')[0].url)</script>" } });
   expect(sounds.sounds[0].url).toBe('https://m/skill-preview/street/t.mp3');
 });
+
+test('a page that draws more files than the usual samples gets that many, each under its own name and address', () => {
+  const few = Array.from({ length: 40 }, (_, i) => ({ url: `https://m/skill-preview/s${i}.jpg`, name: `s${i}.jpg`, folder: '' }));
+  const html = "<img><script>SPSite.draw('images', 50)</script>";
+  const images = sitePreviewMediaFolders(few, { spSite: { html } }).images;
+  expect(images).toHaveLength(50);
+  expect(new Set(images.map((m) => m.name)).size).toBe(50);
+  expect(new Set(images.map((m) => m.url)).size).toBe(50);
+  expect(images[40].url).toBe('https://m/skill-preview/s0.jpg#2');
+  // A page that asks for no more than the usual number is given what it got before.
+  expect(sitePreviewMediaFolders(few, { spSite: { html: "<img><script>SPSite.draw('images', 6)</script>" } }).images).toHaveLength(40);
+  // Never more than the cap.
+  expect(sitePreviewMediaFolders(few, { spSite: { html: "<img><script>SPSite.draw('images', 5000)</script>" } }).images.length).toBeLessThanOrEqual(200);
+});
