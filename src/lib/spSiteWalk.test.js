@@ -536,3 +536,11 @@ describe('withScreens: what opening every screen of the contents adds', () => {
     expect(withScreens({ ran: false, reason: 'no page' }, opened())).toEqual({ ran: false, reason: 'no page' });
   });
 });
+
+test('a page that draws 50 files at once gets 50 stand-in files when the library is empty', () => {
+  const html = "<script>SPSite.onReady(function(){ SPSite.draw('images', 50); });</script>";
+  const config = { pages: [{ name: 'p', elements: [{ type: 'radiogroup', name: 'q', choices: ['a'] }] }], spSite: { html, mediaFolders: ['images'] } };
+  const boot = walkBoot(config, []);
+  expect(boot.media.images).toHaveLength(50);
+  expect(new Set(boot.media.images.map((m) => m.name)).size).toBe(50);
+});

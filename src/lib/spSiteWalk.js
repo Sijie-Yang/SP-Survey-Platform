@@ -23,7 +23,7 @@
  * Browser only (Studio). Images are plain coloured placeholders under the
  * library's own file names, so no file is downloaded.
  */
-import { applySiteAnswer, buildSiteQuestions, exampleNamesFor, folderMediaKind, missingRequired, prepareSiteDocument, siteMediaFolderNames, siteMediaFolders, SITE_MEDIA_ROOT } from './spSite';
+import { applySiteAnswer, buildSiteQuestions, exampleNamesFor, folderMediaKind, pageDrawCount, missingRequired, prepareSiteDocument, siteMediaFolderNames, siteMediaFolders, SITE_MEDIA_ROOT } from './spSite';
 import { pagePicksFilesByName } from './spSiteCore';
 import { questionsWithRepeatedRounds } from './roundSnapshots.js';
 import { SP_SITE_PREVIEW_TOOLS_SOURCE } from './spSitePreviewTools';
@@ -95,7 +95,9 @@ export function walkBoot(config, pool = [], projectPrefix = null, { pad = true }
       const where = folder === SITE_MEDIA_ROOT ? '' : folder;
       const own = examples.length ? exampleNamesFor(examples, where, 0) : [];
       const type = folderMediaKind(html, where, own);
-      const stand = own.length ? exampleNamesFor(own, where, STAND_IN_FILES) : plain(STAND_IN_FILES);
+      // As many as the page draws at once when that is more (SPSite.draw('images', 50)), as the preview gives.
+      const count = Math.max(STAND_IN_FILES, pageDrawCount(html, where));
+      const stand = own.length ? exampleNamesFor(own, where, count) : plain(count);
       return stand.map((name) => ({ name, folder: where, type }));
     });
   } else if (wanted.length && !byName && fake.length < STAND_IN_FILES) {
