@@ -320,7 +320,19 @@ export function libraryReplyFacts(content, lastTry) {
 // own change "not saved" and told the researcher its earlier reply had been wrong.
 export const UNDONE_NOTE = 'The researcher pressed "Undo last AI change" after your last change: the study is back to the version before that change, on purpose. That change is gone because they took it back, not because it failed. Do not bring it back or call it missing unless they ask for it again.';
 
-export function notDoneReminder({ intent = {}, hasAnalysisTools = false, hasStudyTools = false, held = () => false, firstPage = false } = {}) {
+/**
+ * The platform's own line when a request named a setting of the study next to a page change ("将问卷名称统一
+ * 修改为 …" in a long list of page changes), the page was changed and no setting was. Seen on production
+ * (2027-01-02): reminded about the setting after the page was saved, the model replaced its report of the
+ * page with "so nothing was changed". The facts are known here, so the platform states them itself.
+ */
+export function settingLeftNote(message = '') {
+  return /[一-鿿]/.test(String(message || ''))
+    ? '（平台核对：这次改的是问卷页面。研究在平台上的名称、备注和答卷上限没有改动，需要修改的话，告诉我要改成什么。）'
+    : '(Platform check: this reply changed the survey page. The study\'s name, description and response limit on the platform were not changed; tell me what to set if you want them changed.)';
+}
+
+export function notDoneReminder({ intent = {}, hasAnalysisTools = false, hasStudyTools = false, held = () => false, firstPage = false, onSettingLeft = null } = {}) {
   const wantsAnalysis = Boolean(intent.resultsAnalysis && hasAnalysisTools);
   const wantsPublish = Boolean(intent.publishNow && hasStudyTools);
   const wantsSetting = Boolean(intent.projectMeta && hasStudyTools);
@@ -334,9 +346,16 @@ export function notDoneReminder({ intent = {}, hasAnalysisTools = false, hasStud
   const wantsData = Boolean(intent.dataDownload && hasStudyTools);
   if (!wantsAnalysis && !wantsPublish && !wantsSetting && !wantsRecruitment && !wantsLibrary && !wantsRestore && !wantsCopy && !wantsData) return null;
   return (content, { succeeded = [] } = {}) => {
+    // Asked again at every would-be final reply: the answer is for the reply as it stands now.
+    if (typeof onSettingLeft === 'function') onSettingLeft(false);
     if (held()) return '';
     if (wantsAnalysis && !succeeded.some((name) => RESULTS_ANALYSIS_TOOLS.includes(name) || name === 'survey_results_summary')) return ANALYSIS_NOT_MADE_NOTE;
-    if (wantsSetting && !succeeded.some((name) => name === STUDY_SETTINGS_TOOL || name === 'survey_update_project')) return SETTINGS_NOT_DONE_NOTE;
+    if (wantsSetting && !succeeded.some((name) => name === STUDY_SETTINGS_TOOL || name === 'survey_update_project')) {
+      // The page was written in this reply: the model is not sent back (its report of the page stands), and
+      // the platform adds the line about the setting itself (settingLeftNote).
+      if (!succeeded.includes(SP_SCHEME_WRITE_TOOL)) return SETTINGS_NOT_DONE_NOTE;
+      if (typeof onSettingLeft === 'function') onSettingLeft(true);
+    }
     // (A fixed completion code is a fair answer to "the panel gave me a code".)
     if (wantsRecruitment && !succeeded.some((name) => RECRUITMENT_TOOLS.includes(name) || name === SET_COMPLETION_CODE_TOOL)) return RECRUITMENT_NOT_DONE_NOTE;
     // (Classic mode has the platform's own media tools too.)
@@ -742,6 +761,8 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
   // missing, and that nothing was deleted or moved.
   let lastLibraryTry = null;
   let lastRecorded = null;
+  // A setting was asked for next to a page change and only the page was changed (see settingLeftNote).
+  let settingLeft = false;
   const watchedTools = heldTools.map((tool) => (tool.name === MEDIA_DELETE_TOOL || tool.name === MEDIA_ORGANIZE_TOOL
     ? {
       ...tool,
@@ -1036,7 +1057,7 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
       // The page was saved in this run and the reply does not say so: the platform says it, with the page writer's note.
       finalReply: (content, { pageSaved = null } = {}) => {
         const own = libraryReplyFacts(repairPlatformLinks(content), lastLibraryTry);
-        const notes = [spSchemeMode ? savedPageNote(own, pageSaved, { message }) : '', recordedReplyNote(lastRecorded, own)].filter(Boolean);
+        const notes = [spSchemeMode ? savedPageNote(own, pageSaved, { message }) : '', settingLeft ? settingLeftNote(message) : '', recordedReplyNote(lastRecorded, own)].filter(Boolean);
         return notes.length ? `${own}\n\n${notes.join('\n\n')}` : own;
       },
       // Asked for an analysis, to publish, or for a setting, and answered without a single call: told once what was not done.
@@ -1047,6 +1068,7 @@ export async function runDesignerChat(env, userId, body, request, ctx) {
         hasStudyTools: Boolean(registry.get(PUBLISH_TOOL)) && !resultsScope,
         held: () => writesHeld,
         firstPage: spSchemeMode && studyInfo.hasPage === false,
+        onSettingLeft: (left) => { settingLeft = left === true; },
       })),
     });
     if (result.awaitingApproval) {
